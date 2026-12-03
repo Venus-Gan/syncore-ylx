@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncore-ylx:contracts:correlation:context:v1",
+  "title": "syncore-ylx 全链路上下文",
+  "description": "技术协议草案，用于 HTTP、Tauri IPC 和 Kafka 的关联字段。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "trace_id"],
+  "properties": {
+    "operation_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/operation_id" },
+    "request_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/request_id" },
+    "trace_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/trace_id" },
+    "span_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/span_id" },
+    "parent_span_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/parent_span_id" },
+    "client_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/client_id" },
+    "user_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/user_id" },
+    "tenant_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/tenant_id" }
+  }
+}

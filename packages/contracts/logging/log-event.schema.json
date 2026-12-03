@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncore-ylx:contracts:logging:log-event:v1",
+  "title": "syncore-ylx 结构化日志 Envelope",
+  "description": "技术协议草案，不包含领域事件和具体业务错误码。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "timestamp",
+    "level",
+    "environment",
+    "service",
+    "service_version",
+    "event",
+    "message"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "RFC 3339 时间，必须归一化为 UTC 并以 Z 结尾。"
+    },
+    "level": {
+      "type": "string",
+      "enum": ["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["local", "dev", "test", "staging", "prod"]
+    },
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 64
+    },
+    "service_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "event": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$",
+      "maxLength": 128,
+      "description": "稳定的机器可检索事件标识，不随自然语言 message 改写。"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "operation_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/operation_id" },
+    "request_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/request_id" },
+    "trace_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/trace_id" },
+    "span_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/span_id" },
+    "client_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/client_id" },
+    "user_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/user_id" },
+    "tenant_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/tenant_id" },
+    "error_code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$",
+      "maxLength": 128
+    },
+    "duration_ms": {
+      "type": "number",
+      "minimum": 0
+    },
+    "context": {
+      "type": "object",
+      "description": "非敏感的结构化补充字段；Schema 仅限制危险键名，实现仍需在序列化前脱敏。",
+      "propertyNames": {
+        "not": {
+          "pattern": "(?i)(password|token|secret|credential|api[_-]?key|authorization|cookie)"
+        }
+      }
+    }
+  }
+}

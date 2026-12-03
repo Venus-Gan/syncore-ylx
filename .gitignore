@@ -1,0 +1,55 @@
+# Environment files and local overrides
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+
+# Personal workspace and individual agent workflow (root only)
+/.local/
+/agent.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node.js and TypeScript
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.vite/
+.turbo/
+
+# Rust and Tauri build output
+target/
+
+# Logs and local databases
+logs/
+*.log
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Temporary files and local diagram review evidence
+.archify/
+*.tmp
+*.temp
+*.swp

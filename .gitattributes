@@ -1,0 +1,19 @@
+# Normalize source text to LF in the repository.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binary assets and local database files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary

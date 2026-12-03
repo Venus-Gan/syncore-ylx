@@ -1,0 +1,40 @@
+# 模块地图索引
+
+本索引登记模块的稳定 ID、代码归属、当前状态和文档入口。模块 ID 用于文档目录与交叉引用，代码路径调整时保留 ID 并更新路径。
+
+## 当前模块
+
+“骨架”仅表示目录已经创建，不表示应用已初始化、功能已实现或服务可运行。
+
+| 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
+| --- | --- | --- | --- | --- | --- |
+| `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
+| `web` | 浏览器端 | `apps/web` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
+| `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
+| `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |
+| `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
+| `marketplace` | 市场/资产中心 | `services/marketplace` | 骨架；服务未初始化 | 待创建 | 待创建 |
+| `worker` | 异步任务与消费者 | `services/worker` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
+| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope 草案及 18 个校验测试已实现 | [总览](contracts/overview.md) | [历史](contracts/history.md) |
+| `typescript-shared` | TypeScript 共享包 | `packages/typescript` | 骨架；生成与构建流程未配置 | 待创建 | 待创建 |
+| `python-shared` | Python 共享包 | `packages/python` | 骨架；公共包未初始化 | 待创建 | 待创建 |
+| `infra` | 基础设施 | `infra` | 骨架；运行配置未编写 | 待创建 | 待创建 |
+
+## 领域模块的粒度
+
+`marketplace` 内部的 `experts`、`skills`、`connectors`、`assets` 先作为服务总览中的领域章节维护。某个领域出现独立接口、状态流转、存储归属或发布节奏后，再建立独立模块地图，并在本索引登记。
+
+## 新增模块地图
+
+1. 在 `docs/modules/<module-id>/` 创建 `overview.md` 和 `history.md`。
+2. 分别复制[总览模板](../templates/module-overview.md)和[历史模板](../templates/module-history.md)，删除不适用章节时保留“不适用”及原因。
+3. 在本索引登记模块 ID、代码路径、状态和两个文档链接。
+4. 在模块代码入口添加指向 overview 的链接；跨模块关系同步更新相关模块地图。
+5. 模块尚未实现时使用“规划”状态，并明确目标设计与现实能力的差异。
+
+## 依赖登记规则
+
+- 只登记直接依赖，区分运行时依赖、构建时依赖和契约依赖。
+- 每条依赖注明方向、用途、接口或契约，以及可选/必需属性。
+- “依赖哪个模块”与“被哪个模块依赖”在变更时双向核对，但各模块只维护自己的直接关系。
+- 删除依赖时保留历史记录，并说明替代路径及兼容影响。

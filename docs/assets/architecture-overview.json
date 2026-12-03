@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "syncore-ylx 目标总体架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-system-overview-20261203-112257/system-overview.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "浏览器端",
+      "sublabel": "React + TypeScript｜规划"
+    },
+    {
+      "id": "gateway",
+      "type": "cloud",
+      "label": "API 接入 / 网关",
+      "sublabel": "统一服务端入口｜规划"
+    },
+    {
+      "id": "desktop-frontend",
+      "type": "frontend",
+      "label": "桌面前端",
+      "sublabel": "React + TypeScript｜规划"
+    },
+    {
+      "id": "desktop-local",
+      "type": "backend",
+      "label": "桌面本地后端",
+      "sublabel": "Tauri 2 + Rust｜规划"
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "本地 SQLite",
+      "sublabel": "本地状态与缓存｜规划"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "FastAPI 主服务",
+      "sublabel": "用户体系等业务域｜规划"
+    },
+    {
+      "id": "marketplace",
+      "type": "backend",
+      "label": "市场 / 资产中心",
+      "sublabel": "专家 / 技能 / 连接器｜规划"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "异步事件与任务｜规划"
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Worker",
+      "sublabel": "消费者与后台任务｜规划"
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "云端权威业务数据｜规划"
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "缓存与短期状态｜规划"
+    },
+    {
+      "id": "elk",
+      "type": "cloud",
+      "label": "ELK Stack",
+      "sublabel": "统一结构化日志｜规划"
+    }
+  ],
+  "connections": [
+    { "id": "web-gateway", "from": "web", "to": "gateway", "label": "HTTP" },
+    { "id": "desktop-gateway", "from": "desktop-frontend", "to": "gateway", "label": "HTTP" },
+    { "id": "gateway-api", "from": "gateway", "to": "api", "label": "OpenAPI" },
+    { "id": "gateway-marketplace", "from": "gateway", "to": "marketplace", "label": "OpenAPI" },
+    { "id": "desktop-ipc", "from": "desktop-frontend", "to": "desktop-local", "label": "IPC 契约" },
+    { "id": "local-sqlite", "from": "desktop-local", "to": "sqlite", "label": "本地读写" },
+    { "id": "api-postgres", "from": "api", "to": "postgres", "label": "SQL" },
+    { "id": "marketplace-postgres", "from": "marketplace", "to": "postgres", "label": "SQL" },
+    { "id": "api-redis", "from": "api", "to": "redis", "label": "按需使用" },
+    { "id": "marketplace-redis", "from": "marketplace", "to": "redis", "label": "按需使用" },
+    { "id": "api-kafka", "from": "api", "to": "kafka", "label": "发布事件", "variant": "dashed" },
+    { "id": "marketplace-kafka", "from": "marketplace", "to": "kafka", "label": "发布事件", "variant": "dashed" },
+    { "id": "kafka-worker", "from": "kafka", "to": "worker", "label": "消费事件", "variant": "dashed" },
+    { "id": "api-elk", "from": "api", "to": "elk", "label": "结构化日志", "variant": "dashed" },
+    { "id": "marketplace-elk", "from": "marketplace", "to": "elk", "label": "结构化日志", "variant": "dashed" },
+    { "id": "worker-elk", "from": "worker", "to": "elk", "label": "结构化日志", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "阅读方式",
+      "items": [
+        "这是目标架构；当前仅建立目录与设计文档",
+        "连线表示规划中的调用关系，不代表已经部署"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "全局约定",
+      "items": [
+        "API、IPC、事件、日志和错误使用统一契约",
+        "客户端与服务端共同传播 operation_id / request_id / trace_id"
+      ]
+    }
+  ]
+}

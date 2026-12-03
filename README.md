@@ -1,0 +1,286 @@
+# syncore-ylx
+
+syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的应用平台，包含浏览器端、桌面客户端和 Python 服务端。
+
+项目当前处于总体设计与工程初始化阶段。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+
+## 项目目标
+
+- 为浏览器和桌面客户端提供一致的业务能力。
+- 保持桌面客户端前后端独立开发，最终通过 Tauri 2 统一打包。
+- 将专家、技能和连接器市场组织为一个市场/资产中心服务，并在内部保持明确的领域边界。
+- 统一 API、IPC、事件、日志和错误响应契约，支持跨端联调与问题追踪。
+- 在保留拆分能力的同时，避免过早增加微服务和公共库数量。
+
+## 技术栈
+
+| 范围 | 选型 |
+| --- | --- |
+| Web 与客户端前端 | React + TypeScript |
+| 桌面客户端后端 | Tauri 2 + Rust |
+| 服务端 | Python + FastAPI |
+| 客户端存储 | SQLite |
+| 服务端主存储 | PostgreSQL |
+| 缓存与短期状态 | Redis |
+| 异步消息 | Kafka |
+| 日志管理 | ELK Stack（Elasticsearch、Logstash、Kibana） |
+
+## 总体结构
+
+![syncore-ylx 目标总体架构](docs/assets/architecture-overview.svg)
+
+图中展示的是目标架构，所有运行能力均处于规划状态。浏览器端和桌面前端通过统一 API 接入层访问服务端；桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
+
+阅读说明和可编辑图源见[架构与模块图示规范](docs/diagrams.md)。
+
+## 目录职责
+
+| 目录 | 职责 |
+| --- | --- |
+| `apps/web` | 浏览器端 React 应用 |
+| `apps/cli` | 项目专属 `ylx` 命令行应用 |
+| `apps/desktop/frontend` | 桌面客户端前端 |
+| `apps/desktop/src-tauri` | 桌面客户端后端、IPC 命令、系统权限及 SQLite |
+| `services/api` | FastAPI 主服务及用户体系等业务域 |
+| `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
+| `services/worker` | 异步任务与 Kafka 消费者 |
+| `packages/contracts` | API、IPC、事件、日志、错误与版本契约 |
+| `packages/typescript` | 生成的 TypeScript 类型、API Client 与公共配置 |
+| `packages/python` | 稳定的跨服务 Python 公共能力 |
+| `infra` | 本地依赖、ELK Stack 与部署配置 |
+| `docs` | 文档总地图、模块地图、历史、架构、决策、契约和排障文档 |
+| `scripts` | 项目级生成、检查、启动与发布脚本 |
+
+## 目录树与落地状态
+
+图例：
+
+- **[目录]**：磁盘上已经创建的目录，不代表其中工程或功能已实现。
+- **[文件]**：磁盘上已经存在且有内容的文件。
+- **[规划]**：尚未创建，仅表示目前约定的归属位置；初始化时可按实际技术方案调整。
+- **[本地]**：公开约定位置和用途，但内容由个人或本地工具维护，Git 不跟踪、不提交，实际存在状态可因人而异。
+
+| 范围 | 当前落地状态 |
+| --- | --- |
+| 客户端 `apps` | 目录骨架已建，React 与 Tauri 工程均未初始化 |
+| 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
+| 共享包 `packages` | 日志、错误和全链路 ID 技术 Envelope 草案及 18 个测试已实现；业务契约与生成流程未编写 |
+| 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
+| 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图已建立 |
+| Git | 已初始化 `main` 分支；忽略、换行、协作及 PR 规范已创建，具体提交与远程状态以 Git 为准 |
+| CLI `apps/cli` | 可安装入口及 `--version`、`--help`、`doctor` 已实现；其他命令规划 |
+| CI | 文档/目录/ADR/Runbook 检查、CLI 测试、公共 Schema 校验和 Gitleaks 历史扫描已建立 |
+| 版本治理 | 全工具链规则已建立；各语言、框架、基础设施及目标平台的正式版本角色仍待逐项确定 |
+| 本地路径 | `.local` 已创建；`agent.local` 按需创建；`.archify` 由图示工具使用；三者均不进入 Git |
+
+```text
+syncore-ylx/                                      [目录] 项目根目录
+├── apps/                                         [目录] 客户端与项目工具应用集合
+│   ├── cli/                                      [目录] `ylx` CLI；基础入口已实现
+│   │   ├── src/syncore_ylx_cli/                  [目录] CLI 包源码
+│   │   │   ├── main.py                           [文件] 全局选项与命令注册
+│   │   │   ├── __main__.py                       [文件] Python 模块启动入口
+│   │   │   └── commands/                         [目录] 子命令实现
+│   │   │       └── doctor.py                     [文件] 开发环境诊断
+│   │   ├── tests/                                [目录] CLI 单元与接口测试
+│   │   ├── pyproject.toml                        [文件] 包元数据与 `ylx` 命令注册
+│   │   └── uv.lock                               [文件] CLI 固定依赖版本
+│   ├── web/                                      [目录] 浏览器端；React 工程未初始化
+│   │   ├── src/                                  [目录] 浏览器端源码
+│   │   │   ├── api/                              [目录] 服务端 API 调用与适配
+│   │   │   ├── app/                              [目录] 应用入口、路由与全局 Provider
+│   │   │   ├── components/                       [目录] 通用 UI 组件
+│   │   │   ├── features/                         [目录] 业务页面与功能
+│   │   │   └── observability/                    [目录] 前端日志、指标与全链路 ID
+│   │   ├── tests/                                [目录] 浏览器端测试
+│   │   └── package.json                          [规划] Web 依赖与脚本
+│   └── desktop/                                  [目录] 桌面客户端及统一打包边界
+│       ├── frontend/                             [目录] 桌面前端；React 工程未初始化
+│       │   ├── src/                              [目录] 桌面前端源码
+│       │   │   ├── api/                          [目录] 云端 API 调用
+│       │   │   ├── app/                          [目录] 桌面前端入口与路由
+│       │   │   ├── components/                   [目录] 桌面通用 UI 组件
+│       │   │   ├── features/                     [目录] 桌面业务页面与功能
+│       │   │   ├── ipc/                          [目录] 调用 src-tauri 的 IPC 适配器
+│       │   │   └── observability/                [目录] 桌面前端日志与全链路 ID
+│       │   ├── tests/                            [目录] 桌面前端测试
+│       │   └── package.json                      [规划] 桌面前端依赖与脚本
+│       ├── src-tauri/                            [目录] 客户端本地后端；工程未初始化
+│       │   ├── capabilities/                     [目录] Tauri 权限声明
+│       │   ├── migrations/                       [目录] 本地 SQLite 迁移
+│       │   ├── src/                              [目录] Rust IPC 命令与本地系统能力
+│       │   ├── Cargo.toml                        [规划] Rust 依赖配置
+│       │   └── tauri.conf.json                   [规划] Tauri 应用配置
+│       └── scripts/                              [目录] 前后端联合构建与安装包打包
+├── services/                                     [目录] Python 服务端运行单元
+│   ├── api/                                      [目录] FastAPI 主服务；尚未初始化
+│   │   ├── app/                                  [目录] 主服务代码包
+│   │   │   ├── api/                              [目录] HTTP 路由与请求处理入口
+│   │   │   ├── core/                             [目录] 配置、日志、异常与中间件
+│   │   │   ├── modules/users/                    [目录] 用户体系领域模块
+│   │   │   ├── schemas/                          [目录] 主服务公共请求/响应模型
+│   │   │   └── main.py                           [规划] FastAPI 应用入口
+│   │   ├── migrations/                           [目录] 主服务 PostgreSQL 迁移
+│   │   └── tests/                                [目录] 主服务测试
+│   ├── marketplace/                              [目录] 市场/资产中心；尚未初始化
+│   │   ├── app/                                  [目录] 市场服务代码包
+│   │   │   ├── api/                              [目录] 市场服务 HTTP 路由
+│   │   │   ├── core/                             [目录] 市场服务运行横切能力
+│   │   │   ├── modules/                          [目录] 市场服务领域模块集合
+│   │   │   │   ├── assets/                       [目录] 共享资产、版本与发布能力
+│   │   │   │   ├── connectors/                   [目录] 连接器市场领域规则
+│   │   │   │   ├── experts/                      [目录] 专家市场领域规则
+│   │   │   │   └── skills/                       [目录] 技能市场领域规则
+│   │   │   └── main.py                           [规划] 市场 FastAPI 应用入口
+│   │   ├── migrations/                           [目录] 市场服务 PostgreSQL 迁移
+│   │   └── tests/                                [目录] 市场服务测试
+│   └── worker/                                   [目录] 异步运行单元；工程未初始化
+│       ├── app/                                  [目录] Worker 代码包
+│       │   ├── consumers/                        [目录] Kafka 消费者入口
+│       │   ├── core/                             [目录] Worker 配置、日志与重试
+│       │   └── tasks/                            [目录] 后台任务实现
+│       └── tests/                                [目录] Worker 与事件处理测试
+├── packages/                                     [目录] 跨端契约与共享包
+│   ├── contracts/                                [目录] 技术 Envelope 草案已实现，业务契约未设计
+│   │   ├── correlation/                          [目录] 全链路 ID 与传播契约
+│   │   │   ├── id.schema.json                    [文件] 共享 ID 格式事实源
+│   │   │   ├── context.schema.json               [文件] 跨端上下文结构
+│   │   │   └── README.md                         [文件] 生命周期与 HTTP/IPC/Kafka 传播
+│   │   ├── errors/                               [目录] 错误响应契约
+│   │   │   ├── error-response.schema.json        [文件] HTTP 错误 Envelope 草案
+│   │   │   └── README.md                         [文件] 错误语义与业务边界
+│   │   ├── events/                               [目录] Kafka 事件及版本契约；待业务设计
+│   │   ├── ipc/                                  [目录] 桌面前端与 src-tauri 的 IPC 契约；待实现
+│   │   ├── logging/                              [目录] 日志 Envelope 契约
+│   │   │   ├── log-event.schema.json             [文件] 结构化日志草案
+│   │   │   └── README.md                         [文件] 字段语义与脱敏边界
+│   │   ├── openapi/                              [目录] FastAPI 导出的 OpenAPI 快照；待实现
+│   │   ├── versioning/                           [目录] 兼容、废弃和升级规则；待补
+│   │   ├── tests/                                [目录] Schema 与合法/非法实例校验
+│   │   ├── README.md                             [文件] 公共契约索引与校验入口
+│   │   ├── pyproject.toml                        [文件] 契约测试依赖配置
+│   │   └── uv.lock                               [文件] 契约测试固定依赖版本
+│   ├── python/                                   [目录] 跨服务 Python 包；尚未初始化
+│   │   ├── errors/                               [目录] 公共异常与错误码实现
+│   │   ├── events/                               [目录] 事件模型与序列化实现
+│   │   └── observability/                        [目录] 日志与全链路 ID 传播实现
+│   └── typescript/                               [目录] 前端共享包；尚未初始化
+│       ├── api-client/                           [目录] OpenAPI 生成的客户端
+│       ├── config/                               [目录] TSConfig、Lint 等共享配置
+│       └── types/                                [目录] 公共 Schema 生成的 TS 类型
+├── infra/                                        [目录] 基础设施；配置尚未编写
+│   ├── compose/                                  [目录] 本地依赖服务编排
+│   ├── deployment/                               [目录] 部署与环境配置
+│   └── elk-stack/                                [目录] ELK Stack 采集与索引配置
+├── docs/                                         [目录] 项目文档与地图
+│   ├── README.md                                 [文件] 文档总地图与维护规则
+│   ├── roadmap.md                                [文件] 当前缺口与阶段推进路线
+│   ├── glossary.md                               [文件] 统一项目术语
+│   ├── style-guide.md                            [文件] 中文注释与文档风格
+│   ├── diagrams.md                               [文件] 总体图与模块图示规范
+│   ├── assets/                                   [目录] 可编辑图源与导出图片
+│   │   ├── architecture-overview.json            [文件] 总体架构可编辑源
+│   │   └── architecture-overview.svg             [文件] 总体架构图
+│   ├── architecture/                             [目录] 系统目标架构与技术治理
+│   │   ├── overview.md                           [文件] 系统目标架构与边界
+│   │   └── toolchain-versioning.md               [文件] 全工具链版本角色与升级规则
+│   ├── modules/                                  [目录] 模块分地图
+│   │   ├── README.md                             [文件] 模块 ID、路径、状态与索引
+│   │   ├── cli/                                  [目录] ylx CLI 正式模块地图
+│   │   │   ├── overview.md                       [文件] 命令、边界、依赖与验证
+│   │   │   └── history.md                        [文件] CLI 演进历史
+│   │   ├── contracts/                            [目录] 公共契约正式模块地图
+│   │   │   ├── overview.md                       [文件] 技术 Envelope、边界与验证
+│   │   │   └── history.md                        [文件] 契约演进历史
+│   │   └── <module-id>/                          [规划] 其他具体模块的地图
+│   │       ├── overview.md                       [规划] 功能、图、数据、接口与依赖
+│   │       └── history.md                        [规划] 模块有意义的演进历史
+│   ├── templates/                                [目录] 文档模板
+│   │   ├── module-overview.md                    [文件] 含上下文图/状态图的模块模板
+│   │   ├── module-history.md                     [文件] 模块历史模板
+│   │   ├── adr.md                                [文件] 架构决策与替代关系模板
+│   │   ├── runbook.md                            [文件] 操作、验证和恢复手册模板
+│   │   └── migration-plan.md                     [文件] 数据库迁移计划模板
+│   ├── testing/README.md                         [文件] 测试分层与按影响选测规范
+│   ├── changelog.md                              [文件] 跨模块与版本发布历史
+│   ├── adr/                                      [目录] 重要架构决策与替代历史
+│   │   └── README.md                             [文件] 当前有效/被替代决策索引
+│   ├── contracts/                                [目录] 契约使用、迁移与兼容说明
+│   │   └── README.md                             [文件] 当前技术草案与采用流程
+│   └── runbooks/                                 [目录] 启动、发布、排障与恢复手册
+│       ├── README.md                             [文件] Runbook 索引与验证状态规则
+│       ├── cli.md                                [文件] ylx 安装、验证与排障
+│       └── database-migrations.md                [文件] 数据库迁移与恢复框架（draft）
+├── scripts/                                      [目录] 项目级生成、检查与启动脚本
+│   └── check_docs.py                             [文件] 文档、目录、ADR 与 Runbook 检查
+├── .github/                                      [目录] GitHub 协作配置
+│   ├── PULL_REQUEST_TEMPLATE.md                  [文件] PR 影响与验证检查清单
+│   └── workflows/                                [目录] CI 工作流
+│       └── checks.yml                            [文件] 文档检查、Schema/CLI 测试与密钥历史扫描
+├── package.json                                  [规划] TypeScript 工作区根配置
+├── pnpm-workspace.yaml                           [规划] pnpm 包发现范围
+├── pyproject.toml                                [规划] Python 工作区与公共依赖
+├── uv.lock                                       [规划] Python 依赖锁文件
+├── .editorconfig                                 [规划] 跨编辑器基础格式
+├── .local/                                       [本地] 已创建；个人调研、spec 草稿、拆票与执行记录，内部结构自定
+├── .archify/                                     [本地] 本地架构渲染、浏览器检查与截图证据
+├── agent.local                                   [本地] 按需创建；个人 AI 工作流与偏好约束
+├── .gitattributes                                [文件] LF 换行与二进制处理
+├── .gitignore                                    [文件] 本地、缓存、密钥与构建产物排除
+├── CONTRIBUTING.md                               [文件] 分支、提交、评审与合并规范
+├── AGENTS.md                                     [文件] AI 辅助开发约束
+└── README.md                                     [文件] 项目入口与全局说明
+```
+
+目录随着对应功能进入开发阶段逐步补全。新建文件或完成工程初始化后，应同步更新本节的标识和状态表。为让 Git 保留共享的空目录，当前空叶子目录使用 `.gitkeep` 占位，树中不逐项展开；本地路径不放置占位文件。
+
+`.local` 只保存个人过程材料，内部目录结构不由仓库规定。调研结论一旦成为团队共识、正式 spec、架构决策或公共契约，应提炼到 `docs`、`docs/adr` 或 `packages/contracts`，避免唯一事实源留在未跟踪目录。`agent.local` 只补充个人工作流偏好，不覆盖项目共享规范。
+
+## 核心架构约定
+
+- 桌面客户端的 `frontend` 与 `src-tauri` 独立开发，通过 IPC 契约交互，最终统一打包。
+- 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
+- `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
+- SQLite、PostgreSQL、Redis、Kafka 和 ELK Stack 的职责及全链路 ID 语义由总体架构统一定义。
+
+详细边界与数据、日志语义见[总体架构](docs/architecture/overview.md)，阶段任务见[项目路线图](docs/roadmap.md)。
+
+## 快速开始
+
+项目专属 CLI 使用 Python + Typer，当前提供版本查询和环境诊断：
+
+```bash
+# 在仓库根目录执行
+uv tool install --editable ./apps/cli
+ylx --version
+ylx --help
+ylx doctor
+```
+
+`setup`、`dev`、`generate`、`test`、`logs` 和 `db` 仍是规划命令，只有对应工程与检查流程落地后才会注册。详见[CLI 模块地图](docs/modules/cli/overview.md)和[CLI 使用手册](docs/runbooks/cli.md)。
+
+## 开发协作
+
+分支命名、Conventional Commits、变更集成、评审合并及 Git 文件管理见[开发与 Git 协作规范](CONTRIBUTING.md)。提交前应同时核对代码、契约、测试、模块地图和历史记录。
+
+测试分层、单元与回归的使用时机、按影响选测和全量触发条件见[测试策略](docs/testing/README.md)。
+
+## 文档
+
+从[文档总地图](docs/README.md)进入全部项目文档。
+
+- `docs/architecture`：总体架构与系统边界，当前见[总体架构](docs/architecture/overview.md)。
+- `docs/roadmap.md`：当前缺口、P0/P1/P2 阶段任务及推进顺序。
+- `docs/architecture/toolchain-versioning.md`：语言、框架、基础设施、CI 与目标平台的版本治理。
+- `docs/glossary.md`：业务、架构和全链路标识的统一语义。
+- `docs/style-guide.md`：中文注释、标识和文档表达规范。
+- `docs/diagrams.md`：总体图、模块上下文图、状态机与时序图规范。
+- `docs/modules`：模块索引及各模块总览、历史；当前状态见[模块地图索引](docs/modules/README.md)。
+- `docs/templates`：模块、ADR、Runbook 与数据库迁移计划模板。
+- `docs/testing`：测试分层、影响分析、选测矩阵及全量触发条件。
+- `docs/changelog.md`：跨模块变更、版本发布和全局兼容性记录。
+- `docs/adr`：重要技术选型及架构决策，见[决策索引](docs/adr/README.md)。
+- `docs/contracts`：契约使用、修改与兼容说明，见[公共契约文档](docs/contracts/README.md)。
+- `docs/runbooks`：开发、发布和排障流程，见[Runbook 索引](docs/runbooks/README.md)。
+
+具体启动、生成、测试和构建命令在对应工程完成初始化后补充到本文件及相应运行手册。

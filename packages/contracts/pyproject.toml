@@ -1,0 +1,21 @@
+[project]
+name = "syncore-ylx-contracts"
+version = "0.1.0"
+description = "syncore-ylx 公共契约及 Schema 校验"
+# 当前 Schema 校验环境条件；项目全局 Python 版本仍需单独决策。
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "jsonschema>=4.23",
+  "rfc3339-validator>=0.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

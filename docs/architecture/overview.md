@@ -1,0 +1,147 @@
+# syncore-ylx 总体架构
+
+> 文档性质：目标架构与项目级技术约定  
+> 当前阶段：总体设计与工程初始化  
+> 适用范围：客户端、服务端、公共契约与基础设施
+
+## 1. 文档目的
+
+本文记录当前已经确定的系统边界和技术选型，统一后续设计与开发所依据的总体结构。
+
+本文描述的是目标架构，不代表所有组件已经实现或部署。具体业务模块内部设计、详细部署方案和重大技术变更分别通过专题文档或 ADR 补充。
+
+## 2. 当前状态入口
+
+本文只维护目标架构，不复制持续变化的完成清单：
+
+- 目录和工程状态见根目录 [README.md](../../README.md)。
+- 模块状态见[模块地图索引](../modules/README.md)。
+- 当前缺口与阶段推进见[路线图](../roadmap.md)。
+- 已完成的模块变化进入对应模块 history，跨模块变化进入项目 changelog。
+
+## 3. 系统组成
+
+![syncore-ylx 目标总体架构](../assets/architecture-overview.svg)
+
+阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。桌面端另有 `frontend ↔ src-tauri ↔ SQLite` 的本地链路。
+
+图中所有运行能力均为规划状态。桌面前端通过服务端 API 使用云端能力，`src-tauri` 提供本地能力；两者独立开发，最终统一打包为桌面安装产物。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
+
+## 4. 客户端架构
+
+### 4.1 浏览器端
+
+`apps/web` 承载浏览器端 React + TypeScript 应用，通过服务端 HTTP API 使用业务功能。
+
+### 4.2 桌面客户端
+
+`apps/desktop` 保留前后端分离的开发结构：
+
+| 部分 | 职责 |
+| --- | --- |
+| `frontend` | 页面、交互、服务端 API 调用、前端日志及全链路 ID |
+| `src-tauri` | IPC 命令、本地 SQLite、系统权限和桌面原生能力 |
+| `scripts` | 前后端联合构建及安装包打包 |
+
+前端与 `src-tauri` 之间的调用以 IPC 契约为边界。桌面客户端最终以一个安装产物交付，不要求将本地前后端部署为两个网络服务。
+
+## 5. 服务端边界
+
+| 运行单元 | 当前职责 |
+| --- | --- |
+| `services/api` | FastAPI 主服务，承载用户体系及其他尚未拆分的业务域 |
+| `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
+| `services/worker` | Kafka 消费、异步任务及后台处理 |
+
+服务间优先通过明确的 API 或事件契约协作。目录边界不代表必须立即采用大量独立部署单元，实际部署拓扑另行决策。
+
+## 6. 市场/资产中心
+
+市场服务采用“单服务、多领域模块”：
+
+```text
+marketplace
+├── experts       专家市场规则与资源
+├── skills        技能市场规则与资源
+├── connectors    连接器市场规则与资源
+└── assets        共享资产、版本、发布等领域能力
+```
+
+三个市场可以共享通用资产能力，但各自保留独立的业务规则、Schema 和数据访问边界。对外 API 可以继续按 `/experts`、`/skills`、`/connectors` 区分资源。
+
+未来出现独立的负载、团队、发布节奏或数据隔离需求时，优先沿现有领域边界评估拆分。
+
+## 7. 公共契约架构
+
+`packages/contracts` 统一管理跨端契约：
+
+| 契约 | 位置 | 基本规则 |
+| --- | --- | --- |
+| HTTP API | `openapi` | FastAPI 为事实源，导出 OpenAPI 快照并生成 TS 类型与 Client |
+| 客户端 IPC | `ipc` | 统一桌面前端与 src-tauri 的命令、参数和返回结构 |
+| Kafka 事件 | `events` | 统一事件名称、payload、版本和全链路字段 |
+| 全链路上下文 | `correlation` | [ID 与传播草案](../../packages/contracts/correlation/README.md) |
+| 日志 | `logging` | [结构化日志 Envelope 草案](../../packages/contracts/logging/log-event.schema.json) |
+| 错误响应 | `errors` | [HTTP 错误 Envelope 草案](../../packages/contracts/errors/error-response.schema.json) |
+| 版本兼容 | `versioning` | 记录兼容、废弃和升级规则 |
+
+生成物位于 `packages/typescript` 等目标包中，由事实源生成，不形成第二份手工维护的接口定义。
+
+## 8. 数据架构
+
+| 存储 | 定位 |
+| --- | --- |
+| 客户端 SQLite | 本地状态、缓存及本地资产 |
+| PostgreSQL | 云端权威业务数据 |
+| Redis | 缓存、会话、限流或短期状态 |
+| Kafka | 异步事件与任务传递 |
+
+客户端与云端资源的 ID 对应、同步方向、离线支持和 Schema 升级策略，在对应功能开发前形成明确约定。数据库结构演进遵循[ADR-0007](../adr/0007-database-schema-evolution.md)的版本化迁移与 Expand/Contract，执行步骤见[数据库迁移与恢复手册](../runbooks/database-migrations.md)。
+
+## 9. 日志与调用链
+
+所有客户端和服务端运行单元采用结构化 JSON 日志，并统一进入 ELK Stack（Elasticsearch、Logstash、Kibana）。
+
+核心关联标识：
+
+- `operation_id`：一次用户操作，可以覆盖多个请求和重试。
+- `request_id`：单次 HTTP 请求。
+- `trace_id`：一次跨服务或异步调用链。
+
+客户端发起操作时生成并传播 `operation_id`；每个 HTTP 请求保留独立 `request_id`；服务端、Worker 和 Kafka 事件继续传播 `trace_id` 等关联字段。
+
+统一字段还包括 `timestamp`、`level`、`environment`、`service`、`service_version`，以及适用时的 `client_id`、`user_id`、`event` 和 `error_code`。时间统一采用 UTC 和 ISO 8601 / RFC 3339 格式。
+
+ELK Stack 当前负责日志管理；指标、链路追踪和告警技术栈尚未选定，不与日志选型混为一项既定事实。
+
+## 10. 工程结构
+
+完整目录树、目录职责及落地状态见根目录 [README.md](../../README.md)，全部文档从[文档总地图](../README.md)进入。
+
+- `apps` 存放客户端应用及开发期 `ylx` CLI；CLI 不属于运行时服务依赖。
+- `services` 存放 Python 服务端运行单元。
+- `packages` 存放公共契约和确有复用意义的共享包。
+- `infra` 存放本地依赖、ELK Stack 与部署配置。
+- `docs/modules` 保存模块地图，记录功能、数据、边界、状态、接口和直接依赖。
+- `docs/changelog.md` 记录跨模块变更、发布和全局兼容性变化。
+- `docs/adr` 记录后续重要架构决策。
+- [工具链版本治理](toolchain-versioning.md)统一语言、框架、基础设施、CI 与目标平台的版本角色。
+- `docs/contracts` 记录契约使用与演进方式。
+- `docs/runbooks` 记录开发、发布和排障流程。
+
+## 11. 待决策事项
+
+以下事项目前保留为后续架构决策，不视为已经实现：
+
+1. 网关的具体选型、部署位置及与服务路由的关系。
+2. 各运行单元的部署拓扑、环境划分和发布顺序。
+3. 客户端离线能力、数据同步方向及冲突处理策略。
+4. 具体 API、IPC、Kafka 事件和日志 Schema。
+5. 指标、分布式链路追踪和告警技术栈。
+6. 资产文件及安装包的存储与分发方式。
+
+每项决策落地时，应同步更新相关架构文档、公共契约和目录职责；重要取舍在 `docs/adr` 留下记录。
+
+## 12. 推进顺序
+
+当前缺口、P0/P1/P2 优先级及完成状态统一维护在[项目路线图](../roadmap.md)，本文不复制阶段任务。

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "syncore-ylx-cli"
+version = "0.1.0"
+description = "syncore-ylx 项目开发、调试和运维命令行入口"
+# 当前 CLI 实现条件；项目全局 Python 版本仍需单独决策。
+requires-python = ">=3.11"
+dependencies = [
+  "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+]
+
+[project.scripts]
+ylx = "syncore_ylx_cli.main:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syncore_ylx_cli"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

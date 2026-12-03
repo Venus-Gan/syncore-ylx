@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncore-ylx:contracts:correlation:ids:v1",
+  "title": "syncore-ylx 全链路标识定义",
+  "description": "技术协议草案。ID 不包含业务语义，业务资源 ID 不在此处定义。",
+  "$defs": {
+    "operation_id": {
+      "type": "string",
+      "pattern": "^op_[0-9a-f]{32}$",
+      "description": "一次用户操作或独立后台操作；重试保持不变。使用无前缀冲突的小写 UUID 十六进制形式。"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^req_[0-9a-f]{32}$",
+      "description": "单次 HTTP 请求；每次重试生成新的值。"
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+      "description": "W3C Trace Context 的 32 位小写十六进制 trace-id，禁止全零。"
+    },
+    "span_id": {
+      "type": "string",
+      "pattern": "^(?!0{16}$)[0-9a-f]{16}$",
+      "description": "W3C Trace Context 的 16 位小写十六进制 span-id，禁止全零。"
+    },
+    "parent_span_id": {
+      "$ref": "#/$defs/span_id"
+    },
+    "client_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "user_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "tenant_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "opaque_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "description": "客户端、用户或租户的不透明标识；不包含姓名、凭证或其他业务字段。"
+    }
+  }
+}

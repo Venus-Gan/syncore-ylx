@@ -1,0 +1,100 @@
+# 开发与 Git 协作规范
+
+本文规定分支、提交、变更集成和评审方式。文档地图及模块历史的详细分工见 [docs/README.md](docs/README.md)。
+
+## 1. 分支模型
+
+采用轻量级主干开发：
+
+- `main` 是主干分支，始终保持可审查、可构建的目标状态。
+- 新功能、修复和文档调整在短生命周期分支进行，完成后合并回 `main`。
+- 分支从最新主干创建，避免在分支中混入无关修改。
+- 长期不合并的分支需要主动同步主干并解决契约冲突。
+
+分支命名：
+
+```text
+feat/<module-id>-<short-description>
+fix/<module-id>-<short-description>
+docs/<short-description>
+refactor/<module-id>-<short-description>
+chore/<short-description>
+```
+
+示例：
+
+```text
+feat/marketplace-skill-versioning
+fix/logging-async-trace-id
+docs/module-map
+```
+
+模块 ID 使用 [docs/modules/README.md](docs/modules/README.md) 中的稳定标识。
+
+## 2. 提交规范
+
+提交信息采用 Conventional Commits：
+
+```text
+<type>(<scope>): <summary>
+```
+
+常用类型：
+
+| 类型 | 用途 |
+| --- | --- |
+| `feat` | 新功能或新接口 |
+| `fix` | 缺陷修复 |
+| `docs` | 文档变更 |
+| `refactor` | 不改变外部行为的重构 |
+| `perf` | 性能优化 |
+| `test` | 测试及测试基础设施 |
+| `build` | 构建、依赖或生成流程 |
+| `ci` | CI 配置 |
+| `chore` | 其他维护工作 |
+| `revert` | 回退既有提交 |
+
+示例：
+
+```text
+feat(marketplace): 增加技能版本发布
+fix(logging): 保留异步任务 trace_id
+docs(architecture): 明确客户端数据边界
+```
+
+提交要求：
+
+- 一个提交表达一个完整、独立的逻辑变更。
+- `type` 和 `scope` 使用小写；摘要简洁说明结果，不以句号结尾。
+- 接口事实源、生成的代码、迁移、测试和对应文档在同一个逻辑变更中保持一致。
+- 不把无关格式化、临时调试或本地环境文件混入提交。
+- 缺陷修复在提交正文或模块 history 中记录根因和影响，而不只写“修复问题”。
+
+## 3. 变更集成检查
+
+提交或请求评审前：
+
+1. 检查变更是否位于正确的模块和目录。
+2. 按[测试策略与按影响选测规范](docs/testing/README.md)确定范围，运行变更模块、直接调用方、契约和针对性回归测试，并完成相关静态检查。
+3. 契约变化列出受影响的生产者、消费者、生成物和兼容策略。
+4. 数据变化说明迁移顺序、回滚要求及客户端兼容影响。
+5. 功能、数据、边界、状态、接口或依赖变化时更新模块地图。
+6. 按 [docs/README.md](docs/README.md) 的规则更新模块 history；跨模块变化同步项目 changelog。
+7. 自查差异中没有密码、Token、密钥、本地数据库和构建产物；CI 使用 Gitleaks 扫描当前内容及完整 Git 历史，扫描输出必须脱敏。
+
+## 4. 评审与合并
+
+- PR 使用 `.github/PULL_REQUEST_TEMPLATE.md`，完整填写影响范围、验证和兼容性。
+- 评审重点包括领域边界、契约兼容、数据迁移、失败语义及文档同步，不只检查代码风格。
+- CI 配置完成后，要求的检查通过方可合并。
+- 临时修复和 WIP 提交在合并前整理；具体使用 squash 或 merge commit 由仓库托管策略统一。
+- 发布、破坏性变更和跨模块迁移必须关联项目 changelog；重要技术取舍关联 ADR。
+
+## 5. 文件与目录
+
+- 空目录使用 `.gitkeep` 占位；目录中已有实际项目文件后，可移除不再需要的占位文件。
+- `.gitignore` 用于本地环境、依赖、缓存、日志、数据库和构建产物，不用于排除应共享的契约或生成物。
+- 根目录 `.local/`、`agent.local` 和 `.archify/` 是个人或工具本地路径，不通过强制添加进入 Git；正式 spec、团队决策和公共契约应整理到共享文档或契约目录。
+- 锁文件和需要跨端一致的生成物应纳入版本控制。
+- 文本文件统一使用 LF；二进制资源按 `.gitattributes` 处理。
+- 大型安装包、模型文件及数据集不直接提交，存储与发布方式确定后在架构文档中记录。

@@ -1,0 +1,68 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: 文档、目录与生命周期检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
+      - name: 检查文档和仓库约定
+        run: python3 scripts/check_docs.py
+
+  contracts:
+    name: 公共技术契约 Schema 校验
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
+          enable-cache: true
+      - name: 校验公共技术 Envelope
+        run: uv run --group dev pytest
+
+  secrets:
+    name: 密钥与 Git 历史扫描
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 扫描当前内容与完整 Git 历史
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --source . --redact --exit-code 1
+
+  cli:
+    name: ylx CLI 测试与安装 Smoke
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
+          enable-cache: true
+      - name: 运行 CLI 单元与文档一致性测试
+        run: uv run --extra dev pytest
+      - name: 验证 CLI 入口
+        run: |
+          uv run --extra dev ylx --version
+          uv run --extra dev ylx --help

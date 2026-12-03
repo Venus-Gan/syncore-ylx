@@ -9,6 +9,13 @@
 | 服务 Service | 具有明确职责和运行边界的后端单元 | 目录存在不代表已经独立部署 |
 | 模块 Module | 文档、代码和依赖管理使用的稳定边界 | 使用稳定模块 ID；可位于应用或服务内部 |
 | 领域模块 | 服务内部承载特定业务规则的模块 | 如 experts、skills、connectors，不等于独立微服务 |
+| Agent 工作台 Agent Workbench | 面向本地 Agent 配置、会话执行、人工介入和富内容展示的产品模块 | 当前不等于云端平台或桌面安装形态 |
+| AgentProfile | 一组可独立运行的 Agent 配置及其本地归属 | 不表示用户、租户或一次会话 |
+| Conversation | 某个 AgentProfile 下的一段连续会话 | 不等于其中某一次执行 |
+| Run | Conversation 中一次从发起到终态的 Agent 执行 | 可包含同一执行过程中的 HITL 中断与恢复 |
+| Artifact | Agent 执行产生并可由工作台管理的文件成果 | 不等于普通对话消息或 runtime checkpoint |
+| Agent Home | 某个 AgentProfile 的本地工作与人格、记忆、产物及 runtime 状态归属 | 不等于用户主目录或公共配置中心 |
+| Surface | A2UI 中由 Agent 创建和更新的一块独立 UI 区域 | 不等于整个 Web 页面或 Conversation |
 | 资产 Asset | 市场/资产中心管理的可版本化资源 | 专家、技能和连接器的共同抽象；具体模型待契约定义 |
 | 专家 Expert | 专家市场中的领域资源 | 详细业务定义待专家领域设计补充 |
 | 技能 Skill | 技能市场中的领域资源 | 详细业务定义待技能领域设计补充 |

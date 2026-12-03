@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：治理规则已确定；多数技术的正式版本尚未选定。  
+> 当前状态：本地工作台初始开发基线已选定；完整安装、构建和运行验证尚未完成。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色
@@ -14,31 +14,85 @@
 | CI 已验证版本 | CI 实际运行过的版本，不自动等于最低支持或生产版本 |
 | 生产验证版本 | 已完成部署、迁移和关键业务验证的版本 |
 
-“本机正在使用”“某工程能够安装”“CI 当前通过”都不能单独扩展成全局支持承诺。
+“本机正在使用”“某工程能够安装”“CI 当前通过”都不能单独扩展成全局支持承诺。本文中的“已选定开发基线”表示开发与初始集成采用该组合；只有完成对应验证后，才能登记为 CI 已验证组合或生产验证版本。
 
 ## 2. 治理范围
 
-| 类别 | 示例 | 当前状态 | 未来事实源 |
+| 类别 | 示例 | 当前状态 | 事实源 |
 | --- | --- | --- | --- |
-| 语言运行时 | Python、Node.js、Rust | 正式基线未定 | 版本管理器或工程配置 |
-| 框架与库 | FastAPI、React、Tauri、Typer、Pydantic | 逐项选型/锁定中 | 各工程 manifest 与锁文件 |
-| 包管理器 | uv、pnpm、Cargo、npm | 正式版本未定 | 版本管理器与 CI 配置 |
-| 数据与中间件 | PostgreSQL、Redis、Kafka、ELK Stack | 镜像与协议版本未定 | Compose/部署配置及兼容测试 |
+| 语言运行时 | Python、Node.js、Rust | Python/Node 开发基线已选定；Rust 未定 | 版本管理器或工程配置 |
+| 框架与库 | FastAPI、React、octop-harness、A2UI | 本地工作台初始组合已选定，完整验证待完成 | 各工程 manifest 与锁文件 |
+| 包管理器 | uv、pnpm、Cargo、npm | uv/pnpm 开发版本已选定；其余未定 | 版本管理器、根 `package.json` 与 CI |
+| 数据与中间件 | SQLite、PostgreSQL、Redis、Kafka、ELK Stack | 当前使用本地 SQLite；服务与镜像版本未定 | 工程配置、Compose/部署配置及兼容测试 |
 | 构建与生成器 | OpenAPI/Schema 生成工具 | 未选型 | 生成配置与锁文件 |
 | CI 工具 | Actions、扫描器、测试运行器 | 只在 CI 声明实际使用版本 | `.github/workflows` |
 | 操作系统与架构 | Linux、macOS、Windows、x86_64、ARM | 支持矩阵未定 | 发布配置与平台 Smoke |
 
-## 3. 当前实现条件
+## 3. 本地工作台初始开发基线
 
-以下是当前可复现验证使用的事实，不是完整项目版本选型：
+### 3.1 语言与包管理器
+
+| 技术 | 推荐开发版本 | 锁定方式 | 当前验证状态 |
+| --- | --- | --- | --- |
+| Python | `3.13` | minor 固定，允许 patch 更新 | 当前 CLI/contracts CI 已验证；工作台完整组合待安装和运行 |
+| uv | `0.13.9` | 开发与 CI 固定具体版本 | 本机可用；CI 固定与全量检查待实施 |
+| Node.js | `24` LTS | minor 固定，允许 patch 更新 | 前端初始化与构建待验证；Node 26 不构成支持承诺 |
+| pnpm | `12.21.0` | 根 `package.json` 的 `packageManager` 固定 | 本机可用；Node 24 安装与构建待验证 |
+
+`apps/web/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
+
+### 3.2 Python 依赖
+
+| 依赖 | manifest 约束 | 本次解析版本 | 说明 |
+| --- | --- | --- | --- |
+| FastAPI | `>=0.165,<0.166` | 0.165.0 | minor 限定，lockfile 精确 |
+| Pydantic | `>=2.14,<2.15` | 2.14.4 | minor 限定，lockfile 精确 |
+| pydantic-settings | `>=2.16,<2.17` | 2.16.3 | minor 限定，lockfile 精确 |
+| Uvicorn | `>=0.55,<0.56` | 0.55.0 | SSE 不额外引入 `sse-starlette` |
+| SQLAlchemy | `>=2,<2.1` | 2.0.58 | 应用 SQLite 访问 |
+| Alembic | `>=1.20,<1.21` | 1.20.1 | 应用 SQLite 版本化迁移 |
+| aiosqlite | `>=0.22,<0.23` | 0.22.1 | 仅直接使用时声明 |
+| octop-harness | `==1.0.14` | 1.0.14 | 核心 runtime；不启用 `acp`、`cli`、`all` extras |
+| a2ui-core | `==0.8.0` | 0.8.0 | 精确锁定 |
+| a2ui-agent-sdk | `==0.13.0` | 0.13.0 | 精确锁定 |
+
+上述组合已在 Python 3.13 下完成一次仅解析、不安装的依赖求解，共解出 103 个包，没有发现版本冲突。该结果不是安装、导入、CI 或真实模型验证。DeepAgents、LangChain、LangGraph、Starlette 等传递依赖由 `uv.lock` 固定，不在 manifest 重复钉死；代码直接 import 的包必须显式声明为直接依赖。
+
+### 3.3 TypeScript 与 A2UI Web 依赖
+
+| 依赖 | manifest 约束 | 说明 |
+| --- | --- | --- |
+| React / react-dom | `19.2.7` | 两者保持相同精确版本 |
+| `@a2ui/web_core` | `0.17.0` | 精确锁定 |
+| `@a2ui/react` | `0.17.0` | 精确锁定 |
+| `@a2ui/markdown-it` | `0.2.5` | 仅直接使用时声明 |
+| TypeScript | `6.0.3` | 开发依赖，lockfile 固定 |
+| Vite | `^8.0.16` | 开发依赖，lockfile 固定 |
+| `@vitejs/plugin-react` | `^6.0.2` | 开发依赖，lockfile 固定 |
+| A2UI protocol | `v1.0` | 独立协议版本，不等于任何 npm/PyPI 包版本 |
+| syncore-ylx Catalog | 独立版本 | 随受信组件契约演进，不随包号推断 |
+
+A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React 19.2、TypeScript 6 和 Vite 8。上述版本是当前选型，Node 24 安装、前端构建及 A2UI 端到端验证尚未完成。
+
+### 3.4 哪些版本允许范围，哪些必须精确
+
+- 语言 runtime 固定 minor；包管理器固定具体版本。
+- octop-harness、A2UI 包、React/react-dom 使用精确版本。
+- FastAPI、Pydantic、Uvicorn 限定 minor；成熟依赖可以使用有边界的兼容范围。
+- 所有应用的直接和传递依赖最终由 lockfile 精确固定。
+- 对外发布的公共库使用兼容范围，不能用应用 lockfile 限制其消费者。
+- Docker 镜像在生产部署时固定版本，重要交付固定 digest；当前不提前选择。
+- 模型 ID、provider preset 属于运行配置，不作为工具链版本锁定。
+
+## 4. 当前实现条件与未验证事项
 
 - CLI 与 contracts 校验包的 `requires-python >=3.11` 是当前包实现条件。
-- CI 使用 Python 3.13 执行当前检查，仅表示该版本经过验证。
+- CI 使用 Python 3.13 执行当前检查；它是当前 CI 已验证版本，也是已选推荐开发版本，但不是生产验证版本。
 - CLI 的 Typer 等依赖以下限和 `apps/cli/uv.lock` 记录；contracts 测试依赖由 `packages/contracts/uv.lock` 固定。
-- Node.js、Rust、pnpm、Docker、Git 等工具由 `ylx doctor` 检查存在性并采集实际版本，目前没有未决策的最低版本阈值。
-- 客户端、FastAPI 服务、Worker 和基础设施尚未初始化，不推测其版本。
+- `apps/web/backend`、根 TypeScript 工作区及其 manifest/lockfile 尚未初始化，第 3 节版本不得描述为已经落地的工程事实。
+- Rust、Docker、Git、目标操作系统、部署镜像和生产版本仍未决策；`ylx doctor` 只按正式事实源校验，不从本机版本推断支持范围。
 
-## 4. 正式确定一个版本时
+## 5. 正式确定或升级一个版本时
 
 1. 确认该技术所属模块、使用场景和版本角色。
 2. 检查框架、包管理器、部署镜像、操作系统及其他依赖的兼容组合。
@@ -46,20 +100,25 @@
 4. 更新模块地图、相关 Runbook 和必要的 ADR。
 5. 运行受影响的构建、测试、迁移和安装验证。
 6. 在模块 history 记录升级原因与验证结果；跨模块或破坏性升级进入项目 changelog。
+7. 核心 runtime、数据库、框架或构建工具升级属于高风险变化，需要扩大回归范围；破坏性升级需要兼容、迁移和回滚说明。
 
-## 5. 版本管理器与集中清单
+octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、checkpoint/memory、取消与 HITL、A2UI parser/renderer/Catalog 以及历史消息重放，不能只检查安装成功。
 
-是否使用 mise、`.tool-versions` 或其他集中清单尚未决定。确定工具前不新增重复版本文件。
+## 6. 版本管理器与锁文件
 
-若后续采用集中清单：
+开发工具采用以下事实源分工：
 
-- 它只负责开发工具/运行时版本，不复制包依赖锁文件。
-- doctor 从实际清单读取最低或推荐版本，不维护第二份阈值。
-- CI 与部署仍声明自己验证的环境，并通过一致性检查避免漂移。
+- `mise.toml` 管理 Python、Node.js 和 uv；文件随工作台工程初始化创建。
+- 根 `package.json` 的 `packageManager` 管理 pnpm，不在 mise 中重复维护。
+- `apps/web/backend/pyproject.toml` 与 `apps/web/backend/uv.lock` 管理本地后端依赖；暂不建立包含所有 Python 工具的巨型根环境。
+- 根 `pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 统一管理 `apps/web` 和 `packages/typescript`。
+- CI 与部署声明自己验证的环境，并通过一致性检查避免与上述事实源漂移。
 
-## 6. 升级与兼容
+开发和从源码使用时分别执行 `uv sync --frozen` 与 `pnpm install --frozen-lockfile`，不得在日常启动中自动升级依赖。将来的发布产物固定用户实际得到的后端依赖和已构建 Web 静态资源；用户不需要通过重新解析最新依赖来运行。
+
+## 7. 升级与兼容
 
 - 版本升级不默认运行无差别全量测试，按变更影响选择模块、直接调用方和关键链路。
-- 核心运行时、数据库、框架或构建工具升级属于高风险变化，需要扩大回归范围。
-- 破坏性升级需要兼容、迁移和回滚说明；数据库恢复仍遵循 Expand/Contract 与备份验证。
-- 发布前验证实际交付环境，而不只验证作者本机或单一 CI 版本。
+- 安全 patch 可以更新 lockfile 后运行针对性检查；框架 minor、runtime 和协议升级需要独立评审。
+- 使用有目标的升级命令，不在普通功能开发中执行全量 `uv sync --upgrade`、`pnpm update` 或自动安装最新版本。
+- 数据库恢复遵循 Expand/Contract 与备份验证；发布前验证实际交付环境，而不只验证作者本机或单一 CI 版本。

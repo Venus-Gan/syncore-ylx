@@ -9,6 +9,7 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
+| `agent-workbench` | 本地 Agent 工作台 | `apps/web` | 规划；目标设计与初始版本基线已确定，工程未初始化 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
 | `web` | 浏览器端 | `apps/web` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |

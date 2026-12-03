@@ -14,10 +14,16 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0006](0006-ylx-python-cli.md) | 使用 Python + Typer 提供 `ylx` 项目命令 | cli | accepted |
 | [ADR-0007](0007-database-schema-evolution.md) | 数据库版本化迁移与 Expand/Contract 演进 | data | accepted |
 | [ADR-0008](0008-toolchain-version-governance.md) | 统一治理工具链版本，当前条件不视为最终选型 | repository | accepted |
+| [ADR-0010](0010-a2ui-over-http-sse.md) | Agent 富 UI 采用 A2UI 并经 HTTP 与 SSE 传输 | agent-workbench | accepted |
+| [ADR-0011](0011-apps-web-local-workbench.md) | 本地工作台以 `apps/web` 作为联合交付应用 | agent-workbench | accepted |
 
 ## 历史与被替代决策
 
-当前没有 `superseded` ADR。后续被替代的记录保留在这里，并链接替代者，不删除历史文件。
+| ID | 决策 | 状态 | 替代者 |
+| --- | --- | --- | --- |
+| [ADR-0009](0009-local-workbench-octop-runtime.md) | 本地工作台在 `services/api` 的 FastAPI 进程内嵌入 octop-harness | superseded | [ADR-0011](0011-apps-web-local-workbench.md) |
+
+后续被替代的记录继续保留在这里并链接替代者，不删除历史文件。
 
 ## 编号与文件
 

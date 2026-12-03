@@ -1,0 +1,27 @@
+# Agent 工作台历史
+
+按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
+
+## 2026-12-03 — 明确 apps/web 联合交付边界
+
+- **类型**：重构
+- **状态或版本**：规划
+- **背景与原因**：本地后端需要与 Web 作为同一应用交付，初始 `services/api` 目录决策会混淆本地应用与未来平台服务的生命周期；现有 `apps/web` 骨架可直接改造，无需新增并列应用。
+- **变更内容**：后端改为 `apps/web/backend`，前端继续位于 `apps/web/src`；后端源码根为 `apps/web/backend/src`，以扁平模块为主，`api/` 作为职责明确的 HTTP/SSE 入口包，不再预设 `agent_workbench` 包。
+- **影响模块**：`web`、`contracts`、未来 `ylx CLI` 编排；`api` 不再属于当前工作台的依赖。
+- **兼容性**：尚无工作台代码或数据，无实现迁移；ADR-0009 由 ADR-0011 替代，其余 runtime 与 A2UI 原则保持不变。
+- **迁移与回滚**：仅调整目标路径，无数据迁移或回滚要求。
+- **验证**：路径与 ADR 双向链接通过 `python3 scripts/check_docs.py` 检查；工程安装、构建和联合启动尚未验证。
+- **关联链接**：[ADR-0011](../../adr/0011-apps-web-local-workbench.md)。
+
+## 2026-12-03 — 建立本地 Agent 工作台目标设计
+
+- **类型**：功能
+- **状态或版本**：规划
+- **背景与原因**：项目当前优先实现单本地用户的工作台，需要在不引入云端、用户体系和桌面发布复杂度的前提下，明确 runtime、Web、A2UI 与本地数据的整体结构。
+- **变更内容**：确定 FastAPI 进程内嵌 octop-harness、AgentProfile/Conversation/Run 模型、Run 状态机、HTTP + SSE、A2UI v1.0、应用读模型与 runtime 状态分离，以及首个隔离 workspace 垂直切片。
+- **影响模块**：`web`、`api`、`contracts`、未来 `ylx CLI` 编排；暂不改变其他模块的实现状态。
+- **兼容性**：新增目标设计，无既有工作台接口或数据需要迁移。
+- **迁移与回滚**：尚无实现和数据；后续首个真实 Schema 与 runtime 版本升级必须分别提供迁移与恢复说明。
+- **验证**：已审阅 octop-harness 与 A2UI 上游源码/文档；Python 3.13 核心依赖组合解析通过；`python3 scripts/check_docs.py` 通过。安装、构建、真实模型、A2UI 端到端与重启恢复尚未验证。
+- **关联链接**：[ADR-0009](../../adr/0009-local-workbench-octop-runtime.md)、[ADR-0010](../../adr/0010-a2ui-over-http-sse.md)、[工具链版本治理](../../architecture/toolchain-versioning.md)。

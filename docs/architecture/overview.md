@@ -23,19 +23,19 @@
 
 ![syncore-ylx 目标总体架构](../assets/architecture-overview.svg)
 
-阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。桌面端另有 `frontend ↔ src-tauri ↔ SQLite` 的本地链路。
+阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `apps/web/src → apps/web/backend → 进程内 octop-harness` 的链路；桌面端另有 `frontend ↔ src-tauri ↔ SQLite` 的目标链路。
 
-图中所有运行能力均为规划状态。桌面前端通过服务端 API 使用云端能力，`src-tauri` 提供本地能力；两者独立开发，最终统一打包为桌面安装产物。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
+图中所有运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。桌面前端通过服务端 API 使用云端能力，`src-tauri` 提供本地能力；两者独立开发，最终统一打包为桌面安装产物。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
 
-## 4. 客户端架构
+## 4. 客户端与本地工作台架构
 
 ### 4.1 浏览器端
 
-`apps/web` 承载浏览器端 React + TypeScript 应用，通过服务端 HTTP API 使用业务功能。
+`apps/web` 承载浏览器端 React + TypeScript 应用。当前优先作为本地 Agent 工作台，通过本地 FastAPI 的 HTTP 命令与 SSE 事件使用 Agent 能力，并使用 A2UI React/Web Core 渲染受信 Catalog。
 
 ### 4.2 桌面客户端
 
-`apps/desktop` 保留前后端分离的开发结构：
+`apps/desktop` 保留前后端分离的目标开发结构：
 
 | 部分 | 职责 |
 | --- | --- |
@@ -43,13 +43,26 @@
 | `src-tauri` | IPC 命令、本地 SQLite、系统权限和桌面原生能力 |
 | `scripts` | 前后端联合构建及安装包打包 |
 
-前端与 `src-tauri` 之间的调用以 IPC 契约为边界。桌面客户端最终以一个安装产物交付，不要求将本地前后端部署为两个网络服务。
+前端与 `src-tauri` 之间的调用以 IPC 契约为边界。桌面客户端最终以一个安装产物交付，不要求将本地前后端部署为两个网络服务。**桌面打包与发布不属于当前本地工作台首个阶段。**
+
+### 4.3 本地 Agent 工作台
+
+当前运行形态为单本地用户、单 FastAPI 后端进程与浏览器 Web：
+
+```text
+apps/web/src → HTTP 命令 / SSE 事件 → apps/web/backend
+                                      └─ 进程内 HarnessAgentManager → octop-harness
+```
+
+`apps/web` 是联合交付的完整本地应用：前端位于 `src`，后端位于 `backend`。后端初期在 `backend/src` 使用扁平模块，不预设 `agent_workbench` 包；它拥有 AgentProfile、Conversation、Run、应用读模型和 A2UI 投影。每个 Conversation 同时最多一个活动 Run；HITL 通过 HTTP POST 返回并延续原 Run；ACP、AG-UI、A2A、云端用户体系和独立 runtime sidecar 当前不启用。
+
+应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0011](../adr/0011-apps-web-local-workbench.md)和[ADR-0010](../adr/0010-a2ui-over-http-sse.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
 
 ## 5. 服务端边界
 
 | 运行单元 | 当前职责 |
 | --- | --- |
-| `services/api` | FastAPI 主服务，承载用户体系及其他尚未拆分的业务域 |
+| `services/api` | 未来平台层 FastAPI 主服务，承载用户体系及其他尚未拆分的业务域；不承载当前本地工作台 |
 | `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | Kafka 消费、异步任务及后台处理 |
 
@@ -95,6 +108,8 @@ marketplace
 | PostgreSQL | 云端权威业务数据 |
 | Redis | 缓存、会话、限流或短期状态 |
 | Kafka | 异步事件与任务传递 |
+
+本地工作台的应用 SQLite 保存 AgentProfile、Conversation、Run 和 Web 读模型；octop-harness 自有 SQLite 与文件保存 checkpoint、memory 和 session JSONL。两类存储分别演进，token delta 不进入应用读模型，runtime checkpoint 不直接作为 Web 历史接口。
 
 客户端与云端资源的 ID 对应、同步方向、离线支持和 Schema 升级策略，在对应功能开发前形成明确约定。数据库结构演进遵循[ADR-0007](../adr/0007-database-schema-evolution.md)的版本化迁移与 Expand/Contract，执行步骤见[数据库迁移与恢复手册](../runbooks/database-migrations.md)。
 

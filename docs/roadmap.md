@@ -9,18 +9,20 @@
 - 总体架构 SVG 和可编辑图源。
 - `apps/cli` 可安装入口，以及 `ylx --version`、`ylx --help`、`ylx doctor`。
 - CLI 模块地图、历史、单元测试和使用手册。
-- ADR 模板、生命周期索引及八项当前决策，包括统一工具链版本治理。
+- ADR 模板、生命周期索引及十项当前决策，包括统一工具链版本治理和本地工作台的两项集成决策。
 - 全工具链实际版本采集规则；最低支持、推荐开发、CI 验证和生产验证版本角色分离。
+- [Agent 工作台目标设计](modules/agent-workbench/overview.md)及初始开发版本基线；完整安装、构建和运行验证仍待完成。
 - Runbook 索引、操作模板和数据库迁移/恢复框架。
 - 文档、目录状态、模块路径、ADR、Runbook 与本地路径检查脚本。
 - 文档、CLI 与公共技术契约的最小 CI 工作流。
 - 日志、HTTP 错误响应和全链路 ID 的技术 Envelope 草案及 18 个 Schema 校验测试。
 
-## P0：开始业务编码前
+## P0：本地工作台首个垂直切片
 
-1. 按统一版本治理规则，逐项确定语言、框架、包管理器、基础设施和目标平台的正式版本角色，并初始化各工作区、锁文件、格式化、静态检查和最小测试入口。
-2. 为即将开发的业务模块创建地图，至少包含上下文图、功能状态、数据归属、接口和直接依赖。
-3. 在各工程具备真实命令后，逐项实现 `ylx setup`、`ylx dev`、`ylx generate` 和 `ylx test`，不在目标能力缺失时注册空命令。
+1. 按[已选版本基线](architecture/toolchain-versioning.md)初始化 `apps/web`、根 TypeScript 工作区和锁文件，完成 Python 3.13 安装导入、Node 24 构建及依赖 smoke，再将其登记为 CI 已验证组合。
+2. 按[Agent 工作台总览](modules/agent-workbench/overview.md)打通默认 AgentProfile、Conversation、Run、流式文本、取消、HITL、一个 A2UI 表格和刷新恢复；后端重启后的非终态 Run 标记为 `interrupted`。
+3. 在工作台 HTTP、SSE 与 A2UI 外层信封实现前，登记生产者、消费者、版本和契约事实源，并完成对应契约测试。
+4. 在各工程具备真实命令后，逐项实现 `ylx setup`、`ylx dev`、`ylx generate` 和 `ylx test`，不在目标能力缺失时注册空命令。
 
 ## P1：跨模块联调前
 

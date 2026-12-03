@@ -1,13 +1,15 @@
 # syncore-ylx
 
-syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的应用平台，包含浏览器端、桌面客户端和 Python 服务端。
+syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目当前处于总体设计与工程初始化阶段。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目当前处于总体设计与工程初始化阶段。本地工作台先覆盖 Agent 配置、会话执行、HITL、A2UI 和本地产物；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
-- 为浏览器和桌面客户端提供一致的业务能力。
-- 保持桌面客户端前后端独立开发，最终通过 Tauri 2 统一打包。
+- 实现单本地用户的 Agent 工作台，支持 AgentProfile、Conversation、Run、取消、HITL 和本地恢复。
+- 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
+- 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
+- 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
 - 将专家、技能和连接器市场组织为一个市场/资产中心服务，并在内部保持明确的领域边界。
 - 统一 API、IPC、事件、日志和错误响应契约，支持跨端联调与问题追踪。
 - 在保留拆分能力的同时，避免过早增加微服务和公共库数量。
@@ -19,6 +21,8 @@ syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的�
 | Web 与客户端前端 | React + TypeScript |
 | 桌面客户端后端 | Tauri 2 + Rust |
 | 服务端 | Python + FastAPI |
+| Agent runtime | octop-harness；嵌入本地 FastAPI 进程 |
+| Agent 富 UI | A2UI v1.0 + 受信 Catalog + React renderer |
 | 客户端存储 | SQLite |
 | 服务端主存储 | PostgreSQL |
 | 缓存与短期状态 | Redis |
@@ -29,7 +33,7 @@ syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的�
 
 ![syncore-ylx 目标总体架构](docs/assets/architecture-overview.svg)
 
-图中展示的是目标架构，所有运行能力均处于规划状态。浏览器端和桌面前端通过统一 API 接入层访问服务端；桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
+图中展示的是目标架构，所有运行能力均处于规划状态。当前优先实现 `apps/web/src → apps/web/backend → 进程内 octop-harness` 的本地工作台链路；浏览器端和桌面前端后续通过统一 API 接入层访问服务端，桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
 
 阅读说明和可编辑图源见[架构与模块图示规范](docs/diagrams.md)。
 
@@ -37,11 +41,11 @@ syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的�
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/web` | 浏览器端 React 应用 |
+| `apps/web` | 本地 Agent 工作台完整应用；React 前端、A2UI 渲染及随 Web 交付的本地 FastAPI 后端 |
 | `apps/cli` | 项目专属 `ylx` 命令行应用 |
 | `apps/desktop/frontend` | 桌面客户端前端 |
 | `apps/desktop/src-tauri` | 桌面客户端后端、IPC 命令、系统权限及 SQLite |
-| `services/api` | FastAPI 主服务及用户体系等业务域 |
+| `services/api` | 未来平台层 FastAPI 主服务；不承载当前本地工作台 |
 | `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | 异步任务与 Kafka 消费者 |
 | `packages/contracts` | API、IPC、事件、日志、错误与版本契约 |
@@ -66,11 +70,11 @@ syncore-ylx 是一个围绕专家、技能、连接器与用户体系构建的�
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
 | 共享包 `packages` | 日志、错误和全链路 ID 技术 Envelope 草案及 18 个测试已实现；业务契约与生成流程未编写 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
-| 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图已建立 |
+| 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图及 Agent 工作台目标设计已建立 |
 | Git | 已初始化 `main` 分支；忽略、换行、协作及 PR 规范已创建，具体提交与远程状态以 Git 为准 |
 | CLI `apps/cli` | 可安装入口及 `--version`、`--help`、`doctor` 已实现；其他命令规划 |
 | CI | 文档/目录/ADR/Runbook 检查、CLI 测试、公共 Schema 校验和 Gitleaks 历史扫描已建立 |
-| 版本治理 | 全工具链规则已建立；各语言、框架、基础设施及目标平台的正式版本角色仍待逐项确定 |
+| 版本治理 | 本地工作台初始开发基线已选定；完整安装、构建、运行及生产验证仍待完成 |
 | 本地路径 | `.local` 已创建；`agent.local` 按需创建；`.archify` 由图示工具使用；三者均不进入 Git |
 
 ```text
@@ -85,15 +89,21 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── tests/                                [目录] CLI 单元与接口测试
 │   │   ├── pyproject.toml                        [文件] 包元数据与 `ylx` 命令注册
 │   │   └── uv.lock                               [文件] CLI 固定依赖版本
-│   ├── web/                                      [目录] 浏览器端；React 工程未初始化
-│   │   ├── src/                                  [目录] 浏览器端源码
-│   │   │   ├── api/                              [目录] 服务端 API 调用与适配
+│   ├── web/                                      [目录] 本地 Agent 工作台完整应用；工程未初始化
+│   │   ├── src/                                  [目录] React 前端源码
+│   │   │   ├── api/                              [目录] 本地后端 API 调用与适配
 │   │   │   ├── app/                              [目录] 应用入口、路由与全局 Provider
 │   │   │   ├── components/                       [目录] 通用 UI 组件
 │   │   │   ├── features/                         [目录] 业务页面与功能
 │   │   │   └── observability/                    [目录] 前端日志、指标与全链路 ID
-│   │   ├── tests/                                [目录] 浏览器端测试
-│   │   └── package.json                          [规划] Web 依赖与脚本
+│   │   ├── tests/                                [目录] 前端测试
+│   │   ├── package.json                          [规划] 前端依赖与脚本
+│   │   ├── backend/                              [规划] 随 Web 联合交付的本地 FastAPI 后端
+│   │   │   ├── src/                              [规划] 扁平应用模块与 api/ 入口包；后续按职责拆分
+│   │   │   ├── tests/                            [规划] 后端测试
+│   │   │   ├── pyproject.toml                    [规划] 后端依赖与 Python 版本条件
+│   │   │   └── uv.lock                           [规划] 后端固定依赖版本
+│   │   └── scripts/                              [规划] 联合开发、构建与未来打包入口
 │   └── desktop/                                  [目录] 桌面客户端及统一打包边界
 │       ├── frontend/                             [目录] 桌面前端；React 工程未初始化
 │       │   ├── src/                              [目录] 桌面前端源码
@@ -113,14 +123,14 @@ syncore-ylx/                                      [目录] 项目根目录
 │       │   └── tauri.conf.json                   [规划] Tauri 应用配置
 │       └── scripts/                              [目录] 前后端联合构建与安装包打包
 ├── services/                                     [目录] Python 服务端运行单元
-│   ├── api/                                      [目录] FastAPI 主服务；尚未初始化
+│   ├── api/                                      [目录] 未来平台层 FastAPI 主服务；尚未初始化
 │   │   ├── app/                                  [目录] 主服务代码包
 │   │   │   ├── api/                              [目录] HTTP 路由与请求处理入口
 │   │   │   ├── core/                             [目录] 配置、日志、异常与中间件
-│   │   │   ├── modules/users/                    [目录] 用户体系领域模块
+│   │   │   ├── modules/users/                    [目录] 后续平台用户体系领域模块
 │   │   │   ├── schemas/                          [目录] 主服务公共请求/响应模型
 │   │   │   └── main.py                           [规划] FastAPI 应用入口
-│   │   ├── migrations/                           [目录] 主服务 PostgreSQL 迁移
+│   │   ├── migrations/                           [目录] 主服务数据迁移
 │   │   └── tests/                                [目录] 主服务测试
 │   ├── marketplace/                              [目录] 市场/资产中心；尚未初始化
 │   │   ├── app/                                  [目录] 市场服务代码包
@@ -186,6 +196,9 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   └── toolchain-versioning.md               [文件] 全工具链版本角色与升级规则
 │   ├── modules/                                  [目录] 模块分地图
 │   │   ├── README.md                             [文件] 模块 ID、路径、状态与索引
+│   │   ├── agent-workbench/                      [目录] 本地 Agent 工作台目标模块地图
+│   │   │   ├── overview.md                       [文件] 功能、图、数据、接口与验证
+│   │   │   └── history.md                        [文件] 工作台演进历史
 │   │   ├── cli/                                  [目录] ylx CLI 正式模块地图
 │   │   │   ├── overview.md                       [文件] 命令、边界、依赖与验证
 │   │   │   └── history.md                        [文件] CLI 演进历史
@@ -217,10 +230,10 @@ syncore-ylx/                                      [目录] 项目根目录
 │   ├── PULL_REQUEST_TEMPLATE.md                  [文件] PR 影响与验证检查清单
 │   └── workflows/                                [目录] CI 工作流
 │       └── checks.yml                            [文件] 文档检查、Schema/CLI 测试与密钥历史扫描
-├── package.json                                  [规划] TypeScript 工作区根配置
+├── package.json                                  [规划] TypeScript 工作区根配置与 pnpm 版本
 ├── pnpm-workspace.yaml                           [规划] pnpm 包发现范围
-├── pyproject.toml                                [规划] Python 工作区与公共依赖
-├── uv.lock                                       [规划] Python 依赖锁文件
+├── pnpm-lock.yaml                                [规划] TypeScript 工作区固定依赖版本
+├── mise.toml                                     [规划] Python、Node.js 与 uv 开发版本
 ├── .editorconfig                                 [规划] 跨编辑器基础格式
 ├── .local/                                       [本地] 已创建；个人调研、spec 草稿、拆票与执行记录，内部结构自定
 ├── .archify/                                     [本地] 本地架构渲染、浏览器检查与截图证据
@@ -238,7 +251,9 @@ syncore-ylx/                                      [目录] 项目根目录
 
 ## 核心架构约定
 
-- 桌面客户端的 `frontend` 与 `src-tauri` 独立开发，通过 IPC 契约交互，最终统一打包。
+- 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog，当前不启用 ACP。
+- 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
+- 桌面客户端的 `frontend` 与 `src-tauri` 独立开发，通过 IPC 契约交互，最终统一打包；当前阶段不进入桌面发布。
 - 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
 - `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
 - SQLite、PostgreSQL、Redis、Kafka 和 ELK Stack 的职责及全链路 ID 语义由总体架构统一定义。
@@ -275,7 +290,7 @@ ylx doctor
 - `docs/glossary.md`：业务、架构和全链路标识的统一语义。
 - `docs/style-guide.md`：中文注释、标识和文档表达规范。
 - `docs/diagrams.md`：总体图、模块上下文图、状态机与时序图规范。
-- `docs/modules`：模块索引及各模块总览、历史；当前状态见[模块地图索引](docs/modules/README.md)。
+- `docs/modules`：模块索引及各模块总览、历史；当前状态见[模块地图索引](docs/modules/README.md)，本地工作台见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
 - `docs/templates`：模块、ADR、Runbook 与数据库迁移计划模板。
 - `docs/testing`：测试分层、影响分析、选测矩阵及全量触发条件。
 - `docs/changelog.md`：跨模块变更、版本发布和全局兼容性记录。

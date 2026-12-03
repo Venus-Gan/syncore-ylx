@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syncore.local/catalogs/workbench/v1/catalog.json",
+  "catalogId": "https://syncore.local/catalogs/workbench/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "Syncore Workbench Catalog",
+  "instructions": "只使用 WorkbenchTable 展示结构化运行数据，不生成 HTML、脚本或未声明组件。",
+  "components": {
+    "WorkbenchTable": {
+      "type": "object",
+      "description": "用于本地 Agent 运行指标的受信表格。",
+      "properties": {
+        "component": {"const": "WorkbenchTable"},
+        "caption": {"type": "string"},
+        "columns": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 8},
+        "rows": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {"type": ["string", "number", "boolean", "null"]}
+          }
+        }
+      },
+      "required": ["component", "caption", "columns", "rows"]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [{"$ref": "#/components/WorkbenchTable"}],
+      "discriminator": {"propertyName": "component"}
+    },
+    "anyFunction": {"not": {}}
+  }
+}

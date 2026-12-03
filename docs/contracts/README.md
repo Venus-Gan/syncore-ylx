@@ -10,8 +10,11 @@
 | 全链路上下文 | [context.schema.json](../../packages/contracts/correlation/context.schema.json) | draft |
 | 日志 Envelope | [log-event.schema.json](../../packages/contracts/logging/log-event.schema.json) | draft |
 | HTTP 错误 Envelope | [error-response.schema.json](../../packages/contracts/errors/error-response.schema.json) | draft |
+| 工作台 OpenAPI | [workbench-openapi.json](../../packages/contracts/openapi/workbench-openapi.json) | P0；FastAPI 生成 |
+| 工作台 RunEvent | [run-event.schema.json](../../packages/contracts/workbench/run-event.schema.json) | P0 |
+| 工作台 A2UI Catalog | [workbench-catalog.json](../../packages/contracts/a2ui/workbench-catalog.json) | P0 |
 
-这些草案不包含领域模型、领域事件或业务错误码。业务流程明确后，先在对应模块地图中定义语义，再添加独立 Schema。
+技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。
 
 ## 草案到采用
 

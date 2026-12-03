@@ -7,6 +7,7 @@ Runbook 保存可重复执行的操作步骤，服务于启动、构建、排障
 | 手册 | 模块 | 环境 | 状态 | 最后验证 |
 | --- | --- | --- | --- | --- |
 | [ylx CLI 安装、验证与排障](cli.md) | `cli` | local | verified | 2026-12-03 |
+| [Agent 工作台启动、验证与恢复](agent-workbench.md) | `agent-workbench` | local | draft | 2026-12-03 fake 验收通过；真实模型待执行 |
 | [数据库迁移与恢复](database-migrations.md) | `api` | local / test / prod | draft | 未执行；执行器未初始化 |
 
 ## 状态语义

@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：从文档与工程骨架进入可执行基础能力建设。  
+> 当前阶段：P0 本地工作台功能已实现，正在完成真实模型与跨环境最终验收。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，目标架构见[总体架构](architecture/overview.md)。
 
 ## 已落地的启动能力
@@ -17,12 +17,11 @@
 - 文档、CLI 与公共技术契约的最小 CI 工作流。
 - 日志、HTTP 错误响应和全链路 ID 的技术 Envelope 草案及 18 个 Schema 校验测试。
 
-## P0：本地工作台首个垂直切片
+## P0 最终验收缺口
 
-1. 按[已选版本基线](architecture/toolchain-versioning.md)初始化 `apps/web`、根 TypeScript 工作区和锁文件，完成 Python 3.13 安装导入、Node 24 构建及依赖 smoke，再将其登记为 CI 已验证组合。
-2. 按[Agent 工作台总览](modules/agent-workbench/overview.md)打通默认 AgentProfile、Conversation、Run、流式文本、取消、HITL、一个 A2UI 表格和刷新恢复；后端重启后的非终态 Run 标记为 `interrupted`。
-3. 在工作台 HTTP、SSE 与 A2UI 外层信封实现前，登记生产者、消费者、版本和契约事实源，并完成对应契约测试。
-4. 在各工程具备真实命令后，逐项实现 `ylx setup`、`ylx dev`、`ylx generate` 和 `ylx test`，不在目标能力缺失时注册空命令。
+- P0 工程、垂直切片、契约和 CLI 编排已实现，验证记录进入[工作台历史](modules/agent-workbench/history.md)与[项目变更记录](changelog.md)。
+- 执行 DeepSeek 真实模型 Smoke 和 Linux CI，登记最终验证状态；未通过前不得将模块标记为完整验收。
+- `ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证；该环境排除项单独记录。
 
 ## P1：跨模块联调前
 

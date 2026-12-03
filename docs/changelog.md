@@ -2,6 +2,14 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-03 — 实现 Agent 工作台 P0 垂直切片
+
+- 落地 React/FastAPI 工程、SQLite/Alembic、RunCoordinator、octop/A2UI 适配器、HTTP/SSE 与生成类型；应用读模型和 runtime 状态保持分离。
+- 实现流式文本、取消、HITL、受信表格、Artifact、刷新与 SSE 恢复、重启中断，以及跨会话并行和 operation_id 幂等。
+- Web 提供完整明暗主题、Lucide 图标、响应式与 reduced-motion；接入严格 A2UI 校验和可见降级。
+- `ylx setup/dev/generate contracts/test` 已注册并调用真实命令；CI 增加工作台后端、Web、生成物与浏览器检查。
+- 后端 16、契约 22、Web 6、CLI 15 项测试及 5 条功能 E2E 通过；真实 DeepSeek 与 Linux CI 待验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-03 — 确定本地 Agent 工作台目标设计
 
 - 新增 ADR-0009、ADR-0010、ADR-0011，分别确定进程内嵌 octop-harness、A2UI 经 HTTP/SSE 传输以及 `apps/web` 联合交付边界；ADR-0009 由 ADR-0011 替代，历史文件保留并完成双向链接与索引迁移。

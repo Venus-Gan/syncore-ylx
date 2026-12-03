@@ -66,14 +66,14 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 | 范围 | 当前落地状态 |
 | --- | --- |
-| 客户端 `apps` | 目录骨架已建，React 与 Tauri 工程均未初始化 |
+| 客户端 `apps` | Web React 与 FastAPI 工作台处于 P0 实施阶段；Tauri 工程未初始化 |
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
-| 共享包 `packages` | 日志、错误和全链路 ID 技术 Envelope 草案及 18 个测试已实现；业务契约与生成流程未编写 |
+| 共享包 `packages` | 技术 Envelope、工作台 SSE 与受信 A2UI Catalog 已实现；OpenAPI/JSON Schema 到 TypeScript 的生成流程已建立 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
 | 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图及 Agent 工作台目标设计已建立 |
 | Git | 已初始化 `main` 分支；忽略、换行、协作及 PR 规范已创建，具体提交与远程状态以 Git 为准 |
-| CLI `apps/cli` | 可安装入口及 `--version`、`--help`、`doctor` 已实现；其他命令规划 |
-| CI | 文档/目录/ADR/Runbook 检查、CLI 测试、公共 Schema 校验和 Gitleaks 历史扫描已建立 |
+| CLI `apps/cli` | `--version`、`--help`、`doctor`、`setup`、`dev`、`generate contracts`、`test` 已实现；`logs`、`db` 规划 |
+| CI | 文档、CLI、公共契约、工作台后端、Web 构建测试、生成物一致性、浏览器 E2E 与 Gitleaks 已建立 |
 | 版本治理 | 本地工作台初始开发基线已选定；完整安装、构建、运行及生产验证仍待完成 |
 | 本地路径 | `.local` 已创建；`agent.local` 按需创建；`.archify` 由图示工具使用；三者均不进入 Git |
 
@@ -97,13 +97,13 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   │   ├── features/                         [目录] 业务页面与功能
 │   │   │   └── observability/                    [目录] 前端日志、指标与全链路 ID
 │   │   ├── tests/                                [目录] 前端测试
-│   │   ├── package.json                          [规划] 前端依赖与脚本
-│   │   ├── backend/                              [规划] 随 Web 联合交付的本地 FastAPI 后端
-│   │   │   ├── src/                              [规划] 扁平应用模块与 api/ 入口包；后续按职责拆分
-│   │   │   ├── tests/                            [规划] 后端测试
-│   │   │   ├── pyproject.toml                    [规划] 后端依赖与 Python 版本条件
-│   │   │   └── uv.lock                           [规划] 后端固定依赖版本
-│   │   └── scripts/                              [规划] 联合开发、构建与未来打包入口
+│   │   ├── package.json                          [文件] 前端依赖与脚本
+│   │   ├── backend/                              [目录] 随 Web 联合交付的本地 FastAPI 后端
+│   │   │   ├── src/                              [目录] 扁平应用模块与 api/ HTTP/SSE 入口
+│   │   │   ├── tests/                            [目录] 后端单元、集成与恢复测试
+│   │   │   ├── pyproject.toml                    [文件] 后端依赖与 Python 版本条件
+│   │   │   └── uv.lock                           [文件] 后端固定依赖版本
+│   │   └── scripts/                              [目录] 联合开发、构建与未来打包入口
 │   └── desktop/                                  [目录] 桌面客户端及统一打包边界
 │       ├── frontend/                             [目录] 桌面前端；React 工程未初始化
 │       │   ├── src/                              [目录] 桌面前端源码
@@ -230,10 +230,10 @@ syncore-ylx/                                      [目录] 项目根目录
 │   ├── PULL_REQUEST_TEMPLATE.md                  [文件] PR 影响与验证检查清单
 │   └── workflows/                                [目录] CI 工作流
 │       └── checks.yml                            [文件] 文档检查、Schema/CLI 测试与密钥历史扫描
-├── package.json                                  [规划] TypeScript 工作区根配置与 pnpm 版本
-├── pnpm-workspace.yaml                           [规划] pnpm 包发现范围
-├── pnpm-lock.yaml                                [规划] TypeScript 工作区固定依赖版本
-├── mise.toml                                     [规划] Python、Node.js 与 uv 开发版本
+├── package.json                                  [文件] TypeScript 工作区根配置与 pnpm 版本
+├── pnpm-workspace.yaml                           [文件] pnpm 包发现范围
+├── pnpm-lock.yaml                                [文件] TypeScript 工作区固定依赖版本
+├── mise.toml                                     [文件] Python、Node.js 与 uv 开发版本
 ├── .editorconfig                                 [规划] 跨编辑器基础格式
 ├── .local/                                       [本地] 已创建；个人调研、spec 草稿、拆票与执行记录，内部结构自定
 ├── .archify/                                     [本地] 本地架构渲染、浏览器检查与截图证据
@@ -272,7 +272,7 @@ ylx --help
 ylx doctor
 ```
 
-`setup`、`dev`、`generate`、`test`、`logs` 和 `db` 仍是规划命令，只有对应工程与检查流程落地后才会注册。详见[CLI 模块地图](docs/modules/cli/overview.md)和[CLI 使用手册](docs/runbooks/cli.md)。
+`setup`、`dev`、`generate contracts` 和 `test` 已调用真实工程命令；`logs` 和 `db` 仍是规划命令，只有对应能力落地后才会注册。详见[CLI 模块地图](docs/modules/cli/overview.md)和[CLI 使用手册](docs/runbooks/cli.md)。
 
 ## 开发协作
 

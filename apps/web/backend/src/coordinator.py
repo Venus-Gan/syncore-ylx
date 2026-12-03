@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator
+
+from runtime_adapter import RuntimeAdapter
+from store import ACTIVE_STATUSES, WorkbenchError, WorkbenchStore
+
+DURABLE_EXCLUSIONS = {"message.delta"}
+
+
+def safe_error(exc: Exception) -> str:
+    return re.sub(r"sk-[A-Za-z0-9_-]+", "[redacted]", str(exc))[:500]
+
+
+class RunCoordinator:
+    def __init__(self, store: WorkbenchStore, runtime: RuntimeAdapter, buffer_size: int = 2048):
+        self.store = store
+        self.runtime = runtime
+        self.buffer_size = buffer_size
+        self.tasks: dict[str, asyncio.Task] = {}
+        self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
+        self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
+        self.drafts: dict[str, str] = defaultdict(str)
+        self.approvals: dict[str, dict] = {}
+        self.closing = False
+
+    def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
+        if run_id in self.tasks and not self.tasks[run_id].done():
+            raise WorkbenchError("run_already_active", "Run 已在执行")
+        task = asyncio.create_task(self._execute(run_id, message, resume_decision))
+        self.tasks[run_id] = task
+
+    async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
+        run = self.store.get_run(run_id)
+        conversation = self.store.get_conversation(run.conversation_id)
+        profile = self.store.get_profile(conversation.profile_id)
+        initial = resume_decision is None
+        try:
+            self.store.set_run_status(run_id, "running")
+            if initial:
+                await self.emit(run, "run.started", {"status": "running"})
+            else:
+                self.approvals.pop(run_id, None)
+            async for event in self.runtime.stream(profile, run.conversation_id, run_id, message, resume_decision):
+                event_type = event.get("type")
+                if event_type == "text":
+                    text = str(event.get("content", ""))
+                    if not text:
+                        continue
+                    self.drafts[run_id] += text
+                    await self.emit(run, "message.delta", {"text": text})
+                elif event_type == "a2ui":
+                    for payload in event.get("messages", []):
+                        surface = payload.get("createSurface", {}).get("surfaceId", run_id)
+                        saved = self.store.save_a2ui(run, surface, payload)
+                        await self.emit(
+                            run,
+                            "a2ui.message",
+                            {"id": saved.id, "surface_id": surface, "message": payload},
+                        )
+                elif event_type == "a2ui_error":
+                    await self.emit(run, "a2ui.error", {"message": str(event.get("message", "A2UI 解析失败"))})
+                elif event_type == "hitl_required":
+                    approval = {
+                        "approval_id": event["approval_id"],
+                        "title": event["title"],
+                        "description": event["description"],
+                        "action": event["action"],
+                    }
+                    self.approvals[run_id] = approval
+                    self.store.set_run_status(run_id, "waiting_for_approval")
+                    await self.emit(run, "approval.required", approval)
+                    return
+                elif event_type == "artifact":
+                    saved = self.store.save_artifact(
+                        run,
+                        profile.id,
+                        event["name"],
+                        event["relative_path"],
+                        event["content_type"],
+                        event["size"],
+                    )
+                    await self.emit(run, "artifact.available", {"id": saved.id, "name": saved.name, "size": saved.size})
+                elif event_type and event_type.startswith("tool."):
+                    await self.emit(run, event_type, event.get("payload", {}))
+            if self.drafts.get(run_id):
+                saved = self.store.complete_message(run, self.drafts[run_id])
+                await self.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
+            self.drafts.pop(run_id, None)
+            self.store.set_run_status(run_id, "succeeded")
+            await self.emit(run, "run.completed", {"status": "succeeded"})
+        except asyncio.CancelledError:
+            status = "interrupted" if self.closing else "cancelled"
+            self.store.set_run_status(run_id, status)
+            await self.emit(run, "run." + status, {"status": status})
+            self.drafts.pop(run_id, None)
+        except Exception as exc:
+            message = safe_error(exc)
+            self.store.set_run_status(run_id, "failed", message)
+            await self.emit(run, "run.failed", {"status": "failed", "message": message})
+            self.drafts.pop(run_id, None)
+        finally:
+            self.tasks.pop(run_id, None)
+
+    async def emit(self, run, event_type: str, payload: dict) -> dict:
+        seq = self.store.next_seq(run.id)
+        event = {
+            "version": "1",
+            "run_id": run.id,
+            "conversation_id": run.conversation_id,
+            "operation_id": run.operation_id,
+            "seq": seq,
+            "type": event_type,
+            "payload": payload,
+        }
+        if event_type not in DURABLE_EXCLUSIONS:
+            self.store.add_event(run, seq, event_type, payload)
+        self.buffers[run.id].append(event)
+        for queue in list(self.subscribers[run.id]):
+            queue.put_nowait(event)
+        return event
+
+    async def cancel(self, run_id: str) -> None:
+        run = self.store.get_run(run_id)
+        if run.status not in ACTIVE_STATUSES:
+            return
+        self.store.set_run_status(run_id, "cancelling")
+        self.runtime.cancel(run.conversation_id)
+        task = self.tasks.get(run_id)
+        if task and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        else:
+            self.store.set_run_status(run_id, "cancelled")
+            await self.emit(run, "run.cancelled", {"status": "cancelled"})
+
+    async def approve(self, run_id: str, decision: str) -> None:
+        run = self.store.get_run(run_id)
+        if run.status != "waiting_for_approval" or run_id not in self.approvals:
+            raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
+        previous = self.tasks.get(run_id)
+        if previous and not previous.done():
+            await previous
+        self.start_run(run_id, None, decision)
+
+    def apply_snapshot(self, snapshot: dict) -> dict:
+        run_id = snapshot.get("active_run_id")
+        snapshot["draft"] = self.drafts.get(run_id, "") if run_id else ""
+        snapshot["approval"] = self.approvals.get(run_id) if run_id else None
+        return snapshot
+
+    async def events(self, run_id: str, after: int) -> AsyncIterator[dict]:
+        run = self.store.get_run(run_id)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=256)
+        self.subscribers[run_id].add(queue)
+        try:
+            last_sent = after
+            buffered = [event for event in self.buffers[run_id] if event["seq"] > after]
+            earliest = self.buffers[run_id][0]["seq"] if self.buffers[run_id] else run.seq + 1
+            if after and after + 1 < earliest:
+                for event in self.store.durable_events(run_id, after):
+                    if event.seq <= last_sent:
+                        continue
+                    yield {
+                        "version": "1",
+                        "run_id": event.run_id,
+                        "conversation_id": event.conversation_id,
+                        "operation_id": event.operation_id,
+                        "seq": event.seq,
+                        "type": event.type,
+                        "payload": event.payload,
+                    }
+                    last_sent = event.seq
+            for event in buffered:
+                if event["seq"] <= last_sent:
+                    continue
+                yield event
+                last_sent = event["seq"]
+            while True:
+                event = await queue.get()
+                if event["seq"] <= last_sent:
+                    continue
+                yield event
+                last_sent = event["seq"]
+                if event["type"] in {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}:
+                    break
+        finally:
+            self.subscribers[run_id].discard(queue)
+
+    async def close(self) -> None:
+        self.closing = True
+        tasks = list(self.tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        await self.runtime.close()

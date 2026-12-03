@@ -70,3 +70,45 @@ jobs:
         run: |
           uv run --extra dev ylx --version
           uv run --extra dev ylx --help
+
+  workbench:
+    name: Agent 工作台契约、后端与 Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "12.21.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: 安装前后端锁定依赖
+        run: |
+          uv sync --frozen --directory backend
+          pnpm install --frozen-lockfile --dir ../..
+      - name: 运行后端静态检查与测试
+        run: |
+          uv run --directory backend --no-sync --frozen ruff check src tests scripts migrations
+          uv run --directory backend --no-sync --frozen ruff format --check src tests scripts migrations
+          uv run --directory backend --no-sync --frozen pytest
+      - name: 运行 Web 类型、组件与构建检查
+        run: |
+          pnpm --dir ../.. --filter @syncore-ylx/web typecheck
+          pnpm --dir ../.. --filter @syncore-ylx/web test
+          pnpm --dir ../.. --filter @syncore-ylx/web build
+      - name: 校验契约生成物
+        run: |
+          pnpm --dir ../.. generate:contracts
+          git diff --exit-code -- ../../packages/contracts/openapi ../../packages/typescript
+      - name: 运行浏览器 E2E
+        run: |
+          pnpm --dir ../.. --filter @syncore-ylx/web exec playwright install --with-deps chromium
+          pnpm --dir ../.. --filter @syncore-ylx/web test:e2e

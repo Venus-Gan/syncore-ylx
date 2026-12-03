@@ -2,7 +2,7 @@
 
 > 模块 ID：`agent-workbench`
 > 代码路径：`apps/web`（规划；前端 `src/`，后端 `backend/src/`）
-> 状态：规划
+> 状态：开发中；P0 功能已实现，真实模型待验证
 > 维护责任：暂未指定
 > 最后核对：2026-12-03
 
@@ -12,13 +12,13 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。它通�
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
-| AgentProfile 管理 | 规划 | 配置模型、提示词、工具和 Agent Home |
-| Conversation 与历史 | 规划 | 每个 Conversation 属于一个 AgentProfile |
-| Run 执行与流式消息 | 规划 | 支持有序事件、取消和失败状态 |
-| HITL | 规划 | 审批后延续同一个 Run |
-| A2UI 富内容 | 规划 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 规划 | 查看和下载 Agent 产生的本地文件 |
-| 本地恢复 | 规划 | 刷新恢复读模型；后端重启后标记未完成 Run |
+| AgentProfile 管理 | 已实现 | 配置模型、提示词、工具和 Agent Home |
+| Conversation 与历史 | 已实现 | 每个 Conversation 属于一个 AgentProfile |
+| Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
+| HITL | 已实现 | 审批后延续同一个 Run |
+| A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
+| Artifact | 已实现 | 查看和下载 Agent 产生的本地文件 |
+| 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
 | Tauri 打包与发布 | 不在当前范围 | 核心能力完成后再评估 |
@@ -233,7 +233,7 @@ Provider secret 由后端环境或宿主私有配置提供，不写入 Agent wor
 
 ## 10. 验证与操作
 
-当前只有设计和依赖调研，尚无工作台代码、启动命令或 Runbook。
+工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
 首个垂直切片的验收范围：
 
@@ -252,7 +252,7 @@ Provider secret 由后端环境或宿主私有配置提供，不写入 Agent wor
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 24 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-当前未验证：完整依赖安装、真实模型执行、A2UI 端到端渲染、Node 24 前端构建、SQLite 升级恢复以及不同操作系统行为。模块实现后新增对应 Runbook，并按[测试策略](../../testing/README.md)登记真实测试入口。
+已验证：后端 16 项、公共契约 22 项、Web 6 项测试，Ruff、TypeScript、Vite 构建、5 条浏览器功能 E2E 和视觉矩阵。当前未验证：DeepSeek 真实模型执行、Linux CI、其他操作系统行为及旧版本 SQLite 数据升级；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
 ## 11. 历史
 

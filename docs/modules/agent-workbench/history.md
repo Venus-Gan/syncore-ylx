@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-03 — 实现本地工作台 P0 垂直切片
+
+- **类型**：功能
+- **状态或版本**：开发中；fake runtime 验收通过，真实模型待验证
+- **背景与原因**：将既定工作台目标设计转为可安装、可运行、可恢复的真实应用。
+- **变更内容**：实现 FastAPI/SQLite Run 后端、octop/A2UI 适配器、HTTP/SSE 契约、双主题 React 工作台、受信表格、HITL、Artifact、快照恢复及 CLI 编排。
+- **影响模块**：`web`、`contracts`、`cli`、`packages/typescript`、CI 与 Runbook。
+- **兼容性**：新增 v1 HTTP/SSE 和 A2UI Catalog；无旧数据迁移。快照增加强类型 pending approval，解决重连恢复与草稿重复。
+- **迁移与回滚**：Alembic 初始迁移；运行数据位于 `.var/agent`，不使用 Git 回滚替代恢复。
+- **验证**：后端 16、公共契约 22、Web 6、CLI 15 项测试通过；Ruff、构建、5 条功能 E2E 与明暗/移动/HITL/A2UI 视觉证据通过。DeepSeek 真实模型与 Linux CI 待执行。
+- **关联链接**：`apps/web`、`packages/contracts/workbench`、`docs/runbooks/agent-workbench.md`。
+
 ## 2026-12-03 — 明确 apps/web 联合交付边界
 
 - **类型**：重构

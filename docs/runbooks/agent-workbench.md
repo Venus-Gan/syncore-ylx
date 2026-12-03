@@ -1,0 +1,113 @@
+# Agent 工作台使用手册
+
+> 所属模块：`agent-workbench`  
+> 适用环境：local  
+> 状态：draft  
+> 最后验证：2026-12-03 fake runtime 验收通过；真实模型待执行  
+> 对应版本或提交：P0 实施分支
+
+## 1. 当前范围
+
+本地单用户工作台覆盖默认 AgentProfile、Conversation、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。云端、多用户、ACP 和 Tauri 不在当前范围。
+
+## 2. 工具链与依赖
+
+推荐通过 `mise.toml` 准备 Python 3.13、Node 24 和 uv 0.13.9；pnpm 版本由根 `packageManager` 固定为 12.21.0。
+
+```bash
+uv sync --directory apps/web/backend --frozen
+pnpm install --frozen-lockfile
+```
+
+Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
+
+## 3. OpenAI 兼容模型配置
+
+复制 `apps/web/backend/.env.example` 为同目录 `.env`，只在本机填写：
+
+```dotenv
+SYNCore_RUNTIME=octop
+OPENAI_BASE_URL=https://api.deepseek.com
+OPENAI_MODEL_NAME=deepseek-chat
+OPENAI_API_KEY=
+```
+
+`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
+
+## 4. 启动与构建
+
+```bash
+python apps/web/scripts/dev.py
+```
+
+- Web：`http://127.0.0.1:5173`
+- 后端：`http://127.0.0.1:8000/api/health`
+- OpenAPI：`http://127.0.0.1:8000/api/openapi.json`
+
+脚本优先使用仓库忽略的 `.tools` 项目工具，没有该目录时使用 PATH 中的 uv/pnpm。需要单独指定 Node 24 时设置 `NODE24_BIN`，不需要全局切换 Node。
+
+生产构建：
+
+```bash
+pnpm --filter @syncore-ylx/web build
+uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir apps/web/backend/src --host 127.0.0.1 --port 8000
+```
+
+后端检测到 `apps/web/dist` 时会在 `/` 提供静态页面。
+
+## 5. 契约生成
+
+```bash
+pnpm generate:contracts
+```
+
+- FastAPI/Pydantic 生成 `packages/contracts/openapi/workbench-openapi.json`。
+- OpenAPI 生成 `packages/typescript/types/workbench-api.ts`。
+- SSE JSON Schema 生成 `packages/typescript/types/workbench-events.ts`。
+
+生成物不接受手改；修改事实源后重新生成并审查差异。
+
+## 6. 验证
+
+```bash
+uv run --directory apps/web/backend --no-sync --frozen pytest
+uv run --directory packages/contracts --no-sync --frozen pytest
+pnpm --filter @syncore-ylx/web typecheck
+pnpm --filter @syncore-ylx/web test
+pnpm --filter @syncore-ylx/web build
+python scripts/check_ui.py
+python scripts/check_docs.py
+```
+
+当前已验证：后端 16 项、公共契约 22 项、Web 6 项、CLI 15 项测试，以及 5 条浏览器功能 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过。
+
+浏览器 E2E 首次需要安装 Chromium：
+
+```bash
+pnpm --filter @syncore-ylx/web exec playwright install chromium
+pnpm --filter @syncore-ylx/web test:e2e
+```
+
+真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。
+
+`ylx setup` 已在正常命令编排和 uv/pnpm 分项中验证；当前 DSH 沙箱内，pnpm 12 的 Windows operation lock 固定写入用户目录且官方不支持重定向，因此该完整命令不在此沙箱登记为通过。可直接执行本节的 `uv sync` 与 `pnpm install` 分项。
+
+## 7. 数据与恢复
+
+默认数据根目录是仓库 `.var/agent/`：
+
+- `workbench.db`：应用 Profile、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
+- `default/`：默认 Agent 的隔离 workspace 与 runtime 私有状态。
+- `default/artifacts/`：经审批生成的本地产物。
+
+后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
+
+不要执行会删除未跟踪本地数据的 `git clean -xfd`。备份和恢复操作前同时考虑应用 SQLite 与 Agent Home，不用 Git 回滚替代数据恢复。
+
+## 8. 排障
+
+- **后端无法启动**：检查 Python 3.13、`uv sync --frozen` 和 8000 端口。
+- **真实模型失败**：检查 `.env` 的 base URL、模型和密钥；不要把密钥贴入日志或 Issue。
+- **页面提示事件中断**：保持后端运行，Web 会重新获取快照并续订；持续失败时检查代理和 SSE 响应。
+- **A2UI 被降级**：消息未通过协议或受信 Catalog 校验，不允许通过放宽校验隐藏问题。
+- **Artifact 不可读取**：确认文件仍位于隔离 workspace，且路径不含越界、`.octop` 或敏感环境文件。

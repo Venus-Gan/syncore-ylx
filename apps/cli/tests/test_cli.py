@@ -83,7 +83,7 @@ def test_registered_commands_are_documented() -> None:
 
 
 def test_planned_commands_are_not_registered_early() -> None:
-    planned = {"setup", "dev", "generate", "test", "logs", "db"}
+    planned = {"logs", "db"}
 
     assert planned.isdisjoint(registered_command_names())
 

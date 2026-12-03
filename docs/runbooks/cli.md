@@ -14,9 +14,13 @@
 ylx --help
 ylx --version
 ylx doctor
+ylx setup
+ylx dev
+ylx generate contracts
+ylx test
 ```
 
-`setup`、`dev`、`generate`、`test`、`logs`、`db` 仍是规划命令，尚未注册。不要在脚本或 CI 中提前调用这些命令。
+`logs`、`db` 仍是规划命令，尚未注册。不要在脚本或 CI 中提前调用；`--changed` 和 `--all` 仍待模块测试映射落地。
 
 ## 2. 安装
 
@@ -36,6 +40,9 @@ uv tool install --editable ./apps/cli
 ylx --version
 ylx --help
 ylx doctor
+ylx setup
+ylx generate contracts
+ylx test
 ```
 
 `doctor` 检查：

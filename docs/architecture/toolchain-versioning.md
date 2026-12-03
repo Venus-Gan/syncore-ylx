@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：本地工作台初始开发基线已选定；完整安装、构建和运行验证尚未完成。
+> 当前状态：本地工作台 P0 组合已落地；真实模型与 Linux CI 最终验证待完成。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色
@@ -34,10 +34,10 @@
 
 | 技术 | 推荐开发版本 | 锁定方式 | 当前验证状态 |
 | --- | --- | --- | --- |
-| Python | `3.13` | minor 固定，允许 patch 更新 | 当前 CLI/contracts CI 已验证；工作台完整组合待安装和运行 |
-| uv | `0.13.9` | 开发与 CI 固定具体版本 | 本机可用；CI 固定与全量检查待实施 |
-| Node.js | `24` LTS | minor 固定，允许 patch 更新 | 前端初始化与构建待验证；Node 26 不构成支持承诺 |
-| pnpm | `12.21.0` | 根 `package.json` 的 `packageManager` 固定 | 本机可用；Node 24 安装与构建待验证 |
+| Python | `3.13` | minor 固定，允许 patch 更新 | Windows 本机后端安装、导入和 16 项测试通过；Linux CI 待运行 |
+| uv | `0.13.9` | 开发与 CI 固定具体版本 | 项目内安装与冻结同步通过；CI 待运行 |
+| Node.js | `24` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
+| pnpm | `12.21.0` | 根 `package.json` 的 `packageManager` 固定 | 冻结安装、构建与测试通过；CI 待运行 |
 
 `apps/web/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
 
@@ -89,8 +89,8 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 - CLI 与 contracts 校验包的 `requires-python >=3.11` 是当前包实现条件。
 - CI 使用 Python 3.13 执行当前检查；它是当前 CI 已验证版本，也是已选推荐开发版本，但不是生产验证版本。
 - CLI 的 Typer 等依赖以下限和 `apps/cli/uv.lock` 记录；contracts 测试依赖由 `packages/contracts/uv.lock` 固定。
-- `apps/web/backend`、根 TypeScript 工作区及其 manifest/lockfile 尚未初始化，第 3 节版本不得描述为已经落地的工程事实。
-- Rust、Docker、Git、目标操作系统、部署镜像和生产版本仍未决策；`ylx doctor` 只按正式事实源校验，不从本机版本推断支持范围。
+- `apps/web/backend`、根 TypeScript 工作区及其 manifest/lockfile 已初始化并完成本机安装构建；真实模型和 Linux CI 尚未完成。
+- Rust、Docker、Git、部署镜像和生产版本仍未决策；Windows 本机验证不自动扩展为完整操作系统支持矩阵，`ylx doctor` 只按正式事实源校验。
 
 ## 5. 正式确定或升级一个版本时
 

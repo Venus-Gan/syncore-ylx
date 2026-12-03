@@ -9,14 +9,14 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
-| `agent-workbench` | 本地 Agent 工作台 | `apps/web` | 规划；目标设计与初始版本基线已确定，工程未初始化 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
-| `web` | 浏览器端 | `apps/web` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
+| `agent-workbench` | 本地 Agent 工作台 | `apps/web` | 开发中；P0 功能与 fake runtime 验收已实现，真实模型待验证 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
+| `web` | 浏览器端 | `apps/web` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
 | `marketplace` | 市场/资产中心 | `services/marketplace` | 骨架；服务未初始化 | 待创建 | 待创建 |
 | `worker` | 异步任务与消费者 | `services/worker` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
-| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope 草案及 18 个校验测试已实现 | [总览](contracts/overview.md) | [历史](contracts/history.md) |
+| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope、工作台契约及 22 个校验测试已实现 | [总览](contracts/overview.md) | [历史](contracts/history.md) |
 | `typescript-shared` | TypeScript 共享包 | `packages/typescript` | 骨架；生成与构建流程未配置 | 待创建 | 待创建 |
 | `python-shared` | Python 共享包 | `packages/python` | 骨架；公共包未初始化 | 待创建 | 待创建 |
 | `infra` | 基础设施 | `infra` | 骨架；运行配置未编写 | 待创建 | 待创建 |

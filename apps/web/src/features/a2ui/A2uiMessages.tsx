@@ -29,12 +29,15 @@ export function A2uiMessages({conversationId, messages, onAction}: Props) {
   }, [processor]);
 
   useEffect(() => {
-    const pending = messages.slice(processed.current);
+    const pending = messages.slice(processed.current).filter(item => {
+      const createSurface = item.payload.createSurface as {surfaceId?: string} | undefined;
+      return !createSurface?.surfaceId || !processor.model.surfacesMap.has(createSurface.surfaceId);
+    });
     if (pending.length) {
       const errors = processor.processMessagesWithErrors(pending.map(item => item.payload));
-      processed.current = messages.length;
       setError(errors[0]?.error.message ?? '');
     }
+    processed.current = messages.length;
   }, [messages, processor]);
 
   if (error) {

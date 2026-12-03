@@ -37,7 +37,7 @@
 | Python | `3.13` | minor 固定，允许 patch 更新 | Windows 本机后端安装、导入和 16 项测试通过；Linux CI 待运行 |
 | uv | `0.13.9` | 开发与 CI 固定具体版本 | 项目内安装与冻结同步通过；CI 待运行 |
 | Node.js | `24` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
-| pnpm | `12.21.0` | 根 `package.json` 的 `packageManager` 固定 | 冻结安装、构建与测试通过；CI 待运行 |
+| pnpm | `12.21.0` | `mise.toml` 与根 `packageManager` 一致性固定 | 冻结安装、构建与测试通过；CI 待运行 |
 
 `apps/web/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
 
@@ -108,10 +108,11 @@ octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、
 
 开发工具采用以下事实源分工：
 
-- `mise.toml` 管理 Python、Node.js 和 uv；文件随工作台工程初始化创建。
-- 根 `package.json` 的 `packageManager` 管理 pnpm，不在 mise 中重复维护。
-- `apps/web/backend/pyproject.toml` 与 `apps/web/backend/uv.lock` 管理本地后端依赖；暂不建立包含所有 Python 工具的巨型根环境。
-- 根 `pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 统一管理 `apps/web` 和 `packages/typescript`。
+- `mise.toml` 管理 Python、Node.js、uv 和 pnpm 的开发运行时；根 `packageManager` 声明同一份 pnpm 版本并做一致性检查。
+- `mise.toml` 直接固定各工具的精确版本，初始化和 CI 使用 `mise install`；命令通过 `mise exec` 运行，不做全局版本切换。
+- `apps/web/backend/pyproject.toml` 与 `apps/web/backend/uv.lock` 管理本地后端依赖；`.venv` 在本机生成，不建立包含所有 Python 工具的巨型根环境。
+- 根 `package.json`、`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 管理 Web 和 `packages/typescript` 的项目依赖；`node_modules` 在本机生成。
+- mise、uv、pnpm、浏览器和测试缓存不属于事实源。共享脚本不得写入用户目录、盘符或机器路径；沙箱缓存覆盖只在当次进程中指定，可放入 `.local/cache`，不得复制为跨环境安装包。
 - CI 与部署声明自己验证的环境，并通过一致性检查避免与上述事实源漂移。
 
 开发和从源码使用时分别执行 `uv sync --frozen` 与 `pnpm install --frozen-lockfile`，不得在日常启动中自动升级依赖。将来的发布产物固定用户实际得到的后端依赖和已构建 Web 静态资源；用户不需要通过重新解析最新依赖来运行。

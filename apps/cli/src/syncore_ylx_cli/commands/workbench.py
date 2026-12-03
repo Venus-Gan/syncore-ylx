@@ -16,10 +16,7 @@ def project_root() -> Path:
     if root is None:
         typer.echo("未定位到 syncore-ylx 仓库根目录。")
         raise typer.Exit(1)
-    os.environ.setdefault("UV_CACHE_DIR", str(root / "apps" / "web" / "backend" / ".venv" / "uv-cache"))
     os.environ.setdefault("UV_DEFAULT_INDEX", "https://pypi.org/simple")
-    os.environ.setdefault("PNPM_STORE_DIR", str(root / ".tools" / "pnpm-store"))
-    os.environ.setdefault("PNPM_HOME", str(root / ".tools" / "pnpm-home"))
     return root
 
 
@@ -28,9 +25,6 @@ def run_steps(steps: Iterable[list[str]], cwd: Path) -> int:
         typer.echo("+ " + " ".join(step))
         env = os.environ.copy()
         env.pop("VIRTUAL_ENV", None)
-        node24 = os.environ.get("NODE24_BIN")
-        if node24:
-            env["PATH"] = str(Path(node24).parent) + os.pathsep + env.get("PATH", "")
         result = subprocess.run(step, cwd=cwd, check=False, env=env)
         if result.returncode:
             return result.returncode
@@ -78,4 +72,5 @@ def test() -> None:
         [pnpm, "--filter", "@syncore-ylx/web", "test"],
         [sys.executable, "scripts/check_ui.py"],
         [sys.executable, "scripts/check_docs.py"],
+        [sys.executable, "scripts/check_toolchain.py"],
     ], root))

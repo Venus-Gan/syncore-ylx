@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-03 — 统一 mise 跨平台工具链治理
+
+- 使用 `mise.toml` 中的精确版本 固定 Python、Node、uv、pnpm 及 Windows/Linux/macOS 下载信息，标准入口改为 `mise install` 与 `mise exec`。
+- 移除临时工具目录、个人 shim 和机器绝对路径；项目依赖仍分别由 uv、pnpm 及其锁文件管理，缓存不属于事实源。
+- 规范全局切换禁止、镜像与 hash、沙箱缓存、密钥、测试临时目录和进程清理规则；新增可执行工具链一致性检查。
+- CI 的 Python/Node 作业改用 `jdx/mise-action@v5`，工作台验收扩展为 Linux/Windows/macOS 矩阵，避免只验证个人电脑。
+
 ## 2026-12-03 — 实现 Agent 工作台 P0 垂直切片
 
 - 落地 React/FastAPI 工程、SQLite/Alembic、RunCoordinator、octop/A2UI 适配器、HTTP/SSE 与生成类型；应用读模型和 runtime 状态保持分离。

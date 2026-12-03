@@ -1,4 +1,3 @@
-import {existsSync} from 'node:fs';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
@@ -10,14 +9,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const backend = path.join(root, 'apps', 'web', 'backend');
 const output = path.join(root, 'packages', 'typescript', 'types');
 const openapiPath = path.join(root, 'packages', 'contracts', 'openapi', 'workbench-openapi.json');
-const localUv = path.join(root, '.tools', 'uv', 'Scripts', 'uv.exe');
-const uv = process.env.UV_BIN ?? (existsSync(localUv) ? localUv : 'uv');
+const uv = process.env.UV_BIN ?? 'uv';
 
 await mkdir(output, {recursive: true});
 const exported = spawnSync(uv, ['run', '--no-sync', 'python', 'scripts/export_openapi.py', '--output', openapiPath], {
   cwd: backend,
   stdio: 'inherit',
-  env: {...process.env, UV_DEFAULT_INDEX: 'https://pypi.org/simple', UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? path.join(root, 'apps', 'web', 'backend', '.venv', 'uv-cache')},
+  env: {...process.env, UV_DEFAULT_INDEX: 'https://pypi.org/simple'},
 });
 if (exported.status !== 0) process.exit(exported.status ?? 1);
 

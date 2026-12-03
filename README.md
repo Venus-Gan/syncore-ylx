@@ -262,14 +262,26 @@ syncore-ylx/                                      [目录] 项目根目录
 
 ## 快速开始
 
+使用 mise 初始化锁定工具链并启动本地工作台：
+
+```bash
+mise install
+mise exec -- uv run --directory apps/cli --extra dev ylx setup
+mise exec -- uv run --directory apps/cli --extra dev ylx dev
+```
+
+- Web：`http://127.0.0.1:5173`
+- 后端：`http://127.0.0.1:8000/api/health`
+
+`mise exec` 只影响当前命令及其子进程，不做全局 Node/Python 版本切换。工具版本由 `mise.toml` 中的精确版本 固定，项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
+
 项目专属 CLI 使用 Python + Typer，当前提供版本查询和环境诊断：
 
 ```bash
 # 在仓库根目录执行
-uv tool install --editable ./apps/cli
-ylx --version
-ylx --help
-ylx doctor
+mise exec -- uv run --directory apps/cli --extra dev ylx --version
+mise exec -- uv run --directory apps/cli --extra dev ylx --help
+mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 ```
 
 `setup`、`dev`、`generate contracts` 和 `test` 已调用真实工程命令；`logs` 和 `db` 仍是规划命令，只有对应能力落地后才会注册。详见[CLI 模块地图](docs/modules/cli/overview.md)和[CLI 使用手册](docs/runbooks/cli.md)。

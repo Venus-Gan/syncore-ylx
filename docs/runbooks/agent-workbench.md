@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`  
 > 适用环境：local  
 > 状态：draft  
-> 最后验证：2026-12-03 fake runtime 验收通过；真实模型待执行  
+> 最后验证：2026-12-03 fake runtime 与 mise 本机验收通过；真实模型待执行
 > 对应版本或提交：P0 实施分支
 
 ## 1. 当前范围
@@ -12,12 +12,14 @@
 
 ## 2. 工具链与依赖
 
-推荐通过 `mise.toml` 准备 Python 3.13、Node 24 和 uv 0.13.9；pnpm 版本由根 `packageManager` 固定为 12.21.0。
+通过 `mise.toml` 中的精确版本 准备 Python 3.13、Node 24、uv 0.13.9 和 pnpm 12.21.0。根 `packageManager` 与 `mise.toml` 中的 pnpm 版本必须一致。
 
 ```bash
-uv sync --directory apps/web/backend --frozen
-pnpm install --frozen-lockfile
+mise install
+mise exec -- uv run --directory apps/cli --extra dev ylx setup
 ```
+
+`mise exec` 只影响当前命令及子进程，不需要全局切换 Node 或 Python。锁文件之外的 mise、uv、pnpm、浏览器和测试缓存不是环境事实源；沙箱需要重定向时只在当次进程中使用 `.local/cache`，不复制为跨机器安装包。
 
 Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
 
@@ -37,14 +39,14 @@ OPENAI_API_KEY=
 ## 4. 启动与构建
 
 ```bash
-python apps/web/scripts/dev.py
+mise exec -- uv run --directory apps/cli --extra dev ylx dev
 ```
 
 - Web：`http://127.0.0.1:5173`
 - 后端：`http://127.0.0.1:8000/api/health`
 - OpenAPI：`http://127.0.0.1:8000/api/openapi.json`
 
-脚本优先使用仓库忽略的 `.tools` 项目工具，没有该目录时使用 PATH 中的 uv/pnpm。需要单独指定 Node 24 时设置 `NODE24_BIN`，不需要全局切换 Node。
+脚本只调用 PATH 中的 uv、pnpm、Node 和 Python，由 mise 提供一致的进程环境，不包含个人 shim 或机器绝对路径。
 
 生产构建：
 
@@ -70,13 +72,10 @@ pnpm generate:contracts
 ## 6. 验证
 
 ```bash
-uv run --directory apps/web/backend --no-sync --frozen pytest
-uv run --directory packages/contracts --no-sync --frozen pytest
-pnpm --filter @syncore-ylx/web typecheck
-pnpm --filter @syncore-ylx/web test
-pnpm --filter @syncore-ylx/web build
-python scripts/check_ui.py
-python scripts/check_docs.py
+mise exec -- uv run --directory apps/cli --extra dev ylx test
+mise exec -- pnpm --filter @syncore-ylx/web build
+mise exec -- python scripts/check_ui.py
+mise exec -- python scripts/check_docs.py
 ```
 
 当前已验证：后端 16 项、公共契约 22 项、Web 6 项、CLI 15 项测试，以及 5 条浏览器功能 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过。
@@ -84,8 +83,8 @@ python scripts/check_docs.py
 浏览器 E2E 首次需要安装 Chromium：
 
 ```bash
-pnpm --filter @syncore-ylx/web exec playwright install chromium
-pnpm --filter @syncore-ylx/web test:e2e
+mise exec -- pnpm --filter @syncore-ylx/web exec playwright install chromium
+mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 ```
 
 真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。

@@ -24,25 +24,23 @@ ylx test
 
 ## 2. 安装
 
-要求 Python ≥ 3.11，推荐通过 uv 安装为可编辑的本地工具：
-
-在仓库根目录执行：
+要求 Python ≥ 3.11。通过 mise 和项目内 uv 环境直接运行，不需要把命令安装到用户环境：
 
 ```bash
-uv tool install --editable ./apps/cli
+mise exec -- uv run --directory apps/cli --extra dev ylx --version
 ```
 
-可编辑安装后，源码修改会直接生效；修改命令入口或包元数据后重新执行安装命令。
+源码修改会直接生效；修改命令入口或包元数据后重新执行 `mise exec -- uv sync --directory apps/cli --frozen`。
 
 ## 3. 验证
 
 ```bash
-ylx --version
-ylx --help
-ylx doctor
-ylx setup
-ylx generate contracts
-ylx test
+mise exec -- uv run --directory apps/cli --extra dev ylx --version
+mise exec -- uv run --directory apps/cli --extra dev ylx --help
+mise exec -- uv run --directory apps/cli --extra dev ylx doctor
+mise exec -- uv run --directory apps/cli --extra dev ylx setup
+mise exec -- uv run --directory apps/cli --extra dev ylx generate contracts
+mise exec -- uv run --directory apps/cli --extra dev ylx test
 ```
 
 `doctor` 检查：
@@ -68,11 +66,11 @@ uv run --extra dev pytest
 
 ### `ylx: command not found`
 
-确认 `uv tool install --editable ./apps/cli` 成功，并检查 uv 的工具安装目录是否进入 PATH。必要时重新打开终端。
+使用 `mise exec -- uv run --directory apps/cli --extra dev ylx ...` 直接运行，不依赖用户级命令路径。先执行 `mise install` 和 `mise exec -- uv sync --directory apps/cli --frozen`。
 
 ### 修改源码后版本或入口没有变化
 
-可编辑安装会直接加载源码，但命令注册和包元数据变化需要重新安装。使用 `ylx --version` 核对当前安装包版本。
+uv 的项目环境会直接加载源码；命令注册和包元数据变化后重新执行 `mise exec -- uv sync --directory apps/cli --frozen`，再用 `ylx --version` 核对版本。
 
 ### `doctor` 找不到项目目录
 

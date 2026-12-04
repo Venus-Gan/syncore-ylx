@@ -5,9 +5,9 @@
 ## 2026-12-04 — M1 每日可用工作台前端
 
 - **类型**：功能 / 界面 / 可访问性
-- **状态或版本**：开发中；fake runtime 与真实 Provider 单轮 Smoke 可用，浏览器 E2E 通过
+- **状态或版本**：可用；fake runtime 与真实 Provider 单轮 Smoke 通过，浏览器 E2E 通过
 - **背景与原因**：M1 后端已提供会话级模型、上下文用量和目录 reveal，但前端仍有 Dialog 定位错误、固定三栏、旧 Profile 模型绑定、只读路径对话框和未重做的对话阅读区。
-- **变更内容**：Dialog 与 Provider 设置改为 body portal，新增共享焦点陷阱/滚动锁/Escape/焦点恢复；三栏支持拖拽、方向键、Home/End、双击复位、收起/展开和 localStorage；模型/思考改为 PATCH 当前 Conversation 并就地更新 snapshot；新增 context-usage 面板和 reveal 调用，失败回退到可复制路径；对话区改为用户右对齐、助手左对齐、同角色分组、时间/复制、Markdown/代码块和独立 reasoning 面板；A2UI 为空时不再显示加载占位；E2E 支持隔离端口启动 fake runtime。
+- **变更内容**：Dialog 与 Provider 设置改为 body portal，新增共享焦点陷阱/滚动锁/Escape/焦点恢复；三栏支持拖拽、方向键、Home/End、双击复位、收起/展开和 localStorage；模型/思考改为 PATCH 当前 Conversation 并就地更新 snapshot；新增 context-usage 面板和 reveal 调用，失败回退到可复制路径；对话区改为用户右对齐、助手左对齐、同角色分组、时间/复制、Markdown/代码块和独立 reasoning 面板；A2UI 为空时不再显示加载占位；E2E 支持隔离端口启动 fake runtime。验收时移除新建工作区对 `deepseek-chat` 的硬编码提示，改为主对话输入区选择模型。
 - **影响模块**：`web` 前端、Playwright 配置与本地 E2E 脚本、`docs`。
 - **兼容性**：不新增 HTTP 契约，消费已落地的 M1 接口；模型空值仍回退默认专家，活动 Run 切换仍由后端 409 拒绝。新增 localStorage 键 `syncore-workbench-layout`；旧键和旧数据不需要迁移。E2E 端口环境变量默认值保持 8000/5173。
 - **迁移与回滚**：无数据库迁移；回滚前端代码即可恢复旧布局，Conversation 的模型覆盖字段由既有 0005 保留。

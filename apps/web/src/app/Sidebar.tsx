@@ -71,7 +71,6 @@ interface SidebarProps {
   activeConversationId: string;
   currentWorkspaceId: string;
   currentModel?: string;
-  fallbackModel: string;
   onOpenProviderSettings: () => void;
   actions: SidebarActions;
 }
@@ -94,7 +93,6 @@ export function Sidebar({
   activeConversationId,
   currentWorkspaceId,
   currentModel,
-  fallbackModel,
   onOpenProviderSettings,
   actions,
 }: SidebarProps) {
@@ -402,7 +400,7 @@ export function Sidebar({
             </div>
             <div>
               <dt>模型</dt>
-              <dd>{currentModel || activeProfile?.model || fallbackModel}</dd>
+              <dd>{currentModel || activeProfile?.model || '未选择模型'}</dd>
             </div>
             <div>
               <dt>Agent Home</dt>
@@ -422,7 +420,6 @@ export function Sidebar({
 
       {workspaceDialog?.kind === 'create' && (
         <CreateWorkspaceDialog
-          defaultModel={fallbackModel}
           onClose={() => setWorkspaceDialog(null)}
           onCreate={actions.createWorkspace}
         />

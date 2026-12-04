@@ -5,12 +5,11 @@ import {Dialog} from '../../components/Dialog';
 import type {Workspace} from '../../api/types';
 
 interface CreateWorkspaceDialogProps {
-  defaultModel: string;
   onClose: () => void;
   onCreate: (rootPath: string, name: string | undefined) => Promise<void>;
 }
 
-export function CreateWorkspaceDialog({defaultModel, onClose, onCreate}: CreateWorkspaceDialogProps) {
+export function CreateWorkspaceDialog({onClose, onCreate}: CreateWorkspaceDialogProps) {
   const [rootPath, setRootPath] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,7 +77,7 @@ export function CreateWorkspaceDialog({defaultModel, onClose, onCreate}: CreateW
           disabled={busy}
         />
       </label>
-      <p className="dialog-hint">将创建默认专家并使用默认模型 {defaultModel}。</p>
+      <p className="dialog-hint">将创建默认专家；模型可在主对话输入区选择。</p>
     </Dialog>
   );
 }

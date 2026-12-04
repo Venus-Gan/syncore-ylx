@@ -615,7 +615,6 @@ export function App() {
           profiles={bootstrap.profiles}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}
-          fallbackModel={bootstrap.model}
           currentModel={modelLabel}
           onOpenProviderSettings={() => setProviderSettingsOpen(true)}
           actions={sidebarActions}

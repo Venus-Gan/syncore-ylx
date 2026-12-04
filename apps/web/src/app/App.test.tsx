@@ -447,7 +447,7 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
 
     const dialog = await screen.findByRole('dialog', {name: '新建工作区'});
-    expect(within(dialog).getByText(/将创建默认专家并使用默认模型 deepseek-chat/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/将创建默认专家；模型可在主对话输入区选择/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('绝对路径'), {target: {value: '/tmp/new-project'}});
     fireEvent.change(within(dialog).getByLabelText('名称（可选）'), {target: {value: 'new-project'}});
     fireEvent.click(within(dialog).getByRole('button', {name: '创建'}));

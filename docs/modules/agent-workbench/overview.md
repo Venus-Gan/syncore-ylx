@@ -12,7 +12,9 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。它通�
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
-| AgentProfile 管理 | 已实现 | 配置模型、提示词、工具和 Agent Home |
+| AgentProfile 展示 | 已实现 | 展示名称、模型、提示词与 Agent Home；模型来自环境变量 `OPENAI_MODEL_NAME` |
+| AgentProfile 编辑 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词，前端未接入入口 |
+| 模型与工具配置 | 未实现 | 模型只能经环境变量更换，且后端启动时用环境变量覆盖库中值；工具尚不可配置 |
 | Conversation 与历史 | 已实现 | 每个 Conversation 属于一个 AgentProfile |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
 | HITL | 已实现 | 审批后延续同一个 Run |
@@ -180,6 +182,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | session JSONL | octop-harness | Agent Home | octop 自有格式 | 诊断/导出，不作为前端历史事实源 |
 
 关系为：一个 AgentProfile 拥有多个 Conversation 和 Artifact；一个 Conversation 拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。当前 workspace 是 AgentProfile 的属性，不另设独立 Workspace 实体。
+
+P0 阶段 `AgentProfile.model` 不是独立可配置项：它由后端环境变量 `OPENAI_MODEL_NAME` 提供，`WorkbenchStore.ensure_default()` 在每次启动时用该值覆盖库中记录，因此数据库中的 `model` 只是环境配置的投影。修改模型需要改环境变量并重启；应用内修改与持久化尚未实现。
 
 ### 6.2 本地目录原则
 

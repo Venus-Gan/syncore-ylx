@@ -40,7 +40,7 @@
 
 ## 当前架构落点
 
-- [Agent 工作台总览](../modules/agent-workbench/overview.md)记录 A2UI 投影、时序、接口和数据读模型，当前为规划。
+- [Agent 工作台总览](../modules/agent-workbench/overview.md)记录 A2UI 投影、时序、接口和数据读模型；初始为规划，P0 已实现，当前状态以模块索引为准。
 - [工具链版本治理](../architecture/toolchain-versioning.md)分别登记 A2UI 包版本与协议版本。
 - 协议与传输约束以 [A2UI v1.0 specification](https://a2ui.org/specification/v1.0-a2ui/) 为上游事实源。
 

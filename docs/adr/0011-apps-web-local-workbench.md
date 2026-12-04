@@ -37,7 +37,7 @@ ADR-0009 将本地工作台后端放入 `services/api`，当时尚未明确本�
 
 ## 当前架构落点
 
-- [Agent 工作台总览](../modules/agent-workbench/overview.md)记录 `apps/web` 内的目标结构，当前为规划。
+- [Agent 工作台总览](../modules/agent-workbench/overview.md)记录 `apps/web` 内的结构；初始为规划，P0 已实现，当前状态以模块索引为准。
 - [总体架构](../architecture/overview.md)和[工具链版本治理](../architecture/toolchain-versioning.md)使用 `apps/web/backend` 作为后端事实源位置。
 - 未来平台服务边界仍由 `services/api` 承担，当前没有实现或依赖关系。
 

@@ -139,18 +139,18 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 
 ## 5. 对外接口
 
-以下均为目标入口，字段和错误模型在实现前进入对应事实源；本表不代替 Schema。
+以下是 P0 已落地入口；精确字段以生成的 OpenAPI/SSE Schema 为准，本表不代替 Schema。
 
 | 名称 | 类型 | 版本 | 生产者/消费者 | 契约位置 |
 | --- | --- | --- | --- | --- |
-| AgentProfile CRUD | HTTP | v1（规划） | backend / Web | FastAPI → OpenAPI，待实现 |
-| Conversation CRUD 与快照 | HTTP | v1（规划） | backend / Web | FastAPI → OpenAPI，待实现 |
-| 创建 Run | `POST /api/workbench/conversations/{id}/runs` | v1（规划） | Web / backend | 以 `operation_id` 幂等 |
-| Run 事件 | `GET /api/workbench/runs/{id}/events?after=<seq>` | envelope v1（规划） | backend / Web | SSE；独立事件 Schema 待定义 |
-| 取消 Run | `POST /api/workbench/runs/{id}/cancel` | v1（规划） | Web / backend | FastAPI → OpenAPI |
-| HITL decision | `POST /api/workbench/runs/{id}/approval` | v1（规划） | Web / backend | FastAPI → OpenAPI |
-| A2UI action | `POST /api/workbench/conversations/{id}/actions` | A2UI v1.0 | Web / backend | A2UI 消息 + 工作台信封 |
-| Artifact 读取 | HTTP | v1（规划） | backend / Web | 路径授权与内容类型规则待定义 |
+| AgentProfile CRUD | HTTP | v1 | backend / Web | [OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json) |
+| Conversation CRUD 与快照 | HTTP | v1 | backend / Web | [OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json) |
+| 创建 Run | `POST /api/workbench/conversations/{conversation_id}/runs` | v1 | Web / backend | 以 `operation_id` 幂等 |
+| Run 事件 | `GET /api/workbench/runs/{run_id}/events?after=<seq>` | envelope v1 | backend / Web | SSE；[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json) |
+| 取消 Run | `POST /api/workbench/runs/{run_id}/cancel` | v1 | Web / backend | OpenAPI 快照 |
+| HITL decision | `POST /api/workbench/runs/{run_id}/approval` | v1 | Web / backend | OpenAPI 快照 |
+| A2UI action | `POST /api/workbench/conversations/{conversation_id}/actions` | A2UI v1.0 | Web / backend | A2UI 消息 + 工作台信封 |
+| Artifact 读取 | `GET /api/workbench/artifacts/{artifact_id}` | v1 | backend / Web | OpenAPI 快照 |
 
 Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operation_id`、`seq`、`type` 和 `payload`。首版事件类型为：
 
@@ -169,9 +169,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 逻辑模型 | 权威来源 | 存储位置 | Schema/迁移 | 保留与敏感级别 |
 | --- | --- | --- | --- | --- |
-| AgentProfile | 工作台 | 应用 SQLite | 应用版本化迁移，待实现 | 本地配置；不得包含明文密钥 |
-| Conversation | 工作台 | 应用 SQLite | 应用版本化迁移，待实现 | 可能包含用户内容 |
-| Run | 工作台 | 应用 SQLite | 状态机与幂等约束，待实现 | 状态、错误摘要和关联 ID |
+| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../apps/web/backend/migrations/versions/0001_initial.py)已落地 | 本地配置；不得包含明文密钥 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移已落地 | 可能包含用户内容 |
+| Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
 | Artifact 元数据 | 工作台 | 应用 SQLite | 类型、大小、路径和归属待定义 | 文件可能包含敏感内容 |

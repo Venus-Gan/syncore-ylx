@@ -164,7 +164,8 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── logging/                              [目录] 日志 Envelope 契约
 │   │   │   ├── log-event.schema.json             [文件] 结构化日志草案
 │   │   │   └── README.md                         [文件] 字段语义与脱敏边界
-│   │   ├── openapi/                              [目录] FastAPI 导出的 OpenAPI 快照；待实现
+│   │   ├── openapi/                              [目录] FastAPI 导出的 OpenAPI 快照
+│   │   │   └── workbench-openapi.json            [文件] P0 工作台 API 快照
 │   │   ├── versioning/                           [目录] 兼容、废弃和升级规则；待补
 │   │   ├── tests/                                [目录] Schema 与合法/非法实例校验
 │   │   ├── README.md                             [文件] 公共契约索引与校验入口

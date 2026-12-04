@@ -10,14 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
+    """只校验版本事实源之间的一致性，不在此硬编码具体版本。"""
     with (ROOT / "mise.toml").open("rb") as file:
         tools = tomllib.load(file)["tools"]
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-    expected = {"python": "3.13.16", "node": "24.9.0", "uv": "0.13.9", "pnpm": "12.21.0"}
-    for name, version in expected.items():
-        if tools.get(name) != version:
-            raise SystemExit(f"mise.toml 的 {name} 应为 {version}，实际为 {tools.get(name)}")
-    if package["packageManager"] != f"pnpm@{expected['pnpm']}":
+    required = ("python", "node", "uv", "pnpm")
+    for name in required:
+        version = tools.get(name)
+        if not version or not isinstance(version, str):
+            raise SystemExit(f"mise.toml 缺少工具版本: {name}")
+    if package["packageManager"] != f"pnpm@{tools['pnpm']}":
         raise SystemExit("packageManager 与 mise.toml 的 pnpm 版本不一致")
 
     tracked = subprocess.run(

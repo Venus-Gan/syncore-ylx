@@ -58,6 +58,7 @@ class ProviderModel:
     context_window: int = 0
     max_output_tokens: int = 0
     input_modalities: list[str] = field(default_factory=lambda: ["text"])
+    thinking: bool | None = None
     metadata_source: str = "manual"
     fetched_at: str | None = None
 
@@ -82,6 +83,7 @@ class ProviderModel:
             context_window=int(data.get("context_window") or 0),
             max_output_tokens=int(data.get("max_output_tokens") or 0),
             input_modalities=[str(item) for item in data.get("input_modalities") or ["text"]],
+            thinking=data.get("thinking"),
             metadata_source=str(data.get("metadata_source", "manual")),
             fetched_at=data.get("fetched_at"),
         )

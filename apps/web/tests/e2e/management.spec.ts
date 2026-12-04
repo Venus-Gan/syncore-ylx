@@ -100,8 +100,6 @@ test('configures a local provider with write-only credential and binds a model',
   await expect(drawer.getByText(/已保存密钥/)).toBeVisible();
   await expect(drawer.getByText('sk-e2e-secret')).toHaveCount(0);
 
-  await drawer.getByRole('button', {name: '绑定到当前专家'}).click();
-  await expect(drawer.getByText('当前专家使用中')).toBeVisible();
   await page.screenshot({path: output + '/provider-dark.png', fullPage: true, animations: 'disabled'});
 
   const providerList = await request.get('/api/workbench/providers').then(response => response.text());
@@ -109,6 +107,14 @@ test('configures a local provider with write-only credential and binds a model',
 
   await drawer.getByRole('button', {name: '关闭模型与密钥'}).click();
   await expect(drawer).toBeHidden();
+  await page.locator('.model-picker-trigger').click();
+  const picker = page.getByRole('dialog', {name: '选择模型'});
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', {name: /e2e-model/}).click();
+  await expect(page.locator('.model-picker-trigger')).toContainText('e2e-model');
+  const bound = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  expect(bound.snapshot.profile.model).toBe('e2e-model');
+
   await page.getByRole('button', {name: '切换到明亮主题'}).click();
   await sidebar.getByRole('button', {name: '模型与密钥'}).click();
   await expect(page.getByRole('dialog', {name: '模型与密钥'})).toBeVisible();

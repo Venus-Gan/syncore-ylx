@@ -378,10 +378,6 @@ export function Sidebar({
               <dd title={activeRootPath || undefined}>{activeRootPath || '—'}</dd>
             </div>
             <div>
-              <dt>默认专家</dt>
-              <dd>{activeProfile?.name ?? '—'}</dd>
-            </div>
-            <div>
               <dt>模型</dt>
               <dd>{activeProfile?.model ?? fallbackModel}</dd>
             </div>

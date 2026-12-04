@@ -136,7 +136,7 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateProfile: (profileId: string, body: {provider_id?: string | null; model?: string | null}) =>
+  updateProfile: (profileId: string, body: {provider_id?: string | null; model?: string | null; thinking?: boolean | null}) =>
     request<Profile>('/profiles/' + profileId, {method: 'PATCH', body: JSON.stringify(body)}),
   action: (conversationId: string, action: unknown, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/actions', {

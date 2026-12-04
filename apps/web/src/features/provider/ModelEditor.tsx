@@ -23,6 +23,7 @@ export function newModelDraft(id: string, displayName = id, source: ProviderMode
     context_window: 0,
     max_output_tokens: 0,
     input_modalities: ['text'],
+    thinking: null,
     metadata_source: source,
     fetched_at: null,
     manualFields: [],
@@ -38,6 +39,7 @@ export function normalizeDraft(value: Partial<ModelDraft> & {id: string}): Model
     context_window: value.context_window ?? 0,
     max_output_tokens: value.max_output_tokens ?? 0,
     input_modalities: value.input_modalities ?? ['text'],
+    thinking: value.thinking ?? null,
     metadata_source: value.metadata_source ?? 'manual',
     fetched_at: value.fetched_at ?? null,
     manualFields: value.manualFields ?? [],
@@ -52,6 +54,7 @@ export function toProviderModel(draft: ModelDraft): ProviderModel {
     context_window: draft.context_window,
     max_output_tokens: draft.max_output_tokens,
     input_modalities: draft.input_modalities,
+    thinking: draft.thinking ?? null,
     metadata_source: draft.manualFields.length > 0 ? 'manual' : draft.metadata_source,
     fetched_at: draft.fetched_at ?? null,
   };
@@ -133,6 +136,20 @@ function ModelRow({draft, onChange}: ModelRowProps) {
               aria-label={'模型「' + draft.id + '」最大输出'}
               onChange={event => patchManual('max_output_tokens', {max_output_tokens: Math.max(0, Number(event.target.value) || 0)})}
             />
+          </label>
+          <label className="model-field">
+            <span>思考</span>
+            <select
+              value={draft.thinking === null || draft.thinking === undefined ? 'auto' : String(draft.thinking)}
+              aria-label={'模型「' + draft.id + '」思考'}
+              onChange={event => patchManual('thinking', {
+                thinking: event.target.value === 'auto' ? null : event.target.value === 'true',
+              })}
+            >
+              <option value="auto">跟随服务</option>
+              <option value="true">开启</option>
+              <option value="false">关闭</option>
+            </select>
           </label>
           <fieldset className="model-modalities">
             <legend>输入类型</legend>

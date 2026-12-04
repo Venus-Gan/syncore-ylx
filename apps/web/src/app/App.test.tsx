@@ -19,6 +19,7 @@ const profile: Profile = {
   kind: 'default',
   name: 'Syncore Studio',
   provider_id: null,
+  thinking: null,
   model: 'deepseek-chat',
   prompt: 'test',
   workspace: workspace.root_path,
@@ -76,6 +77,7 @@ const otherConversation = conversation({
 function bootstrapWith(overrides: Partial<Bootstrap> = {}): Bootstrap {
   return {
     workspaces: [workspace],
+    providers: [],
     current_workspace_id: workspace.id,
     profiles: [profile],
     conversations: [active],
@@ -198,7 +200,7 @@ describe('App', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(within(sidebar).getByText('默认专家').nextElementSibling).toHaveTextContent('Syncore Studio');
+    expect(within(sidebar).queryByText('默认专家')).toBeNull();
     expect(within(sidebar).getByText('Agent Home').nextElementSibling).toHaveTextContent('/tmp/data/agents/profile-1');
     expect(within(sidebar).queryByText(/即将上线/)).toBeNull();
   });
@@ -418,4 +420,3 @@ describe('App', () => {
     expect(screen.getByText('让想法')).toBeInTheDocument();
   });
 });
-

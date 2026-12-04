@@ -1,21 +1,7 @@
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ProviderSettings} from './ProviderSettings';
-import type {Profile, Provider, ProviderPreset} from '../../api/types';
-
-const profile: Profile = {
-  id: 'profile-1',
-  workspace_id: 'workspace-1',
-  kind: 'default',
-  name: 'Syncore Studio',
-  provider_id: null,
-  model: 'deepseek-chat',
-  prompt: 'test',
-  workspace: '/tmp/workspace',
-  agent_home: '/tmp/data/agents/profile-1',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-};
+import type {Provider, ProviderPreset} from '../../api/types';
 
 function provider(overrides: Partial<Provider> = {}): Provider {
   return {
@@ -83,7 +69,7 @@ afterEach(() => {
 
 function openDrawer() {
   render(
-    <ProviderSettings open profile={profile} fallbackModel="deepseek-chat" onClose={() => undefined} onChanged={onChanged} />,
+    <ProviderSettings open onClose={() => undefined} onChanged={onChanged} />,
   );
   return screen.findByRole('dialog', {name: '模型与密钥'});
 }
@@ -230,34 +216,18 @@ describe('ProviderSettings', () => {
     expect((calls[3].body as {models: Array<{id: string}>}).models[0].id).toBe('manual-model');
   });
 
-  it('binds the current profile and keeps a 409 delete failure visible', async () => {
-    const bound = provider({
-      models: [{id: 'model-a', display_name: 'Model A', context_window: 0, max_output_tokens: 0, input_modalities: ['text'], metadata_source: 'manual', fetched_at: null}],
-    });
+  it('keeps a 409 delete failure visible', async () => {
+    const bound = provider();
     const calls = router([
-      () => jsonResponse([bound]),
-      () => jsonResponse([preset]),
-      () => jsonResponse({...profile, provider_id: 'local-fake', model: 'model-a'}),
       () => jsonResponse([bound]),
       () => jsonResponse([preset]),
       () => errorResponse(409, 'provider_in_use', 'Provider 仍被专家使用，不能删除'),
     ]);
     const drawer = await openDrawer();
 
-    fireEvent.click(await within(drawer).findByRole('button', {name: '绑定到当前专家'}));
-    await waitFor(() => expect(calls.length).toBe(5));
-    expect(calls[2]).toMatchObject({
-      url: '/api/workbench/profiles/profile-1',
-      method: 'PATCH',
-      body: {provider_id: 'local-fake', model: 'model-a'},
-    });
-    expect(onChanged).toHaveBeenCalled();
-
-    const deleteButton = await within(drawer).findByRole('button', {name: '删除'});
-    fireEvent.click(deleteButton);
+    fireEvent.click(await within(drawer).findByRole('button', {name: '删除'}));
     const alert = await within(drawer).findByRole('alert');
     expect(alert).toHaveTextContent('Provider 仍被专家使用，不能删除');
-    // 删除失败后卡片仍然存在，不能让用户以为删除成功。
     expect(within(drawer).getByText('本地假服务')).toBeInTheDocument();
     expect(calls.some(call => call.method === 'DELETE')).toBe(true);
   });

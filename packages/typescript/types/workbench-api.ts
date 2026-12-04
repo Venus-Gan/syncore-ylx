@@ -457,6 +457,8 @@ export type components = {
         readonly BootstrapResponse: {
             /** Workspaces */
             readonly workspaces: readonly components["schemas"]["WorkspaceDTO"][];
+            /** Providers */
+            readonly providers: readonly components["schemas"]["ProviderDTO"][];
             /** Current Workspace Id */
             readonly current_workspace_id: string;
             /** Profiles */
@@ -606,6 +608,8 @@ export type components = {
             readonly model: string;
             /** Provider Id */
             readonly provider_id: string | null;
+            /** Thinking */
+            readonly thinking: boolean | null;
             /** Prompt */
             readonly prompt: string;
             /** Workspace */
@@ -627,6 +631,8 @@ export type components = {
             readonly provider_id?: string | null;
             /** Model */
             readonly model?: string | null;
+            /** Thinking */
+            readonly thinking?: boolean | null;
         };
         /** ProviderCreate */
         readonly ProviderCreate: {
@@ -713,6 +719,8 @@ export type components = {
             readonly max_output_tokens: number;
             /** Input Modalities */
             readonly input_modalities?: readonly string[];
+            /** Thinking */
+            readonly thinking?: boolean | null;
             /**
              * Metadata Source
              * @default manual

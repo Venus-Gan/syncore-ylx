@@ -35,6 +35,7 @@ class ProfileDTO(BaseModel):
     name: str
     model: str
     provider_id: str | None
+    thinking: bool | None
     prompt: str
     workspace: str
     agent_home: str
@@ -47,6 +48,7 @@ class ProfileUpdate(BaseModel):
     prompt: str | None = Field(default=None, min_length=1)
     provider_id: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
 
 
 class ConversationDTO(BaseModel):
@@ -88,6 +90,7 @@ class ProviderModelDTO(BaseModel):
     context_window: int = 0
     max_output_tokens: int = 0
     input_modalities: list[str] = Field(default_factory=lambda: ["text"])
+    thinking: bool | None = None
     metadata_source: ModelMetadataSource = "manual"
     fetched_at: str | None = None
 
@@ -251,6 +254,7 @@ class ConversationSnapshot(BaseModel):
 
 class BootstrapResponse(BaseModel):
     workspaces: list[WorkspaceDTO]
+    providers: list[ProviderDTO]
     current_workspace_id: str
     profiles: list[ProfileDTO]
     conversations: list[ConversationDTO]

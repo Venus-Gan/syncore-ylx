@@ -69,7 +69,13 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
     enabled: initial?.enabled ?? true,
   });
   const [models, setModels] = useState<ModelDraft[]>(() =>
-    (initial?.models ?? []).map(model => normalizeDraft({...model, selected: true, manualFields: model.metadata_source === 'manual' && model.context_window > 0 ? ['context_window'] : []})),
+    (initial?.models ?? []).map(model => normalizeDraft({
+      ...model,
+      selected: true,
+      manualFields: model.metadata_source === 'manual' && (model.context_window > 0 || model.thinking != null)
+        ? [model.context_window > 0 ? 'context_window' : '', model.thinking != null ? 'thinking' : ''].filter(Boolean)
+        : [],
+    })),
   );
   const [secret, setSecret] = useState('');
   const [clearCredential, setClearCredential] = useState(false);

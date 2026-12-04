@@ -2,12 +2,18 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-04 — 主对话模型选择与思考开关
+
+- 主对话输入区新增全局模型选择器和思考开关；Provider 设置不再展示或绑定默认专家，只管理服务、密钥和模型目录。
+- 新增模型 thinking 元数据与 Profile thinking 持久化（0004 迁移）；octop-harness 当前仅支持布尔 thinking，未伪造 low/medium/high 强度。
+- Bootstrap 现在返回全局 Provider/模型表；后端 35、契约 22、Web 28 项测试和 11 条 E2E 通过。
+
 ## 2026-12-04 — 完成工作区、会话与模型配置管理
 
 - 新增 Workspace 创建/切换/重命名/删除和 Conversation 行内重命名/删除；删除保护覆盖当前、唯一、活动 Run，用户 Workspace 目录永不被删除，Agent Home 可选保留。
 - 新增 Provider 配置抽屉、三协议预设、密钥只写、模型发现、手工模型元数据与当前专家绑定；配置与凭据分别落到 `providers.yaml` 和 `0600` 的 `credentials.json`。
 - 新增 0003 迁移（`provider_id`、`title_source`）；手动标题不再被首次 Run 覆盖，空工作区通过“新的会话”恢复。
-- 后端 33、契约 22、Web 24、CLI 15 项测试和 11 条 E2E 通过；真实模型网络调用与系统凭据库仍待验证。
+- 后端 35、契约 22、Web 28、CLI 15 项测试和 11 条 E2E 通过；真实模型网络调用与系统凭据库仍待验证。
 - 应用日志改为数据根下的结构化 JSONL，统一 request/trace/operation/run/conversation 关联字段；octop-harness 复用宿主日志 handler，不再单独建日志目录。详见[工作台历史](modules/agent-workbench/history.md)。
 
 ## 2026-12-04 — 落地 Workspace 左栏与本地数据根

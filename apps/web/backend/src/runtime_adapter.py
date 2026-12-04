@@ -175,10 +175,14 @@ class OctopRuntime:
             raise RuntimeError(f"Provider {record.name} 中不存在模型 {profile.model}")
         api_mode = "responses" if record.protocol == "openai-responses" else "chat_completions"
         protocol = "anthropic" if record.protocol == "anthropic-messages" else "openai"
+        thinking = getattr(profile, "thinking", None)
+        if thinking is None:
+            thinking = model_meta.thinking
         model_config = ModelConfig(
             id=model_meta.id,
             name=model_meta.display_name,
             input=list(model_meta.input_modalities),
+            thinking=thinking,
             context_window=model_meta.context_window,
             max_output_tokens=model_meta.max_output_tokens,
             api_mode=api_mode,

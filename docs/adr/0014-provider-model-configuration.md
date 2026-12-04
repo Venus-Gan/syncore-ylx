@@ -123,7 +123,7 @@ v1 的协议范围固定为上述三项：
 
 当前 Octop 运行时已经有 `openai` 和 `anthropic` 的基础适配；`openai-responses` 需要单独验证或补充适配器。**协议支持是运行时能力，不是 UI 选项**：在适配器没有完成前，不得把 Responses 显示成可用协议。
 
-v1 不开放温度、Top P、最大输出、思考等级等运行时参数，直到适配层能证明这些参数实际生效。当前 `ChatRequest` 没有这些字段，不能只做 UI。
+v1 不开放温度、Top P、最大输出等运行时参数；思考只开放 octop-harness 能证明生效的布尔 `thinking`（自动/开启/关闭），不伪造 low/medium/high 强度。
 
 ## 备选方案
 
@@ -150,7 +150,9 @@ v1 不开放温度、Top P、最大输出、思考等级等运行时参数，直
 - [providers.py](../../apps/web/backend/src/providers.py) 已实现 Provider 配置仓储、模型发现、凭据引用与专家绑定校验。
 - [api.py](../../apps/web/backend/src/api.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
 - [runtime_adapter.py](../../apps/web/backend/src/runtime_adapter.py) 已按三协议映射到 octop-harness `ProviderConfig`。
-- [ProviderSettings.tsx](../../apps/web/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录、密钥只写和专家绑定；Provider 设置入口位于左栏“本地运行信息”底部。
+- [ProviderSettings.tsx](../../apps/web/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录和密钥只写，不再展示或绑定默认专家。
+- [ModelPicker.tsx](../../apps/web/src/features/provider/ModelPicker.tsx) 在主对话输入区消费全局 Provider/模型表，并写入隐藏默认专家的模型与 thinking；专家级模型子集留给后续专家管理。
+- Bootstrap 已返回全局 Provider/模型表，主对话无需先进入设置页即可切换模型。
 - [store.py](../../apps/web/backend/src/store.py) 创建默认专家时播种 `model`，启动不再覆盖已有值。
 - 专家与 Profile 的关系见 [ADR-0013](0013-workspace-profile-agent-home.md)。
 - 数据根与凭据位置见 [ADR-0012](0012-local-data-root.md)。

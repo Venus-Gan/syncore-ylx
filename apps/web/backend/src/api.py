@@ -100,6 +100,7 @@ def bootstrap(request: Request):
     snapshot = snapshot_response(request, current_conversation.id)
     return {
         "workspaces": workspaces,
+        "providers": [provider_dto(request.app.state.providers, item) for item in request.app.state.providers.list()],
         "current_workspace_id": current_workspace_id,
         "profiles": profiles,
         "conversations": conversations,
@@ -120,6 +121,7 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
     provider_set = "provider_id" in fields
     provider_id = body.provider_id
     model = body.model
+    thinking_set = "thinking" in fields
     if provider_set:
         if provider_id is None:
             model = model or request.app.state.settings.openai_model
@@ -134,6 +136,8 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
         provider_id,
         model,
         provider_set,
+        body.thinking,
+        thinking_set,
     )
     await request.app.state.coordinator.runtime.reconfigure(profile)
     return profile

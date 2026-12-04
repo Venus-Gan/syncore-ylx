@@ -224,6 +224,8 @@ class WorkbenchStore:
         provider_id: str | None = None,
         model: str | None = None,
         provider_id_set: bool = False,
+        thinking: bool | None = None,
+        thinking_set: bool = False,
     ) -> AgentProfileRecord:
         with self.sessions.begin() as session:
             profile = session.get(AgentProfileRecord, profile_id)
@@ -244,6 +246,8 @@ class WorkbenchStore:
                 profile.provider_id = provider_id
             if model is not None:
                 profile.model = model
+            if thinking_set:
+                profile.thinking = thinking
             profile.updated_at = iso_now()
             return profile
 

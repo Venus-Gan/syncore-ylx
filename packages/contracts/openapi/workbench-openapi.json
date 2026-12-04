@@ -1258,6 +1258,13 @@
             "type": "array",
             "title": "Workspaces"
           },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderDTO"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
           "current_workspace_id": {
             "type": "string",
             "title": "Current Workspace Id"
@@ -1291,6 +1298,7 @@
         "type": "object",
         "required": [
           "workspaces",
+          "providers",
           "current_workspace_id",
           "profiles",
           "conversations",
@@ -1710,6 +1718,17 @@
             ],
             "title": "Provider Id"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
           "prompt": {
             "type": "string",
             "title": "Prompt"
@@ -1739,6 +1758,7 @@
           "name",
           "model",
           "provider_id",
+          "thinking",
           "prompt",
           "workspace",
           "agent_home",
@@ -1797,6 +1817,17 @@
               }
             ],
             "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           }
         },
         "type": "object",
@@ -2006,6 +2037,17 @@
             },
             "type": "array",
             "title": "Input Modalities"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "metadata_source": {
             "type": "string",

@@ -49,7 +49,7 @@ def test_provider_binding_maps_protocols_and_reads_secret_reference(tmp_path):
         "secret-value",
     )
     runtime = OctopRuntime(Settings(data_dir=tmp_path, runtime="octop"), service)
-    profile = SimpleNamespace(provider_id="custom", model="model-a")
+    profile = SimpleNamespace(provider_id="custom", model="model-a", thinking=False)
     provider, model_id = runtime._provider_spec(profile)
     assert provider.id == "custom"
     assert provider.protocol == "openai"

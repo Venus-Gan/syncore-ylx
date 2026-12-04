@@ -33,6 +33,7 @@ import {
 } from 'react';
 import {newOperationId, streamRun, workbenchApi} from '../api/client';
 import {Sidebar, type SidebarActions} from './Sidebar';
+import {ModelPicker} from '../features/provider/ModelPicker';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
 import type {
   ApprovalPayload,
@@ -288,6 +289,34 @@ export function App() {
     }
   };
 
+  const currentProfile = bootstrap?.profiles.find(
+    profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
+  ) ?? null;
+
+  const selectModel = async (providerId: string, model: string) => {
+    if (!currentProfile) return;
+    setError('');
+    try {
+      await workbenchApi.updateProfile(currentProfile.id, {provider_id: providerId, model, thinking: null});
+      await reloadBootstrap();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '模型切换失败');
+      throw cause;
+    }
+  };
+
+  const selectThinking = async (thinking: boolean | null) => {
+    if (!currentProfile) return;
+    setError('');
+    try {
+      await workbenchApi.updateProfile(currentProfile.id, {thinking});
+      await reloadBootstrap();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '思考模式切换失败');
+      throw cause;
+    }
+  };
+
   const createConversation = async (workspaceId: string) => {
     const conversation = await workbenchApi.createConversation('未命名探索', workspaceId);
     await reloadBootstrap();
@@ -522,7 +551,19 @@ export function App() {
                 disabled={!activeRun && sending}
               />
               <div className="composer-actions">
-                <div className="composer-context"><ShieldCheck size={14} /><span>隔离 workspace · 本地执行</span></div>
+                <div className="composer-context">
+                  <ModelPicker
+                    providers={bootstrap.providers ?? []}
+                    providerId={currentProfile?.provider_id ?? null}
+                    model={currentProfile?.model ?? bootstrap?.model ?? '选择模型'}
+                    thinking={currentProfile?.thinking ?? null}
+                    busy={sending || Boolean(activeRun)}
+                    onSelect={selectModel}
+                    onThinking={selectThinking}
+                    onOpenSettings={() => setProviderSettingsOpen(true)}
+                  />
+                  <span className="composer-isolation"><ShieldCheck size={14} />隔离 workspace · 本地执行</span>
+                </div>
                 {activeRun ? (
                   <button type="button" className="send-button stop-button" onClick={() => void cancel()}>
                     <CircleStop size={18} /><span>停止运行</span>
@@ -614,12 +655,6 @@ export function App() {
 
       <ProviderSettings
         open={providerSettingsOpen}
-        profile={
-          bootstrap.profiles.find(
-            item => item.workspace_id === bootstrap.current_workspace_id && item.kind === 'default',
-          ) ?? null
-        }
-        fallbackModel={bootstrap.model}
         onClose={() => setProviderSettingsOpen(false)}
         onChanged={reloadBootstrap}
       />

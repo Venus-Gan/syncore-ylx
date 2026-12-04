@@ -10,7 +10,7 @@
 
 Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先做类似 Codex/DSH 的专家对话主链路，再开放专家的创建、切换和管理。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
-本轮界面范围只到左侧边栏；主对话区和右侧检查器暂不改动。左栏目标结构如下，v1 只显示已经具备能力的入口：
+本轮界面范围包括左侧边栏、主对话输入区的模型选择器，以及 Provider 设置抽屉；右侧检查器不改动。左栏目标结构如下，v1 只显示已经具备能力的入口：
 
 ```text
 + 新建对话
@@ -41,7 +41,7 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 | --- | --- | --- |
 | 默认专家展示 | 已实现 | 左栏“本地运行信息”展示默认专家名称、模型、Workspace 与 Agent Home；模型仍来自环境变量 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
-| Provider 与模型配置 | 部分实现 | Provider CRUD、凭据只写、模型发现、模型目录与专家绑定已接通；真实模型调用待验证，协议映射见 ADR-0014 |
+| Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；主对话输入区可直接选择全局模型和思考开关，真实模型调用待验收 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/删除与目录查看已接入；当前/唯一/活动 Run 保护由后端与界面共同提示 |
 | 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
@@ -289,7 +289,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
-本轮界面范围只改左栏：新建对话、Workspace 分组、会话列表和本地运行信息块；主对话区、HITL、A2UI 和运行检查器未改动。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置仍按 ADR-0014 待实施。
+本轮界面范围包括左栏、主对话输入区的全局模型选择与思考开关、Provider 设置抽屉；HITL、A2UI 和运行检查器未回归。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 
 首个垂直切片的验收范围：
 
@@ -308,9 +308,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 33 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+已验证：后端 35 项、公共契约 22 项、Web 28 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
-本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；系统凭据库或等价安全存储；专家默认目录与 SandboxPolicy 边界。
+本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；专家级模型子集与 SandboxPolicy 边界；系统凭据库或等价安全存储。
 
 ## 11. 历史
 

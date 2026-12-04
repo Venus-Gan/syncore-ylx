@@ -88,6 +88,16 @@ def test_conversation_rename_is_manual_and_delete_removes_history(client):
     assert client.get(f"/api/workbench/conversations/{created['id']}/snapshot").status_code == 404
 
 
+def test_profile_thinking_can_be_set_and_cleared(client):
+    profile = bootstrap(client)["snapshot"]["profile"]
+    enabled = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"thinking": True})
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["thinking"] is True
+    cleared = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"thinking": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["thinking"] is None
+
+
 def test_provider_base_url_gets_v1_only_for_openai_root(client):
     root = client.post(
         "/api/workbench/providers",
@@ -157,6 +167,7 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
                     "context_window": 128000,
                     "max_output_tokens": 8192,
                     "input_modalities": ["text"],
+                    "thinking": True,
                     "metadata_source": "manual",
                 }
             ],
@@ -165,6 +176,7 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["has_credential"] is True
+    assert body["models"][0]["thinking"] is True
     assert "credential" not in body
     assert "sk-test-secret-value" not in json.dumps(body)
     providers_yaml = (tmp_path / "agent" / "providers.yaml").read_text(encoding="utf-8")

@@ -1,14 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ApiError, workbenchApi} from '../../api/client';
-import type {Profile, Provider, ProviderModel, ProviderPreset} from '../../api/types';
+import type {Provider, ProviderModel, ProviderPreset} from '../../api/types';
 import {ProviderForm, type ProviderFormApi} from './ProviderForm';
 
 interface ProviderSettingsProps {
   open: boolean;
-  profile: Profile | null;
-  fallbackModel: string;
   onClose: () => void;
-  /** 保存/绑定成功后让 App 重拉 bootstrap，刷新左栏与顶部模型显示。 */
+  /** 保存成功后让 App 重拉 Provider 与当前模型。 */
   onChanged: () => Promise<void>;
 }
 
@@ -17,14 +15,12 @@ type View =
   | {kind: 'create'; preset?: ProviderPreset | null}
   | {kind: 'edit'; provider: Provider};
 
-export function ProviderSettings({open, profile, fallbackModel, onClose, onChanged}: ProviderSettingsProps) {
+export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsProps) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<View>({kind: 'list'});
-  const [bindingError, setBindingError] = useState('');
-  const [bindingBusy, setBindingBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [presetOpen, setPresetOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -49,7 +45,6 @@ export function ProviderSettings({open, profile, fallbackModel, onClose, onChang
   useEffect(() => {
     if (!open) return;
     setView({kind: 'list'});
-    setBindingError('');
     setDeleteError('');
     void load();
   }, [open, load]);
@@ -64,23 +59,6 @@ export function ProviderSettings({open, profile, fallbackModel, onClose, onChang
   }, [open, onClose]);
 
   if (!open) return null;
-
-  const boundProvider = providers.find(item => item.id === profile?.provider_id) ?? null;
-
-  const bind = async (providerId: string | null, model: string | null) => {
-    if (!profile) return;
-    setBindingBusy(true);
-    setBindingError('');
-    try {
-      await workbenchApi.updateProfile(profile.id, {provider_id: providerId, model});
-      await onChanged();
-      await load();
-    } catch (cause) {
-      setBindingError(cause instanceof ApiError ? cause.message : '绑定失败');
-    } finally {
-      setBindingBusy(false);
-    }
-  };
 
   const remove = async (provider: Provider) => {
     setDeleteError('');
@@ -134,7 +112,7 @@ export function ProviderSettings({open, profile, fallbackModel, onClose, onChang
         <header className="settings-head">
           <div>
             <h2>模型与密钥</h2>
-            <p>配置模型服务与 API Key，并绑定当前专家使用的模型。</p>
+            <p>配置模型服务、API Key 和模型目录；在主对话输入区选择具体模型。</p>
           </div>
           <button type="button" className="settings-close" ref={closeRef} onClick={onClose} aria-label="关闭模型与密钥">
             关闭
@@ -142,52 +120,6 @@ export function ProviderSettings({open, profile, fallbackModel, onClose, onChang
         </header>
 
         <div className="settings-body">
-          <section className="binding-summary" aria-label="当前专家绑定">
-            <h3>当前专家绑定</h3>
-            {profile ? (
-              <dl className="binding-list">
-                <div>
-                  <dt>专家</dt>
-                  <dd>{profile.name}</dd>
-                </div>
-                <div>
-                  <dt>Provider</dt>
-                  <dd>{boundProvider ? boundProvider.name : '未绑定（使用环境默认）'}</dd>
-                </div>
-                <div>
-                  <dt>模型</dt>
-                  <dd>{profile.model || fallbackModel}</dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="model-empty">当前工作区没有默认专家。</p>
-            )}
-            {profile && boundProvider && (
-              <div className="binding-actions">
-                <label className="dialog-field">
-                  <span>切换模型</span>
-                  <select
-                    aria-label="切换模型"
-                    value={profile.model}
-                    disabled={bindingBusy}
-                    onChange={event => void bind(boundProvider.id, event.target.value)}
-                  >
-                    {boundProvider.models?.map(model => (
-                      <option key={model.id} value={model.id}>{model.display_name || model.id}</option>
-                    ))}
-                    {!boundProvider.models?.some(model => model.id === profile.model) && (
-                      <option value={profile.model}>{profile.model}</option>
-                    )}
-                  </select>
-                </label>
-                <button type="button" className="dialog-button" onClick={() => void bind(null, null)} disabled={bindingBusy}>
-                  清除绑定
-                </button>
-              </div>
-            )}
-            {bindingError && <p className="dialog-error" role="alert">{bindingError}</p>}
-          </section>
-
           {view.kind === 'list' ? (
             <section className="provider-list" aria-label="Provider 列表">
               <div className="provider-list-head">
@@ -210,22 +142,10 @@ export function ProviderSettings({open, profile, fallbackModel, onClose, onChang
                       <small>{provider.protocol} · {provider.base_url}</small>
                       <span className="provider-card-meta">
                         {provider.has_credential ? '已保存密钥 ' + (provider.credential_preview ?? '') : '未保存密钥'} · {provider.models?.length ?? 0} 个模型
-                        {profile?.provider_id === provider.id ? ' · 当前专家使用中' : ''}
                       </span>
                     </div>
                     <div className="provider-card-actions">
                       <button type="button" className="dialog-button" onClick={() => setView({kind: 'edit', provider})}>编辑</button>
-                      {profile?.provider_id !== provider.id && (
-                        <button
-                          type="button"
-                          className="dialog-button is-primary"
-                          onClick={() => void bind(provider.id, provider.models?.[0]?.id ?? null)}
-                          disabled={bindingBusy || !provider.models?.length}
-                          title={provider.models?.length ? undefined : '先添加模型再绑定'}
-                        >
-                          {provider.models?.length ? '绑定到当前专家' : '先添加模型'}
-                        </button>
-                      )}
                       <button type="button" className="dialog-button is-danger" onClick={() => void remove(provider)}>删除</button>
                     </div>
                   </li>

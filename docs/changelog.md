@@ -7,7 +7,8 @@
 - Dialog 与 Provider 设置改挂 body portal，补焦点陷阱、滚动锁、Escape 和焦点恢复；三栏支持拖拽、键盘调整、双击复位、收起/展开和本地持久化。
 - 模型与 thinking 改为保存到当前 Conversation；新增上下文用量面板和系统目录 reveal，未知 token 不伪造，打开失败保留复制路径。
 - 对话区改为角色对齐与分组，补时间、复制、Markdown/代码块和独立 reasoning；1024/1200/1440 布局与 fake runtime E2E 通过。
-- Web 42、后端 41、契约 22 项测试和 16 条 E2E 通过；覆盖 Provider 401/超时/空响应、SSE 中断与 seq 续订；TypeScript、Vite 构建与视觉矩阵通过。详见[工作台历史](modules/agent-workbench/history.md)。
+- Web 42、后端 41、契约 22 项测试和 16 条 E2E 通过；覆盖 Provider 401/超时/空响应、SSE 中断与 seq 续订；TypeScript、Vite 构建与视觉矩阵通过。
+- 真实 smoke（临时会话，`moss/deepseek-flash`）24.78s 完成、98 个正文增量，context usage 19,971/524,288；临时会话已删除。详见[工作台历史](modules/agent-workbench/history.md)。
 
 ## 2026-12-04 — M1 后端基础：会话模型、上下文与目录打开
 

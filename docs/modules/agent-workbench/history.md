@@ -11,7 +11,7 @@
 - **影响模块**：`web` 前端、Playwright 配置与本地 E2E 脚本、`docs`。
 - **兼容性**：不新增 HTTP 契约，消费已落地的 M1 接口；模型空值仍回退默认专家，活动 Run 切换仍由后端 409 拒绝。新增 localStorage 键 `syncore-workbench-layout`；旧键和旧数据不需要迁移。E2E 端口环境变量默认值保持 8000/5173。
 - **迁移与回滚**：无数据库迁移；回滚前端代码即可恢复旧布局，Conversation 的模型覆盖字段由既有 0005 保留。
-- **验证**：Web 42 项、后端 41 项、公共契约 22 项测试和 16 条浏览器 E2E 通过；TypeScript、Vite 构建、1024/1200/1440 布局、弹窗居中、拖拽/键盘/复位/收起、会话模型隔离、context unknown、首 token 等待态、SSE 中断恢复、reveal 失败回退均验证；后端覆盖 Provider 401、超时、空响应和 SSE 断连后按 seq 续订。深浅截图见本地 `.archify/workbench-after/`。
+- **验证**：Web 42 项、后端 41 项、公共契约 22 项测试和 16 条浏览器 E2E 通过；TypeScript、Vite 构建、1024/1200/1440 布局、弹窗居中、拖拽/键盘/复位/收起、会话模型隔离、context unknown、首 token 等待态、SSE 中断恢复、reveal 失败回退均验证；后端覆盖 Provider 401、超时、空响应和 SSE 断连后按 seq 续订。深浅截图见本地 `.archify/workbench-after/`。2026-12-04 另用临时会话对 `moss/deepseek-flash` 做真实 smoke：24.78s 完成，收到 98 个正文增量，context usage 19,971/524,288（reasoning_tokens 250，但上游未发 reasoning 增量）；临时会话已删除。
 - **关联链接**：[模块总览](overview.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
 
 ## 2026-12-04 — M1 后端基础：会话级模型、上下文与目录打开

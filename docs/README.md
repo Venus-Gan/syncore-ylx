@@ -121,6 +121,7 @@
 | 变更类型 | 必更新 | 按需更新 |
 | --- | --- | --- |
 | 功能、行为、接口或依赖变化 | 对应模块 overview；模块索引状态 | 相关 ADR（涉及系统边界/契约/数据时）、总体架构 |
+| 新增/修改运行时或第三方日志接入 | 对应模块 overview §9、[总体架构 §9](architecture/overview.md) | 对应 Runbook、模块 history |
 | 数据结构、存储、状态机或迁移变化 | 对应模块 overview、模块 history | 数据库 Runbook、ADR（所有权变化时） |
 | 缺陷修复 | 模块 history 中记录根因与影响 | 项目 changelog（跨模块时） |
 | 契约或生成物变化 | 契约事实源与生成物、受影响模块 overview、契约文档 | 项目 changelog（兼容/破坏性变化时） |

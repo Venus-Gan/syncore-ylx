@@ -42,6 +42,33 @@ def test_health_and_bootstrap(client):
     assert data["runtime"] == "fake"
     assert data["snapshot"]["conversation"]["title"] == "探索 Agent 工作台"
     assert data["snapshot"]["active_run_id"] is None
+    assert len(data["workspaces"]) == 1
+    assert data["current_workspace_id"] == data["workspaces"][0]["id"]
+    assert data["snapshot"]["conversation"]["workspace_id"] == data["current_workspace_id"]
+    assert data["snapshot"]["profile"]["workspace_id"] == data["current_workspace_id"]
+    assert data["workspaces"][0]["root_path"].endswith("/workspace")
+
+
+def test_create_conversation_uses_current_workspace_or_explicit_workspace(client):
+    data = bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    implicit = client.post("/api/workbench/conversations", json={"title": "默认归属"})
+    assert implicit.status_code == 200, implicit.text
+    assert implicit.json()["workspace_id"] == workspace_id
+
+    explicit = client.post(
+        "/api/workbench/conversations",
+        json={"title": "显式归属", "workspace_id": workspace_id},
+    )
+    assert explicit.status_code == 200, explicit.text
+    assert explicit.json()["workspace_id"] == workspace_id
+
+    missing = client.post(
+        "/api/workbench/conversations",
+        json={"title": "不存在", "workspace_id": "missing-workspace"},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "workspace_not_found"
 
 
 def test_streaming_run_is_idempotent_and_restored(client):

@@ -16,6 +16,10 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0008](0008-toolchain-version-governance.md) | 统一治理工具链版本，当前条件不视为最终选型 | repository | accepted |
 | [ADR-0010](0010-a2ui-over-http-sse.md) | Agent 富 UI 采用 A2UI 并经 HTTP 与 SSE 传输 | agent-workbench | accepted |
 | [ADR-0011](0011-apps-web-local-workbench.md) | 本地工作台以 `apps/web` 作为联合交付应用 | agent-workbench | accepted |
+| [ADR-0012](0012-local-data-root.md) | 本地工作台使用 `~/.syncore-ylx` 作为应用数据根 | agent-workbench | accepted |
+| [ADR-0013](0013-workspace-profile-agent-home.md) | 以 Workspace 分隔本地目录，以专家定义 AgentProfile | agent-workbench | accepted |
+| [ADR-0014](0014-provider-model-configuration.md) | 模型服务采用预设、发现与手工元数据三层配置 | agent-workbench | accepted |
+| [ADR-0015](0015-apps-services-boundaries.md) | 按交付形态与复用边界治理 apps、services 和 packages | repository | accepted |
 
 ## 历史与被替代决策
 

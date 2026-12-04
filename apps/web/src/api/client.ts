@@ -24,10 +24,10 @@ export const workbenchApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
   snapshot: (conversationId: string) =>
     request<Snapshot>('/conversations/' + conversationId + '/snapshot'),
-  createConversation: (title: string) =>
+  createConversation: (title: string, workspaceId: string) =>
     request<Conversation>('/conversations', {
       method: 'POST',
-      body: JSON.stringify({title}),
+      body: JSON.stringify({title, workspace_id: workspaceId}),
     }),
   createRun: (conversationId: string, message: string, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/runs', {

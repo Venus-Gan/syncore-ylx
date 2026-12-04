@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-04 — 落地 Workspace 左栏与本地数据根
+
+- **类型**：功能 / 数据结构 / 迁移
+- **状态或版本**：开发中；fake runtime 与旧库迁移验收通过，真实模型待验证
+- **背景与原因**：P0 使用仓库内 `.var/agent`、单一默认 Profile 与扁平会话列表，无法表达每个 Workspace 的独立专家、记忆和目录归属。
+- **变更内容**：数据根改为 `~/.syncore-ylx`；新增 Workspace 表与默认专家 `workspace_id/kind/agent_home`；Bootstrap 返回 `workspaces` 和 `current_workspace_id`，Conversation 派生 `workspace_id`，创建会话支持显式或当前 Workspace；左栏改为 Workspace 手风琴、当前项、空状态、折叠记忆和只读本地运行信息块；新增 0002 迁移与显式旧数据迁移脚本。
+- **影响模块**：`web`、`contracts`、`packages/typescript`、`scripts`、`docs`。
+- **兼容性**：Profile 不再全局唯一名称，改为每个 Workspace 唯一默认专家；模型只在创建时播种，启动不覆盖数据库值；Bootstrap 与 Conversation DTO 增加必填字段，前端已同步。旧 `.var/agent` 不自动扫描，目标非空时迁移脚本拒绝覆盖。
+- **迁移与回滚**：0001 显式旧结构，0002 回填 Workspace 并重建 Profile 表；已验证新库、0001 旧库、真实 `.var/agent` 副本以及 0002 降级后再升级。运行数据与备份恢复仍以数据根和 Agent Home 为整体，不用 Git 回滚替代。
+- **验证**：后端 21 项、公共契约 22 项、Web 12 项测试，Ruff、TypeScript、Vite 构建、8 条浏览器 E2E、文档与 UI 检查通过；深浅主题截图见本地 `.archify/workbench-after/`。本轮不包含移动端适配。DeepSeek 真实模型、Linux CI 与其他操作系统未验证。
+- **关联链接**：[ADR-0012](../../adr/0012-local-data-root.md)、[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-03 — 实现本地工作台 P0 垂直切片
 
 - **类型**：功能

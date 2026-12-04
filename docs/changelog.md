@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-04 — 落地 Workspace 左栏与本地数据根
+
+- 将工作台数据根从仓库 `.var/agent` 迁移到 `~/.syncore-ylx`，分离用户 Workspace、Agent Home 与 runtime 状态；新增显式旧数据迁移脚本，不自动扫描或覆盖。
+- 新增 Workspace 表、每 Workspace 唯一默认专家和 Conversation 的派生归属；Bootstrap、创建会话与 OpenAPI/TypeScript 生成物同步更新。
+- 左侧栏改为 Workspace 手风琴，补齐新建对话、当前项、空状态、折叠记忆和只读本地运行信息块；主对话区、HITL、A2UI 与运行检查器未改动。
+- 后端 21、契约 22、Web 12 项测试，8 条 E2E，Ruff、构建、文档与 UI 检查通过；真实模型与 Linux CI 仍待验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-03 — 统一 mise 跨平台工具链治理
 
 - 使用 `mise.toml` 中的精确版本 固定 Python、Node、uv、pnpm 及 Windows/Linux/macOS 下载信息，标准入口改为 `mise install` 与 `mise exec`。

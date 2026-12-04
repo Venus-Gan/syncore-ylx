@@ -16,13 +16,27 @@ RunStatus = Literal[
 ]
 
 
+class WorkspaceDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    root_path: str
+    kind: str
+    last_opened_at: str
+    created_at: str
+    updated_at: str
+
+
 class ProfileDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
+    workspace_id: str
+    kind: str
     name: str
     model: str
     prompt: str
     workspace: str
+    agent_home: str
     created_at: str
     updated_at: str
 
@@ -36,6 +50,7 @@ class ConversationDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     profile_id: str
+    workspace_id: str
     title: str
     created_at: str
     updated_at: str
@@ -43,6 +58,7 @@ class ConversationDTO(BaseModel):
 
 class ConversationCreate(BaseModel):
     title: str = Field(default="新的会话", min_length=1, max_length=200)
+    workspace_id: str | None = None
 
 
 class RunDTO(BaseModel):
@@ -130,6 +146,8 @@ class ConversationSnapshot(BaseModel):
 
 
 class BootstrapResponse(BaseModel):
+    workspaces: list[WorkspaceDTO]
+    current_workspace_id: str
     profiles: list[ProfileDTO]
     conversations: list[ConversationDTO]
     snapshot: ConversationSnapshot

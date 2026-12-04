@@ -36,7 +36,7 @@ class FakeRuntime:
         if resume_decision:
             self.pending.pop(conversation_id, None)
             if resume_decision == "approve":
-                artifact = Path(profile.workspace) / "artifacts" / f"run-{run_id[:8]}.md"
+                artifact = Path(profile.agent_home) / "artifacts" / f"run-{run_id[:8]}.md"
                 artifact.parent.mkdir(parents=True, exist_ok=True)
                 artifact.write_text(
                     "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n",
@@ -46,7 +46,7 @@ class FakeRuntime:
                 yield {
                     "type": "artifact",
                     "name": artifact.name,
-                    "relative_path": str(artifact.relative_to(Path(profile.workspace))),
+                    "relative_path": str(artifact.relative_to(Path(profile.agent_home))),
                     "content_type": "text/markdown",
                     "size": artifact.stat().st_size,
                 }
@@ -107,10 +107,12 @@ class OctopRuntime:
         from octop_harness import HarnessAgentManager, ModelConfig, ProviderConfig
 
         workspace = await asyncio.to_thread(lambda: Path(profile.workspace).resolve())
+        agent_home = await asyncio.to_thread(lambda: Path(profile.agent_home).resolve())
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(agent_home.mkdir, parents=True, exist_ok=True)
         model = self.settings.openai_model
         config = Config(
-            workspace_dir=workspace,
+            workspace_dir=agent_home,
             name=profile.name,
             system_prompt=profile.prompt + "\n" + self.projector.prompt_snippet,
             backend={"type": "filesystem", "root_dir": str(workspace), "virtual_mode": True},

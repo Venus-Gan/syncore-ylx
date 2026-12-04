@@ -25,12 +25,11 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
-        store = WorkbenchStore(settings.resolved_database_url)
+        settings.ensure_data_dir()
         run_migrations(settings.resolved_database_url)
-        workspace = settings.data_dir / "default"
-        workspace.mkdir(parents=True, exist_ok=True)
-        store.ensure_default(settings.openai_model, workspace)
+        settings.secure_database_file()
+        store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
+        store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
         interrupted = store.interrupt_active_runs()
         if interrupted:
             logger.info("recovered_interrupted_runs count=%s", interrupted)

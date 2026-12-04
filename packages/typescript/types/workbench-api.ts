@@ -90,6 +90,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/workspaces": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Workspaces */
+        readonly get: operations["workspaces_api_workbench_workspaces_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/conversations/{conversation_id}/snapshot": {
         readonly parameters: {
             readonly query?: never;
@@ -296,6 +313,10 @@ export type components = {
         };
         /** BootstrapResponse */
         readonly BootstrapResponse: {
+            /** Workspaces */
+            readonly workspaces: readonly components["schemas"]["WorkspaceDTO"][];
+            /** Current Workspace Id */
+            readonly current_workspace_id: string;
             /** Profiles */
             readonly profiles: readonly components["schemas"]["ProfileDTO"][];
             /** Conversations */
@@ -313,6 +334,8 @@ export type components = {
              * @default 新的会话
              */
             readonly title: string;
+            /** Workspace Id */
+            readonly workspace_id?: string | null;
         };
         /** ConversationDTO */
         readonly ConversationDTO: {
@@ -320,6 +343,8 @@ export type components = {
             readonly id: string;
             /** Profile Id */
             readonly profile_id: string;
+            /** Workspace Id */
+            readonly workspace_id: string;
             /** Title */
             readonly title: string;
             /** Created At */
@@ -376,6 +401,10 @@ export type components = {
         readonly ProfileDTO: {
             /** Id */
             readonly id: string;
+            /** Workspace Id */
+            readonly workspace_id: string;
+            /** Kind */
+            readonly kind: string;
             /** Name */
             readonly name: string;
             /** Model */
@@ -384,6 +413,8 @@ export type components = {
             readonly prompt: string;
             /** Workspace */
             readonly workspace: string;
+            /** Agent Home */
+            readonly agent_home: string;
             /** Created At */
             readonly created_at: string;
             /** Updated At */
@@ -446,6 +477,23 @@ export type components = {
             readonly input?: unknown;
             /** Context */
             readonly ctx?: Record<string, never>;
+        };
+        /** WorkspaceDTO */
+        readonly WorkspaceDTO: {
+            /** Id */
+            readonly id: string;
+            /** Name */
+            readonly name: string;
+            /** Root Path */
+            readonly root_path: string;
+            /** Kind */
+            readonly kind: string;
+            /** Last Opened At */
+            readonly last_opened_at: string;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
         };
     };
     responses: never;
@@ -611,6 +659,26 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly workspaces_api_workbench_workspaces_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["WorkspaceDTO"][];
                 };
             };
         };

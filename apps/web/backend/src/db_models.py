@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import JSON, ForeignKey, Index, String, Text, UniqueConstraint, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def new_id() -> str:
@@ -19,16 +19,47 @@ class Base(DeclarativeBase):
     pass
 
 
-class AgentProfileRecord(Base):
-    __tablename__ = "agent_profiles"
+class WorkspaceRecord(Base):
+    __tablename__ = "workspaces"
+    __table_args__ = (UniqueConstraint("root_path", name="uq_workspaces_root_path"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
-    model: Mapped[str] = mapped_column(String(200))
-    prompt: Mapped[str] = mapped_column(Text)
-    workspace: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(String(120))
+    root_path: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16), default="user")
+    last_opened_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    profiles: Mapped[list[AgentProfileRecord]] = relationship(back_populates="workspace_record")
+
+
+class AgentProfileRecord(Base):
+    __tablename__ = "agent_profiles"
+    __table_args__ = (
+        Index(
+            "uq_default_profile_per_workspace",
+            "workspace_id",
+            unique=True,
+            sqlite_where=text("kind = 'default'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="default")
+    name: Mapped[str] = mapped_column(String(120))
+    model: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    agent_home: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    workspace_record: Mapped[WorkspaceRecord] = relationship(back_populates="profiles", lazy="joined")
+
+    @property
+    def workspace(self) -> str:
+        return self.workspace_record.root_path
 
 
 class ConversationRecord(Base):
@@ -39,6 +70,12 @@ class ConversationRecord(Base):
     title: Mapped[str] = mapped_column(String(200), default="新的会话")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    profile: Mapped[AgentProfileRecord] = relationship(lazy="joined")
+
+    @property
+    def workspace_id(self) -> str:
+        return self.profile.workspace_id
 
 
 class RunRecord(Base):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -16,11 +17,18 @@ from db_models import (
     MessageRecord,
     RunEventRecord,
     RunRecord,
+    WorkspaceRecord,
     iso_now,
+    new_id,
 )
 
 ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
 TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
+DEFAULT_PROFILE_NAME = "Syncore Studio"
+DEFAULT_PROFILE_PROMPT = (
+    "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；"
+    "写入文件前必须请求用户审批。"
+)
 
 
 class WorkbenchError(RuntimeError):
@@ -32,31 +40,87 @@ class WorkbenchError(RuntimeError):
 
 
 class WorkbenchStore:
-    def __init__(self, database_url: str):
+    def __init__(self, database_url: str, data_dir: Path | None = None):
         connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
         self.engine = create_engine(database_url, connect_args=connect_args)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
+        self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
 
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
 
-    def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
+    @staticmethod
+    def _ensure_private_dir(path: Path) -> Path:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path, 0o700)
+        return path.resolve()
+
+    def ensure_workspace(self, root_path: Path | str, name: str, kind: str = "user") -> WorkspaceRecord:
+        # 用户 Workspace 可能是已有项目目录，只对新建目录设置权限，不修改既有目录 mode。
+        candidate = Path(root_path).expanduser()
+        candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
+        resolved = candidate.resolve()
         with self.sessions.begin() as session:
-            profile = session.scalar(select(AgentProfileRecord).where(AgentProfileRecord.name == "Syncore Studio"))
-            if profile is None:
-                profile = AgentProfileRecord(
-                    name="Syncore Studio",
-                    model=model,
-                    prompt=(
-                        "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；"
-                        "写入文件前必须请求用户审批。"
-                    ),
-                    workspace=str(workspace),
+            workspace = session.scalar(select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved)))
+            if workspace is None:
+                workspace = WorkspaceRecord(
+                    name=name,
+                    root_path=str(resolved),
+                    kind=kind,
+                    last_opened_at=iso_now(),
                 )
-                session.add(profile)
+                session.add(workspace)
                 session.flush()
             else:
-                profile.model = model
+                workspace.last_opened_at = iso_now()
+                workspace.updated_at = iso_now()
+            return workspace
+
+    def ensure_bootstrap(
+        self,
+        model: str,
+        workspace_root: Path,
+        workspace_name: str = "默认工作区",
+    ) -> tuple[AgentProfileRecord, ConversationRecord]:
+        current = self.ensure_workspace(workspace_root, workspace_name)
+        with self.sessions.begin() as session:
+            workspaces = list(session.scalars(select(WorkspaceRecord).order_by(WorkspaceRecord.created_at)))
+            for workspace in workspaces:
+                profile = session.scalar(
+                    select(AgentProfileRecord).where(
+                        AgentProfileRecord.workspace_id == workspace.id,
+                        AgentProfileRecord.kind == "default",
+                    )
+                )
+                if profile is None:
+                    profile_id = new_id()
+                    profile = AgentProfileRecord(
+                        id=profile_id,
+                        workspace_id=workspace.id,
+                        kind="default",
+                        name=DEFAULT_PROFILE_NAME,
+                        model=model,
+                        prompt=DEFAULT_PROFILE_PROMPT,
+                        agent_home=str(self.data_dir / "agents" / profile_id),
+                    )
+                    session.add(profile)
+                    session.flush()
+                expected_home = self.data_dir / "agents" / profile.id
+                if not profile.agent_home or not Path(profile.agent_home).exists():
+                    profile.agent_home = str(expected_home)
+                self._ensure_private_dir(Path(profile.agent_home))
+
+            current = session.get(WorkspaceRecord, current.id)
+            if current is None:
+                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
+            profile = session.scalar(
+                select(AgentProfileRecord).where(
+                    AgentProfileRecord.workspace_id == current.id,
+                    AgentProfileRecord.kind == "default",
+                )
+            )
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
             conversation = session.scalar(
                 select(ConversationRecord)
                 .where(ConversationRecord.profile_id == profile.id)
@@ -68,9 +132,57 @@ class WorkbenchStore:
                 session.flush()
             return profile, conversation
 
+    def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
+        return self.ensure_bootstrap(model, workspace)
+
+    def list_workspaces(self) -> list[WorkspaceRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(WorkspaceRecord).order_by(
+                        desc(WorkspaceRecord.last_opened_at),
+                        WorkspaceRecord.created_at,
+                    )
+                )
+            )
+
+    def get_workspace(self, workspace_id: str) -> WorkspaceRecord:
+        with self.sessions() as session:
+            workspace = session.get(WorkspaceRecord, workspace_id)
+            if workspace is None:
+                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
+            return workspace
+
+    def current_workspace_id(self) -> str:
+        workspaces = self.list_workspaces()
+        if not workspaces:
+            raise WorkbenchError("workspace_not_found", "当前没有可用 Workspace", 500)
+        return workspaces[0].id
+
+    def default_profile_for_workspace(self, workspace_id: str | None) -> AgentProfileRecord:
+        resolved_id = workspace_id or self.current_workspace_id()
+        self.get_workspace(resolved_id)
+        with self.sessions() as session:
+            profile = session.scalar(
+                select(AgentProfileRecord).where(
+                    AgentProfileRecord.workspace_id == resolved_id,
+                    AgentProfileRecord.kind == "default",
+                )
+            )
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "Workspace 没有默认专家", 404)
+            return profile
+
     def list_profiles(self) -> list[AgentProfileRecord]:
         with self.sessions() as session:
-            return list(session.scalars(select(AgentProfileRecord).order_by(AgentProfileRecord.created_at)))
+            return list(
+                session.scalars(
+                    select(AgentProfileRecord).order_by(
+                        AgentProfileRecord.workspace_id,
+                        AgentProfileRecord.created_at,
+                    )
+                )
+            )
 
     def list_conversations(self, profile_id: str | None = None) -> list[ConversationRecord]:
         with self.sessions() as session:
@@ -100,10 +212,13 @@ class WorkbenchStore:
                 raise WorkbenchError("run_not_found", "Run 不存在", 404)
             return run
 
-    def create_conversation(self, profile_id: str, title: str) -> ConversationRecord:
-        self.get_profile(profile_id)
+    def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
+        profile = self.default_profile_for_workspace(workspace_id)
         with self.sessions.begin() as session:
-            conversation = ConversationRecord(profile_id=profile_id, title=title)
+            profile = session.get(AgentProfileRecord, profile.id)
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
+            conversation = ConversationRecord(profile=profile, profile_id=profile.id, title=title)
             session.add(conversation)
             session.flush()
             return conversation

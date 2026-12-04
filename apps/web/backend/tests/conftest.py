@@ -11,6 +11,7 @@ from main import create_app
 def settings(tmp_path) -> Settings:
     return Settings(
         data_dir=tmp_path / "agent",
+        workspace_dir=tmp_path / "workspace",
         runtime="fake",
         stream_delay=0.001,
         event_buffer_size=256,

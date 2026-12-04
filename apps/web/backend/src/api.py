@@ -19,6 +19,7 @@ from schemas import (
     RunCreate,
     RunCreateResult,
     RunDTO,
+    WorkspaceDTO,
 )
 from store import WorkbenchError
 
@@ -43,10 +44,18 @@ def health():
 @router.get("/workbench/bootstrap", response_model=BootstrapResponse)
 def bootstrap(request: Request):
     store = request.app.state.store
+    workspaces = store.list_workspaces()
+    current_workspace_id = store.current_workspace_id()
     profiles = store.list_profiles()
     conversations = store.list_conversations()
-    snapshot = snapshot_response(request, conversations[0].id)
+    current_conversation = next(
+        (item for item in conversations if item.workspace_id == current_workspace_id),
+        conversations[0],
+    )
+    snapshot = snapshot_response(request, current_conversation.id)
     return {
+        "workspaces": workspaces,
+        "current_workspace_id": current_workspace_id,
         "profiles": profiles,
         "conversations": conversations,
         "snapshot": snapshot,
@@ -72,10 +81,14 @@ def conversations(request: Request, profile_id: str | None = None):
     return request.app.state.store.list_conversations(profile_id)
 
 
+@router.get("/workbench/workspaces", response_model=list[WorkspaceDTO])
+def workspaces(request: Request):
+    return request.app.state.store.list_workspaces()
+
+
 @router.post("/workbench/conversations", response_model=ConversationDTO)
 def create_conversation(body: ConversationCreate, request: Request):
-    profile = request.app.state.store.list_profiles()[0]
-    return request.app.state.store.create_conversation(profile.id, body.title)
+    return request.app.state.store.create_conversation(body.workspace_id, body.title)
 
 
 @router.get("/workbench/conversations/{conversation_id}/snapshot", response_model=ConversationSnapshot)
@@ -142,7 +155,7 @@ def artifact(artifact_id: str, request: Request):
         if item is None:
             raise WorkbenchError("artifact_not_found", "Artifact 不存在", 404)
         profile = request.app.state.store.get_profile(item.profile_id)
-        root = Path(profile.workspace).resolve()
+        root = Path(profile.agent_home).resolve()
         candidate = (root / item.relative_path).resolve()
         try:
             candidate.relative_to(root)

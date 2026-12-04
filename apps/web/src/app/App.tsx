@@ -5,20 +5,16 @@ import {
   Braces,
   Check,
   CheckCircle2,
-  ChevronRight,
   CircleStop,
   Clock3,
   Cpu,
   Download,
   FileText,
-  FolderKanban,
   Layers3,
   LoaderCircle,
-  Menu,
   MessageSquare,
   Moon,
   Orbit,
-  Plus,
   ShieldCheck,
   Sun,
   X,
@@ -36,6 +32,7 @@ import {
   useState,
 } from 'react';
 import {newOperationId, streamRun, workbenchApi} from '../api/client';
+import {Sidebar} from './Sidebar';
 import type {
   ApprovalPayload,
   Bootstrap,
@@ -82,8 +79,6 @@ export function App() {
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [navigationOpen, setNavigationOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const subscription = useRef<AbortController | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
   const reduceMotion = useReducedMotion();
@@ -181,6 +176,20 @@ export function App() {
     };
   }, []);
 
+  // 后端在首次 Run 时改写会话标题与更新时间，左栏列表必须跟随当前快照，不等刷新。
+  useEffect(() => {
+    if (!snapshot) return;
+    setBootstrap(previous => {
+      if (!previous) return previous;
+      const fresh = snapshot.conversation;
+      const exists = previous.conversations.some(item => item.id === fresh.id);
+      const conversations = exists
+        ? previous.conversations.map(item => (item.id === fresh.id ? fresh : item))
+        : [fresh, ...previous.conversations];
+      return {...previous, conversations};
+    });
+  }, [snapshot]);
+
   const activeRun = useMemo(
     () => snapshot?.runs.find(run => run.id === snapshot.active_run_id && !terminalStatuses.includes(run.status)) ?? null,
     [snapshot],
@@ -189,17 +198,27 @@ export function App() {
   const busy = sending || Boolean(activeRun);
 
   const selectConversation = async (conversationId: string) => {
-    if (conversationId === snapshot?.conversation.id) return;
+    const previous = snapshotRef.current;
+    if (conversationId === previous?.conversation.id) return;
     subscription.current?.abort();
     setError('');
     setEvents([]);
     setApproval(null);
-    setNavigationOpen(false);
-    const fresh = await workbenchApi.snapshot(conversationId);
-    setSnapshot(fresh);
-    setDraft(fresh.draft);
-    setApproval(fresh.approval ?? null);
-    if (fresh.active_run_id) void followRun(fresh.active_run_id, fresh.last_seq);
+    try {
+      const fresh = await workbenchApi.snapshot(conversationId);
+      setSnapshot(fresh);
+      setDraft(fresh.draft);
+      setApproval(fresh.approval ?? null);
+      if (fresh.active_run_id) void followRun(fresh.active_run_id, fresh.last_seq);
+    } catch (cause) {
+      // 切换失败时保持当前会话，避免主对话区被清空。
+      if (previous) {
+        setSnapshot(previous);
+        setDraft(previous.draft);
+        setApproval(previous.approval ?? null);
+      }
+      setError(cause instanceof Error ? cause.message : '无法加载会话');
+    }
   };
 
   const send = async (event?: FormEvent) => {
@@ -248,8 +267,8 @@ export function App() {
     }
   };
 
-  const createConversation = async () => {
-    const conversation = await workbenchApi.createConversation('未命名探索');
+  const createConversation = async (workspaceId: string) => {
+    const conversation = await workbenchApi.createConversation('未命名探索', workspaceId);
     setBootstrap(previous => previous ? {...previous, conversations: [conversation, ...previous.conversations]} : previous);
     await selectConversation(conversation.id);
   };
@@ -301,9 +320,6 @@ export function App() {
 
       <header className="topbar">
         <div className="brand-lockup">
-          <button className="icon-button mobile-only" onClick={() => setNavigationOpen(!navigationOpen)} aria-label="打开会话导航">
-            <Menu size={19} />
-          </button>
           <div className="brand-mark"><Layers3 size={19} /></div>
           <div>
             <strong>syncore</strong>
@@ -333,47 +349,20 @@ export function App() {
               </motion.span>
             </AnimatePresence>
           </button>
-          <button className="icon-button mobile-only" onClick={() => setInspectorOpen(!inspectorOpen)} aria-label="打开运行检查器">
-            <Activity size={18} />
-          </button>
         </div>
       </header>
 
       <div className="workbench-grid">
-        <aside className={cx('navigation-panel', navigationOpen && 'is-open')}>
-          <div className="panel-kicker"><span>AGENT / 001</span><ShieldCheck size={15} /></div>
-          <section className="profile-block">
-            <div className="profile-monogram">SY</div>
-            <div>
-              <h2>{snapshot.profile.name}</h2>
-              <p>单本地用户 · 隔离工作区</p>
-            </div>
-          </section>
-          <div className="section-heading">
-            <span>会话索引</span>
-            <button className="icon-button small" onClick={createConversation} aria-label="新建会话"><Plus size={16} /></button>
-          </div>
-          <nav className="conversation-list" aria-label="会话列表">
-            {bootstrap.conversations.map((conversation, index) => (
-              <button
-                key={conversation.id}
-                className={cx('conversation-item', conversation.id === snapshot.conversation.id && 'is-active')}
-                onClick={() => void selectConversation(conversation.id)}
-              >
-                <span className="conversation-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="conversation-copy">
-                  <strong>{conversation.title}</strong>
-                  <small>{time(conversation.updated_at)}</small>
-                </span>
-                <ChevronRight size={15} />
-              </button>
-            ))}
-          </nav>
-          <div className="navigation-foot">
-            <FolderKanban size={17} />
-            <p>应用读模型与 runtime 私有状态分离，数据仅保存在本机。</p>
-          </div>
-        </aside>
+        <Sidebar
+          workspaces={bootstrap.workspaces}
+          conversations={bootstrap.conversations}
+          profiles={bootstrap.profiles}
+          activeConversationId={snapshot.conversation.id}
+          activeWorkspaceId={snapshot.conversation.workspace_id || bootstrap.current_workspace_id}
+          fallbackModel={bootstrap.model}
+          onSelectConversation={conversationId => void selectConversation(conversationId)}
+          onCreateConversation={createConversation}
+        />
 
         <main className={cx('conversation-stage', snapshot.messages.length > 0 && 'has-messages')}>
           <div className="stage-ruler" aria-hidden="true">
@@ -483,7 +472,7 @@ export function App() {
           </div>
         </main>
 
-        <aside className={cx('inspector-panel', inspectorOpen && 'is-open')}>
+        <aside className="inspector-panel">
           <div className="panel-kicker"><span>RUN INSPECTOR</span><Activity size={15} /></div>
           <section className="run-visual">
             <div className={cx('run-orbit', activeRun && 'is-running')}>

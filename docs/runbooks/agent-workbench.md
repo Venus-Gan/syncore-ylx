@@ -8,7 +8,7 @@
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖默认 AgentProfile、Conversation、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。云端、多用户、ACP 和 Tauri 不在当前范围。
+本地单用户工作台覆盖 Workspace 分组、默认专家、Conversation、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。Workspace 创建/切换、专家管理、Provider 配置、云端、多用户、ACP 和 Tauri 不在当前范围。
 
 ## 2. 工具链与依赖
 
@@ -44,12 +44,14 @@ Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区
 
 ```dotenv
 SYNCore_RUNTIME=octop
+SYNCore_DATA_DIR=
+SYNCore_WORKSPACE_DIR=
 OPENAI_BASE_URL=https://api.deepseek.com
 OPENAI_MODEL_NAME=deepseek-chat
 OPENAI_API_KEY=
 ```
 
-`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
+`SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
 
 ## 4. 启动与构建
 
@@ -103,7 +105,7 @@ mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
 
-当前已验证：后端 16 项、公共契约 22 项、Web 6 项、CLI 15 项测试，以及 5 条浏览器功能 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过。
+当前已验证：后端 21 项、公共契约 22 项、Web 12 项、CLI 15 项测试，以及 8 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据和真实 `.var/agent` 副本迁移通过。
 
 浏览器 E2E 首次需要安装 Chromium：
 
@@ -118,11 +120,25 @@ mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 
 ## 7. 数据与恢复
 
-默认数据根目录是仓库 `.var/agent/`：
+默认数据根目录是 `~/.syncore-ylx/`，权限 `0700`；数据库文件权限 `0600`：
 
-- `workbench.db`：应用 Profile、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
-- `default/`：默认 Agent 的隔离 workspace 与 runtime 私有状态。
-- `default/artifacts/`：经审批生成的本地产物。
+- `workbench.db`：Workspace、默认专家、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
+- `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
+- `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
+
+默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。
+
+旧开发数据需要显式迁移，启动过程不会扫描或覆盖旧目录：
+
+```bash
+# 先停止后端；目标目录必须为空
+mise exec -- uv run --directory apps/web/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
+  --source .var/agent \
+  --target ~/.syncore-ylx \
+  --workspace-root ~/syncore-workspace
+```
+
+脚本先用 SQLite backup 复制数据库，再执行 Alembic 升级，把旧 Workspace 文件复制到目标 Workspace，把 runtime/artifacts 复制到 `agents/<profile-id>/`，最后写入迁移清单。`--dry-run` 只检查计划；目标非空或源库不是 `0001_initial` 时直接拒绝。
 
 后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
 

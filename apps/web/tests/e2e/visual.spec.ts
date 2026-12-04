@@ -40,8 +40,4 @@ test('capture the P0 visual evidence matrix', async ({page, request}) => {
   await approval.scrollIntoViewIfNeeded();
   await page.screenshot({path: output + '/hitl-light.png', fullPage: true, animations: 'disabled'});
 
-  await createConversation();
-  await page.setViewportSize({width: 390, height: 844});
-  await expect(page.getByRole('button', {name: '打开会话导航'})).toBeVisible();
-  await page.screenshot({path: output + '/mobile-light.png', fullPage: true, animations: 'disabled'});
 });

@@ -22,8 +22,8 @@ async def make_coordinator(tmp_path, delay=0.01):
 @pytest.mark.asyncio
 async def test_different_conversations_execute_in_parallel(tmp_path):
     store, coordinator = await make_coordinator(tmp_path)
-    first = store.create_conversation(store.list_profiles()[0].id, "first")
-    second = store.create_conversation(store.list_profiles()[0].id, "second")
+    first = store.create_conversation(None, "first")
+    second = store.create_conversation(None, "second")
     run_one, _ = store.create_run(first.id, "parallel-one-12345678", "one")
     run_two, _ = store.create_run(second.id, "parallel-two-12345678", "two")
     coordinator.start_run(run_one.id, "one")

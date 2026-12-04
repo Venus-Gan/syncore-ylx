@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：P0 本地工作台功能已实现，正在完成真实模型与跨环境最终验收。
+> 当前阶段：P0 垂直切片、左栏 Workspace 分组与本地数据根已实现；正在推进 Provider/模型配置与真实模型验收。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，目标架构见[总体架构](architecture/overview.md)。
 
 ## 已落地的启动能力
@@ -9,9 +9,9 @@
 - 总体架构 SVG 和可编辑图源。
 - `apps/cli` 可安装入口，以及 `ylx --version`、`ylx --help`、`ylx doctor`。
 - CLI 模块地图、历史、单元测试和使用手册。
-- ADR 模板、生命周期索引及十项当前决策，包括统一工具链版本治理和本地工作台的两项集成决策。
+- ADR 模板、生命周期索引及当前有效决策，包括数据根、Workspace/专家、Provider 配置和应用/服务边界。
 - 全工具链实际版本采集规则；最低支持、推荐开发、CI 验证和生产验证版本角色分离。
-- [Agent 工作台目标设计](modules/agent-workbench/overview.md)及初始开发版本基线；完整安装、构建和运行验证仍待完成。
+- [Agent 工作台目标设计](modules/agent-workbench/overview.md)、P0 垂直切片、Workspace 左栏与 `~/.syncore-ylx` 数据根；Provider/模型配置与真实模型验收仍待完成。
 - Runbook 索引、操作模板和数据库迁移/恢复框架。
 - 文档、目录状态、模块路径、ADR、Runbook 与本地路径检查脚本。
 - 文档、CLI 与公共技术契约的最小 CI 工作流。
@@ -23,7 +23,7 @@
 - 执行 DeepSeek 真实模型 Smoke 和 Linux CI，登记最终验证状态；未通过前不得将模块标记为完整验收。
 - `ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证；该环境排除项单独记录。
 
-## P1：跨模块联调前
+## P1：本地工作台 v1 与跨模块联调前
 
 1. 完成实际 API、IPC、Kafka 事件契约和生产者/消费者清单。
 2. 明确客户端与服务端数据同步、资源 ID 和版本兼容策略。
@@ -32,7 +32,10 @@
 5. 初始化测试框架和模块到测试套件的映射，验证 `ylx test --changed` 能够执行。
 6. 选定指标、链路追踪和告警方案；ELK Stack 只覆盖日志，不承担全部可观测性。
 7. 在日志 Schema 和查询接口可用后实现 `ylx logs`。
-8. 补齐 AgentProfile 配置能力：模型、提示词与工具可在应用内修改并持久化，重启不再被环境变量覆盖；当前模型仅由 `OPENAI_MODEL_NAME` 提供。
+8. 补齐 Workspace 管理：创建、重命名、删除、切换到目标本地目录，并定义删除时的 Conversation、Artifact 与 Agent Home 处理规则。
+9. 补齐 Conversation 管理：重命名、删除和左栏对应入口，保持当前快照与事件链路一致。
+10. 完成 Provider 与模型配置：内置预设、自定义 Provider、模型发现、手工元数据覆盖和密钥安全存储；协议范围为 `openai-chat`、`openai-responses`、`anthropic-messages`。
+11. 在对话主链路稳定后开放专家管理：创建、选择、独立 Agent Home 和 SandboxPolicy；v1 不提前做专家页。
 
 ## P2：发布与规模化前
 

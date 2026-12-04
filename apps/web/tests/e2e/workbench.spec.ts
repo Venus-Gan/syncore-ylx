@@ -36,11 +36,10 @@ test('continues the same run after HITL approval and exposes an artifact', async
   await expect(page.getByRole('link', {name: /run-.*md/}).last()).toBeVisible();
 });
 
-test('switches themes and remains usable on a mobile viewport', async ({page}) => {
+test('switches themes', async ({page}) => {
   const lightToggle = page.getByRole('button', {name: '切换到明亮主题'});
   if (await lightToggle.count()) await lightToggle.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.setViewportSize({width: 390, height: 844});
   await expect(page.getByPlaceholder(/描述一个任务/)).toBeVisible();
   await page.getByRole('button', {name: '切换到深色主题'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

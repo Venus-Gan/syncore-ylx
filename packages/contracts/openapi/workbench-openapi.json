@@ -196,6 +196,28 @@
         }
       }
     },
+    "/api/workbench/workspaces": {
+      "get": {
+        "summary": "Workspaces",
+        "operationId": "workspaces_api_workbench_workspaces_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceDTO"
+                  },
+                  "type": "array",
+                  "title": "Response Workspaces Api Workbench Workspaces Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/conversations/{conversation_id}/snapshot": {
       "get": {
         "summary": "Snapshot",
@@ -703,6 +725,17 @@
       },
       "BootstrapResponse": {
         "properties": {
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceDTO"
+            },
+            "type": "array",
+            "title": "Workspaces"
+          },
+          "current_workspace_id": {
+            "type": "string",
+            "title": "Current Workspace Id"
+          },
           "profiles": {
             "items": {
               "$ref": "#/components/schemas/ProfileDTO"
@@ -731,6 +764,8 @@
         },
         "type": "object",
         "required": [
+          "workspaces",
+          "current_workspace_id",
           "profiles",
           "conversations",
           "snapshot",
@@ -747,6 +782,17 @@
             "minLength": 1,
             "title": "Title",
             "default": "新的会话"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
           }
         },
         "type": "object",
@@ -761,6 +807,10 @@
           "profile_id": {
             "type": "string",
             "title": "Profile Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "title": "Workspace Id"
           },
           "title": {
             "type": "string",
@@ -779,6 +829,7 @@
         "required": [
           "id",
           "profile_id",
+          "workspace_id",
           "title",
           "created_at",
           "updated_at"
@@ -934,6 +985,14 @@
             "type": "string",
             "title": "Id"
           },
+          "workspace_id": {
+            "type": "string",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -950,6 +1009,10 @@
             "type": "string",
             "title": "Workspace"
           },
+          "agent_home": {
+            "type": "string",
+            "title": "Agent Home"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -962,10 +1025,13 @@
         "type": "object",
         "required": [
           "id",
+          "workspace_id",
+          "kind",
           "name",
           "model",
           "prompt",
           "workspace",
+          "agent_home",
           "created_at",
           "updated_at"
         ],
@@ -1145,6 +1211,49 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkspaceDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "root_path": {
+            "type": "string",
+            "title": "Root Path"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "last_opened_at": {
+            "type": "string",
+            "title": "Last Opened At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "root_path",
+          "kind",
+          "last_opened_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WorkspaceDTO"
       }
     }
   }

@@ -250,7 +250,7 @@ Provider secret 由后端环境或宿主私有配置提供，不写入 Agent wor
 - 使用 octop 集成测试覆盖 manager 生命周期、事件映射和资源释放。
 - 使用 A2UI 官方案例/conformance 数据覆盖 parser、Catalog 和 renderer 的兼容组合。
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
-- 使用 Python 3.13 与 Node 24 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
+- 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
 已验证：后端 16 项、公共契约 22 项、Web 6 项测试，Ruff、TypeScript、Vite 构建、5 条浏览器功能 E2E 和视觉矩阵。当前未验证：DeepSeek 真实模型执行、Linux CI、其他操作系统行为及旧版本 SQLite 数据升级；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 

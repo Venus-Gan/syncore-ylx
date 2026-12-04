@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
     "dev": "pnpm --filter @syncore-ylx/web dev",

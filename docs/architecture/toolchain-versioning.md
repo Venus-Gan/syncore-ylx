@@ -36,7 +36,7 @@
 | --- | --- | --- | --- |
 | Python | `3.13` | minor 固定，允许 patch 更新 | Windows 本机后端安装、导入和 16 项测试通过；Linux CI 待运行 |
 | uv | `0.13.9` | 开发与 CI 固定具体版本 | 项目内安装与冻结同步通过；CI 待运行 |
-| Node.js | `24` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
+| Node.js | `26` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
 | pnpm | `12.21.0` | `mise.toml` 与根 `packageManager` 一致性固定 | 冻结安装、构建与测试通过；CI 待运行 |
 
 `apps/web/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
@@ -72,7 +72,7 @@
 | A2UI protocol | `v1.0` | 独立协议版本，不等于任何 npm/PyPI 包版本 |
 | syncore-ylx Catalog | 独立版本 | 随受信组件契约演进，不随包号推断 |
 
-A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React 19.2、TypeScript 6 和 Vite 8。上述版本是当前选型，Node 24 安装、前端构建及 A2UI 端到端验证尚未完成。
+A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React 19.2、TypeScript 6 和 Vite 8。上述版本是当前选型，Node 26 安装、前端构建及 A2UI 端到端验证尚未完成。
 
 ### 3.4 哪些版本允许范围，哪些必须精确
 

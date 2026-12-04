@@ -12,7 +12,7 @@
 
 ## 2. 工具链与依赖
 
-通过 `mise.toml` 中锁定的版本准备 Python 3.13（minor 固定、patch 由 mise 选择）、Node 24、uv 0.13.9 和 pnpm 12.21.0。根 `packageManager` 与 `mise.toml` 中的 pnpm 版本必须一致。
+通过 `mise.toml` 中锁定的版本准备 Python 3.13（minor 固定、patch 由 mise 选择）、Node 26（Active LTS）、uv 0.13.9 和 pnpm 12.21.0。根 `packageManager` 与 `mise.toml` 中的 pnpm 版本必须一致。
 
 ```bash
 mise install

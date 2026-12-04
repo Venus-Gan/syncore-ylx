@@ -277,7 +277,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。
-- octop 使用宿主日志配置，不为同一进程另建相互冲突的文件日志所有者。
+- backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
+- octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
 - 指标、链路追踪和告警选型仍未决定，不由本模块提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。
 - ACP 不启用，云端配置、用户体系和桌面安装路径均不在当前配置范围内。
@@ -306,7 +307,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 28 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+已验证：后端 31 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
 本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；系统凭据库或等价安全存储；专家默认目录与 SandboxPolicy 边界。
 

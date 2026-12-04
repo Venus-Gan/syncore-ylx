@@ -132,9 +132,20 @@ class OctopRuntime:
             providers=[provider_spec[0]],
             default_model=f"{provider_spec[0].id}/{provider_spec[1]}",
         )
-        self.manager = HarnessAgentManager()
+        self.manager = HarnessAgentManager(file_logging=False)
         entry = await self.manager.acreate_agent(config)
         self.agent_id = entry.agent_id
+        logger.info(
+            "runtime agent ready",
+            extra={
+                "event": "runtime.agent_ready",
+                "context": {
+                    "agent_id": self.agent_id,
+                    "provider_id": profile.provider_id or "environment",
+                    "model": profile.model,
+                },
+            },
+        )
         return self.agent_id
 
     def _provider_spec(self, profile: AgentProfileRecord):

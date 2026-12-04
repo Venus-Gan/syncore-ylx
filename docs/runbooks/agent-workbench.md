@@ -107,7 +107,7 @@ mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
 
-当前已验证：后端 28 项、公共契约 22 项、Web 24 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+当前已验证：后端 31 项、公共契约 22 项、Web 24 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
 
 浏览器 E2E 首次需要安装 Chromium：
 
@@ -116,7 +116,7 @@ mise exec -- pnpm --filter @syncore-ylx/web exec playwright install chromium
 mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 ```
 
-真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。
+真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。日志级别可用 `SYNCore_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR` 覆盖；octop-harness 的日志会进入同一个 `logs/workbench.jsonl`，不再单独写 `~/.octop-harness/logs`。
 
 `ylx setup` 已在正常命令编排和 uv/pnpm 分项中验证；当前 DSH 沙箱内，pnpm 12 的 Windows operation lock 固定写入用户目录且官方不支持重定向，因此该完整命令不在此沙箱登记为通过。可直接执行本节的 `uv sync` 与 `pnpm install` 分项。
 
@@ -127,6 +127,7 @@ mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 - `workbench.db`：Workspace、默认专家、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
 - `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
 - `providers.yaml`：Provider 身份、协议、端点与模型元数据；不含明文密钥。
+- `logs/workbench.jsonl`：结构化 JSONL 应用日志，10 MB 轮转保留 5 份，权限 `0600`；记录 `request_id`、`trace_id`、`operation_id`、`run_id`、`conversation_id` 和错误摘要，不记录密钥或完整请求体。
 - `credentials.json`：Provider ID 到密钥的本机明文映射，权限 `0600`；不进入 SQLite、API 响应或日志。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 

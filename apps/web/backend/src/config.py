@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     web_origin: str = "http://127.0.0.1:5173"
     event_buffer_size: int = 2048
     stream_delay: float = 0.025
+    log_level: str = "INFO"
 
     @property
     def resolved_database_url(self) -> str:

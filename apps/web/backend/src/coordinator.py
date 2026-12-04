@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import re
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 
+from logging_setup import log_context
 from runtime_adapter import RuntimeAdapter
 from store import ACTIVE_STATUSES, WorkbenchError, WorkbenchStore
 
 DURABLE_EXCLUSIONS = {"message.delta"}
+logger = logging.getLogger("syncore.workbench.coordinator")
 
 
 def safe_error(exc: Exception) -> str:
@@ -38,24 +41,36 @@ class RunCoordinator:
         run = self.store.get_run(run_id)
         conversation = self.store.get_conversation(run.conversation_id)
         profile = self.store.get_profile(conversation.profile_id)
+        with log_context(
+            run_id=run.id,
+            conversation_id=run.conversation_id,
+            operation_id=run.operation_id,
+        ):
+            await self._execute_run(run, profile, message, resume_decision)
+
+    async def _execute_run(self, run, profile, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
+        logger.info(
+            "run starting",
+            extra={"event": "run.started", "context": {"resume": not initial}},
+        )
         try:
-            self.store.set_run_status(run_id, "running")
+            self.store.set_run_status(run.id, "running")
             if initial:
                 await self.emit(run, "run.started", {"status": "running"})
             else:
-                self.approvals.pop(run_id, None)
-            async for event in self.runtime.stream(profile, run.conversation_id, run_id, message, resume_decision):
+                self.approvals.pop(run.id, None)
+            async for event in self.runtime.stream(profile, run.conversation_id, run.id, message, resume_decision):
                 event_type = event.get("type")
                 if event_type == "text":
                     text = str(event.get("content", ""))
                     if not text:
                         continue
-                    self.drafts[run_id] += text
+                    self.drafts[run.id] += text
                     await self.emit(run, "message.delta", {"text": text})
                 elif event_type == "a2ui":
                     for payload in event.get("messages", []):
-                        surface = payload.get("createSurface", {}).get("surfaceId", run_id)
+                        surface = payload.get("createSurface", {}).get("surfaceId", run.id)
                         saved = self.store.save_a2ui(run, surface, payload)
                         await self.emit(
                             run,
@@ -71,8 +86,12 @@ class RunCoordinator:
                         "description": event["description"],
                         "action": event["action"],
                     }
-                    self.approvals[run_id] = approval
-                    self.store.set_run_status(run_id, "waiting_for_approval")
+                    self.approvals[run.id] = approval
+                    self.store.set_run_status(run.id, "waiting_for_approval")
+                    logger.info(
+                        "run waiting for approval",
+                        extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
+                    )
                     await self.emit(run, "approval.required", approval)
                     return
                 elif event_type == "artifact":
@@ -87,24 +106,30 @@ class RunCoordinator:
                     await self.emit(run, "artifact.available", {"id": saved.id, "name": saved.name, "size": saved.size})
                 elif event_type and event_type.startswith("tool."):
                     await self.emit(run, event_type, event.get("payload", {}))
-            if self.drafts.get(run_id):
-                saved = self.store.complete_message(run, self.drafts[run_id])
+            if self.drafts.get(run.id):
+                saved = self.store.complete_message(run, self.drafts[run.id])
                 await self.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
-            self.drafts.pop(run_id, None)
-            self.store.set_run_status(run_id, "succeeded")
+            self.drafts.pop(run.id, None)
+            self.store.set_run_status(run.id, "succeeded")
+            logger.info("run completed", extra={"event": "run.completed"})
             await self.emit(run, "run.completed", {"status": "succeeded"})
         except asyncio.CancelledError:
             status = "interrupted" if self.closing else "cancelled"
-            self.store.set_run_status(run_id, status)
+            self.store.set_run_status(run.id, status)
+            logger.info("run %s", status, extra={"event": "run." + status})
             await self.emit(run, "run." + status, {"status": status})
-            self.drafts.pop(run_id, None)
+            self.drafts.pop(run.id, None)
         except Exception as exc:
             message = safe_error(exc)
-            self.store.set_run_status(run_id, "failed", message)
+            self.store.set_run_status(run.id, "failed", message)
+            logger.error(
+                "run failed",
+                extra={"event": "run.failed", "error_code": "RUN_FAILED", "context": {"error": message}},
+            )
             await self.emit(run, "run.failed", {"status": "failed", "message": message})
-            self.drafts.pop(run_id, None)
+            self.drafts.pop(run.id, None)
         finally:
-            self.tasks.pop(run_id, None)
+            self.tasks.pop(run.id, None)
 
     async def emit(self, run, event_type: str, payload: dict) -> dict:
         seq = self.store.next_seq(run.id)
@@ -129,6 +154,15 @@ class RunCoordinator:
         if run.status not in ACTIVE_STATUSES:
             return
         self.store.set_run_status(run_id, "cancelling")
+        logger.info(
+            "run cancellation requested",
+            extra={
+                "event": "run.cancel_requested",
+                "run_id": run_id,
+                "conversation_id": run.conversation_id,
+                "operation_id": run.operation_id,
+            },
+        )
         self.runtime.cancel(run.conversation_id)
         task = self.tasks.get(run_id)
         if task and not task.done():
@@ -143,6 +177,16 @@ class RunCoordinator:
         run = self.store.get_run(run_id)
         if run.status != "waiting_for_approval" or run_id not in self.approvals:
             raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
+        logger.info(
+            "run approval decided",
+            extra={
+                "event": "run.approval_decided",
+                "run_id": run.id,
+                "conversation_id": run.conversation_id,
+                "operation_id": run.operation_id,
+                "context": {"decision": decision},
+            },
+        )
         previous = self.tasks.get(run_id)
         if previous and not previous.done():
             await previous

@@ -37,7 +37,10 @@ def read_events(client, run_id: str, after: int = 0, stop: str = "run.completed"
 
 
 def test_health_and_bootstrap(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
+    health = client.get("/api/health")
+    assert health.json() == {"status": "ok"}
+    assert health.headers["x-request-id"]
+    assert health.headers["x-trace-id"]
     data = bootstrap(client)
     assert data["runtime"] == "fake"
     assert data["snapshot"]["conversation"]["title"] == "探索 Agent 工作台"

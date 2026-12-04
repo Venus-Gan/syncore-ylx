@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from config import Settings, get_settings
 from conversations import ConversationService
 from coordinator import RunCoordinator
 from errors import WorkbenchError
+from logging_setup import configure_logging, log_context, shutdown_logging
 from migrations_runner import run_migrations
 from providers import CredentialStore, ProviderService
 from runtime_adapter import create_runtime
@@ -30,6 +32,14 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.ensure_data_dir()
+        log_file = configure_logging(settings)
+        logger.info(
+            "workbench starting",
+            extra={
+                "event": "workbench.starting",
+                "context": {"data_dir": str(settings.data_dir), "log_file": str(log_file)},
+            },
+        )
         run_migrations(settings.resolved_database_url)
         settings.secure_database_file()
         store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
@@ -49,8 +59,10 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         try:
             yield
         finally:
+            logger.info("workbench stopping", extra={"event": "workbench.stopping"})
             await app.state.coordinator.close()
             store.engine.dispose()
+            shutdown_logging()
 
     app = FastAPI(
         title="Syncore Workbench API",
@@ -68,10 +80,37 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
 
     @app.middleware("http")
     async def correlation(request: Request, call_next):
-        request_id = uuid.uuid4().hex
-        response = await call_next(request)
-        response.headers["x-request-id"] = request_id
-        return response
+        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        trace_id = request.headers.get("x-trace-id") or uuid.uuid4().hex
+        started = time.perf_counter()
+        with log_context(request_id=request_id, trace_id=trace_id):
+            try:
+                response = await call_next(request)
+            except Exception:
+                logger.exception(
+                    "request failed",
+                    extra={
+                        "event": "http.request_failed",
+                        "duration_ms": (time.perf_counter() - started) * 1000,
+                        "context": {"method": request.method, "path": request.url.path},
+                    },
+                )
+                raise
+            response.headers["x-request-id"] = request_id
+            response.headers["x-trace-id"] = trace_id
+            logger.info(
+                "request completed",
+                extra={
+                    "event": "http.request_completed",
+                    "duration_ms": (time.perf_counter() - started) * 1000,
+                    "context": {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status": response.status_code,
+                    },
+                },
+            )
+            return response
 
     @app.exception_handler(WorkbenchError)
     async def workbench_error(_request: Request, exc: WorkbenchError):

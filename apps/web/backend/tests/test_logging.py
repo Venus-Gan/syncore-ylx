@@ -59,6 +59,7 @@ def test_configure_logging_writes_jsonl_to_the_data_root(tmp_path):
     assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
     assert stat.S_IMODE(log_file.parent.stat().st_mode) == 0o700
 
+
 def test_octop_harness_propagates_to_host_json_handler(tmp_path):
     settings = Settings(data_dir=tmp_path, log_level="INFO")
     log_file = configure_logging(settings)
@@ -77,6 +78,7 @@ def test_octop_harness_propagates_to_host_json_handler(tmp_path):
     payload = json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert payload["event"] == "runtime.diagnostic"
     assert "api_key" not in payload["context"]
+
 
 def test_safe_error_redacts_credentials():
     message = safe_error(RuntimeError("Authorization: Bearer abc.def api_key=plain sk-live-123"))

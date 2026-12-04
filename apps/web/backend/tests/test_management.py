@@ -159,21 +159,36 @@ def test_reveal_workspace_calls_host_opener(client, monkeypatch, tmp_path):
 def test_provider_base_url_gets_v1_only_for_openai_root(client):
     root = client.post(
         "/api/workbench/providers",
-        json={"id": "root-openai", "name": "Root OpenAI", "protocol": "openai-responses", "base_url": "https://example.test"},
+        json={
+            "id": "root-openai",
+            "name": "Root OpenAI",
+            "protocol": "openai-responses",
+            "base_url": "https://example.test",
+        },
     )
     assert root.status_code == 201, root.text
     assert root.json()["base_url"] == "https://example.test/v1"
 
     custom = client.post(
         "/api/workbench/providers",
-        json={"id": "custom-openai", "name": "Custom OpenAI", "protocol": "openai-chat", "base_url": "https://example.test/custom"},
+        json={
+            "id": "custom-openai",
+            "name": "Custom OpenAI",
+            "protocol": "openai-chat",
+            "base_url": "https://example.test/custom",
+        },
     )
     assert custom.status_code == 201, custom.text
     assert custom.json()["base_url"] == "https://example.test/custom"
 
     anthropic = client.post(
         "/api/workbench/providers",
-        json={"id": "root-anthropic", "name": "Root Anthropic", "protocol": "anthropic-messages", "base_url": "https://example.test"},
+        json={
+            "id": "root-anthropic",
+            "name": "Root Anthropic",
+            "protocol": "anthropic-messages",
+            "base_url": "https://example.test",
+        },
     )
     assert anthropic.status_code == 201, anthropic.text
     assert anthropic.json()["base_url"] == "https://example.test"

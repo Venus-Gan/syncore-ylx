@@ -27,8 +27,7 @@ ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
 TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
 DEFAULT_PROFILE_NAME = "Syncore Studio"
 DEFAULT_PROFILE_PROMPT = (
-    "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；"
-    "写入文件前必须请求用户审批。"
+    "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
 )
 
 

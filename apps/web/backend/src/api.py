@@ -57,10 +57,7 @@ def snapshot_response(request: Request, conversation_id: str) -> ConversationSna
 
 def _mask_headers(headers: dict[str, str]) -> dict[str, str]:
     sensitive = ("authorization", "api-key", "apikey", "token", "secret", "cookie")
-    return {
-        key: ("***" if any(word in key.lower() for word in sensitive) else value)
-        for key, value in headers.items()
-    }
+    return {key: ("***" if any(word in key.lower() for word in sensitive) else value) for key, value in headers.items()}
 
 
 def provider_dto(service: ProviderService, record: ProviderRecord) -> dict:

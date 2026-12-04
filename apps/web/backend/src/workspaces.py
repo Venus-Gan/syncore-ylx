@@ -95,9 +95,7 @@ class WorkspaceService:
             raise ValidationError("workspace_path_invalid", "Workspace 不能位于应用数据根内")
         path.mkdir(parents=True, exist_ok=True)
         with self.sessions.begin() as session:
-            duplicate = session.scalar(
-                select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved))
-            )
+            duplicate = session.scalar(select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved)))
             if duplicate is not None:
                 raise ConflictError("workspace_exists", f"该目录已是工作区「{duplicate.name}」")
             clean_name = (name or resolved.name or "").strip()
@@ -144,15 +142,15 @@ class WorkspaceService:
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
             profile_ids = list(
-                session.scalars(
-                    select(AgentProfileRecord.id).where(AgentProfileRecord.workspace_id == workspace_id)
-                )
+                session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.workspace_id == workspace_id))
             )
-            conversation_ids = list(
-                session.scalars(
-                    select(ConversationRecord.id).where(ConversationRecord.profile_id.in_(profile_ids))
+            conversation_ids = (
+                list(
+                    session.scalars(select(ConversationRecord.id).where(ConversationRecord.profile_id.in_(profile_ids)))
                 )
-            ) if profile_ids else []
+                if profile_ids
+                else []
+            )
             if conversation_ids:
                 active = session.scalar(
                     select(RunRecord).where(

@@ -163,9 +163,7 @@ def test_sse_disconnect_resumes_from_last_sequence(client):
     assert first_events[-1]["type"] == "run.started"
     resumed = read_events(client, run_id, after=first_events[-1]["seq"])
     assert resumed[0]["seq"] == first_events[-1]["seq"] + 1
-    assert [event["seq"] for event in resumed] == list(
-        range(resumed[0]["seq"], resumed[-1]["seq"] + 1)
-    )
+    assert [event["seq"] for event in resumed] == list(range(resumed[0]["seq"], resumed[-1]["seq"] + 1))
     assert resumed[-1]["type"] == "run.completed"
     text = "".join(event["payload"]["text"] for event in resumed if event["type"] == "message.delta")
     assert "工作台已连接" in text

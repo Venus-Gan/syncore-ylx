@@ -56,18 +56,17 @@ def upgrade() -> None:
             ),
             {"id": workspace_id, "name": name, "root_path": root, "now": now},
         )
-        profile_ids = bind.execute(
-            sa.text(
-                "SELECT id FROM agent_profiles WHERE workspace = :root ORDER BY created_at, id"
-            ),
-            {"root": root},
-        ).scalars().all()
+        profile_ids = (
+            bind.execute(
+                sa.text("SELECT id FROM agent_profiles WHERE workspace = :root ORDER BY created_at, id"),
+                {"root": root},
+            )
+            .scalars()
+            .all()
+        )
         for index, profile_id in enumerate(profile_ids):
             bind.execute(
-                sa.text(
-                    "UPDATE agent_profiles SET workspace_id = :workspace_id, kind = :kind "
-                    "WHERE id = :id"
-                ),
+                sa.text("UPDATE agent_profiles SET workspace_id = :workspace_id, kind = :kind WHERE id = :id"),
                 {
                     "workspace_id": workspace_id,
                     "kind": "default" if index == 0 else "expert",

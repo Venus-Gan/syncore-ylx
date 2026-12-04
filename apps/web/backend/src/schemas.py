@@ -90,7 +90,6 @@ class ConversationModelUpdate(BaseModel):
     thinking: bool | None = None
 
 
-
 class WorkspaceCreate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     root_path: str = Field(min_length=1, max_length=4096)

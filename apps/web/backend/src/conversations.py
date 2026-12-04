@@ -84,9 +84,7 @@ class ConversationService:
             conversation = session.get(ConversationRecord, conversation_id)
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
-            run_ids = list(
-                session.scalars(select(RunRecord.id).where(RunRecord.conversation_id == conversation_id))
-            )
+            run_ids = list(session.scalars(select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)))
             session.query(RunEventRecord).filter(RunEventRecord.conversation_id == conversation_id).delete(
                 synchronize_session=False
             )

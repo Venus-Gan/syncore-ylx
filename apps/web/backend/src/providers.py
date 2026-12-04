@@ -277,9 +277,7 @@ class ProviderService:
                 if key in data and (key == "models_path" or value is not None):
                     data[key] = value
             if "models" in patch and patch["models"] is not None:
-                data["models"] = [
-                    item if isinstance(item, dict) else item.to_dict() for item in patch["models"]
-                ]
+                data["models"] = [item if isinstance(item, dict) else item.to_dict() for item in patch["models"]]
             data["updated_at"] = _now()
             updated = ProviderRecord.from_dict(data)
             providers[index] = updated

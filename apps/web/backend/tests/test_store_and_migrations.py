@@ -46,6 +46,7 @@ def test_profile_cannot_change_while_run_is_active(tmp_path):
     updated = store.update_profile(profile.id, None, "new prompt")
     assert updated.prompt == "new prompt"
 
+
 def test_legacy_0001_profile_is_backfilled_into_a_workspace(tmp_path):
     database = tmp_path / "legacy.db"
     database_url = f"sqlite:///{database.as_posix()}"
@@ -61,8 +62,7 @@ def test_legacy_0001_profile_is_backfilled_into_a_workspace(tmp_path):
             ("profile-legacy", "Syncore Studio", "deepseek-chat", "prompt", str(legacy_workspace), now, now),
         )
         connection.execute(
-            "INSERT INTO conversations (id, profile_id, title, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO conversations (id, profile_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
             ("conversation-legacy", "profile-legacy", "旧会话", now, now),
         )
 
@@ -89,6 +89,7 @@ def test_default_data_root_is_user_home_and_can_be_overridden(tmp_path, monkeypa
     overridden = Settings(_env_file=None, data_dir=tmp_path / "custom")
     assert overridden.data_dir == tmp_path / "custom"
 
+
 def test_each_workspace_has_one_default_expert_and_derived_conversations(tmp_path):
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}", tmp_path / "data-root")
     store.create_all()
@@ -105,6 +106,7 @@ def test_each_workspace_has_one_default_expert_and_derived_conversations(tmp_pat
     explicit = store.create_conversation(first.id, "项目一会话")
     assert implicit.workspace_id == second.id
     assert explicit.workspace_id == first.id
+
 
 def test_legacy_multiple_profiles_keep_one_default_per_workspace(tmp_path):
     database = tmp_path / "legacy-many.db"

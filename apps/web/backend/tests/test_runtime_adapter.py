@@ -28,6 +28,7 @@ async def test_fake_runtime_never_writes_before_approval(tmp_path):
     assert "拒绝" in resumed[-1]["content"]
     assert not list(tmp_path.rglob("*.md"))
 
+
 def test_provider_binding_maps_protocols_and_reads_secret_reference(tmp_path):
     credentials = CredentialStore(tmp_path)
     service = ProviderService(tmp_path, credentials)

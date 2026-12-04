@@ -15,7 +15,7 @@ await mkdir(output, {recursive: true});
 const exported = spawnSync(uv, ['run', '--no-sync', 'python', 'scripts/export_openapi.py', '--output', openapiPath], {
   cwd: backend,
   stdio: 'inherit',
-  env: {...process.env, UV_DEFAULT_INDEX: 'https://pypi.org/simple'},
+  env: process.env,
 });
 if (exported.status !== 0) process.exit(exported.status ?? 1);
 

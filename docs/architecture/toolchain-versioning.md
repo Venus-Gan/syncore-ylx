@@ -109,7 +109,8 @@ octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、
 开发工具采用以下事实源分工：
 
 - `mise.toml` 管理 Python、Node.js、uv 和 pnpm 的开发运行时；根 `packageManager` 声明同一份 pnpm 版本并做一致性检查。
-- `mise.toml` 锁定各工具版本：语言 runtime 固定 minor（Python `3.13`、Node `24`，允许 patch 更新），包管理器 uv/pnpm 固定具体版本；初始化和 CI 使用 `mise install`，命令通过 `mise exec` 运行，不做全局版本切换。
+- `mise.toml` 锁定各工具版本：语言 runtime 固定 minor（Python `3.13`、Node `26`，允许 patch 更新），包管理器 uv/pnpm 固定具体版本；初始化和 CI 使用 `mise install`，命令通过 `mise exec` 运行，不做全局版本切换。
+- 依赖下载镜像由使用者按网络环境自行选择，项目在配置、脚本和文档中都不固定镜像源。任何镜像都只改变下载通道，不得改变锁定版本或 hash；切换镜像不需要修改仓库文件。
 - `apps/web/backend/pyproject.toml` 与 `apps/web/backend/uv.lock` 管理本地后端依赖；`.venv` 在本机生成，不建立包含所有 Python 工具的巨型根环境。
 - 根 `package.json`、`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 管理 Web 和 `packages/typescript` 的项目依赖；`node_modules` 在本机生成。
 - mise、uv、pnpm、浏览器和测试缓存不属于事实源。共享脚本不得写入用户目录、盘符或机器路径；沙箱缓存覆盖只在当次进程中指定，可放入 `.local/cache`，不得复制为跨环境安装包。

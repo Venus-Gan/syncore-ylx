@@ -16,7 +16,7 @@ def project_root() -> Path:
     if root is None:
         typer.echo("未定位到 syncore-ylx 仓库根目录。")
         raise typer.Exit(1)
-    os.environ.setdefault("UV_DEFAULT_INDEX", "https://pypi.org/simple")
+    # 下载镜像由使用者按网络环境自行选择，项目不固定镜像源。
     return root
 
 

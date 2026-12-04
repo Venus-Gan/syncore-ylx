@@ -21,6 +21,21 @@ mise exec -- uv run --directory apps/cli --extra dev ylx setup
 
 `mise exec` 只影响当前命令及子进程，不需要全局切换 Node 或 Python。锁文件之外的 mise、uv、pnpm、浏览器和测试缓存不是环境事实源；沙箱需要重定向时只在当次进程中使用 `.local/cache`，不复制为跨机器安装包。
 
+依赖下载镜像不受项目限制，按当前网络自行选择即可，例如通过环境变量临时指定，不需要修改仓库文件：
+
+```bash
+# 仅为示例：任选可用的 PyPI 镜像；npm 侧可用 --registry 或 npmrc 指定
+UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory apps/web/backend
+```
+
+镜像只改变下载通道，不得改变锁定版本或 hash。网络较慢时提高超时并降低并发下载，避免 uv 并发连接超时：
+
+```bash
+UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory apps/web/backend
+```
+
+`uv sync` 采用“全部下载完成后再安装”，任一包超时都会导致 `.venv` 保持原状，需要按上面的方式重试直到整体成功。
+
 Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
 
 ## 3. OpenAI 兼容模型配置

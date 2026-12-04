@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main() -> None:
     env = os.environ.copy()
-    env.setdefault("UV_DEFAULT_INDEX", "https://pypi.org/simple")
+    # 下载镜像由使用者按网络环境自行选择，项目不固定镜像源。
     uv = os.environ.get("UV_BIN", "uv")
     pnpm = os.environ.get("PNPM_BIN", "pnpm")
     backend_command = [

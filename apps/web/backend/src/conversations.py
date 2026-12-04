@@ -42,6 +42,31 @@ class ConversationService:
             conversation.updated_at = iso_now()
             return conversation
 
+    def update_model(
+        self,
+        conversation_id: str,
+        provider_id: str,
+        model: str,
+        thinking: bool | None,
+    ) -> ConversationRecord:
+        with self.sessions.begin() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            active = session.scalar(
+                select(RunRecord).where(
+                    RunRecord.conversation_id == conversation_id,
+                    RunRecord.status.in_(ACTIVE_STATUSES),
+                )
+            )
+            if active is not None:
+                raise ConflictError("conversation_busy", "会话仍有活动 Run，不能切换模型")
+            conversation.provider_id = provider_id
+            conversation.model = model
+            conversation.thinking = thinking
+            conversation.updated_at = iso_now()
+            return conversation
+
     def ensure_deletable(self, conversation_id: str) -> None:
         with self.sessions() as session:
             active = session.scalar(

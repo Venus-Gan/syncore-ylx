@@ -100,6 +100,9 @@ class FakeRuntime:
     async def reset(self) -> None:
         self.pending.clear()
 
+    async def context_usage(self, profile, conversation_id: str) -> dict | None:
+        return None
+
     async def close(self) -> None:
         self.pending.clear()
 
@@ -273,6 +276,13 @@ class OctopRuntime:
     def cancel(self, conversation_id: str) -> None:
         if self.manager and self.agent_id:
             self.manager.cancel(self.agent_id, conversation_id)
+
+    async def context_usage(self, profile, conversation_id: str) -> dict | None:
+        agent_id = await self._ensure_agent(profile)
+        if self.manager is None:
+            return None
+        usage = await self.manager.get_context_usage(agent_id, conversation_id)
+        return usage.to_dict()
 
     async def delete_conversation(self, conversation_id: str) -> None:
         if not self.manager or not self.agent_id:

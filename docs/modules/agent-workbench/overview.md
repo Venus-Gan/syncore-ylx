@@ -185,7 +185,10 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小 |
 | 专家模型绑定 | `PATCH /api/workbench/profiles/{id}` | v1 | backend / Web | 接受 `provider_id + model`；不把密钥写入 Profile |
 | AgentProfile 读取与更新 | `GET /api/workbench/profiles`、`PATCH /api/workbench/profiles/{profile_id}` | v1 | backend / Web | 不提供创建/删除 |
-| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；删除级联应用读模型 |
+| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；删除级联应用读模型；会话可覆盖 provider/model/thinking |
+| 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖默认专家，活动 Run 禁止切换 |
+| 上下文用量 | `GET /api/workbench/conversations/{id}/context-usage` | v1 | backend / Web | 来自 octop context usage；不可用时返回 available=false |
+| 打开工作区目录 | `POST /api/workbench/workspaces/{id}/reveal` | v1 | backend / Web | 仅本机、仅 Workspace 记录路径，使用系统 opener，不执行 shell |
 | 创建 Run | `POST /api/workbench/conversations/{conversation_id}/runs` | v1 | Web / backend | 以 `operation_id` 幂等 |
 | Run 事件 | `GET /api/workbench/runs/{run_id}/events?after=<seq>` | envelope v1 | backend / Web | SSE；[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json) |
 | 取消 Run | `POST /api/workbench/runs/{run_id}/cancel` | v1 | Web / backend | OpenAPI 快照 |
@@ -308,7 +311,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 36 项、公共契约 22 项、Web 28 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前已用 moss/openai-responses 完成单轮真实 Smoke；其余协议真实调用、系统凭据库、Linux CI、其他操作系统行为未验证；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+已验证：后端 37 项、公共契约 22 项、Web 28 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前已用 moss/openai-responses 完成单轮真实 Smoke；其余协议真实调用、系统凭据库、Linux CI、其他操作系统行为未验证；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
 本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；专家级模型子集与 SandboxPolicy 边界；系统凭据库或等价安全存储。
 

@@ -27,6 +27,16 @@ class WorkspaceDTO(BaseModel):
     updated_at: str
 
 
+class ContextUsageDTO(BaseModel):
+    available: bool = False
+    max_tokens: int = 0
+    used_tokens: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    source: str = "empty"
+
+
 class ProfileDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -58,6 +68,9 @@ class ConversationDTO(BaseModel):
     workspace_id: str
     title: str
     title_source: str
+    provider_id: str | None = None
+    model: str | None = None
+    thinking: bool | None = None
     created_at: str
     updated_at: str
 
@@ -69,6 +82,13 @@ class ConversationCreate(BaseModel):
 
 class ConversationUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
+
+
+class ConversationModelUpdate(BaseModel):
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+
 
 
 class WorkspaceCreate(BaseModel):

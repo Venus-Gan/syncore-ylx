@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-04 — M1 后端基础：会话级模型、上下文与目录打开
+
+- **类型**：功能 / 契约 / 迁移
+- **状态或版本**：开发中；后端和契约测试通过，前端 M1 待完成
+- **背景与原因**：模型选择仍是 workspace 级默认专家，上下文用量不可见，工作区按钮只能复制路径。M1 需要把选择下沉到会话，并为前端提供真实上下文与本地目录能力。
+- **变更内容**：新增 0005 迁移（`conversations.provider_id/model/thinking`）；新增会话模型 PATCH、上下文用量 GET、Workspace reveal POST；coordinator 使用会话覆盖生成 detached profile；新增 context usage 和 reveal 测试。
+- **影响模块**：`web/backend`、`contracts`、`packages/typescript`、`docs`。
+- **兼容性**：会话字段为空时回退默认专家；旧会话不变。Reveal 仅接受 loopback 和数据库中的 Workspace 路径，拒绝任意路径和 shell。
+- **迁移与回滚**：0005 已验证降级到 0004 再升级。
+- **验证**：后端 37 项、公共契约 22 项；Ruff 通过。前端 M1 和 E2E 待完成。
+- **关联链接**：[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-04 — 主对话直接选择模型与思考开关
 
 - **类型**：功能 / 界面 / 数据迁移

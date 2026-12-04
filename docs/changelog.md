@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-04 — M1 后端基础：会话模型、上下文与目录打开
+
+- 会话可覆盖 provider/model/thinking，空值回退默认专家；新增 0005 迁移和会话模型 API。
+- 新增 context usage API 和本地 Workspace reveal API；reveal 仅允许 loopback 与数据库内目录，不用 shell。
+- 后端 37 项、契约 22 项测试与 Ruff 通过；前端 M1 待完成。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 主对话模型选择与思考开关
 
 - 主对话输入区新增全局模型选择器和思考开关；Provider 设置不再展示或绑定默认专家，只管理服务、密钥和模型目录。

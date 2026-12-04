@@ -71,6 +71,9 @@ class ConversationRecord(Base):
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
     title: Mapped[str] = mapped_column(String(200), default="新的会话")
     title_source: Mapped[str] = mapped_column(String(16), default="auto")
+    provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 

@@ -115,6 +115,47 @@ def test_profile_thinking_can_be_set_and_cleared(client):
     assert cleared.json()["thinking"] is None
 
 
+def test_conversation_model_selection_is_isolated_and_context_is_reported(client):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "conversation-model",
+            "name": "Conversation Model",
+            "protocol": "openai-chat",
+            "base_url": "https://example.test/v1",
+            "models": [{"id": "model-a", "display_name": "Model A"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    boot = bootstrap(client)
+    first = boot["snapshot"]["conversation"]["id"]
+    selected = client.patch(
+        f"/api/workbench/conversations/{first}/model",
+        json={"provider_id": "conversation-model", "model": "model-a", "thinking": True},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["provider_id"] == "conversation-model"
+    assert selected.json()["thinking"] is True
+    second = client.post("/api/workbench/conversations", json={"title": "另一个会话"}).json()
+    assert second["model"] is None
+    snap = client.get(f"/api/workbench/conversations/{first}/snapshot").json()
+    assert snap["conversation"]["model"] == "model-a"
+    usage = client.get(f"/api/workbench/conversations/{first}/context-usage")
+    assert usage.status_code == 200
+    assert usage.json()["available"] is False
+
+
+def test_reveal_workspace_calls_host_opener(client, monkeypatch, tmp_path):
+    import api as api_module
+
+    workspace = client.get("/api/workbench/workspaces").json()[0]
+    captured: list[str] = []
+    monkeypatch.setattr(api_module, "reveal_directory", lambda path: captured.append(str(path)))
+    response = client.post(f"/api/workbench/workspaces/{workspace['id']}/reveal")
+    assert response.status_code == 204
+    assert captured == [workspace["root_path"]]
+
+
 def test_provider_base_url_gets_v1_only_for_openai_root(client):
     root = client.post(
         "/api/workbench/providers",

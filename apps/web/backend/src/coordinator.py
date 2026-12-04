@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 
 from logging_setup import log_context
+from profile_view import effective_profile
 from runtime_adapter import RuntimeAdapter
 from store import ACTIVE_STATUSES, WorkbenchError, WorkbenchStore
 
@@ -48,7 +49,7 @@ class RunCoordinator:
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         run = self.store.get_run(run_id)
         conversation = self.store.get_conversation(run.conversation_id)
-        profile = self.store.get_profile(conversation.profile_id)
+        profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
         with log_context(
             run_id=run.id,
             conversation_id=run.conversation_id,

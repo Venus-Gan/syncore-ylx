@@ -9,13 +9,16 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import TypeAdapter
 
 from errors import WorkbenchError
+from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
 from schemas import (
     ActionRequest,
     ApprovalRequest,
     BootstrapResponse,
+    ContextUsageDTO,
     ConversationCreate,
     ConversationDTO,
+    ConversationModelUpdate,
     ConversationSnapshot,
     ConversationUpdate,
     CredentialStatus,
@@ -37,6 +40,7 @@ from schemas import (
     WorkspaceDTO,
     WorkspaceUpdate,
 )
+from system_open import reveal_directory
 
 router = APIRouter()
 
@@ -158,6 +162,22 @@ def create_workspace(body: WorkspaceCreate, request: Request):
     return request.app.state.workspaces.create(body.root_path, body.name)
 
 
+@router.post("/workbench/workspaces/{workspace_id}/reveal", status_code=204)
+def reveal_workspace(workspace_id: str, request: Request):
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        raise WorkbenchError("local_action_forbidden", "只能从本机打开工作区目录", 403)
+    workspace = request.app.state.workspaces.get(workspace_id)
+    path = Path(workspace.root_path)
+    if not path.is_dir():
+        raise WorkbenchError("workspace_path_missing", "工作区目录不存在", 404)
+    try:
+        reveal_directory(path)
+    except OSError as exc:
+        raise WorkbenchError("workspace_reveal_failed", "无法打开系统文件管理器", 409) from exc
+    return Response(status_code=204)
+
+
 @router.patch("/workbench/workspaces/{workspace_id}", response_model=WorkspaceDTO)
 def update_workspace(workspace_id: str, body: WorkspaceUpdate, request: Request):
     return request.app.state.workspaces.update(workspace_id, body.name)
@@ -181,6 +201,40 @@ def delete_workspace(
 @router.patch("/workbench/conversations/{conversation_id}", response_model=ConversationDTO)
 def update_conversation(conversation_id: str, body: ConversationUpdate, request: Request):
     return request.app.state.conversations.rename(conversation_id, body.title)
+
+
+@router.get("/workbench/conversations/{conversation_id}/context-usage", response_model=ContextUsageDTO)
+async def conversation_context_usage(conversation_id: str, request: Request):
+    conversation = request.app.state.store.get_conversation(conversation_id)
+    profile = effective_profile(request.app.state.store.get_profile(conversation.profile_id), conversation)
+    try:
+        usage = await request.app.state.coordinator.runtime.context_usage(profile, conversation_id)
+    except Exception:
+        usage = None
+    if not usage:
+        return ContextUsageDTO()
+    return ContextUsageDTO(
+        available=True,
+        max_tokens=int(usage.get("max_tokens") or 0),
+        used_tokens=int(usage.get("used_tokens") or 0),
+        input_tokens=int(usage.get("input_tokens") or 0),
+        output_tokens=int(usage.get("output_tokens") or 0),
+        reasoning_tokens=int(usage.get("reasoning_tokens") or 0),
+        source=str(usage.get("source") or "empty"),
+    )
+
+
+@router.patch("/workbench/conversations/{conversation_id}/model", response_model=ConversationDTO)
+def update_conversation_model(conversation_id: str, body: ConversationModelUpdate, request: Request):
+    if body.provider_id is None or body.model is None:
+        raise WorkbenchError("model_selection_required", "必须同时选择 Provider 和模型", 422)
+    request.app.state.providers.validate_binding(body.provider_id, body.model)
+    return request.app.state.conversations.update_model(
+        conversation_id,
+        body.provider_id,
+        body.model,
+        body.thinking,
+    )
 
 
 @router.delete("/workbench/conversations/{conversation_id}", status_code=204)

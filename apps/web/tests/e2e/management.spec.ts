@@ -1,4 +1,6 @@
 import {mkdir, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {expect, test} from '@playwright/test';
 
 const output = '../../.archify/workbench-after';
@@ -15,7 +17,7 @@ test('creates, renames, switches and deletes a workspace without deleting its di
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
   const initial = await page.request.get('/api/workbench/bootstrap').then(response => response.json());
   const initialName = initial.workspaces[0].name;
-  const path = '/tmp/syncore-e2e-workspace-' + Date.now();
+  const path = join(tmpdir(), 'syncore-e2e-workspace-' + Date.now());
   const name = 'E2E 工作区 ' + Date.now();
 
   await page.getByRole('button', {name: '新建工作区'}).click();

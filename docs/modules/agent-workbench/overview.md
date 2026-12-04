@@ -288,6 +288,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
+- 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux/macOS 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
 - octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
 - 指标、链路追踪和告警选型仍未决定，不由本模块提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。

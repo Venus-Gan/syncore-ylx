@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-04 — 修复 Windows 平台断言与后端排版
+
+- 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。
+- 修复三处只适用于 POSIX 的测试断言：权限位检查拆为 POSIX 专用测试并在 Windows 显式跳过，内容类断言在全部平台保留；工作区根路径断言改为跨平台比较。
+- CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — M1 每日可用工作台前端
 
 - Dialog 与 Provider 设置改挂 body portal，补焦点陷阱、滚动锁、Escape 和焦点恢复；三栏支持拖拽、键盘调整、双击复位、收起/展开和本地持久化。

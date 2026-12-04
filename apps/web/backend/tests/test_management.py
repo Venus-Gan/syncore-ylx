@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import sys
 
+import pytest
 from conftest import operation_id
 
 
@@ -256,7 +258,6 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     credentials_file = tmp_path / "agent" / "credentials.json"
     assert "sk-test-secret-value" not in providers_yaml
     assert "sk-test-secret-value" in credentials_file.read_text(encoding="utf-8")
-    assert oct(credentials_file.stat().st_mode & 0o777) == "0o600"
 
     listed = client.get("/api/workbench/providers")
     assert listed.status_code == 200
@@ -293,6 +294,23 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
 
     removed = client.delete("/api/workbench/providers/local-deepseek")
     assert removed.status_code == 204
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 不支持 POSIX 权限位，文件权限由 NTFS ACL 决定")
+def test_provider_credential_file_is_owner_only_on_posix(client, tmp_path):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "private-credential",
+            "name": "私有凭据",
+            "protocol": "openai-chat",
+            "base_url": "https://example.test",
+            "credential": "sk-private-secret",
+        },
+    )
+    assert created.status_code == 201, created.text
+    credentials_file = tmp_path / "agent" / "credentials.json"
+    assert oct(credentials_file.stat().st_mode & 0o777) == "0o600"
 
 
 def test_provider_model_discovery_uses_one_time_key_without_saving(client, monkeypatch):

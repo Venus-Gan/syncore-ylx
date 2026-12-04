@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from conftest import operation_id
 
@@ -49,7 +50,7 @@ def test_health_and_bootstrap(client):
     assert data["current_workspace_id"] == data["workspaces"][0]["id"]
     assert data["snapshot"]["conversation"]["workspace_id"] == data["current_workspace_id"]
     assert data["snapshot"]["profile"]["workspace_id"] == data["current_workspace_id"]
-    assert data["workspaces"][0]["root_path"].endswith("/workspace")
+    assert Path(data["workspaces"][0]["root_path"]).parts[-1] == "workspace"
 
 
 def test_create_conversation_uses_current_workspace_or_explicit_workspace(client):

@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import stat
+import sys
+
+import pytest
 
 from config import Settings
 from coordinator import safe_error
@@ -56,6 +59,16 @@ def test_configure_logging_writes_jsonl_to_the_data_root(tmp_path):
     assert payload["operation_id"] == "operation-2"
     assert payload["duration_ms"] == 3.5
     assert log_file.parent.name == "logs"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 不支持 POSIX 权限位，文件权限由 NTFS ACL 决定")
+def test_configure_logging_restricts_permissions_on_posix(tmp_path):
+    settings = Settings(data_dir=tmp_path, log_level="INFO")
+    log_file = configure_logging(settings)
+    try:
+        logging.getLogger("syncore.workbench.test").info("permission probe")
+    finally:
+        shutdown_logging()
     assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
     assert stat.S_IMODE(log_file.parent.stat().st_mode) == 0o700
 

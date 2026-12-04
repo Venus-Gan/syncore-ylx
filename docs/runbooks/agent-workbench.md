@@ -3,12 +3,12 @@
 > 所属模块：`agent-workbench`  
 > 适用环境：local  
 > 状态：draft  
-> 最后验证：2026-12-03 fake runtime 与 mise 本机验收通过；真实模型待执行
+> 最后验证：2026-12-04 Workspace/Conversation 管理与 Provider 配置验收通过；真实模型待执行
 > 对应版本或提交：P0 实施分支
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖 Workspace 分组、默认专家、Conversation、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。Workspace 创建/切换、专家管理、Provider 配置、云端、多用户、ACP 和 Tauri 不在当前范围。
+本地单用户工作台覆盖 Workspace 创建/切换/重命名/删除、默认专家、Conversation 重命名/删除、Provider 配置与模型绑定、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。专家创建/切换、真实模型多协议验收、云端、多用户、ACP 和 Tauri 不在当前范围。
 
 ## 2. 工具链与依赖
 
@@ -52,6 +52,8 @@ OPENAI_API_KEY=
 ```
 
 `SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
+
+也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据和当前专家绑定。Provider 配置写入 `~/.syncore-ylx/providers.yaml`；密钥写入权限 `0600` 的 `~/.syncore-ylx/credentials.json`，界面只显示末四位或“已保存”。当前没有系统凭据库集成，因此该文件是受文件权限保护的本机明文回退，不能把数据根同步到不可信位置。
 
 ## 4. 启动与构建
 
@@ -105,7 +107,7 @@ mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
 
-当前已验证：后端 21 项、公共契约 22 项、Web 12 项、CLI 15 项测试，以及 8 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据和真实 `.var/agent` 副本迁移通过。
+当前已验证：后端 28 项、公共契约 22 项、Web 24 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
 
 浏览器 E2E 首次需要安装 Chromium：
 
@@ -124,6 +126,8 @@ mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 
 - `workbench.db`：Workspace、默认专家、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
 - `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
+- `providers.yaml`：Provider 身份、协议、端点与模型元数据；不含明文密钥。
+- `credentials.json`：Provider ID 到密钥的本机明文映射，权限 `0600`；不进入 SQLite、API 响应或日志。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 
 默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。

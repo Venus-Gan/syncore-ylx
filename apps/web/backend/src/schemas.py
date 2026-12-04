@@ -34,6 +34,7 @@ class ProfileDTO(BaseModel):
     kind: str
     name: str
     model: str
+    provider_id: str | None
     prompt: str
     workspace: str
     agent_home: str
@@ -44,6 +45,8 @@ class ProfileDTO(BaseModel):
 class ProfileUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     prompt: str | None = Field(default=None, min_length=1)
+    provider_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class ConversationDTO(BaseModel):
@@ -52,6 +55,7 @@ class ConversationDTO(BaseModel):
     profile_id: str
     workspace_id: str
     title: str
+    title_source: str
     created_at: str
     updated_at: str
 
@@ -59,6 +63,106 @@ class ConversationDTO(BaseModel):
 class ConversationCreate(BaseModel):
     title: str = Field(default="新的会话", min_length=1, max_length=200)
     workspace_id: str | None = None
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class WorkspaceCreate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    root_path: str = Field(min_length=1, max_length=4096)
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+ProviderProtocol = Literal["openai-chat", "openai-responses", "anthropic-messages"]
+ModelMetadataSource = Literal["preset", "discovered", "manual"]
+
+
+class ProviderModelDTO(BaseModel):
+    id: str
+    display_name: str
+    context_window: int = 0
+    max_output_tokens: int = 0
+    input_modalities: list[str] = Field(default_factory=lambda: ["text"])
+    metadata_source: ModelMetadataSource = "manual"
+    fetched_at: str | None = None
+
+
+class ProviderDTO(BaseModel):
+    id: str
+    name: str
+    protocol: ProviderProtocol
+    base_url: str
+    models_path: str | None = None
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+    has_credential: bool = False
+    credential_preview: str | None = None
+    models: list[ProviderModelDTO] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+
+
+class ProviderPresetDTO(BaseModel):
+    id: str
+    name: str
+    protocol: ProviderProtocol
+    base_url: str
+    models_path: str | None = None
+
+
+class ProviderCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    protocol: ProviderProtocol
+    base_url: str = Field(min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+    models: list[ProviderModelDTO] = Field(default_factory=list)
+    credential: str | None = Field(default=None, min_length=1, max_length=8192)
+
+
+class ProviderUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    protocol: ProviderProtocol | None = None
+    base_url: str | None = Field(default=None, min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] | None = None
+    enabled: bool | None = None
+    models: list[ProviderModelDTO] | None = None
+
+
+class CredentialUpdate(BaseModel):
+    secret: str = Field(min_length=1, max_length=8192)
+
+
+class CredentialStatus(BaseModel):
+    has_credential: bool
+    preview: str | None = None
+
+
+class DiscoverModelsRequest(BaseModel):
+    provider_id: str | None = None
+    protocol: ProviderProtocol
+    base_url: str = Field(min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    api_key: str | None = Field(default=None, min_length=1, max_length=8192)
+
+
+class DiscoveredModel(BaseModel):
+    id: str
+    display_name: str
+
+
+class DiscoverModelsResponse(BaseModel):
+    models: list[DiscoveredModel]
+    warning: str | None = None
 
 
 class RunDTO(BaseModel):

@@ -51,6 +51,7 @@ class AgentProfileRecord(Base):
     name: Mapped[str] = mapped_column(String(120))
     model: Mapped[str] = mapped_column(String(200))
     prompt: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     agent_home: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
@@ -68,6 +69,7 @@ class ConversationRecord(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
     title: Mapped[str] = mapped_column(String(200), default="新的会话")
+    title_source: Mapped[str] = mapped_column(String(16), default="auto")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 

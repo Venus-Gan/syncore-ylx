@@ -1,12 +1,32 @@
 import type {
   Bootstrap,
   Conversation,
+  CredentialStatus,
+  DiscoverModelsRequest,
+  DiscoverModelsResponse,
+  Profile,
+  Provider,
+  ProviderModel,
+  ProviderPreset,
   Run,
   RunEvent,
   Snapshot,
+  Workspace,
 } from './types';
 
 const API = '/api/workbench';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API + path, {
@@ -15,8 +35,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error?.message ?? '请求失败（' + response.status + '）');
+    if (response.status === 422 && Array.isArray(body?.detail)) {
+      // FastAPI 校验错误没有 error 包装，逐条取出可读文案，避免只显示「请求失败（422）」。
+      const detail = body.detail
+        .map((item: {loc?: unknown[]; msg?: string}) => {
+          const field = Array.isArray(item.loc) ? item.loc.filter(part => part !== 'body').join('.') : '';
+          return field ? field + '：' + (item.msg ?? '无效') : (item.msg ?? '无效');
+        })
+        .join('；');
+      throw new ApiError(422, 'validation_error', detail || '提交内容无效');
+    }
+    throw new ApiError(
+      response.status,
+      body?.error?.code ?? 'request_failed',
+      body?.error?.message ?? '请求失败（' + response.status + '）',
+    );
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -29,6 +64,29 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({title, workspace_id: workspaceId}),
     }),
+  renameConversation: (conversationId: string, title: string) =>
+    request<Conversation>('/conversations/' + conversationId, {
+      method: 'PATCH',
+      body: JSON.stringify({title}),
+    }),
+  deleteConversation: (conversationId: string) =>
+    request<void>('/conversations/' + conversationId, {method: 'DELETE'}),
+  createWorkspace: (rootPath: string, name?: string) =>
+    request<Workspace>('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify(name ? {name, root_path: rootPath} : {root_path: rootPath}),
+    }),
+  renameWorkspace: (workspaceId: string, name: string) =>
+    request<Workspace>('/workspaces/' + workspaceId, {
+      method: 'PATCH',
+      body: JSON.stringify({name}),
+    }),
+  activateWorkspace: (workspaceId: string) =>
+    request<Workspace>('/workspaces/' + workspaceId + '/activate', {method: 'POST'}),
+  deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) =>
+    request<void>('/workspaces/' + workspaceId + '?delete_agent_home=' + String(deleteAgentHome), {
+      method: 'DELETE',
+    }),
   createRun: (conversationId: string, message: string, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/runs', {
       method: 'POST',
@@ -40,6 +98,46 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({decision}),
     }),
+  listProviders: () => request<Provider[]>('/providers'),
+  providerPresets: () => request<ProviderPreset[]>('/providers/presets'),
+  createProvider: (body: {
+    id?: string;
+    name: string;
+    protocol: Provider['protocol'];
+    base_url: string;
+    models_path?: string | null;
+    default_headers?: Record<string, string>;
+    enabled: boolean;
+    models: ProviderModel[];
+    credential?: string;
+  }) => request<Provider>('/providers', {method: 'POST', body: JSON.stringify(body)}),
+  updateProvider: (
+    providerId: string,
+    body: {
+      name?: string;
+      protocol?: Provider['protocol'];
+      base_url?: string;
+      models_path?: string | null;
+      default_headers?: Record<string, string> | null;
+      enabled?: boolean;
+      models?: ProviderModel[];
+    },
+  ) => request<Provider>('/providers/' + providerId, {method: 'PATCH', body: JSON.stringify(body)}),
+  deleteProvider: (providerId: string) => request<void>('/providers/' + providerId, {method: 'DELETE'}),
+  setProviderCredential: (providerId: string, secret: string) =>
+    request<CredentialStatus>('/providers/' + providerId + '/credential', {
+      method: 'PUT',
+      body: JSON.stringify({secret}),
+    }),
+  deleteProviderCredential: (providerId: string) =>
+    request<CredentialStatus>('/providers/' + providerId + '/credential', {method: 'DELETE'}),
+  discoverModels: (body: DiscoverModelsRequest) =>
+    request<DiscoverModelsResponse>('/providers/discover-models', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateProfile: (profileId: string, body: {provider_id?: string | null; model?: string | null}) =>
+    request<Profile>('/profiles/' + profileId, {method: 'PATCH', body: JSON.stringify(body)}),
   action: (conversationId: string, action: unknown, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/actions', {
       method: 'POST',

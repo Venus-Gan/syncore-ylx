@@ -102,8 +102,9 @@ Conversation
 ## 当前架构落点
 
 - [store.py](../../apps/web/backend/src/store.py) 已使用 Workspace 记录、每 Workspace 默认专家和 Conversation 派生归属。
-- [main.py](../../apps/web/backend/src/main.py) 启动时播种 Workspace、默认专家和首个 Conversation；Agent Home 位于数据根。
-- [api.py](../../apps/web/backend/src/api.py) 创建 Conversation 时显式接受 `workspace_id`，缺省使用当前 Workspace。
+- [workspaces.py](../../apps/web/backend/src/workspaces.py) 提供 Workspace 创建、切换、重命名、删除，并在删除时拒绝当前工作区和活动 Run。
+- [conversations.py](../../apps/web/backend/src/conversations.py) 提供 Conversation 重命名、标题来源和级联删除。
+- [api.py](../../apps/web/backend/src/api.py) 创建 Conversation 时显式接受 `workspace_id`，缺省使用当前 Workspace；管理操作成功后前端重拉 bootstrap。
 - 数据根和 Agent Home 的目录规则见 [ADR-0012](0012-local-data-root.md)。
 - 术语定义见[术语表](../glossary.md)，模块目标见[Agent 工作台总览](../modules/agent-workbench/overview.md)。
 

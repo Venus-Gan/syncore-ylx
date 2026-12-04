@@ -147,7 +147,11 @@ v1 不开放温度、Top P、最大输出、思考等级等运行时参数，直
 
 - 当前 [config.py](../../apps/web/backend/src/config.py) 只有 `OPENAI_*` 环境变量；目标改为 Provider/模型配置。
 - 当前 [runtime_adapter.py](../../apps/web/backend/src/runtime_adapter.py) 固定 Provider ID 和默认模型；目标改为从 `AgentRuntimeSpec` 读取，并按协议选择适配器。
-- [store.py](../../apps/web/backend/src/store.py) 已在创建默认专家时播种 `model`，启动不再覆盖数据库中的已有值；Provider/模型配置 API 仍待实现。
+- [providers.py](../../apps/web/backend/src/providers.py) 已实现 Provider 配置仓储、模型发现、凭据引用与专家绑定校验。
+- [api.py](../../apps/web/backend/src/api.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
+- [runtime_adapter.py](../../apps/web/backend/src/runtime_adapter.py) 已按三协议映射到 octop-harness `ProviderConfig`。
+- [ProviderSettings.tsx](../../apps/web/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录、密钥只写和专家绑定；Provider 设置入口位于左栏“本地运行信息”底部。
+- [store.py](../../apps/web/backend/src/store.py) 创建默认专家时播种 `model`，启动不再覆盖已有值。
 - 专家与 Profile 的关系见 [ADR-0013](0013-workspace-profile-agent-home.md)。
 - 数据根与凭据位置见 [ADR-0012](0012-local-data-root.md)。
 

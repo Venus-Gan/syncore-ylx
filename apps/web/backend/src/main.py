@@ -12,10 +12,14 @@ from fastapi.staticfiles import StaticFiles
 
 from api import router
 from config import Settings, get_settings
+from conversations import ConversationService
 from coordinator import RunCoordinator
+from errors import WorkbenchError
 from migrations_runner import run_migrations
+from providers import CredentialStore, ProviderService
 from runtime_adapter import create_runtime
-from store import WorkbenchError, WorkbenchStore
+from store import WorkbenchStore
+from workspaces import WorkspaceService
 
 logger = logging.getLogger("syncore.workbench")
 
@@ -30,10 +34,15 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         settings.secure_database_file()
         store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
+        credentials = CredentialStore(settings.data_dir)
+        providers = ProviderService(settings.data_dir, credentials)
+        app.state.workspaces = WorkspaceService(store.sessions, settings.data_dir, settings.openai_model)
+        app.state.conversations = ConversationService(store.sessions)
+        app.state.providers = providers
         interrupted = store.interrupt_active_runs()
         if interrupted:
             logger.info("recovered_interrupted_runs count=%s", interrupted)
-        adapter = runtime or create_runtime(settings)
+        adapter = runtime or create_runtime(settings, providers)
         app.state.store = store
         app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
         app.state.settings = settings

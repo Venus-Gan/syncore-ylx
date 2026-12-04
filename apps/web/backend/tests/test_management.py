@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import json
+
+from conftest import operation_id
+
+
+def bootstrap(client):
+    response = client.get("/api/workbench/bootstrap")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_workspace_lifecycle_and_conversation_cascade(client, tmp_path):
+    initial = bootstrap(client)
+    initial_id = initial["current_workspace_id"]
+
+    created = client.post(
+        "/api/workbench/workspaces",
+        json={"name": "第二个工作区", "root_path": str(tmp_path / "second-workspace")},
+    )
+    assert created.status_code == 201, created.text
+    workspace = created.json()
+    assert workspace["name"] == "第二个工作区"
+    assert workspace["root_path"] == str((tmp_path / "second-workspace").resolve())
+    assert bootstrap(client)["current_workspace_id"] == workspace["id"]
+
+    duplicate = client.post(
+        "/api/workbench/workspaces",
+        json={"name": "重复", "root_path": workspace["root_path"]},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "workspace_exists"
+
+    conversation = client.post(
+        "/api/workbench/conversations",
+        json={"title": "第二个工作区会话", "workspace_id": workspace["id"]},
+    )
+    assert conversation.status_code == 200, conversation.text
+
+    denied = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "workspace_active"
+
+    activated = client.post(f"/api/workbench/workspaces/{initial_id}/activate")
+    assert activated.status_code == 200, activated.text
+    assert bootstrap(client)["current_workspace_id"] == initial_id
+
+    renamed = client.patch(f"/api/workbench/workspaces/{workspace['id']}", json={"name": "重命名工作区"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "重命名工作区"
+
+    deleted = client.delete(
+        f"/api/workbench/workspaces/{workspace['id']}?delete_agent_home=true",
+    )
+    assert deleted.status_code == 204, deleted.text
+    remaining = bootstrap(client)
+    assert [item["id"] for item in remaining["workspaces"]] == [initial_id]
+    assert client.get(f"/api/workbench/conversations/{conversation.json()['id']}/snapshot").status_code == 404
+
+
+def test_conversation_rename_is_manual_and_delete_removes_history(client):
+    workspace_id = bootstrap(client)["current_workspace_id"]
+    created = client.post(
+        "/api/workbench/conversations",
+        json={"title": "自动标题", "workspace_id": workspace_id},
+    ).json()
+    renamed = client.patch(
+        f"/api/workbench/conversations/{created['id']}",
+        json={"title": "手动标题"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "手动标题"
+    assert renamed.json()["title_source"] == "manual"
+
+    run = client.post(
+        f"/api/workbench/conversations/{created['id']}/runs",
+        json={"message": "这条消息不应覆盖手动标题", "operation_id": operation_id("manual-title")},
+    )
+    assert run.status_code == 202, run.text
+    snapshot = client.get(f"/api/workbench/conversations/{created['id']}/snapshot").json()
+    assert snapshot["conversation"]["title"] == "手动标题"
+
+    # 等 Run 结束后删除会话，确认历史被级联删除。
+    client.post(f"/api/workbench/runs/{run.json()['run']['id']}/cancel")
+    deleted = client.delete(f"/api/workbench/conversations/{created['id']}")
+    assert deleted.status_code == 204, deleted.text
+    assert client.get(f"/api/workbench/conversations/{created['id']}/snapshot").status_code == 404
+
+
+def test_provider_models_path_can_be_cleared(client):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "path-test",
+            "name": "Path Test",
+            "protocol": "openai-chat",
+            "base_url": "https://example.test",
+            "models_path": "/models",
+            "models": [],
+        },
+    )
+    assert created.status_code == 201
+    cleared = client.patch("/api/workbench/providers/path-test", json={"models_path": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["models_path"] is None
+
+
+def test_bootstrap_recovers_an_empty_workspace_with_a_new_conversation(client):
+    data = bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    for conversation in data["conversations"]:
+        if conversation["workspace_id"] == workspace_id:
+            assert client.delete(f"/api/workbench/conversations/{conversation['id']}").status_code == 204
+    recovered = bootstrap(client)
+    assert recovered["conversations"]
+    assert recovered["snapshot"]["conversation"]["workspace_id"] == workspace_id
+    assert recovered["snapshot"]["conversation"]["title"] == "新的会话"
+
+
+def test_provider_crud_credential_and_profile_binding(client, tmp_path):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "local-deepseek",
+            "name": "本地 DeepSeek",
+            "protocol": "openai-chat",
+            "base_url": "https://api.deepseek.com",
+            "credential": "sk-test-secret-value",
+            "models": [
+                {
+                    "id": "deepseek-chat",
+                    "display_name": "DeepSeek Chat",
+                    "context_window": 128000,
+                    "max_output_tokens": 8192,
+                    "input_modalities": ["text"],
+                    "metadata_source": "manual",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["has_credential"] is True
+    assert "credential" not in body
+    assert "sk-test-secret-value" not in json.dumps(body)
+    providers_yaml = (tmp_path / "agent" / "providers.yaml").read_text(encoding="utf-8")
+    credentials_file = tmp_path / "agent" / "credentials.json"
+    assert "sk-test-secret-value" not in providers_yaml
+    assert "sk-test-secret-value" in credentials_file.read_text(encoding="utf-8")
+    assert oct(credentials_file.stat().st_mode & 0o777) == "0o600"
+
+    listed = client.get("/api/workbench/providers")
+    assert listed.status_code == 200
+    assert "sk-test-secret-value" not in listed.text
+    assert listed.json()[0]["credential_preview"].endswith("alue")
+
+    profile = bootstrap(client)["snapshot"]["profile"]
+    bound = client.patch(
+        f"/api/workbench/profiles/{profile['id']}",
+        json={"provider_id": "local-deepseek", "model": "deepseek-chat"},
+    )
+    assert bound.status_code == 200, bound.text
+    assert bound.json()["provider_id"] == "local-deepseek"
+    assert bound.json()["model"] == "deepseek-chat"
+
+    bad_model = client.patch(
+        f"/api/workbench/profiles/{profile['id']}",
+        json={"provider_id": "local-deepseek", "model": "missing-model"},
+    )
+    assert bad_model.status_code == 422
+    assert bad_model.json()["error"]["code"] == "model_not_found"
+
+    in_use = client.delete("/api/workbench/providers/local-deepseek")
+    assert in_use.status_code == 409
+    assert in_use.json()["error"]["code"] == "provider_in_use"
+
+    cleared = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"provider_id": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["provider_id"] is None
+
+    credential = client.delete("/api/workbench/providers/local-deepseek/credential")
+    assert credential.status_code == 200
+    assert credential.json()["has_credential"] is False
+
+    removed = client.delete("/api/workbench/providers/local-deepseek")
+    assert removed.status_code == 204
+
+
+def test_provider_model_discovery_uses_one_time_key_without_saving(client, monkeypatch):
+    import providers as provider_module
+
+    captured: dict = {}
+
+    class FakeResponse:
+        status_code = 200
+        content = b'{"data":[{"id":"model-a","name":"Model A"},{"id":"model-b"}]}'
+
+        def json(self):
+            return json.loads(self.content)
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            captured["kwargs"] = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers):
+            captured["url"] = url
+            captured["headers"] = headers
+            return FakeResponse()
+
+    monkeypatch.setattr(provider_module.httpx, "AsyncClient", FakeClient)
+    response = client.post(
+        "/api/workbench/providers/discover-models",
+        json={
+            "protocol": "anthropic-messages",
+            "base_url": "https://api.anthropic.com",
+            "api_key": "one-time-secret",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["models"]] == ["model-a", "model-b"]
+    assert captured["url"] == "https://api.anthropic.com/v1/models"
+    assert captured["headers"]["x-api-key"] == "one-time-secret"
+    assert client.get("/api/workbench/providers").json() == []

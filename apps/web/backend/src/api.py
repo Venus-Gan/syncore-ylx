@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import TypeAdapter
 
+from errors import WorkbenchError
+from providers import ProviderModel, ProviderRecord, ProviderService
 from schemas import (
     ActionRequest,
     ApprovalRequest,
@@ -14,14 +17,26 @@ from schemas import (
     ConversationCreate,
     ConversationDTO,
     ConversationSnapshot,
+    ConversationUpdate,
+    CredentialStatus,
+    CredentialUpdate,
+    DiscoveredModel,
+    DiscoverModelsRequest,
+    DiscoverModelsResponse,
     ProfileDTO,
     ProfileUpdate,
+    ProviderCreate,
+    ProviderDTO,
+    ProviderModelDTO,
+    ProviderPresetDTO,
+    ProviderUpdate,
     RunCreate,
     RunCreateResult,
     RunDTO,
+    WorkspaceCreate,
     WorkspaceDTO,
+    WorkspaceUpdate,
 )
-from store import WorkbenchError
 
 router = APIRouter()
 
@@ -36,6 +51,33 @@ def snapshot_response(request: Request, conversation_id: str) -> ConversationSna
     return as_dto(ConversationSnapshot, raw)
 
 
+def _mask_headers(headers: dict[str, str]) -> dict[str, str]:
+    sensitive = ("authorization", "api-key", "apikey", "token", "secret", "cookie")
+    return {
+        key: ("***" if any(word in key.lower() for word in sensitive) else value)
+        for key, value in headers.items()
+    }
+
+
+def provider_dto(service: ProviderService, record: ProviderRecord) -> dict:
+    payload = record.to_dict()
+    payload["default_headers"] = _mask_headers(record.default_headers)
+    return {
+        **payload,
+        "has_credential": service.credentials.has(record.id),
+        "credential_preview": service.credentials.preview(record.id),
+    }
+
+
+def provider_models(values: list[ProviderModelDTO]) -> list[ProviderModel]:
+    return [ProviderModel.from_dict(item.model_dump()) for item in values]
+
+
+def provider_slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", value.strip().lower()).strip(".-_")
+    return slug[:64] or "provider"
+
+
 @router.get("/health")
 def health():
     return {"status": "ok"}
@@ -44,14 +86,17 @@ def health():
 @router.get("/workbench/bootstrap", response_model=BootstrapResponse)
 def bootstrap(request: Request):
     store = request.app.state.store
-    workspaces = store.list_workspaces()
-    current_workspace_id = store.current_workspace_id()
+    workspaces = request.app.state.workspaces.list()
+    current_workspace_id = request.app.state.workspaces.current_id()
     profiles = store.list_profiles()
     conversations = store.list_conversations()
     current_conversation = next(
         (item for item in conversations if item.workspace_id == current_workspace_id),
-        conversations[0],
+        None,
     )
+    if current_conversation is None:
+        current_conversation = store.create_conversation(current_workspace_id, "新的会话")
+        conversations = store.list_conversations()
     snapshot = snapshot_response(request, current_conversation.id)
     return {
         "workspaces": workspaces,
@@ -60,7 +105,7 @@ def bootstrap(request: Request):
         "conversations": conversations,
         "snapshot": snapshot,
         "runtime": request.app.state.settings.runtime,
-        "model": request.app.state.settings.openai_model,
+        "model": snapshot.profile.model,
     }
 
 
@@ -71,7 +116,25 @@ def profiles(request: Request):
 
 @router.patch("/workbench/profiles/{profile_id}", response_model=ProfileDTO)
 async def update_profile(profile_id: str, body: ProfileUpdate, request: Request):
-    profile = request.app.state.store.update_profile(profile_id, body.name, body.prompt)
+    fields = body.model_fields_set
+    provider_set = "provider_id" in fields
+    provider_id = body.provider_id
+    model = body.model
+    if provider_set:
+        if provider_id is None:
+            model = model or request.app.state.settings.openai_model
+        request.app.state.providers.validate_binding(provider_id, model)
+    elif model is not None:
+        current = request.app.state.store.get_profile(profile_id)
+        request.app.state.providers.validate_binding(current.provider_id, model)
+    profile = request.app.state.store.update_profile(
+        profile_id,
+        body.name,
+        body.prompt,
+        provider_id,
+        model,
+        provider_set,
+    )
     await request.app.state.coordinator.runtime.reconfigure(profile)
     return profile
 
@@ -83,7 +146,141 @@ def conversations(request: Request, profile_id: str | None = None):
 
 @router.get("/workbench/workspaces", response_model=list[WorkspaceDTO])
 def workspaces(request: Request):
-    return request.app.state.store.list_workspaces()
+    return request.app.state.workspaces.list()
+
+
+@router.post("/workbench/workspaces", response_model=WorkspaceDTO, status_code=201)
+def create_workspace(body: WorkspaceCreate, request: Request):
+    return request.app.state.workspaces.create(body.root_path, body.name)
+
+
+@router.patch("/workbench/workspaces/{workspace_id}", response_model=WorkspaceDTO)
+def update_workspace(workspace_id: str, body: WorkspaceUpdate, request: Request):
+    return request.app.state.workspaces.update(workspace_id, body.name)
+
+
+@router.post("/workbench/workspaces/{workspace_id}/activate", response_model=WorkspaceDTO)
+def activate_workspace(workspace_id: str, request: Request):
+    return request.app.state.workspaces.activate(workspace_id)
+
+
+@router.delete("/workbench/workspaces/{workspace_id}", status_code=204)
+def delete_workspace(
+    workspace_id: str,
+    request: Request,
+    delete_agent_home: bool = Query(default=False),
+):
+    request.app.state.workspaces.delete(workspace_id, delete_agent_home)
+    return Response(status_code=204)
+
+
+@router.patch("/workbench/conversations/{conversation_id}", response_model=ConversationDTO)
+def update_conversation(conversation_id: str, body: ConversationUpdate, request: Request):
+    return request.app.state.conversations.rename(conversation_id, body.title)
+
+
+@router.delete("/workbench/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, request: Request):
+    service = request.app.state.conversations
+    service.ensure_deletable(conversation_id)
+    await request.app.state.coordinator.runtime.delete_conversation(conversation_id)
+    service.delete(conversation_id)
+    return Response(status_code=204)
+
+
+@router.get("/workbench/providers/presets", response_model=list[ProviderPresetDTO])
+def provider_presets(request: Request):
+    return request.app.state.providers.presets()
+
+
+@router.get("/workbench/providers", response_model=list[ProviderDTO])
+def list_providers(request: Request):
+    service = request.app.state.providers
+    return [provider_dto(service, record) for record in service.list()]
+
+
+@router.post("/workbench/providers", response_model=ProviderDTO, status_code=201)
+async def create_provider(body: ProviderCreate, request: Request):
+    service = request.app.state.providers
+    provider_id = body.id or provider_slug(body.name)
+    if body.id is None:
+        existing = {item.id for item in service.list()}
+        candidate = provider_id
+        suffix = 2
+        while candidate in existing:
+            candidate = f"{provider_id}-{suffix}"
+            suffix += 1
+        provider_id = candidate
+    record = ProviderRecord(
+        id=provider_id,
+        name=body.name.strip(),
+        protocol=body.protocol,
+        base_url=body.base_url,
+        models_path=body.models_path,
+        default_headers=body.default_headers,
+        enabled=body.enabled,
+        models=provider_models(body.models),
+    )
+    service.create(record, body.credential)
+    await request.app.state.coordinator.runtime.reset()
+    return provider_dto(service, record)
+
+
+@router.patch("/workbench/providers/{provider_id}", response_model=ProviderDTO)
+async def update_provider(provider_id: str, body: ProviderUpdate, request: Request):
+    service = request.app.state.providers
+    patch = body.model_dump(exclude_unset=True)
+    if "models" in patch:
+        patch["models"] = [item.to_dict() for item in provider_models(body.models or [])]
+    record = service.update(provider_id, patch)
+    await request.app.state.coordinator.runtime.reset()
+    return provider_dto(service, record)
+
+
+@router.delete("/workbench/providers/{provider_id}", status_code=204)
+async def delete_provider(provider_id: str, request: Request):
+    if any(profile.provider_id == provider_id for profile in request.app.state.store.list_profiles()):
+        raise WorkbenchError("provider_in_use", "Provider 仍被专家使用，不能删除")
+    request.app.state.providers.delete(provider_id)
+    await request.app.state.coordinator.runtime.reset()
+    return Response(status_code=204)
+
+
+@router.put("/workbench/providers/{provider_id}/credential", response_model=CredentialStatus)
+async def set_provider_credential(provider_id: str, body: CredentialUpdate, request: Request):
+    service = request.app.state.providers
+    service.get(provider_id)
+    service.credentials.set(provider_id, body.secret)
+    await request.app.state.coordinator.runtime.reset()
+    return CredentialStatus(
+        has_credential=True,
+        preview=service.credentials.preview(provider_id),
+    )
+
+
+@router.delete("/workbench/providers/{provider_id}/credential", response_model=CredentialStatus)
+async def delete_provider_credential(provider_id: str, request: Request):
+    service = request.app.state.providers
+    service.get(provider_id)
+    service.credentials.delete(provider_id)
+    await request.app.state.coordinator.runtime.reset()
+    return CredentialStatus(has_credential=False, preview=None)
+
+
+@router.post("/workbench/providers/discover-models", response_model=DiscoverModelsResponse)
+async def discover_models(body: DiscoverModelsRequest, request: Request):
+    models, warning = await request.app.state.providers.discover(
+        provider_id=body.provider_id,
+        protocol=body.protocol,
+        base_url=body.base_url,
+        models_path=body.models_path,
+        default_headers=body.default_headers,
+        api_key=body.api_key,
+    )
+    return DiscoverModelsResponse(
+        models=[DiscoveredModel(id=item["id"], display_name=item["display_name"]) for item in models],
+        warning=warning,
+    )
 
 
 @router.post("/workbench/conversations", response_model=ConversationDTO)

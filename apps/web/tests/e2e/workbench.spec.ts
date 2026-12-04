@@ -5,7 +5,7 @@ test.beforeEach(async ({page, request}) => {
   const response = await request.post('/api/workbench/conversations', {data: {title}});
   expect(response.ok()).toBeTruthy();
   await page.goto('/');
-  await page.getByRole('button', {name: new RegExp(title)}).click();
+  await page.locator('.conversation-item', {hasText: title}).click();
   await expect(page.getByText('让想法')).toBeVisible();
 });
 

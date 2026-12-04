@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-04 — 完成 Workspace/Conversation 管理与 Provider 配置
+
+- **类型**：功能 / 契约 / 界面
+- **状态或版本**：开发中；fake runtime 与本地假 Provider 验收通过，真实模型待验证
+- **背景与原因**：左栏只能分组和新建会话，无法创建、切换、重命名或删除 Workspace，也无法处理 Conversation 标题与删除；Provider 仍只依赖环境变量，用户无法在界面配置服务、密钥和模型。
+- **变更内容**：新增 Workspace/Conversation/Provider 应用服务与 0003 迁移；Workspace 创建自动播种默认专家，删除拒绝当前/唯一/活动 Run，级联应用读模型且永不删除用户目录；Conversation 手动标题不再被首次 Run 覆盖，删除级联消息/Run/A2UI/Artifact 元数据；Provider 支持预设、三协议、密钥只写、模型发现、手工元数据与专家绑定；左栏接入管理菜单、确认对话框、Provider 设置抽屉和“新的会话”空工作区恢复。
+- **影响模块**：`web`、`contracts`、`packages/typescript`、`docs`。
+- **兼容性**：Bootstrap/Provider/Profile/Conversation DTO 增加字段，前端已同步；`providers.yaml` 与 `credentials.json` 是新运行数据；删除 Workspace 不删除其目录，删除 Agent Home 需显式勾选。历史 Conversation `title_source` 回填为 `auto`。
+- **迁移与回滚**：0003 增加 `agent_profiles.provider_id` 与 `conversations.title_source`；已验证降级到 0002 再升级。旧 `0001_initial` 与真实 `.var/agent` 副本迁移仍通过。
+- **验证**：后端 28 项、公共契约 22 项、Web 24 项、CLI 15 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过；Provider 深浅截图见本地 `.archify/workbench-after/provider-*.png`。真实 Provider 网络调用、系统凭据库、Linux CI 未验证。
+- **关联链接**：[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)、[ADR-0014](../../adr/0014-provider-model-configuration.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-04 — 落地 Workspace 左栏与本地数据根
 
 - **类型**：功能 / 数据结构 / 迁移

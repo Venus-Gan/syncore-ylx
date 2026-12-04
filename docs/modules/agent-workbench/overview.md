@@ -2,7 +2,7 @@
 
 > 模块 ID：`agent-workbench`
 > 代码路径：`apps/web`（前端 `src/`，后端 `backend/src/`）
-> 状态：开发中；P0 垂直切片、Workspace 左栏与数据根改造已实现，Provider/模型配置和专家管理待改造
+> 状态：开发中；P0 垂直切片、Workspace/Conversation 管理与模型配置已实现，真实模型执行与专家管理待完成
 > 维护责任：暂未指定
 > 最后核对：2026-12-04
 
@@ -32,8 +32,8 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 当前明确缺口（下一批）：
 
 - 只有启动时创建的默认 Workspace；没有 Workspace 创建、重命名或删除。
-- Conversation 支持创建、列表、选择和快照；没有重命名或删除入口。
-- Provider 与模型配置仍只有环境变量；设置区是只读信息块，没有 Provider、模型发现、密钥或模型参数 GUI。
+- Provider 配置已接通 GUI，但三种协议的真实模型调用、系统凭据库和异常服务形态尚未完整验收。
+- 专家创建/切换/独立 SandboxPolicy 仍待实现；当前每个 Workspace 只有默认专家。
 
 移动端适配不属于本轮范围：Web 左栏以桌面三栏布局为运行前提，不提供移动端或窄窗折叠适配。
 
@@ -41,10 +41,10 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 | --- | --- | --- |
 | 默认专家展示 | 已实现 | 左栏“本地运行信息”展示默认专家名称、模型、Workspace 与 Agent Home；模型仍来自环境变量 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
-| Provider 与模型配置 | 未实现 | 目标为预设、发现和手工元数据；v1 支持 `openai-chat`、`openai-responses`、`anthropic-messages` |
-| 工作区与左栏 | 部分实现 | 已有默认 Workspace、手风琴分组、当前会话、空工作区、折叠与本地运行信息块；创建/重命名/删除/切换未实现 |
+| Provider 与模型配置 | 部分实现 | Provider CRUD、凭据只写、模型发现、模型目录与专家绑定已接通；真实模型调用待验证，协议映射见 ADR-0014 |
+| 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/删除与目录查看已接入；当前/唯一/活动 Run 保护由后端与界面共同提示 |
 | 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
-| Conversation 与历史 | 部分实现 | 已有创建、列表、选择和快照；属于 Profile，Workspace 由 Profile 派生；重命名/删除未实现 |
+| Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
 | HITL | 已实现 | 审批后延续同一个 Run |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
@@ -180,9 +180,12 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 名称 | 类型 | 版本 | 生产者/消费者 | 契约位置 |
 | --- | --- | --- | --- | --- |
 | Bootstrap | `GET /api/workbench/bootstrap` | v1 | backend / Web | 返回 `workspaces`、`current_workspace_id`、`profiles`、`conversations` 与快照 |
-| Workspace 列表 | `GET /api/workbench/workspaces` | v1 | backend / Web | [OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json) |
+| Workspace 管理 | `GET/POST /api/workbench/workspaces`、`PATCH/DELETE /api/workbench/workspaces/{id}`、`POST /{id}/activate` | v1 | backend / Web | 当前 Workspace 按 `last_opened_at` 推导；删除不删除工作区目录 |
+| Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 配置写 `providers.yaml`，密钥只写 `credentials.json` |
+| 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小 |
+| 专家模型绑定 | `PATCH /api/workbench/profiles/{id}` | v1 | backend / Web | 接受 `provider_id + model`；不把密钥写入 Profile |
 | AgentProfile 读取与更新 | `GET /api/workbench/profiles`、`PATCH /api/workbench/profiles/{profile_id}` | v1 | backend / Web | 不提供创建/删除 |
-| Conversation 创建、列表与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`，缺省使用当前 Workspace |
+| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；删除级联应用读模型 |
 | 创建 Run | `POST /api/workbench/conversations/{conversation_id}/runs` | v1 | Web / backend | 以 `operation_id` 幂等 |
 | Run 事件 | `GET /api/workbench/runs/{run_id}/events?after=<seq>` | envelope v1 | backend / Web | SSE；[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json) |
 | 取消 Run | `POST /api/workbench/runs/{run_id}/cancel` | v1 | Web / backend | OpenAPI 快照 |
@@ -208,6 +211,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | 逻辑模型 | 权威来源 | 存储位置 | Schema/迁移 | 保留与敏感级别 |
 | --- | --- | --- | --- | --- |
 | Workspace | 工作台 | 应用 SQLite | 0002 迁移新增；`root_path` 唯一 | 用户本地目录与对话作用域；不含 runtime 状态 |
+| Provider 配置 | 工作台 | `~/.syncore-ylx/providers.yaml` | 版本化 YAML；不含明文密钥 | 预设、协议、端点与模型元数据 |
+| Provider 凭据 | 工作台 | `~/.syncore-ylx/credentials.json` | 权限 `0600`；仅 Provider ID → secret | 不进入 API 响应、SQLite 或日志 |
 | AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../apps/web/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
 | Conversation | 工作台 | 应用 SQLite | 初始迁移；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
@@ -234,7 +239,10 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 组件 | 职责 |
 | --- | --- |
-| WorkbenchService | AgentProfile、Conversation、Run 与 Artifact 的应用用例 |
+| WorkspaceService | Workspace 创建、切换、重命名、删除和默认专家播种 |
+| ConversationService | Conversation 标题来源与级联删除 |
+| ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
+| WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
 | RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复 |
 | WorkbenchStore | 应用 SQLite 访问、读模型和版本化迁移 |
 | OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化 |
@@ -298,9 +306,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 21 项、公共契约 22 项、Web 12 项测试，Ruff、TypeScript、Vite 构建、8 条浏览器 E2E 和左栏深浅视觉矩阵；旧 `0001_initial` 数据与真实 `.var/agent` 副本均可升级。当前未验证：DeepSeek 真实模型执行、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+已验证：后端 28 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
-本轮验收：左栏 Workspace/会话分组与主对话不回归；`~/.syncore-ylx` 数据根和 `.var/agent` 显式迁移；新建会话归属当前 Workspace。后续验收：三种 Provider 协议的配置、发现和调用；密钥不出现在数据库、响应和日志；专家默认目录与 SandboxPolicy 边界。
+本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；系统凭据库或等价安全存储；专家默认目录与 SandboxPolicy 边界。
 
 ## 11. 历史
 

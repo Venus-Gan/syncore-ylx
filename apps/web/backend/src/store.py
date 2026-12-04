@@ -21,6 +21,7 @@ from db_models import (
     iso_now,
     new_id,
 )
+from errors import WorkbenchError
 
 ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
 TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
@@ -29,14 +30,6 @@ DEFAULT_PROFILE_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；"
     "写入文件前必须请求用户审批。"
 )
-
-
-class WorkbenchError(RuntimeError):
-    def __init__(self, code: str, message: str, status_code: int = 409):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
 
 
 class WorkbenchStore:
@@ -223,7 +216,15 @@ class WorkbenchStore:
             session.flush()
             return conversation
 
-    def update_profile(self, profile_id: str, name: str | None, prompt: str | None) -> AgentProfileRecord:
+    def update_profile(
+        self,
+        profile_id: str,
+        name: str | None,
+        prompt: str | None,
+        provider_id: str | None = None,
+        model: str | None = None,
+        provider_id_set: bool = False,
+    ) -> AgentProfileRecord:
         with self.sessions.begin() as session:
             profile = session.get(AgentProfileRecord, profile_id)
             if profile is None:
@@ -239,6 +240,10 @@ class WorkbenchStore:
                 profile.name = name
             if prompt is not None:
                 profile.prompt = prompt
+            if provider_id_set:
+                profile.provider_id = provider_id
+            if model is not None:
+                profile.model = model
             profile.updated_at = iso_now()
             return profile
 
@@ -283,7 +288,8 @@ class WorkbenchStore:
                 )
                 conversation = session.get(ConversationRecord, conversation_id)
                 if conversation:
-                    conversation.title = message.strip().splitlines()[0][:72]
+                    if conversation.title_source == "auto":
+                        conversation.title = message.strip().splitlines()[0][:72]
                     conversation.updated_at = iso_now()
                 return run, False
         except IntegrityError as exc:

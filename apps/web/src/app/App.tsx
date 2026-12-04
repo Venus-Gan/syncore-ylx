@@ -32,7 +32,8 @@ import {
   useState,
 } from 'react';
 import {newOperationId, streamRun, workbenchApi} from '../api/client';
-import {Sidebar} from './Sidebar';
+import {Sidebar, type SidebarActions} from './Sidebar';
+import {ProviderSettings} from '../features/provider/ProviderSettings';
 import type {
   ApprovalPayload,
   Bootstrap,
@@ -79,6 +80,7 @@ export function App() {
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [providerSettingsOpen, setProviderSettingsOpen] = useState(false);
   const subscription = useRef<AbortController | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
   const reduceMotion = useReducedMotion();
@@ -197,6 +199,25 @@ export function App() {
   const focusRun = activeRun ?? snapshot?.runs[0] ?? null;
   const busy = sending || Boolean(activeRun);
 
+  /** 管理操作成功后统一重拉 bootstrap；当前工作区没有会话时 snapshot 置空，主区显示空态。 */
+  const reloadBootstrap = async () => {
+    const data = await workbenchApi.bootstrap();
+    subscription.current?.abort();
+    setBootstrap(data);
+    setError('');
+    setEvents([]);
+    setApproval(null);
+    setDraft('');
+    if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
+      setSnapshot(null);
+      return;
+    }
+    setSnapshot(data.snapshot);
+    setDraft(data.snapshot.draft);
+    setApproval(data.snapshot.approval ?? null);
+    if (data.snapshot.active_run_id) void followRun(data.snapshot.active_run_id, data.snapshot.last_seq);
+  };
+
   const selectConversation = async (conversationId: string) => {
     const previous = snapshotRef.current;
     if (conversationId === previous?.conversation.id) return;
@@ -269,8 +290,38 @@ export function App() {
 
   const createConversation = async (workspaceId: string) => {
     const conversation = await workbenchApi.createConversation('未命名探索', workspaceId);
-    setBootstrap(previous => previous ? {...previous, conversations: [conversation, ...previous.conversations]} : previous);
+    await reloadBootstrap();
     await selectConversation(conversation.id);
+  };
+
+  const sidebarActions: SidebarActions = {
+    selectConversation: conversationId => void selectConversation(conversationId),
+    createConversation,
+    renameConversation: async (conversationId, title) => {
+      await workbenchApi.renameConversation(conversationId, title);
+      await reloadBootstrap();
+    },
+    deleteConversation: async conversationId => {
+      // 后端在当前工作区无会话时会播种「新的会话」，因此删除后统一重拉 bootstrap，不保留特殊分支。
+      await workbenchApi.deleteConversation(conversationId);
+      await reloadBootstrap();
+    },
+    createWorkspace: async (rootPath, name) => {
+      await workbenchApi.createWorkspace(rootPath, name);
+      await reloadBootstrap();
+    },
+    renameWorkspace: async (workspaceId, name) => {
+      await workbenchApi.renameWorkspace(workspaceId, name);
+      await reloadBootstrap();
+    },
+    activateWorkspace: async workspaceId => {
+      await workbenchApi.activateWorkspace(workspaceId);
+      await reloadBootstrap();
+    },
+    deleteWorkspace: async (workspaceId, deleteAgentHome) => {
+      await workbenchApi.deleteWorkspace(workspaceId, deleteAgentHome);
+      await reloadBootstrap();
+    },
   };
 
   const cancel = async () => {
@@ -298,7 +349,7 @@ export function App() {
     '--pointer-y': '18%',
   } as CSSProperties;
 
-  if (!bootstrap || !snapshot) {
+  if (!bootstrap) {
     return (
       <main className="loading-screen">
         <div className="loading-orbit"><Orbit size={42} /></div>
@@ -357,13 +408,28 @@ export function App() {
           workspaces={bootstrap.workspaces}
           conversations={bootstrap.conversations}
           profiles={bootstrap.profiles}
-          activeConversationId={snapshot.conversation.id}
-          activeWorkspaceId={snapshot.conversation.workspace_id || bootstrap.current_workspace_id}
+          activeConversationId={snapshot?.conversation.id ?? ''}
+          currentWorkspaceId={bootstrap.current_workspace_id}
           fallbackModel={bootstrap.model}
-          onSelectConversation={conversationId => void selectConversation(conversationId)}
-          onCreateConversation={createConversation}
+          onOpenProviderSettings={() => setProviderSettingsOpen(true)}
+          actions={sidebarActions}
         />
 
+        {!snapshot ? (
+          <main className="conversation-stage">
+            <div className="stage-empty">
+              <h2>这个工作区还没有对话</h2>
+              <p>当前工作区没有可显示的会话。新建对话后即可开始运行。</p>
+              <button
+                type="button"
+                className="stage-empty-action"
+                onClick={() => void createConversation(bootstrap.current_workspace_id)}
+              >
+                新建对话
+              </button>
+            </div>
+          </main>
+        ) : (
         <main className={cx('conversation-stage', snapshot.messages.length > 0 && 'has-messages')}>
           <div className="stage-ruler" aria-hidden="true">
             <span>CONVERSATION / {snapshot.conversation.id.slice(0, 8).toUpperCase()}</span>
@@ -471,9 +537,14 @@ export function App() {
             </form>
           </div>
         </main>
+        )}
 
         <aside className="inspector-panel">
           <div className="panel-kicker"><span>RUN INSPECTOR</span><Activity size={15} /></div>
+          {!snapshot ? (
+            <p className="empty-note">新建对话后，这里会显示运行状态、事件轨迹与产物。</p>
+          ) : (
+          <>
           <section className="run-visual">
             <div className={cx('run-orbit', activeRun && 'is-running')}>
               <div className="run-orbit-ring" />
@@ -536,8 +607,22 @@ export function App() {
           <div className="inspector-foot">
             <Clock3 size={14} /><span>快照恢复已启用</span><CheckCircle2 size={14} />
           </div>
+          </>
+          )}
         </aside>
       </div>
+
+      <ProviderSettings
+        open={providerSettingsOpen}
+        profile={
+          bootstrap.profiles.find(
+            item => item.workspace_id === bootstrap.current_workspace_id && item.kind === 'default',
+          ) ?? null
+        }
+        fallbackModel={bootstrap.model}
+        onClose={() => setProviderSettingsOpen(false)}
+        onChanged={reloadBootstrap}
+      />
     </div>
   );
 }

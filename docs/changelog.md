@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-04 — 完成工作区、会话与模型配置管理
+
+- 新增 Workspace 创建/切换/重命名/删除和 Conversation 行内重命名/删除；删除保护覆盖当前、唯一、活动 Run，用户 Workspace 目录永不被删除，Agent Home 可选保留。
+- 新增 Provider 配置抽屉、三协议预设、密钥只写、模型发现、手工模型元数据与当前专家绑定；配置与凭据分别落到 `providers.yaml` 和 `0600` 的 `credentials.json`。
+- 新增 0003 迁移（`provider_id`、`title_source`）；手动标题不再被首次 Run 覆盖，空工作区通过“新的会话”恢复。
+- 后端 28、契约 22、Web 24、CLI 15 项测试和 11 条 E2E 通过；真实模型网络调用与系统凭据库仍待验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 落地 Workspace 左栏与本地数据根
 
 - 将工作台数据根从仓库 `.var/agent` 迁移到 `~/.syncore-ylx`，分离用户 Workspace、Agent Home 与 runtime 状态；新增显式旧数据迁移脚本，不自动扫描或覆盖。

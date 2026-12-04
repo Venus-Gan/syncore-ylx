@@ -100,7 +100,149 @@ export type paths = {
         /** Workspaces */
         readonly get: operations["workspaces_api_workbench_workspaces_get"];
         readonly put?: never;
+        /** Create Workspace */
+        readonly post: operations["create_workspace_api_workbench_workspaces_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/workspaces/{workspace_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
         readonly post?: never;
+        /** Delete Workspace */
+        readonly delete: operations["delete_workspace_api_workbench_workspaces__workspace_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Workspace */
+        readonly patch: operations["update_workspace_api_workbench_workspaces__workspace_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/workspaces/{workspace_id}/activate": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Activate Workspace */
+        readonly post: operations["activate_workspace_api_workbench_workspaces__workspace_id__activate_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        /** Delete Conversation */
+        readonly delete: operations["delete_conversation_api_workbench_conversations__conversation_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Conversation */
+        readonly patch: operations["update_conversation_api_workbench_conversations__conversation_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/providers/presets": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Provider Presets */
+        readonly get: operations["provider_presets_api_workbench_providers_presets_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/providers": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Providers */
+        readonly get: operations["list_providers_api_workbench_providers_get"];
+        readonly put?: never;
+        /** Create Provider */
+        readonly post: operations["create_provider_api_workbench_providers_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/providers/{provider_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        /** Delete Provider */
+        readonly delete: operations["delete_provider_api_workbench_providers__provider_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Provider */
+        readonly patch: operations["update_provider_api_workbench_providers__provider_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/providers/{provider_id}/credential": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** Set Provider Credential */
+        readonly put: operations["set_provider_credential_api_workbench_providers__provider_id__credential_put"];
+        readonly post?: never;
+        /** Delete Provider Credential */
+        readonly delete: operations["delete_provider_credential_api_workbench_providers__provider_id__credential_delete"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/providers/discover-models": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Discover Models */
+        readonly post: operations["discover_models_api_workbench_providers_discover_models_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -347,6 +489,8 @@ export type components = {
             readonly workspace_id: string;
             /** Title */
             readonly title: string;
+            /** Title Source */
+            readonly title_source: string;
             /** Created At */
             readonly created_at: string;
             /** Updated At */
@@ -374,6 +518,57 @@ export type components = {
              */
             readonly draft: string;
             readonly approval?: components["schemas"]["ApprovalDTO"] | null;
+        };
+        /** ConversationUpdate */
+        readonly ConversationUpdate: {
+            /** Title */
+            readonly title: string;
+        };
+        /** CredentialStatus */
+        readonly CredentialStatus: {
+            /** Has Credential */
+            readonly has_credential: boolean;
+            /** Preview */
+            readonly preview?: string | null;
+        };
+        /** CredentialUpdate */
+        readonly CredentialUpdate: {
+            /** Secret */
+            readonly secret: string;
+        };
+        /** DiscoverModelsRequest */
+        readonly DiscoverModelsRequest: {
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            readonly protocol: "openai-chat" | "openai-responses" | "anthropic-messages";
+            /** Base Url */
+            readonly base_url: string;
+            /** Models Path */
+            readonly models_path?: string | null;
+            /** Default Headers */
+            readonly default_headers?: {
+                readonly [key: string]: string;
+            };
+            /** Api Key */
+            readonly api_key?: string | null;
+        };
+        /** DiscoverModelsResponse */
+        readonly DiscoverModelsResponse: {
+            /** Models */
+            readonly models: readonly components["schemas"]["DiscoveredModel"][];
+            /** Warning */
+            readonly warning?: string | null;
+        };
+        /** DiscoveredModel */
+        readonly DiscoveredModel: {
+            /** Id */
+            readonly id: string;
+            /** Display Name */
+            readonly display_name: string;
         };
         /** HTTPValidationError */
         readonly HTTPValidationError: {
@@ -409,6 +604,8 @@ export type components = {
             readonly name: string;
             /** Model */
             readonly model: string;
+            /** Provider Id */
+            readonly provider_id: string | null;
             /** Prompt */
             readonly prompt: string;
             /** Workspace */
@@ -426,6 +623,139 @@ export type components = {
             readonly name?: string | null;
             /** Prompt */
             readonly prompt?: string | null;
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /** Model */
+            readonly model?: string | null;
+        };
+        /** ProviderCreate */
+        readonly ProviderCreate: {
+            /** Id */
+            readonly id?: string | null;
+            /** Name */
+            readonly name: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            readonly protocol: "openai-chat" | "openai-responses" | "anthropic-messages";
+            /** Base Url */
+            readonly base_url: string;
+            /** Models Path */
+            readonly models_path?: string | null;
+            /** Default Headers */
+            readonly default_headers?: {
+                readonly [key: string]: string;
+            };
+            /**
+             * Enabled
+             * @default true
+             */
+            readonly enabled: boolean;
+            /** Models */
+            readonly models?: readonly components["schemas"]["ProviderModelDTO"][];
+            /** Credential */
+            readonly credential?: string | null;
+        };
+        /** ProviderDTO */
+        readonly ProviderDTO: {
+            /** Id */
+            readonly id: string;
+            /** Name */
+            readonly name: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            readonly protocol: "openai-chat" | "openai-responses" | "anthropic-messages";
+            /** Base Url */
+            readonly base_url: string;
+            /** Models Path */
+            readonly models_path?: string | null;
+            /** Default Headers */
+            readonly default_headers?: {
+                readonly [key: string]: string;
+            };
+            /**
+             * Enabled
+             * @default true
+             */
+            readonly enabled: boolean;
+            /**
+             * Has Credential
+             * @default false
+             */
+            readonly has_credential: boolean;
+            /** Credential Preview */
+            readonly credential_preview?: string | null;
+            /** Models */
+            readonly models?: readonly components["schemas"]["ProviderModelDTO"][];
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+        };
+        /** ProviderModelDTO */
+        readonly ProviderModelDTO: {
+            /** Id */
+            readonly id: string;
+            /** Display Name */
+            readonly display_name: string;
+            /**
+             * Context Window
+             * @default 0
+             */
+            readonly context_window: number;
+            /**
+             * Max Output Tokens
+             * @default 0
+             */
+            readonly max_output_tokens: number;
+            /** Input Modalities */
+            readonly input_modalities?: readonly string[];
+            /**
+             * Metadata Source
+             * @default manual
+             * @enum {string}
+             */
+            readonly metadata_source: "preset" | "discovered" | "manual";
+            /** Fetched At */
+            readonly fetched_at?: string | null;
+        };
+        /** ProviderPresetDTO */
+        readonly ProviderPresetDTO: {
+            /** Id */
+            readonly id: string;
+            /** Name */
+            readonly name: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            readonly protocol: "openai-chat" | "openai-responses" | "anthropic-messages";
+            /** Base Url */
+            readonly base_url: string;
+            /** Models Path */
+            readonly models_path?: string | null;
+        };
+        /** ProviderUpdate */
+        readonly ProviderUpdate: {
+            /** Name */
+            readonly name?: string | null;
+            /** Protocol */
+            readonly protocol?: ("openai-chat" | "openai-responses" | "anthropic-messages") | null;
+            /** Base Url */
+            readonly base_url?: string | null;
+            /** Models Path */
+            readonly models_path?: string | null;
+            /** Default Headers */
+            readonly default_headers?: {
+                readonly [key: string]: string;
+            } | null;
+            /** Enabled */
+            readonly enabled?: boolean | null;
+            /** Models */
+            readonly models?: readonly components["schemas"]["ProviderModelDTO"][] | null;
         };
         /** RunCreate */
         readonly RunCreate: {
@@ -478,6 +808,13 @@ export type components = {
             /** Context */
             readonly ctx?: Record<string, never>;
         };
+        /** WorkspaceCreate */
+        readonly WorkspaceCreate: {
+            /** Name */
+            readonly name?: string | null;
+            /** Root Path */
+            readonly root_path: string;
+        };
         /** WorkspaceDTO */
         readonly WorkspaceDTO: {
             /** Id */
@@ -494,6 +831,11 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** WorkspaceUpdate */
+        readonly WorkspaceUpdate: {
+            /** Name */
+            readonly name: string;
         };
     };
     responses: never;
@@ -679,6 +1021,436 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": readonly components["schemas"]["WorkspaceDTO"][];
+                };
+            };
+        };
+    };
+    readonly create_workspace_api_workbench_workspaces_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["WorkspaceCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_workspace_api_workbench_workspaces__workspace_id__delete: {
+        readonly parameters: {
+            readonly query?: {
+                readonly delete_agent_home?: boolean;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_workspace_api_workbench_workspaces__workspace_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["WorkspaceUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly activate_workspace_api_workbench_workspaces__workspace_id__activate_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_conversation_api_workbench_conversations__conversation_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_conversation_api_workbench_conversations__conversation_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConversationUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly provider_presets_api_workbench_providers_presets_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["ProviderPresetDTO"][];
+                };
+            };
+        };
+    };
+    readonly list_providers_api_workbench_providers_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["ProviderDTO"][];
+                };
+            };
+        };
+    };
+    readonly create_provider_api_workbench_providers_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ProviderCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProviderDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_provider_api_workbench_providers__provider_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly provider_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_provider_api_workbench_providers__provider_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly provider_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ProviderUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProviderDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly set_provider_credential_api_workbench_providers__provider_id__credential_put: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly provider_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CredentialUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CredentialStatus"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_provider_credential_api_workbench_providers__provider_id__credential_delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly provider_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CredentialStatus"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly discover_models_api_workbench_providers_discover_models_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DiscoverModelsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DiscoverModelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

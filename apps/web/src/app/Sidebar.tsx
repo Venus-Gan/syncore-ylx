@@ -1,23 +1,32 @@
 import {
   ChevronRight,
+  FolderPlus,
+  Info,
+  KeyRound,
   LoaderCircle,
   Plus,
-  Info,
-  TriangleAlert,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
 import type {Conversation, Profile, Workspace} from '../api/types';
+import {Dialog} from '../components/Dialog';
+import {ActionMenu, InlineNameEditor, type MenuItem} from '../features/workspace/menus';
+import {ConversationRow} from '../features/conversation/ConversationRow';
+import {
+  byUpdatedDesc,
+  WorkspaceGroup,
+  type WorkspaceGroupModel,
+} from '../features/workspace/WorkspaceGroup';
+import {
+  CreateWorkspaceDialog,
+  DeleteWorkspaceDialog,
+  RenameWorkspaceDialog,
+  WorkspacePathDialog,
+} from '../features/workspace/WorkspaceDialogs';
 
 const cx = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 const COLLAPSED_STORAGE_KEY = 'syncore-nav-collapsed-workspaces';
 const UNASSIGNED_GROUP_ID = '__unassigned__';
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
-
-function time(value: string) {
-  return timeFormatter.format(new Date(value));
-}
 
 function loadCollapsed(): string[] {
   try {
@@ -38,24 +47,19 @@ function saveCollapsed(ids: string[]) {
   }
 }
 
-/** 路径保留尾部，便于确认目录归属；完整值放在 title 中。 */
 function shortenTail(value: string, max = 30) {
   return value.length <= max ? value : '…' + value.slice(-(max - 1));
 }
 
-function byUpdatedDesc(left: Conversation, right: Conversation) {
-  const leftTime = Date.parse(left.updated_at);
-  const rightTime = Date.parse(right.updated_at);
-  if (Number.isNaN(leftTime) || Number.isNaN(rightTime)) return 0;
-  return rightTime - leftTime;
-}
-
-interface WorkspaceGroup {
-  id: string;
-  name: string;
-  rootPath: string | null;
-  conversations: Conversation[];
-  unassigned: boolean;
+export interface SidebarActions {
+  selectConversation: (conversationId: string) => void;
+  createConversation: (workspaceId: string) => Promise<void>;
+  renameConversation: (conversationId: string, title: string) => Promise<void>;
+  deleteConversation: (conversationId: string) => Promise<void>;
+  createWorkspace: (rootPath: string, name: string | undefined) => Promise<void>;
+  renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
+  activateWorkspace: (workspaceId: string) => Promise<void>;
+  deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) => Promise<void>;
 }
 
 interface SidebarProps {
@@ -63,10 +67,20 @@ interface SidebarProps {
   conversations: readonly Conversation[];
   profiles: readonly Profile[];
   activeConversationId: string;
-  activeWorkspaceId: string;
+  currentWorkspaceId: string;
   fallbackModel: string;
-  onSelectConversation: (conversationId: string) => void;
-  onCreateConversation: (workspaceId: string) => Promise<void>;
+  onOpenProviderSettings: () => void;
+  actions: SidebarActions;
+}
+
+type WorkspaceDialogState =
+  | {kind: 'create'}
+  | {kind: 'rename'; workspace: Workspace}
+  | {kind: 'delete'; workspace: Workspace}
+  | {kind: 'path'; workspace: Workspace};
+
+interface PendingDelete {
+  conversation: Conversation;
 }
 
 export function Sidebar({
@@ -74,17 +88,24 @@ export function Sidebar({
   conversations,
   profiles,
   activeConversationId,
-  activeWorkspaceId,
+  currentWorkspaceId,
   fallbackModel,
-  onSelectConversation,
-  onCreateConversation,
+  onOpenProviderSettings,
+  actions,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
   const [creating, setCreating] = useState<string | null>(null);
   const [createError, setCreateError] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [workspaceMenu, setWorkspaceMenu] = useState<string | null>(null);
+  const [conversationMenu, setConversationMenu] = useState<string | null>(null);
+  const [renamingConversation, setRenamingConversation] = useState<string | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceDialogState | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [activateError, setActivateError] = useState('');
 
-  const groups = useMemo<WorkspaceGroup[]>(() => {
+  const groups = useMemo<WorkspaceGroupModel[]>(() => {
     const known = new Set(workspaces.map(workspace => workspace.id));
     const byWorkspace = new Map<string, Conversation[]>();
     const unassigned: Conversation[] = [];
@@ -97,7 +118,7 @@ export function Sidebar({
       if (bucket) bucket.push(conversation);
       else byWorkspace.set(conversation.workspace_id, [conversation]);
     }
-    const result = workspaces.map<WorkspaceGroup>(workspace => ({
+    const result = workspaces.map<WorkspaceGroupModel>(workspace => ({
       id: workspace.id,
       name: workspace.name,
       rootPath: workspace.root_path,
@@ -116,9 +137,9 @@ export function Sidebar({
     return result;
   }, [workspaces, conversations]);
 
-  const activeWorkspace = workspaces.find(workspace => workspace.id === activeWorkspaceId) ?? null;
+  const activeWorkspace = workspaces.find(workspace => workspace.id === currentWorkspaceId) ?? null;
   const activeProfile = profiles.find(
-    profile => profile.workspace_id === activeWorkspaceId && profile.kind === 'default',
+    profile => profile.workspace_id === currentWorkspaceId && profile.kind === 'default',
   ) ?? null;
   const activeRootPath = activeWorkspace?.root_path ?? '';
   const agentHome = activeProfile?.agent_home ?? '';
@@ -138,7 +159,7 @@ export function Sidebar({
     setCreating(source);
     setCreateError('');
     try {
-      await onCreateConversation(workspaceId);
+      await actions.createConversation(workspaceId);
     } catch (cause) {
       setCreateError(cause instanceof Error ? cause.message : '新建对话失败');
     } finally {
@@ -146,105 +167,190 @@ export function Sidebar({
     }
   };
 
+  const activate = async (workspaceId: string) => {
+    if (workspaceId === currentWorkspaceId) return;
+    setActivateError('');
+    try {
+      await actions.activateWorkspace(workspaceId);
+    } catch (cause) {
+      setActivateError(cause instanceof Error ? cause.message : '切换工作区失败');
+    }
+  };
+
+  const renameConversation = async (conversationId: string, title: string) => {
+    setRenameBusy(true);
+    try {
+      await actions.renameConversation(conversationId, title);
+      setRenamingConversation(null);
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : '重命名失败');
+      setRenamingConversation(null);
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const confirmDeleteConversation = async () => {
+    if (!pendingDelete) return;
+    await actions.deleteConversation(pendingDelete.conversation.id);
+    setPendingDelete(null);
+  };
+
+  const deleteBlockReason = (group: WorkspaceGroupModel) => {
+    if (workspaces.length <= 1) return '唯一的工作区不能删除';
+    if (group.id === currentWorkspaceId) return '当前工作区不能删除，请先切换到其他工作区';
+    return '';
+  };
+
+  const workspaceMenuItems = (group: WorkspaceGroupModel): MenuItem[] => {
+    const workspace = workspaces.find(item => item.id === group.id);
+    if (!workspace) return [];
+    const reason = deleteBlockReason(group);
+    return [
+      {
+        id: 'rename',
+        label: '重命名工作区',
+        onSelect: () => setWorkspaceDialog({kind: 'rename', workspace}),
+      },
+      {
+        id: 'path',
+        label: '查看目录路径',
+        onSelect: () => setWorkspaceDialog({kind: 'path', workspace}),
+      },
+      {
+        id: 'delete',
+        label: '删除工作区…',
+        danger: true,
+        disabled: Boolean(reason),
+        reason: reason || undefined,
+        onSelect: () => setWorkspaceDialog({kind: 'delete', workspace}),
+      },
+    ];
+  };
+
+  const conversationMenuItems = (conversation: Conversation): MenuItem[] => [
+    {
+      id: 'rename',
+      label: '重命名',
+      onSelect: () => setRenamingConversation(conversation.id),
+    },
+    {
+      id: 'delete',
+      label: '删除会话…',
+      danger: true,
+      onSelect: () => setPendingDelete({conversation}),
+    },
+  ];
+
   return (
     <aside className="navigation-panel" aria-label="工作区与会话">
-      <button
-        type="button"
-        className="nav-primary"
-        onClick={() => void create(activeWorkspaceId, 'top')}
-        disabled={creating !== null}
-        aria-busy={creating === 'top'}
-      >
-        {creating === 'top' ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-        <span>新建对话</span>
-      </button>
-      {createError && <p className="nav-error" role="alert">{createError}</p>}
+      <div className="nav-actions">
+        <button
+          type="button"
+          className="nav-primary"
+          onClick={() => void create(currentWorkspaceId, 'top')}
+          disabled={creating !== null || !currentWorkspaceId}
+          aria-busy={creating === 'top'}
+        >
+          {creating === 'top' ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+          <span>新建对话</span>
+        </button>
+        <button
+          type="button"
+          className="nav-secondary"
+          onClick={() => setWorkspaceDialog({kind: 'create'})}
+        >
+          <FolderPlus size={15} aria-hidden="true" />
+          <span>新建工作区</span>
+        </button>
+      </div>
+      {(createError || activateError) && (
+        <p className="nav-error" role="alert">{createError || activateError}</p>
+      )}
 
       <nav className="navigation-scroll" aria-label="工作区分组">
         {groups.map(group => {
           const holdsActive = group.conversations.some(item => item.id === activeConversationId);
-          const isCurrent = holdsActive || (!group.unassigned && group.id === activeWorkspaceId);
-          const expanded = holdsActive || !collapsed.includes(group.id);
-          const listId = 'workspace-sessions-' + group.id;
-          const header = (
-            <>
-              {group.unassigned ? (
-                <TriangleAlert className="workspace-alert" size={14} aria-hidden="true" />
-              ) : (
-                <ChevronRight
-                  className={cx('workspace-chevron', expanded && 'is-open')}
-                  size={14}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="workspace-name">{group.name}</span>
-              {isCurrent && <span className="workspace-current">当前</span>}
-              <span className="workspace-count" title={group.conversations.length + ' 条对话'}>
-                {group.conversations.length}
-              </span>
-            </>
-          );
+          const isCurrent = !group.unassigned && group.id === currentWorkspaceId;
+          const expanded = holdsActive || isCurrent || !collapsed.includes(group.id);
           return (
-            <section key={group.id} className="workspace-group">
-              {group.unassigned || holdsActive ? (
-                <div className={cx('workspace-header', isCurrent && 'is-current')}>{header}</div>
+            <WorkspaceGroup
+              key={group.id}
+              group={group}
+              expanded={expanded}
+              isCurrent={isCurrent}
+              menuOpen={workspaceMenu === group.id}
+              menu={
+                workspaceMenu === group.id ? (
+                  <ActionMenu
+                    label={'「' + group.name + '」操作'}
+                    items={workspaceMenuItems(group)}
+                    onClose={() => setWorkspaceMenu(null)}
+                  />
+                ) : undefined
+              }
+              onToggle={toggleGroup}
+              onActivate={workspaceId => void activate(workspaceId)}
+              onOpenMenu={workspaceId => setWorkspaceMenu(previous => (previous === workspaceId ? null : workspaceId))}
+            >
+              {group.conversations.length === 0 ? (
+                group.unassigned ? (
+                  <p className="workspace-empty-note">没有可归属的工作区，刷新后重试。</p>
+                ) : (
+                  <div className="workspace-empty">
+                    <p>这个工作区还没有对话</p>
+                    <button
+                      type="button"
+                      className="workspace-empty-action"
+                      onClick={() => void create(group.id, group.id)}
+                      disabled={creating !== null}
+                    >
+                      在「{group.name}」中新建对话
+                    </button>
+                  </div>
+                )
               ) : (
-                <button
-                  type="button"
-                  className="workspace-header"
-                  aria-expanded={expanded}
-                  aria-controls={listId}
-                  onClick={() => toggleGroup(group.id)}
-                >
-                  {header}
-                </button>
-              )}
-              {expanded && (
-                <div className="workspace-body" id={listId}>
-                  {group.rootPath && (
-                    <p className="workspace-path" title={group.rootPath}>{shortenTail(group.rootPath)}</p>
-                  )}
-                  {group.conversations.length === 0 ? (
-                    group.unassigned ? (
-                      <p className="workspace-empty-note">没有可归属的工作区，刷新后重试。</p>
-                    ) : (
-                      <div className="workspace-empty">
-                        <p>这个工作区还没有对话</p>
-                        <button
-                          type="button"
-                          className="workspace-empty-action"
-                          onClick={() => void create(group.id, group.id)}
-                          disabled={creating !== null}
-                        >
-                          在「{group.name}」中新建对话
-                        </button>
+                <div className="workspace-sessions">
+                  {group.conversations.map(conversation => {
+                    const active = conversation.id === activeConversationId;
+                    if (renamingConversation === conversation.id) {
+                      return (
+                        <InlineNameEditor
+                          key={conversation.id}
+                          label="会话标题"
+                          initialValue={conversation.title}
+                          busy={renameBusy}
+                          onSubmit={title => void renameConversation(conversation.id, title)}
+                          onCancel={() => setRenamingConversation(null)}
+                        />
+                      );
+                    }
+                    return (
+                      <div className="conversation-row-wrap" key={conversation.id}>
+                        <ConversationRow
+                          conversation={conversation}
+                          active={active}
+                          menuOpen={conversationMenu === conversation.id}
+                          onSelect={actions.selectConversation}
+                          onOpenMenu={conversationId =>
+                            setConversationMenu(previous =>
+                              previous === conversationId ? null : conversationId,
+                            )
+                          }
+                        />
+                        {conversationMenu === conversation.id && (
+                          <ActionMenu
+                            label={'「' + conversation.title + '」操作'}
+                            items={conversationMenuItems(conversation)}
+                            onClose={() => setConversationMenu(null)}
+                          />
+                        )}
                       </div>
-                    )
-                  ) : (
-                    <div className="workspace-sessions">
-                      {group.conversations.map(conversation => {
-                        const active = conversation.id === activeConversationId;
-                        return (
-                          <button
-                            key={conversation.id}
-                            type="button"
-                            className={cx('conversation-item', active && 'is-active')}
-                            aria-current={active ? 'true' : undefined}
-                            onClick={() => onSelectConversation(conversation.id)}
-                          >
-                            <span className="conversation-copy">
-                              <strong>{conversation.title}</strong>
-                              <small>{time(conversation.updated_at)}</small>
-                            </span>
-                            <ChevronRight size={15} aria-hidden="true" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
               )}
-            </section>
+            </WorkspaceGroup>
           );
         })}
       </nav>
@@ -289,7 +395,91 @@ export function Sidebar({
             {activeRootPath ? shortenTail(activeRootPath) : '当前工作区信息不可用'}
           </p>
         )}
+        <button type="button" className="nav-provider-entry" onClick={onOpenProviderSettings}>
+          <KeyRound size={14} aria-hidden="true" />
+          <span>模型与密钥</span>
+        </button>
       </section>
+
+      {workspaceDialog?.kind === 'create' && (
+        <CreateWorkspaceDialog
+          defaultModel={fallbackModel}
+          onClose={() => setWorkspaceDialog(null)}
+          onCreate={actions.createWorkspace}
+        />
+      )}
+      {workspaceDialog?.kind === 'rename' && (
+        <RenameWorkspaceDialog
+          workspace={workspaceDialog.workspace}
+          onClose={() => setWorkspaceDialog(null)}
+          onRename={name => actions.renameWorkspace(workspaceDialog.workspace.id, name)}
+        />
+      )}
+      {workspaceDialog?.kind === 'path' && (
+        <WorkspacePathDialog
+          workspace={workspaceDialog.workspace}
+          onClose={() => setWorkspaceDialog(null)}
+        />
+      )}
+      {workspaceDialog?.kind === 'delete' && (
+        <DeleteWorkspaceDialog
+          workspace={workspaceDialog.workspace}
+          conversationCount={
+            groups.find(group => group.id === workspaceDialog.workspace.id)?.conversations.length ?? 0
+          }
+          onClose={() => setWorkspaceDialog(null)}
+          onDelete={deleteAgentHome =>
+            actions.deleteWorkspace(workspaceDialog.workspace.id, deleteAgentHome)
+          }
+        />
+      )}
+      {pendingDelete && (
+        <ConversationDeleteDialog
+          conversation={pendingDelete.conversation}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={confirmDeleteConversation}
+        />
+      )}
     </aside>
+  );
+}
+
+interface ConversationDeleteDialogProps {
+  conversation: Conversation;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}
+
+function ConversationDeleteDialog({conversation, onClose, onConfirm}: ConversationDeleteDialogProps) {
+  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const submit = async () => {
+    setBusy(true);
+    setLocalError('');
+    try {
+      await onConfirm();
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : '删除会话失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title="删除会话"
+      busy={busy}
+      error={localError}
+      onClose={onClose}
+      footer={
+        <button type="button" className="dialog-button is-danger" onClick={() => void submit()} disabled={busy} aria-busy={busy}>
+          {busy ? '删除中…' : '删除会话'}
+        </button>
+      }
+    >
+      <ul className="dialog-list">
+        <li>「{conversation.title}」的消息与运行记录将被删除，不可恢复。</li>
+        <li>已生成的文件仍保留在 Agent Home 目录中。</li>
+      </ul>
+    </Dialog>
   );
 }

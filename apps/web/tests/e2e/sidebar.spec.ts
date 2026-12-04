@@ -24,10 +24,12 @@ test('groups the sidebar by workspace and keeps the active item marked', async (
   await page.reload();
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
   await expect(sidebar.getByText(workspaces[0].name)).toBeVisible();
-  const item = sidebar.getByRole('button', {name: new RegExp(title)});
+  const item = sidebar.locator('.conversation-item', {hasText: title});
   await item.click();
   await expect(item).toHaveAttribute('aria-current', 'true');
-  const workspacePath = sidebar.locator('.workspace-path');
+  const workspacePath = sidebar
+    .locator('.workspace-group', {hasText: workspaces[0].name})
+    .locator('.workspace-path');
   await expect(workspacePath).toHaveAttribute('title', workspaces[0].root_path);
   await expect(workspacePath).toHaveText(/workspace$/);
 
@@ -46,8 +48,10 @@ test('creates a conversation in the active workspace and follows the renamed tit
   const active = await (await request.get('/api/workbench/bootstrap')).json();
   const workspaceId = active.snapshot.conversation.workspace_id;
 
-  await page.getByRole('button', {name: '新建对话'}).click();
-  const created = page.getByRole('complementary', {name: '工作区与会话'}).getByRole('button', {name: /未命名探索/});
+  await page.getByRole('button', {name: '新建对话'}).first().click();
+  const created = page
+    .getByRole('complementary', {name: '工作区与会话'})
+    .locator('.conversation-item', {hasText: '未命名探索'});
   await expect(created).toHaveAttribute('aria-current', 'true');
   const after = await (await request.get('/api/workbench/conversations')).json();
   const fresh = after.find((item: {id: string}) => !before.some((old: {id: string}) => old.id === item.id));
@@ -56,6 +60,6 @@ test('creates a conversation in the active workspace and follows the renamed tit
   const message = '左栏标题同步 ' + Date.now().toString();
   await page.getByPlaceholder(/描述一个任务/).fill(message);
   await page.getByRole('button', {name: '发起运行'}).click();
-  await expect(page.getByRole('button', {name: new RegExp(message)})).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.conversation-item', {hasText: message})).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('button', {name: /未命名探索/})).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Protocol
@@ -8,6 +9,9 @@ from typing import Any, Protocol
 from a2ui_projector import A2UIStreamProjector, part_payload, table_message
 from config import Settings
 from db_models import AgentProfileRecord
+from providers import ProviderService
+
+logger = logging.getLogger("syncore.workbench.runtime")
 
 
 class RuntimeAdapter(Protocol):
@@ -22,7 +26,11 @@ class RuntimeAdapter(Protocol):
 
     def cancel(self, conversation_id: str) -> None: ...
 
+    async def delete_conversation(self, conversation_id: str) -> None: ...
+
     async def reconfigure(self, profile: AgentProfileRecord) -> None: ...
+
+    async def reset(self) -> None: ...
 
     async def close(self) -> None: ...
 
@@ -83,7 +91,13 @@ class FakeRuntime:
     def cancel(self, conversation_id: str) -> None:
         self.pending.pop(conversation_id, None)
 
+    async def delete_conversation(self, conversation_id: str) -> None:
+        self.pending.pop(conversation_id, None)
+
     async def reconfigure(self, profile: AgentProfileRecord) -> None:
+        self.pending.clear()
+
+    async def reset(self) -> None:
         self.pending.clear()
 
     async def close(self) -> None:
@@ -91,8 +105,9 @@ class FakeRuntime:
 
 
 class OctopRuntime:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, providers: ProviderService | None = None):
         self.settings = settings
+        self.providers = providers or ProviderService(settings.data_dir)
         self.manager = None
         self.agent_id: str | None = None
         self.projector = A2UIStreamProjector()
@@ -101,36 +116,74 @@ class OctopRuntime:
     async def _ensure_agent(self, profile: AgentProfileRecord) -> str:
         if self.agent_id:
             return self.agent_id
-        if not self.settings.openai_api_key:
-            raise RuntimeError("未配置 OPENAI_API_KEY，无法启动真实模型")
         from octop_harness import HarnessAgentConfig as Config
-        from octop_harness import HarnessAgentManager, ModelConfig, ProviderConfig
+        from octop_harness import HarnessAgentManager
 
         workspace = await asyncio.to_thread(lambda: Path(profile.workspace).resolve())
         agent_home = await asyncio.to_thread(lambda: Path(profile.agent_home).resolve())
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         await asyncio.to_thread(agent_home.mkdir, parents=True, exist_ok=True)
-        model = self.settings.openai_model
+        provider_spec = self._provider_spec(profile)
         config = Config(
             workspace_dir=agent_home,
             name=profile.name,
             system_prompt=profile.prompt + "\n" + self.projector.prompt_snippet,
             backend={"type": "filesystem", "root_dir": str(workspace), "virtual_mode": True},
-            providers=[
-                ProviderConfig(
-                    id="openai-compatible",
-                    name="OpenAI-compatible",
-                    base_url=self.settings.openai_base_url,
-                    api_key=self.settings.openai_api_key,
-                    models=[ModelConfig(id=model, input=["text"])],
-                )
-            ],
-            default_model=f"openai-compatible/{model}",
+            providers=[provider_spec[0]],
+            default_model=f"{provider_spec[0].id}/{provider_spec[1]}",
         )
         self.manager = HarnessAgentManager()
         entry = await self.manager.acreate_agent(config)
         self.agent_id = entry.agent_id
         return self.agent_id
+
+    def _provider_spec(self, profile: AgentProfileRecord):
+        from octop_harness import ModelConfig, ProviderConfig
+
+        if not profile.provider_id:
+            if not self.settings.openai_api_key:
+                raise RuntimeError("未配置 OPENAI_API_KEY，无法启动真实模型")
+            model = profile.model or self.settings.openai_model
+            return (
+                ProviderConfig(
+                    id="openai-compatible",
+                    name="OpenAI-compatible",
+                    base_url=self.settings.openai_base_url,
+                    api_key=self.settings.openai_api_key,
+                    protocol="openai",
+                    models=[ModelConfig(id=model, input=["text"])],
+                ),
+                model,
+            )
+        record = self.providers.get(profile.provider_id)
+        api_key = self.providers.credentials.get(record.id)
+        if not api_key:
+            raise RuntimeError(f"Provider {record.name} 未保存 API Key")
+        model_meta = next((item for item in record.models if item.id == profile.model), None)
+        if model_meta is None:
+            raise RuntimeError(f"Provider {record.name} 中不存在模型 {profile.model}")
+        api_mode = "responses" if record.protocol == "openai-responses" else "chat_completions"
+        protocol = "anthropic" if record.protocol == "anthropic-messages" else "openai"
+        model_config = ModelConfig(
+            id=model_meta.id,
+            name=model_meta.display_name,
+            input=list(model_meta.input_modalities),
+            context_window=model_meta.context_window,
+            max_output_tokens=model_meta.max_output_tokens,
+            api_mode=api_mode,
+        )
+        return (
+            ProviderConfig(
+                id=record.id,
+                name=record.name,
+                base_url=record.base_url,
+                api_key=api_key,
+                protocol=protocol,
+                headers=dict(record.default_headers),
+                models=[model_config],
+            ),
+            model_meta.id,
+        )
 
     async def stream(self, profile, conversation_id, run_id, message, resume_decision):
         agent_id = await self._ensure_agent(profile)
@@ -202,7 +255,22 @@ class OctopRuntime:
         if self.manager and self.agent_id:
             self.manager.cancel(self.agent_id, conversation_id)
 
+    async def delete_conversation(self, conversation_id: str) -> None:
+        if not self.manager or not self.agent_id:
+            return
+        entry = self.manager.get_agent(self.agent_id)
+        checkpointer = getattr(entry.agent, "checkpointer", None)
+        delete = getattr(checkpointer, "adelete_thread", None)
+        if delete is None:
+            logger.warning("runtime checkpointer cannot delete thread=%s", conversation_id)
+            return
+        async with entry.agent.checkpoint_activity(conversation_id):
+            await delete(conversation_id)
+
     async def reconfigure(self, profile: AgentProfileRecord) -> None:
+        await self.close()
+
+    async def reset(self) -> None:
         await self.close()
 
     async def close(self) -> None:
@@ -213,9 +281,9 @@ class OctopRuntime:
             self.a2ui_streams.clear()
 
 
-def create_runtime(settings: Settings) -> RuntimeAdapter:
+def create_runtime(settings: Settings, providers: ProviderService | None = None) -> RuntimeAdapter:
     if settings.runtime == "fake":
         return FakeRuntime(settings)
     if settings.runtime == "octop":
-        return OctopRuntime(settings)
+        return OctopRuntime(settings, providers)
     raise ValueError(f"未知 SYNCore_RUNTIME: {settings.runtime}")

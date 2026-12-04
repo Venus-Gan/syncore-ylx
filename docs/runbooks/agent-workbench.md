@@ -107,7 +107,7 @@ mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
 
-当前已验证：后端 31 项、公共契约 22 项、Web 24 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+当前已验证：后端 32 项、公共契约 22 项、Web 24 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
 
 浏览器 E2E 首次需要安装 Chromium：
 

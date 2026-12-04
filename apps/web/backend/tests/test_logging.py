@@ -5,6 +5,7 @@ import logging
 import stat
 
 from config import Settings
+from coordinator import safe_error
 from logging_setup import JsonFormatter, configure_logging, log_context, shutdown_logging
 
 
@@ -76,3 +77,10 @@ def test_octop_harness_propagates_to_host_json_handler(tmp_path):
     payload = json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert payload["event"] == "runtime.diagnostic"
     assert "api_key" not in payload["context"]
+
+def test_safe_error_redacts_credentials():
+    message = safe_error(RuntimeError("Authorization: Bearer abc.def api_key=plain sk-live-123"))
+    assert "abc.def" not in message
+    assert "plain" not in message
+    assert "sk-live-123" not in message
+    assert message.count("[redacted]") >= 3

@@ -16,7 +16,14 @@ logger = logging.getLogger("syncore.workbench.coordinator")
 
 
 def safe_error(exc: Exception) -> str:
-    return re.sub(r"sk-[A-Za-z0-9_-]+", "[redacted]", str(exc))[:500]
+    message = re.sub(r"sk-[A-Za-z0-9_-]+", "[redacted]", str(exc))
+    message = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[redacted]", message)
+    message = re.sub(
+        r"(?i)((?:api[_-]?key|authorization|x-api-key|token|secret)\s*[:=]\s*)[^\s,;]+",
+        r"\1[redacted]",
+        message,
+    )
+    return message[:500]
 
 
 class RunCoordinator:

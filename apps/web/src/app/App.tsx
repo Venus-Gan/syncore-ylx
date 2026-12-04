@@ -76,6 +76,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [draft, setDraft] = useState('');
+  const [reasoning, setReasoning] = useState('');
   const [input, setInput] = useState('');
   const [approval, setApproval] = useState<ApprovalPayload | null>(null);
   const [error, setError] = useState('');
@@ -125,6 +126,9 @@ export function App() {
             setEvents(previous => [...previous.filter(item => item.seq !== event.seq), event]);
             if (event.type === 'message.delta') {
               setDraft(previous => previous + String(event.payload.text ?? ''));
+            }
+            if (event.type === 'message.reasoning') {
+              setReasoning(previous => previous + String(event.payload.text ?? ''));
             }
             if (event.type === 'approval.required') {
               setApproval(event.payload as unknown as ApprovalPayload);
@@ -193,6 +197,21 @@ export function App() {
     });
   }, [snapshot]);
 
+  const currentProfile = bootstrap?.profiles.find(
+    profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
+  ) ?? null;
+
+  const selectedProvider = bootstrap?.providers?.find(
+    provider => provider.id === currentProfile?.provider_id && provider.has_credential,
+  ) ?? null;
+  const selectedModel = selectedProvider?.models?.find(model => model.id === currentProfile?.model) ?? null;
+  const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
+  const modelLabel = currentProfile?.provider_id
+    ? selectedModel?.display_name || currentProfile.model
+    : bootstrap?.runtime === 'fake'
+      ? bootstrap.model
+      : '未选择模型';
+
   const activeRun = useMemo(
     () => snapshot?.runs.find(run => run.id === snapshot.active_run_id && !terminalStatuses.includes(run.status)) ?? null,
     [snapshot],
@@ -209,6 +228,7 @@ export function App() {
     setEvents([]);
     setApproval(null);
     setDraft('');
+    setReasoning('');
     if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
       setSnapshot(null);
       return;
@@ -247,11 +267,16 @@ export function App() {
     event?.preventDefault();
     const message = input.trim();
     if (!message || !snapshot || busy) return;
+    if (!modelReady) {
+      setError('请先在输入区选择模型');
+      return;
+    }
     setSending(true);
     setError('');
     setEvents([]);
     setApproval(null);
     setDraft('');
+    setReasoning('');
     try {
       const result = await workbenchApi.createRun(
         snapshot.conversation.id,
@@ -288,10 +313,6 @@ export function App() {
       setSending(false);
     }
   };
-
-  const currentProfile = bootstrap?.profiles.find(
-    profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
-  ) ?? null;
 
   const selectModel = async (providerId: string, model: string) => {
     if (!currentProfile) return;
@@ -412,7 +433,7 @@ export function App() {
           <span className="topbar-coordinate">127.0.0.1 / {bootstrap.runtime.toUpperCase()}</span>
         </div>
         <div className="topbar-actions">
-          <div className="model-chip"><Cpu size={14} /><span>{bootstrap.model}</span></div>
+          <div className="model-chip"><Cpu size={14} /><span>{modelLabel}</span></div>
           <button
             className="icon-button theme-toggle"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -496,6 +517,12 @@ export function App() {
           </AnimatePresence>
 
           <section className="message-stream" aria-label="会话消息" aria-live="polite">
+            {reasoning && (
+              <details className="reasoning-panel" open>
+                <summary>思考过程</summary>
+                <p>{reasoning}</p>
+              </details>
+            )}
             <AnimatePresence initial={false}>
               {snapshot.messages.map(message => (
                 <motion.article
@@ -569,7 +596,7 @@ export function App() {
                     <CircleStop size={18} /><span>停止运行</span>
                   </button>
                 ) : (
-                  <button type="submit" className="send-button" disabled={!input.trim() || sending}>
+                  <button type="submit" className="send-button" disabled={!input.trim() || sending || !modelReady} title={modelReady ? undefined : '先选择模型'}>
                     {sending ? <LoaderCircle className="spin" size={18} /> : <ArrowUp size={18} />}
                     <span>发起运行</span>
                   </button>

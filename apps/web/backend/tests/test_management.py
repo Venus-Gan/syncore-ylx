@@ -88,6 +88,23 @@ def test_conversation_rename_is_manual_and_delete_removes_history(client):
     assert client.get(f"/api/workbench/conversations/{created['id']}/snapshot").status_code == 404
 
 
+def test_discovered_model_limits_fall_back_to_512k_and_128k(client):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "limits-default",
+            "name": "Limits Default",
+            "protocol": "openai-chat",
+            "base_url": "https://example.test/v1",
+            "models": [{"id": "unknown-model", "display_name": "Unknown"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    model = created.json()["models"][0]
+    assert model["context_window"] == 512 * 1024
+    assert model["max_output_tokens"] == 128 * 1024
+
+
 def test_profile_thinking_can_be_set_and_cleared(client):
     profile = bootstrap(client)["snapshot"]["profile"]
     enabled = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"thinking": True})

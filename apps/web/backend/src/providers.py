@@ -16,6 +16,8 @@ from errors import ConflictError, NotFoundError, ValidationError
 PROTOCOLS = ("openai-chat", "openai-responses", "anthropic-messages")
 MAX_DISCOVERY_BYTES = 2 * 1024 * 1024
 DISCOVERY_TIMEOUT = 10.0
+DEFAULT_CONTEXT_WINDOW = 512 * 1024
+DEFAULT_MAX_OUTPUT_TOKENS = 128 * 1024
 
 
 def _now() -> str:
@@ -69,6 +71,10 @@ class ProviderModel:
         self.display_name = (self.display_name or self.id).strip()
         if self.context_window < 0 or self.max_output_tokens < 0:
             raise ValidationError("provider_model_invalid", "模型 token 限额不能为负数")
+        if self.context_window == 0:
+            self.context_window = DEFAULT_CONTEXT_WINDOW
+        if self.max_output_tokens == 0:
+            self.max_output_tokens = DEFAULT_MAX_OUTPUT_TOKENS
         if not self.input_modalities:
             raise ValidationError("provider_model_invalid", "模型必须至少声明一种输入模态")
 

@@ -228,7 +228,11 @@ class OctopRuntime:
                     yield {"type": "text", "content": str(content)}
                 continue
             chunk_type = chunk.get("type")
-            if chunk_type == "token":
+            if chunk_type == "reasoning":
+                content = str(chunk.get("content", ""))
+                if content:
+                    yield {"type": "reasoning", "content": content}
+            elif chunk_type == "token":
                 content = str(chunk.get("content", ""))
                 for part in a2ui_stream.feed(content):
                     projected = part_payload(part)

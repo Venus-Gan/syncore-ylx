@@ -13,7 +13,7 @@
     "type": {
       "enum": [
         "run.started", "run.completed", "run.failed", "run.cancelled", "run.interrupted",
-        "message.delta", "message.completed", "tool.started", "tool.completed", "tool.failed",
+        "message.delta", "message.reasoning", "message.completed", "tool.started", "tool.completed", "tool.failed",
         "approval.required", "a2ui.message", "a2ui.error", "artifact.available"
       ]
     },

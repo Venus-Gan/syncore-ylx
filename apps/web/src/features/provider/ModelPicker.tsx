@@ -82,7 +82,7 @@ export function ModelPicker({
         onClick={() => setOpen(previous => !previous)}
       >
         <Cpu size={14} aria-hidden="true" />
-        <span>{currentProvider ? currentProvider.name + ' / ' + model : model || '选择模型'}</span>
+        <span>{currentProvider ? currentProvider.name + ' / ' + model : '选择模型'}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (

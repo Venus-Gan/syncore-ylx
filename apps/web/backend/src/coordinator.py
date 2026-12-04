@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 
@@ -11,7 +12,7 @@ from logging_setup import log_context
 from runtime_adapter import RuntimeAdapter
 from store import ACTIVE_STATUSES, WorkbenchError, WorkbenchStore
 
-DURABLE_EXCLUSIONS = {"message.delta"}
+DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning"}
 logger = logging.getLogger("syncore.workbench.coordinator")
 
 
@@ -57,6 +58,8 @@ class RunCoordinator:
 
     async def _execute_run(self, run, profile, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
+        started = time.perf_counter()
+        first_delta_logged = False
         logger.info(
             "run starting",
             extra={"event": "run.started", "context": {"resume": not initial}},
@@ -69,10 +72,35 @@ class RunCoordinator:
                 self.approvals.pop(run.id, None)
             async for event in self.runtime.stream(profile, run.conversation_id, run.id, message, resume_decision):
                 event_type = event.get("type")
-                if event_type == "text":
+                if event_type == "reasoning":
                     text = str(event.get("content", ""))
                     if not text:
                         continue
+                    if not first_delta_logged:
+                        first_delta_logged = True
+                        logger.info(
+                            "first streamed reasoning chunk",
+                            extra={
+                                "event": "run.first_delta",
+                                "duration_ms": (time.perf_counter() - started) * 1000,
+                                "context": {"kind": "reasoning"},
+                            },
+                        )
+                    await self.emit(run, "message.reasoning", {"text": text})
+                elif event_type == "text":
+                    text = str(event.get("content", ""))
+                    if not text:
+                        continue
+                    if not first_delta_logged:
+                        first_delta_logged = True
+                        logger.info(
+                            "first streamed text chunk",
+                            extra={
+                                "event": "run.first_delta",
+                                "duration_ms": (time.perf_counter() - started) * 1000,
+                                "context": {"kind": "text"},
+                            },
+                        )
                     self.drafts[run.id] += text
                     await self.emit(run, "message.delta", {"text": text})
                 elif event_type == "a2ui":

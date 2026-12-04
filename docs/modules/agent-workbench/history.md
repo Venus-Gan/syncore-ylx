@@ -7,11 +7,11 @@
 - **类型**：功能 / 界面 / 数据迁移
 - **状态或版本**：开发中；主对话模型选择、Provider 设置解耦和 thinking 开关已通过 fake/契约测试，真实模型调用待用户验收
 - **背景与原因**：模型选择被放在 Provider 设置里，主对话只能看顶部模型名；Provider 设置还显示隐藏的默认专家。用户需要像 DSH/Codex 一样在输入区直接切换全局模型。
-- **变更内容**：Bootstrap 返回全局 Provider/模型表；输入区增加模型选择器（Provider 分组、搜索、当前项）和思考开关（自动/开启/关闭）；选择模型通过隐藏的默认专家 Profile 持久化，不展示 Profile 身份；Provider 设置移除“当前专家绑定”、绑定按钮和专家名，只管理服务、密钥与模型目录；模型元数据新增 thinking，0004 迁移和 Profile thinking 字段已接通。
+- **变更内容**：Bootstrap 返回全局 Provider/模型表；输入区增加模型选择器（Provider 分组、搜索、当前项）和思考开关（自动/开启/关闭）；选择模型通过隐藏的默认专家 Profile 持久化，不展示 Profile 身份；Provider 设置移除“当前专家绑定”、绑定按钮和专家名，只管理服务、密钥与模型目录；模型元数据新增 thinking 和默认 token 上限（512K/128K），0004 迁移和 Profile thinking 字段已接通；无 Provider 时界面显示“未选择模型”并禁用发送；octop reasoning 事件以 `message.reasoning` 流入前端思考面板，并记录首个增量耗时。
 - **影响模块**：`web`、`contracts`、`packages/typescript`、`docs`。
 - **兼容性**：Bootstrap 增加 `providers`；ProfileDTO/ProviderModelDTO 增加 `thinking`；旧 Provider 自动补 `thinking=null`。octop-harness 只提供布尔 thinking，没有 low/medium/high 分级，界面不伪造强度。
 - **迁移与回滚**：0004 增加 `agent_profiles.thinking`；已验证降级到 0003 再升级。
-- **验证**：后端 35 项、公共契约 22 项、Web 28 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过。
+- **验证**：后端 36 项、公共契约 22 项、Web 28 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过。真实上游 `z1rry.cyou` 的 `/v1/models` 只返回 ID，首个响应约 9.6s、推理增量约 22 个、最终文本仅 1 个增量，属于上游/模型行为。
 - **关联链接**：[ADR-0014](../../adr/0014-provider-model-configuration.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
 
 ## 2026-12-04 — 完成 Workspace/Conversation 管理与 Provider 配置
@@ -23,7 +23,7 @@
 - **影响模块**：`web`、`contracts`、`packages/typescript`、`docs`。
 - **兼容性**：Bootstrap/Provider/Profile/Conversation DTO 增加字段，前端已同步；`providers.yaml` 与 `credentials.json` 是新运行数据；删除 Workspace 不删除其目录，删除 Agent Home 需显式勾选。历史 Conversation `title_source` 回填为 `auto`。
 - **迁移与回滚**：0003 增加 `agent_profiles.provider_id` 与 `conversations.title_source`；已验证降级到 0002 再升级。旧 `0001_initial` 与真实 `.var/agent` 副本迁移仍通过。
-- **验证**：后端 35 项、公共契约 22 项、Web 28 项、CLI 15 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过；Provider 深浅截图见本地 `.archify/workbench-after/provider-*.png`。真实 Provider 网络调用、系统凭据库、Linux CI 未验证。
+- **验证**：后端 36 项、公共契约 22 项、Web 28 项、CLI 15 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过；Provider 深浅截图见本地 `.archify/workbench-after/provider-*.png`。真实 Provider 网络调用、系统凭据库、Linux CI 未验证。
 - **后续补充**：backend 应用日志改为 `logs/workbench.jsonl` 结构化 JSONL，HTTP 传播 request/trace ID，Run 关联 operation/conversation/run ID；octop-harness 以 `file_logging=False` 复用宿主 handler。
 - **关联链接**：[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)、[ADR-0014](../../adr/0014-provider-model-configuration.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
 

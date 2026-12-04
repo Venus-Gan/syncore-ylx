@@ -81,7 +81,7 @@ describe('ModelPicker', () => {
 
   it('opens provider settings when no model is configured', () => {
     const {onOpenSettings} = renderPicker({providers: []});
-    fireEvent.click(screen.getByRole('button', {name: /deepseek-flash/}));
+    fireEvent.click(screen.getByRole('button', {name: '选择模型'}));
     fireEvent.click(screen.getByRole('button', {name: '配置模型服务'}));
     expect(onOpenSettings).toHaveBeenCalled();
   });

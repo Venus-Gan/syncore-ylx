@@ -412,6 +412,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible {
 .suggestion-grid button span { font-size: 11px; }
 
 .message-stream { width: 100%; max-width: 900px; margin: 0 auto; padding: 38px clamp(24px, 4vw, 56px) 20px; }
+.reasoning-panel { margin-bottom: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); color: var(--text-soft); font-size: 11px; line-height: 1.6; }
+.reasoning-panel summary { color: var(--text-faint); cursor: pointer; font: 8px Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.reasoning-panel p { max-height: 180px; overflow-y: auto; margin: 8px 0 0; white-space: pre-wrap; }
 .message { max-width: 82%; margin-bottom: 24px; }
 .message-user { margin-left: auto; }
 .message-meta { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; color: var(--text-faint); font: 9px Consolas, monospace; letter-spacing: 0.12em; }

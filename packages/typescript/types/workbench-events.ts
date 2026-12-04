@@ -18,6 +18,7 @@ export interface SyncoreWorkbenchRunEvent {
     | "run.cancelled"
     | "run.interrupted"
     | "message.delta"
+    | "message.reasoning"
     | "message.completed"
     | "tool.started"
     | "tool.completed"

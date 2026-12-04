@@ -1,7 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {ApiError, workbenchApi} from '../../api/client';
 import type {Provider, ProviderModel, ProviderPreset} from '../../api/types';
 import {ProviderForm, type ProviderFormApi} from './ProviderForm';
+import {useModalA11y} from '../../components/useModalA11y';
 
 interface ProviderSettingsProps {
   open: boolean;
@@ -23,7 +25,7 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
   const [view, setView] = useState<View>({kind: 'list'});
   const [deleteError, setDeleteError] = useState('');
   const [presetOpen, setPresetOpen] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,14 +51,7 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
     void load();
   }, [open, load]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  useModalA11y(panelRef, onClose, {active: open});
 
   if (!open) return null;
 
@@ -106,15 +101,15 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
     },
   };
 
-  return (
+  return createPortal(
     <div className="settings-backdrop" role="presentation">
-      <aside className="settings-drawer" role="dialog" aria-modal="true" aria-label="模型与密钥">
+      <aside className="settings-drawer" role="dialog" aria-modal="true" aria-label="模型与密钥" tabIndex={-1} ref={panelRef}>
         <header className="settings-head">
           <div>
             <h2>模型与密钥</h2>
             <p>配置模型服务、API Key 和模型目录；在主对话输入区选择具体模型。</p>
           </div>
-          <button type="button" className="settings-close" ref={closeRef} onClick={onClose} aria-label="关闭模型与密钥">
+          <button type="button" className="settings-close" onClick={onClose} aria-label="关闭模型与密钥">
             关闭
           </button>
         </header>
@@ -187,6 +182,7 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

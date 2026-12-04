@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {ApiError} from '../../api/client';
+import {copyText} from '../../components/clipboard';
 import {Dialog} from '../../components/Dialog';
 import type {Workspace} from '../../api/types';
 
@@ -231,19 +232,59 @@ export function DeleteWorkspaceDialog({
 
 interface WorkspacePathDialogProps {
   workspace: Workspace;
+  initialError?: string;
   onClose: () => void;
+  onReveal: () => Promise<void>;
 }
 
-/** 无法调用系统文件管理器时，只读展示完整路径供复制。 */
-export function WorkspacePathDialog({workspace, onClose}: WorkspacePathDialogProps) {
+/** 打开系统目录失败时保留完整路径与复制能力，不把系统 opener 错误吞掉。 */
+export function WorkspacePathDialog({workspace, initialError, onClose, onReveal}: WorkspacePathDialogProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(initialError ?? '');
+  const [opened, setOpened] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const reveal = async () => {
+    setBusy(true);
+    setError('');
+    setOpened(false);
+    try {
+      await onReveal();
+      setOpened(true);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '无法打开系统文件管理器');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    if (await copyText(workspace.root_path)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }
+  };
+
   return (
     <Dialog
       title="工作区目录"
-      description={<p>当前应用无法直接打开系统文件管理器，请复制下面的路径。</p>}
+      description={<p>调用系统文件管理器打开该目录；如果系统不支持，可复制下面的路径。</p>}
+      busy={busy}
+      error={error}
       onClose={onClose}
-      footer={<button type="button" className="dialog-button is-primary" data-autofocus onClick={onClose}>知道了</button>}
+      footer={
+        <>
+          <button type="button" className="dialog-button" onClick={() => void copy()}>
+            {copied ? '已复制' : '复制路径'}
+          </button>
+          <button type="button" className="dialog-button is-primary" data-autofocus onClick={() => void reveal()} disabled={busy} aria-busy={busy}>
+            {busy ? '打开中…' : '打开目录'}
+          </button>
+        </>
+      }
     >
       <p className="dialog-path">{workspace.root_path}</p>
+      {opened && <p className="dialog-hint" role="status">已请求系统文件管理器打开该目录。</p>}
     </Dialog>
   );
 }

@@ -1,7 +1,7 @@
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {App} from './App';
-import type {Bootstrap, Conversation, Profile, Workspace} from '../api/types';
+import type {Bootstrap, Conversation, Profile, Provider, Workspace} from '../api/types';
 
 const workspace: Workspace = {
   id: 'workspace-1',
@@ -58,6 +58,43 @@ function snapshotFor(active: Conversation) {
 
 const active = conversation();
 const snapshot = snapshotFor(active);
+
+const provider: Provider = {
+  id: 'moss',
+  name: 'moss',
+  protocol: 'openai-responses',
+  base_url: 'https://example.test/v1',
+  models_path: null,
+  default_headers: {},
+  enabled: true,
+  has_credential: true,
+  credential_preview: '…1234',
+  models: [
+    {
+      id: 'deepseek-flash',
+      display_name: 'DeepSeek Flash',
+      context_window: 128000,
+      max_output_tokens: 128000,
+      input_modalities: ['text'],
+      thinking: null,
+      metadata_source: 'discovered',
+      fetched_at: null,
+    },
+    {
+      id: 'kimi-k3.1-pro',
+      display_name: 'Kimi K3.1 Pro',
+      context_window: 256000,
+      max_output_tokens: 128000,
+      input_modalities: ['text'],
+      thinking: true,
+      metadata_source: 'manual',
+      fetched_at: null,
+    },
+  ],
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+const providerProfile: Profile = {...profile, provider_id: provider.id, model: 'deepseek-flash'};
 
 const other: Workspace = {...workspace, id: 'workspace-2', name: '另一个工作区', root_path: '/tmp/other'};
 const otherProfile: Profile = {
@@ -205,6 +242,181 @@ describe('App', () => {
     expect(within(sidebar).queryByText(/即将上线/)).toBeNull();
   });
 
+  it('shows unselected model and disables send without a usable provider', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
+      providers: [],
+      runtime: 'octop',
+    }))));
+    render(<App />);
+    const picker = await screen.findByRole('button', {name: '未选择模型'});
+    expect(picker).toBeInTheDocument();
+    expect(screen.getAllByText('未选择模型').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByPlaceholderText(/描述一个任务/), {target: {value: '没有模型不能发送'}});
+    expect(screen.getByRole('button', {name: '发起运行'})).toBeDisabled();
+  });
+
+  it('saves model and thinking on the current conversation instead of the profile', async () => {
+    const base = bootstrapWith({
+      providers: [provider],
+      profiles: [providerProfile],
+      snapshot: {...snapshot, profile: providerProfile},
+    });
+    const selected = conversation({provider_id: 'moss', model: 'kimi-k3.1-pro', thinking: null});
+    const thinking = {...selected, thinking: true};
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(base))
+      .mockResolvedValueOnce(jsonResponse(selected))
+      .mockResolvedValueOnce(jsonResponse(thinking));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', {name: /moss \/ deepseek-flash/}));
+    fireEvent.click(screen.getByRole('button', {name: /Kimi K3.1 Pro/}));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/conversations/conversation-1/model');
+    expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      provider_id: 'moss',
+      model: 'kimi-k3.1-pro',
+      thinking: null,
+    });
+    expect(screen.getByText('Kimi K3.1 Pro')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/profiles/'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', {name: /moss \/ kimi-k3.1-pro/}));
+    fireEvent.click(screen.getByRole('button', {name: '开启'}));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      provider_id: 'moss',
+      model: 'kimi-k3.1-pro',
+      thinking: true,
+    });
+  });
+
+  it('keeps model selection isolated when switching conversations', async () => {
+    const conversationB = conversation({
+      id: 'conversation-b',
+      title: '会话 B',
+      updated_at: '2026-01-02T00:00:00Z',
+    });
+    const selectedA = {...active, provider_id: 'moss', model: 'deepseek-flash', thinking: null};
+    const selectedB = {...conversationB, provider_id: 'moss', model: 'kimi-k3.1-pro', thinking: null};
+    const snapshotB = {...snapshotFor(conversationB), profile: providerProfile, conversation: conversationB};
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({
+        providers: [provider],
+        profiles: [providerProfile],
+        conversations: [selectedA, conversationB],
+        snapshot: {...snapshot, profile: providerProfile, conversation: selectedA},
+      })))
+      .mockResolvedValueOnce(jsonResponse(snapshotB))
+      .mockResolvedValueOnce(jsonResponse(selectedB))
+      .mockResolvedValueOnce(jsonResponse({
+        ...snapshot,
+        profile: providerProfile,
+        conversation: selectedA,
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+
+    fireEvent.click(within(sidebar).getByText('会话 B').closest('button')!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', {name: /moss \/ deepseek-flash/}));
+    fireEvent.click(screen.getByRole('button', {name: /Kimi K3.1 Pro/}));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+    fireEvent.click(within(sidebar).getByText('探索 Agent 工作台').closest('button')!);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/workbench/conversations/conversation-1/snapshot');
+    expect(await screen.findByRole('button', {name: /moss \/ deepseek-flash/})).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: /moss \/ kimi-k3.1-pro/})).toBeNull();
+  });
+
+  it('renders context usage from the conversation endpoint when history exists', async () => {
+    const message = {
+      id: 'message-1',
+      conversation_id: active.id,
+      run_id: 'run-1',
+      role: 'user',
+      content: '历史消息',
+      status: 'completed',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const usage = {
+      available: true,
+      max_tokens: 128000,
+      used_tokens: 12000,
+      input_tokens: 9000,
+      output_tokens: 2000,
+      reasoning_tokens: 1000,
+      source: 'run',
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({
+        providers: [provider],
+        profiles: [providerProfile],
+        snapshot: {...snapshotFor(active), profile: providerProfile, messages: [message]},
+      })))
+      .mockResolvedValueOnce(jsonResponse(usage));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    expect(await screen.findByText('12K')).toBeInTheDocument();
+    expect(screen.getByText('/ 128K tokens')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', {name: '上下文窗口占用'})).toHaveAttribute('aria-valuenow', '12000');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/conversations/conversation-1/context-usage');
+  });
+
+  it('shows unknown context usage instead of a fake zero percentage', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    render(<App />);
+    expect(await screen.findByText('未知')).toBeInTheDocument();
+    expect(screen.getByText(/不能用 0% 代替/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', {name: '上下文窗口占用'})).toBeNull();
+  });
+
+  it('opens a workspace directory through reveal and keeps copy fallback on failure', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
+      .mockResolvedValueOnce(errorResponse(409, '无法打开系统文件管理器'))
+      .mockResolvedValueOnce(new Response(null, {status: 204}));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+
+    fireEvent.click(within(sidebar).getByRole('button', {name: '「默认工作区」更多操作'}));
+    fireEvent.click(within(sidebar).getByRole('menuitem', {name: '打开目录'}));
+    const dialog = await screen.findByRole('dialog', {name: '工作区目录'});
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('无法打开系统文件管理器');
+    expect(within(dialog).getByText('/tmp/workspace')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', {name: '复制路径'})).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-1/reveal');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
+
+    fireEvent.click(within(dialog).getByRole('button', {name: '打开目录'}));
+    expect(await within(dialog).findByRole('status')).toHaveTextContent('已请求系统文件管理器打开该目录');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('resizes and collapses panels with persisted layout state', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    render(<App />);
+    const handle = await screen.findByRole('separator', {name: '调整左栏宽度'});
+    expect(handle).toHaveAttribute('aria-valuenow', '238');
+
+    fireEvent.keyDown(handle, {key: 'ArrowRight'});
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '252'));
+    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').left).toBe(252);
+
+    fireEvent.doubleClick(handle);
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '238'));
+
+    fireEvent.click(screen.getByRole('button', {name: '收起左栏'}));
+    expect(screen.getByRole('button', {name: '展开左栏'})).toHaveAttribute('aria-pressed', 'false');
+    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').leftCollapsed).toBe(true);
+  });
+
   it('creates a workspace from an absolute path and makes it current with an empty stage', async () => {
     const created: Workspace = {...other, name: 'new-project', root_path: '/tmp/new-project'};
     const seededProfile: Profile = {
@@ -315,7 +527,7 @@ describe('App', () => {
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「默认工作区」更多操作'}));
     expect(within(sidebar).getByRole('menuitem', {name: '查看目录路径'})).toBeInTheDocument();
-    expect(within(sidebar).queryByRole('menuitem', {name: '打开目录'})).toBeNull();
+    expect(within(sidebar).getByRole('menuitem', {name: '打开目录'})).toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole('menuitem', {name: '重命名工作区'}));
     const dialog = await screen.findByRole('dialog', {name: '重命名工作区'});
     fireEvent.change(within(dialog).getByLabelText('名称'), {target: {value: '改名后的工作区'}});

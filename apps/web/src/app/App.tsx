@@ -12,15 +12,21 @@ import {
   FileText,
   Layers3,
   LoaderCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   MessageSquare,
   Moon,
   Orbit,
   ShieldCheck,
   Sun,
+  Gauge,
+  RefreshCw,
   X,
   Zap,
 } from 'lucide-react';
-import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -33,11 +39,16 @@ import {
 } from 'react';
 import {newOperationId, streamRun, workbenchApi} from '../api/client';
 import {Sidebar, type SidebarActions} from './Sidebar';
+import {ResizeHandle} from '../components/ResizeHandle';
+import {ConversationStream} from '../features/conversation/ConversationStream';
+import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
 import {ModelPicker} from '../features/provider/ModelPicker';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
 import type {
   ApprovalPayload,
   Bootstrap,
+  Conversation,
+  ContextUsage,
   RunEvent,
   RunStatus,
   Snapshot,
@@ -60,8 +71,11 @@ const statusLabels: Record<RunStatus, string> = {
   interrupted: '已中断',
 };
 
-function time(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'}).format(new Date(value));
+function formatTokens(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1).replace('.0', '') + 'M';
+  if (value >= 1000) return (value / 1000).toFixed(1).replace('.0', '') + 'K';
+  return String(Math.round(value));
 }
 
 function initialTheme(): 'dark' | 'light' {
@@ -83,9 +97,13 @@ export function App() {
   const [sending, setSending] = useState(false);
   const [connected, setConnected] = useState(false);
   const [providerSettingsOpen, setProviderSettingsOpen] = useState(false);
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
+  const [contextError, setContextError] = useState('');
+  const [contextLoading, setContextLoading] = useState(false);
   const subscription = useRef<AbortController | null>(null);
   const snapshotRef = useRef<Snapshot | null>(null);
-  const reduceMotion = useReducedMotion();
+  const contextRequest = useRef(0);
+  const {layout, setLeft, setRight, resetLeft, resetRight, toggleLeft, toggleRight, keyboardStep} = usePanelLayout();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -105,6 +123,26 @@ export function App() {
     setDraft(fresh.draft);
     setApproval(fresh.approval ?? null);
     return fresh;
+  };
+
+  /** 上下文用量按会话读取；用请求序号丢弃切换会话后迟到的响应。 */
+  const refreshContextUsage = async (conversationId?: string) => {
+    const id = conversationId ?? snapshotRef.current?.conversation.id;
+    if (!id) return;
+    const ticket = ++contextRequest.current;
+    setContextLoading(true);
+    try {
+      const usage = await workbenchApi.contextUsage(id);
+      if (ticket !== contextRequest.current) return;
+      setContextUsage(usage);
+      setContextError('');
+    } catch (cause) {
+      if (ticket !== contextRequest.current) return;
+      setContextUsage(null);
+      setContextError(cause instanceof Error ? cause.message : '无法读取上下文用量');
+    } finally {
+      if (ticket === contextRequest.current) setContextLoading(false);
+    }
   };
 
   const followRun = async (runId: string, after = 0) => {
@@ -141,7 +179,11 @@ export function App() {
               terminal = true;
               setApproval(null);
               setConnected(false);
-              void refreshSnapshot();
+              void refreshSnapshot().then(fresh => {
+                if (fresh && (fresh.messages.length > 0 || fresh.a2ui_messages.length > 0)) {
+                  void refreshContextUsage(fresh.conversation.id);
+                }
+              });
             }
           },
           controller.signal,
@@ -149,7 +191,9 @@ export function App() {
         setConnected(false);
       } catch (cause) {
         if (controller.signal.aborted) break;
-        setError(cause instanceof Error ? cause.message : '事件连接中断');
+        setConnected(false);
+        const message = cause instanceof Error && cause.name !== 'TypeError' ? cause.message : '事件连接中断，正在从快照恢复';
+        setError(message);
       }
       if (controller.signal.aborted || terminal) break;
       try {
@@ -172,6 +216,9 @@ export function App() {
         setSnapshot(data.snapshot);
         setDraft(data.snapshot.draft);
         setApproval(data.snapshot.approval ?? null);
+        if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
+          void refreshContextUsage(data.snapshot.conversation.id);
+        }
         if (data.snapshot.active_run_id) {
           void followRun(data.snapshot.active_run_id, data.snapshot.last_seq);
         }
@@ -201,16 +248,17 @@ export function App() {
     profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
   ) ?? null;
 
+  // 会话级字段优先；空值回退默认专家 Profile，与服务端 effective_profile 一致。
+  const effectiveProviderId = snapshot?.conversation.provider_id ?? currentProfile?.provider_id ?? null;
+  const effectiveModel = snapshot?.conversation.model ?? currentProfile?.model ?? null;
+  const effectiveThinking = snapshot?.conversation.thinking ?? currentProfile?.thinking ?? null;
   const selectedProvider = bootstrap?.providers?.find(
-    provider => provider.id === currentProfile?.provider_id && provider.has_credential,
+    provider => provider.id === effectiveProviderId && provider.enabled && provider.has_credential,
   ) ?? null;
-  const selectedModel = selectedProvider?.models?.find(model => model.id === currentProfile?.model) ?? null;
+  const selectedModel = selectedProvider?.models?.find(model => model.id === effectiveModel) ?? null;
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
-  const modelLabel = currentProfile?.provider_id
-    ? selectedModel?.display_name || currentProfile.model
-    : bootstrap?.runtime === 'fake'
-      ? bootstrap.model
-      : '未选择模型';
+  const modelLabel = selectedModel?.display_name
+    ?? (bootstrap?.runtime === 'fake' ? bootstrap.model : '未选择模型');
 
   const activeRun = useMemo(
     () => snapshot?.runs.find(run => run.id === snapshot.active_run_id && !terminalStatuses.includes(run.status)) ?? null,
@@ -218,6 +266,14 @@ export function App() {
   );
   const focusRun = activeRun ?? snapshot?.runs[0] ?? null;
   const busy = sending || Boolean(activeRun);
+
+  const applyConversation = (conversation: Conversation) => {
+    setSnapshot(previous =>
+      previous && previous.conversation.id === conversation.id
+        ? {...previous, conversation}
+        : previous,
+    );
+  };
 
   /** 管理操作成功后统一重拉 bootstrap；当前工作区没有会话时 snapshot 置空，主区显示空态。 */
   const reloadBootstrap = async () => {
@@ -229,6 +285,8 @@ export function App() {
     setApproval(null);
     setDraft('');
     setReasoning('');
+    setContextUsage(null);
+    setContextError('');
     if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
       setSnapshot(null);
       return;
@@ -236,6 +294,9 @@ export function App() {
     setSnapshot(data.snapshot);
     setDraft(data.snapshot.draft);
     setApproval(data.snapshot.approval ?? null);
+    if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
+      void refreshContextUsage(data.snapshot.conversation.id);
+    }
     if (data.snapshot.active_run_id) void followRun(data.snapshot.active_run_id, data.snapshot.last_seq);
   };
 
@@ -246,11 +307,18 @@ export function App() {
     setError('');
     setEvents([]);
     setApproval(null);
+    contextRequest.current += 1;
+    setContextUsage(null);
+    setContextError('');
+    setContextLoading(false);
     try {
       const fresh = await workbenchApi.snapshot(conversationId);
       setSnapshot(fresh);
       setDraft(fresh.draft);
       setApproval(fresh.approval ?? null);
+      if (fresh.messages.length > 0 || fresh.a2ui_messages.length > 0) {
+        void refreshContextUsage(fresh.conversation.id);
+      }
       if (fresh.active_run_id) void followRun(fresh.active_run_id, fresh.last_seq);
     } catch (cause) {
       // 切换失败时保持当前会话，避免主对话区被清空。
@@ -314,12 +382,18 @@ export function App() {
     }
   };
 
+  /** 模型与思考模式保存到当前会话，并就地同步 snapshot，避免整页 bootstrap 与串会话。 */
   const selectModel = async (providerId: string, model: string) => {
-    if (!currentProfile) return;
+    if (!snapshot) return;
+    const conversationId = snapshot.conversation.id;
     setError('');
     try {
-      await workbenchApi.updateProfile(currentProfile.id, {provider_id: providerId, model, thinking: null});
-      await reloadBootstrap();
+      const updated = await workbenchApi.updateConversationModel(conversationId, {
+        provider_id: providerId,
+        model,
+        thinking: effectiveThinking,
+      });
+      applyConversation(updated);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '模型切换失败');
       throw cause;
@@ -327,11 +401,21 @@ export function App() {
   };
 
   const selectThinking = async (thinking: boolean | null) => {
-    if (!currentProfile) return;
+    if (!snapshot) return;
+    if (!effectiveProviderId || !effectiveModel) {
+      const cause = new Error('请先选择模型');
+      setError(cause.message);
+      throw cause;
+    }
+    const conversationId = snapshot.conversation.id;
     setError('');
     try {
-      await workbenchApi.updateProfile(currentProfile.id, {thinking});
-      await reloadBootstrap();
+      const updated = await workbenchApi.updateConversationModel(conversationId, {
+        provider_id: effectiveProviderId,
+        model: effectiveModel,
+        thinking,
+      });
+      applyConversation(updated);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '思考模式切换失败');
       throw cause;
@@ -372,6 +456,9 @@ export function App() {
       await workbenchApi.deleteWorkspace(workspaceId, deleteAgentHome);
       await reloadBootstrap();
     },
+    revealWorkspace: async workspaceId => {
+      await workbenchApi.revealWorkspace(workspaceId);
+    },
   };
 
   const cancel = async () => {
@@ -397,6 +484,18 @@ export function App() {
   const stageStyle = {
     '--pointer-x': '72%',
     '--pointer-y': '18%',
+  } as CSSProperties;
+
+  const usagePercent = contextUsage?.available && contextUsage.max_tokens > 0
+    ? Math.min(100, Math.max(0, (contextUsage.used_tokens / contextUsage.max_tokens) * 100))
+    : 0;
+
+  const workbenchStyle = {
+    '--left-width': layout.leftCollapsed ? '0px' : layout.left + 'px',
+    '--right-width': layout.rightCollapsed ? '0px' : layout.right + 'px',
+    gridTemplateColumns: (layout.leftCollapsed ? '0px' : layout.left + 'px')
+      + ' minmax(0, 1fr) '
+      + (layout.rightCollapsed ? '0px' : layout.right + 'px'),
   } as CSSProperties;
 
   if (!bootstrap) {
@@ -433,6 +532,28 @@ export function App() {
           <span className="topbar-coordinate">127.0.0.1 / {bootstrap.runtime.toUpperCase()}</span>
         </div>
         <div className="topbar-actions">
+          <div className="panel-toggles" role="group" aria-label="面板显示">
+            <button
+              type="button"
+              className="icon-button small"
+              onClick={toggleLeft}
+              aria-pressed={!layout.leftCollapsed}
+              aria-label={layout.leftCollapsed ? '展开左栏' : '收起左栏'}
+              title={layout.leftCollapsed ? '展开左栏' : '收起左栏'}
+            >
+              {layout.leftCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+            <button
+              type="button"
+              className="icon-button small"
+              onClick={toggleRight}
+              aria-pressed={!layout.rightCollapsed}
+              aria-label={layout.rightCollapsed ? '展开右栏' : '收起右栏'}
+              title={layout.rightCollapsed ? '展开右栏' : '收起右栏'}
+            >
+              {layout.rightCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
+            </button>
+          </div>
           <div className="model-chip"><Cpu size={14} /><span>{modelLabel}</span></div>
           <button
             className="icon-button theme-toggle"
@@ -453,14 +574,49 @@ export function App() {
         </div>
       </header>
 
-      <div className="workbench-grid">
+      <div
+        className={cx(
+          'workbench-grid',
+          layout.leftCollapsed && 'is-left-collapsed',
+          layout.rightCollapsed && 'is-right-collapsed',
+        )}
+        style={workbenchStyle}
+      >
+        {!layout.leftCollapsed && (
+          <ResizeHandle
+            side="left"
+            width={layout.left}
+            min={PANEL_LIMITS.left.min}
+            max={PANEL_LIMITS.left.max}
+            step={keyboardStep}
+            label="调整左栏宽度"
+            controls="workbench-sidebar"
+            onResize={setLeft}
+            onReset={resetLeft}
+          />
+        )}
+        {!layout.rightCollapsed && (
+          <ResizeHandle
+            side="right"
+            width={layout.right}
+            min={PANEL_LIMITS.right.min}
+            max={PANEL_LIMITS.right.max}
+            step={keyboardStep}
+            label="调整右栏宽度"
+            controls="workbench-inspector"
+            onResize={setRight}
+            onReset={resetRight}
+          />
+        )}
         <Sidebar
+          id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
           conversations={bootstrap.conversations}
           profiles={bootstrap.profiles}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}
           fallbackModel={bootstrap.model}
+          currentModel={modelLabel}
           onOpenProviderSettings={() => setProviderSettingsOpen(true)}
           actions={sidebarActions}
         />
@@ -517,45 +673,22 @@ export function App() {
           </AnimatePresence>
 
           <section className="message-stream" aria-label="会话消息" aria-live="polite">
-            {reasoning && (
-              <details className="reasoning-panel" open>
-                <summary>思考过程</summary>
-                <p>{reasoning}</p>
-              </details>
+            <ConversationStream
+              messages={snapshot.messages}
+              draft={draft}
+              reasoning={reasoning}
+              waiting={Boolean(activeRun) && !draft && !reasoning && !approval}
+            />
+            {snapshot.a2ui_messages.length > 0 && (
+              <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
+                <A2uiMessages
+                  conversationId={snapshot.conversation.id}
+                  messages={snapshot.a2ui_messages}
+                  onAction={action => void sendAction(action)}
+                />
+              </Suspense>
             )}
-            <AnimatePresence initial={false}>
-              {snapshot.messages.map(message => (
-                <motion.article
-                  layout={!reduceMotion}
-                  key={message.id}
-                  className={cx('message', 'message-' + message.role)}
-                  initial={{opacity: 0, y: 16, scale: 0.99}}
-                  animate={{opacity: 1, y: 0, scale: 1}}
-                  transition={{type: 'spring', stiffness: 180, damping: 24}}
-                >
-                  <div className="message-meta">
-                    <span>{message.role === 'user' ? 'YOU' : 'SYNCORE'}</span>
-                    <time>{time(message.created_at)}</time>
-                  </div>
-                  <p>{message.content}</p>
-                </motion.article>
-              ))}
-            </AnimatePresence>
-            {draft && (
-              <motion.article className="message message-assistant is-streaming" initial={{opacity: 0}} animate={{opacity: 1}}>
-                <div className="message-meta"><span>SYNCORE / STREAMING</span><span className="streaming-cursor" /></div>
-                <p>{draft}</p>
-              </motion.article>
-            )}
-            <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
-              <A2uiMessages
-                conversationId={snapshot.conversation.id}
-                messages={snapshot.a2ui_messages}
-                onAction={action => void sendAction(action)}
-              />
-            </Suspense>
           </section>
-
           <div className="composer-dock">
             {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} aria-label="关闭错误"><X size={15} /></button></div>}
             <form className={cx('composer', busy && 'is-busy')} onSubmit={send}>
@@ -581,10 +714,11 @@ export function App() {
                 <div className="composer-context">
                   <ModelPicker
                     providers={bootstrap.providers ?? []}
-                    providerId={currentProfile?.provider_id ?? null}
-                    model={currentProfile?.model ?? bootstrap?.model ?? '选择模型'}
-                    thinking={currentProfile?.thinking ?? null}
+                    providerId={effectiveProviderId}
+                    model={effectiveModel ?? ''}
+                    thinking={effectiveThinking}
                     busy={sending || Boolean(activeRun)}
+                    allowModelWithoutProvider={bootstrap.runtime === 'fake'}
                     onSelect={selectModel}
                     onThinking={selectThinking}
                     onOpenSettings={() => setProviderSettingsOpen(true)}
@@ -607,7 +741,7 @@ export function App() {
         </main>
         )}
 
-        <aside className="inspector-panel">
+        <aside className="inspector-panel" id="workbench-inspector">
           <div className="panel-kicker"><span>RUN INSPECTOR</span><Activity size={15} /></div>
           {!snapshot ? (
             <p className="empty-note">新建对话后，这里会显示运行状态、事件轨迹与产物。</p>
@@ -623,6 +757,51 @@ export function App() {
               <strong>{focusRun ? statusLabels[focusRun.status] : '等待首次运行'}</strong>
               <small>{focusRun ? 'RUN / ' + focusRun.id.slice(0, 12).toUpperCase() : 'NO ACTIVE PROCESS'}</small>
             </div>
+          </section>
+
+          <section className="inspector-section context-usage-section">
+            <div className="section-heading">
+              <span><Gauge size={14} aria-hidden="true" /> 上下文用量</span>
+              <button
+                type="button"
+                className="section-icon-button"
+                onClick={() => void refreshContextUsage()}
+                aria-label="刷新上下文用量"
+                title="刷新上下文用量"
+                disabled={contextLoading}
+              >
+                <RefreshCw className={cx('section-icon', contextLoading && 'spin')} size={13} />
+              </button>
+            </div>
+            {contextUsage?.available ? (
+              <>
+                <div className="usage-figure">
+                  <strong>{formatTokens(contextUsage.used_tokens)}</strong>
+                  <span>/ {formatTokens(contextUsage.max_tokens)} tokens</span>
+                </div>
+                <div
+                  className="usage-meter"
+                  role="progressbar"
+                  aria-label="上下文窗口占用"
+                  aria-valuemin={0}
+                  aria-valuemax={contextUsage.max_tokens}
+                  aria-valuenow={contextUsage.used_tokens}
+                >
+                  <span style={{width: usagePercent + '%'}} />
+                </div>
+                <dl className="usage-breakdown">
+                  <div><dt>输入</dt><dd>{formatTokens(contextUsage.input_tokens)}</dd></div>
+                  <div><dt>输出</dt><dd>{formatTokens(contextUsage.output_tokens)}</dd></div>
+                  <div><dt>推理</dt><dd>{formatTokens(contextUsage.reasoning_tokens)}</dd></div>
+                </dl>
+                <p className="usage-source">source / {contextUsage.source}</p>
+              </>
+            ) : (
+              <div className="usage-unknown" role="status">
+                <strong>未知</strong>
+                <span>{contextError || 'runtime 尚未返回可用的上下文用量，不能用 0% 代替。'}</span>
+              </div>
+            )}
           </section>
 
           <AnimatePresence>

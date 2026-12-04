@@ -107,13 +107,20 @@ mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
 
-当前已验证：后端 37 项、公共契约 22 项、Web 28 项、CLI 15 项测试，以及 11 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+当前已验证：后端 41 项、公共契约 22 项、Web 42 项、CLI 15 项测试，以及 16 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
 
 浏览器 E2E 首次需要安装 Chromium：
 
 ```bash
 mise exec -- pnpm --filter @syncore-ylx/web exec playwright install chromium
 mise exec -- pnpm --filter @syncore-ylx/web test:e2e
+```
+
+E2E 默认使用 5173/8000，并以 fake runtime 启动临时数据根。手动开发服务占用这两个端口时，可改用隔离端口，不会连接手动后端或真实 Provider：
+
+```bash
+SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
+  mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 ```
 
 真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。日志级别可用 `SYNCore_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR` 覆盖；octop-harness 的日志会进入同一个 `logs/workbench.jsonl`，不再单独写 `~/.octop-harness/logs`。

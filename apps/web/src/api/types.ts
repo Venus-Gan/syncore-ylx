@@ -3,6 +3,7 @@ import type {components, SyncoreWorkbenchRunEvent} from '@syncore-ylx/contracts'
 export type Workspace = components['schemas']['WorkspaceDTO'];
 export type Profile = components['schemas']['ProfileDTO'];
 export type Conversation = components['schemas']['ConversationDTO'];
+export type ContextUsage = components['schemas']['ContextUsageDTO'];
 export type Run = components['schemas']['RunDTO'];
 export type RunStatus = Run['status'];
 export type Message = components['schemas']['MessageDTO'];

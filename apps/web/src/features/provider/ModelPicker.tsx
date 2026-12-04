@@ -10,6 +10,7 @@ interface ModelPickerProps {
   model: string;
   thinking: boolean | null;
   busy: boolean;
+  allowModelWithoutProvider?: boolean;
   onSelect: (providerId: string, model: string) => Promise<void>;
   onThinking: (thinking: boolean | null) => Promise<void>;
   onOpenSettings: () => void;
@@ -27,6 +28,7 @@ export function ModelPicker({
   model,
   thinking,
   busy,
+  allowModelWithoutProvider = false,
   onSelect,
   onThinking,
   onOpenSettings,
@@ -36,6 +38,15 @@ export function ModelPicker({
   const root = useRef<HTMLDivElement>(null);
   const availableProviders: readonly Provider[] = Array.isArray(providers) ? providers : [];
   const currentProvider = availableProviders.find(provider => provider.id === providerId) ?? null;
+  const usableProvider = currentProvider && currentProvider.enabled && currentProvider.has_credential
+    ? currentProvider
+    : null;
+  const triggerLabel = usableProvider
+    ? usableProvider.name + ' / ' + model
+    : allowModelWithoutProvider && model
+      ? model
+      : '未选择模型';
+  const canConfigureThinking = Boolean(usableProvider && model);
   const models = useMemo(
     () =>
       availableProviders
@@ -82,7 +93,7 @@ export function ModelPicker({
         onClick={() => setOpen(previous => !previous)}
       >
         <Cpu size={14} aria-hidden="true" />
-        <span>{currentProvider ? currentProvider.name + ' / ' + model : '选择模型'}</span>
+        <span>{triggerLabel}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (
@@ -112,7 +123,8 @@ export function ModelPicker({
                   type="button"
                   className={cx(thinking === option.value && 'is-selected')}
                   aria-pressed={thinking === option.value}
-                  disabled={busy}
+                  disabled={busy || !canConfigureThinking}
+                  title={canConfigureThinking ? undefined : '先选择模型'}
                   onClick={() => {
                     void onThinking(option.value).catch(() => undefined);
                   }}

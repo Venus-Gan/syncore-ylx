@@ -1,4 +1,6 @@
-import {useEffect, useId, useRef, type ReactNode} from 'react';
+import {useId, useRef, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {useModalA11y} from './useModalA11y';
 
 interface DialogProps {
   title: string;
@@ -10,28 +12,29 @@ interface DialogProps {
   footer?: ReactNode;
 }
 
-/** 轻量模态框：Escape 关闭、打开时聚焦首个可输入控件、背景点击不误关。 */
+/**
+ * 挂在 document.body 上的轻量模态框。
+ * 侧栏的 backdrop-filter 会建立新的包含块，因此不能把 fixed 弹窗留在 Sidebar 内部。
+ */
 export function Dialog({title, description, busy, error, onClose, children, footer}: DialogProps) {
   const titleId = useId();
+  const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  useModalA11y(panelRef, onClose, {busy});
 
-  useEffect(() => {
-    const focusTarget = panelRef.current?.querySelector<HTMLElement>(
-      'input:not([disabled]), textarea:not([disabled]), button[data-autofocus]:not([disabled])',
-    );
-    focusTarget?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, onClose]);
-
-  return (
+  return createPortal(
     <div className="dialog-backdrop" role="presentation">
-      <div className="dialog-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={panelRef}>
+      <div
+        className="dialog-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
+        ref={panelRef}
+      >
         <h2 className="dialog-title" id={titleId}>{title}</h2>
-        {description && <div className="dialog-description">{description}</div>}
+        {description && <div className="dialog-description" id={descriptionId}>{description}</div>}
         {children}
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
@@ -39,6 +42,7 @@ export function Dialog({title, description, busy, error, onClose, children, foot
           {footer}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

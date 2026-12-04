@@ -321,3 +321,85 @@ def test_provider_model_discovery_uses_one_time_key_without_saving(client, monke
     assert captured["url"] == "https://api.anthropic.com/v1/models"
     assert captured["headers"]["x-api-key"] == "one-time-secret"
     assert client.get("/api/workbench/providers").json() == []
+
+
+class _StaticDiscoveryResponse:
+    def __init__(self, status_code: int, content: bytes):
+        self.status_code = status_code
+        self.content = content
+
+    def json(self):
+        return json.loads(self.content)
+
+
+def _install_discovery_client(monkeypatch, *, response=None, error=None):
+    import providers as provider_module
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers):
+            if error is not None:
+                raise error
+            return response
+
+    monkeypatch.setattr(provider_module.httpx, "AsyncClient", FakeClient)
+    return provider_module
+
+
+def _discover(client):
+    return client.post(
+        "/api/workbench/providers/discover-models",
+        json={
+            "protocol": "openai-chat",
+            "base_url": "https://provider.example/v1",
+            "api_key": "one-time-secret",
+        },
+    )
+
+
+def test_provider_discovery_reports_401_without_saving_credential(client, monkeypatch):
+    _install_discovery_client(
+        monkeypatch,
+        response=_StaticDiscoveryResponse(401, b'{"error":"unauthorized"}'),
+    )
+    response = _discover(client)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "provider_discovery_failed"
+    assert "HTTP 401" in error["message"]
+    assert client.get("/api/workbench/providers").json() == []
+
+
+def test_provider_discovery_maps_timeout_to_visible_error(client, monkeypatch):
+    import providers as provider_module
+
+    _install_discovery_client(
+        monkeypatch,
+        error=provider_module.httpx.ConnectTimeout("upstream timed out"),
+    )
+    response = _discover(client)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "provider_discovery_failed"
+    assert "无法连接模型服务" in error["message"]
+    assert "ConnectTimeout" in error["message"]
+
+
+def test_provider_discovery_rejects_empty_response_body(client, monkeypatch):
+    _install_discovery_client(
+        monkeypatch,
+        response=_StaticDiscoveryResponse(200, b""),
+    )
+    response = _discover(client)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "provider_discovery_failed"
+    assert "不是有效 JSON" in error["message"]

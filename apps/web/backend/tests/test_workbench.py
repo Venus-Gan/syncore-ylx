@@ -141,3 +141,31 @@ def test_second_active_run_is_rejected(client):
     if second.status_code == 409:
         assert second.json()["error"]["code"] == "run_already_active"
     read_events(client, first["run"]["id"])
+
+
+def test_sse_disconnect_resumes_from_last_sequence(client):
+    conversation_id = bootstrap(client)["snapshot"]["conversation"]["id"]
+    run_id = create_run(client, conversation_id, "你好，工作台", operation_id("resume"))["run"]["id"]
+
+    first_events = []
+    with client.stream("GET", f"/api/workbench/runs/{run_id}/events?after=0") as response:
+        assert response.status_code == 200
+        event_type = None
+        for line in response.iter_lines():
+            if line.startswith("event: "):
+                event_type = line[7:]
+            elif line.startswith("data: "):
+                event = json.loads(line[6:])
+                first_events.append(event)
+                if event_type == "run.started":
+                    break
+
+    assert first_events[-1]["type"] == "run.started"
+    resumed = read_events(client, run_id, after=first_events[-1]["seq"])
+    assert resumed[0]["seq"] == first_events[-1]["seq"] + 1
+    assert [event["seq"] for event in resumed] == list(
+        range(resumed[0]["seq"], resumed[-1]["seq"] + 1)
+    )
+    assert resumed[-1]["type"] == "run.completed"
+    text = "".join(event["payload"]["text"] for event in resumed if event["type"] == "message.delta")
+    assert "工作台已连接" in text

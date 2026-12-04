@@ -25,4 +25,5 @@ os.environ["SYNCore_DATA_DIR"] = os.environ.get("SYNCore_E2E_DATA_DIR", str(run_
 os.environ["SYNCore_WORKSPACE_DIR"] = os.environ.get("SYNCore_E2E_WORKSPACE_DIR", str(run_root / "workspace"))
 os.environ["SYNCore_STREAM_DELAY"] = "0.03"
 settings = Settings()
-uvicorn.run(create_app(settings), host="127.0.0.1", port=8000, log_level="warning")
+port = int(os.environ.get("SYNCore_E2E_BACKEND_PORT", "8000"))
+uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")

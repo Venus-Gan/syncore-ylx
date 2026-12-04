@@ -2,7 +2,7 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目当前处于总体设计与工程初始化阶段。本地工作台先覆盖 Agent 配置、会话执行、HITL、A2UI 和本地产物；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目当前处于 M1 本地工作台开发阶段。本地工作台覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和每日可用的三栏阅读体验；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
@@ -66,7 +66,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 | 范围 | 当前落地状态 |
 | --- | --- |
-| 客户端 `apps` | Web React 与 FastAPI 工作台处于 P0 实施阶段；Tauri 工程未初始化 |
+| 客户端 `apps` | Web React 与 FastAPI 工作台 M1 已可用；Tauri 工程未初始化 |
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
 | 共享包 `packages` | 技术 Envelope、工作台 SSE 与受信 A2UI Catalog 已实现；OpenAPI/JSON Schema 到 TypeScript 的生成流程已建立 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
@@ -89,7 +89,7 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── tests/                                [目录] CLI 单元与接口测试
 │   │   ├── pyproject.toml                        [文件] 包元数据与 `ylx` 命令注册
 │   │   └── uv.lock                               [文件] CLI 固定依赖版本
-│   ├── web/                                      [目录] 本地 Agent 工作台完整应用；工程未初始化
+│   ├── web/                                      [目录] 本地 Agent 工作台完整应用；M1 已实现
 │   │   ├── src/                                  [目录] React 前端源码
 │   │   │   ├── api/                              [目录] 本地后端 API 调用与适配
 │   │   │   ├── app/                              [目录] 应用入口、路由与全局 Provider

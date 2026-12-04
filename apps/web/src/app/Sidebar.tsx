@@ -60,14 +60,17 @@ export interface SidebarActions {
   renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
   activateWorkspace: (workspaceId: string) => Promise<void>;
   deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) => Promise<void>;
+  revealWorkspace: (workspaceId: string) => Promise<void>;
 }
 
 interface SidebarProps {
+  id?: string;
   workspaces: readonly Workspace[];
   conversations: readonly Conversation[];
   profiles: readonly Profile[];
   activeConversationId: string;
   currentWorkspaceId: string;
+  currentModel?: string;
   fallbackModel: string;
   onOpenProviderSettings: () => void;
   actions: SidebarActions;
@@ -77,18 +80,20 @@ type WorkspaceDialogState =
   | {kind: 'create'}
   | {kind: 'rename'; workspace: Workspace}
   | {kind: 'delete'; workspace: Workspace}
-  | {kind: 'path'; workspace: Workspace};
+  | {kind: 'path'; workspace: Workspace; error?: string};
 
 interface PendingDelete {
   conversation: Conversation;
 }
 
 export function Sidebar({
+  id,
   workspaces,
   conversations,
   profiles,
   activeConversationId,
   currentWorkspaceId,
+  currentModel,
   fallbackModel,
   onOpenProviderSettings,
   actions,
@@ -196,6 +201,19 @@ export function Sidebar({
     setPendingDelete(null);
   };
 
+  const revealWorkspace = async (workspace: Workspace) => {
+    setWorkspaceMenu(null);
+    try {
+      await actions.revealWorkspace(workspace.id);
+    } catch (cause) {
+      setWorkspaceDialog({
+        kind: 'path',
+        workspace,
+        error: cause instanceof Error ? cause.message : '无法打开系统文件管理器',
+      });
+    }
+  };
+
   const deleteBlockReason = (group: WorkspaceGroupModel) => {
     if (workspaces.length <= 1) return '唯一的工作区不能删除';
     if (group.id === currentWorkspaceId) return '当前工作区不能删除，请先切换到其他工作区';
@@ -211,6 +229,11 @@ export function Sidebar({
         id: 'rename',
         label: '重命名工作区',
         onSelect: () => setWorkspaceDialog({kind: 'rename', workspace}),
+      },
+      {
+        id: 'reveal',
+        label: '打开目录',
+        onSelect: () => void revealWorkspace(workspace),
       },
       {
         id: 'path',
@@ -243,7 +266,7 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="navigation-panel" aria-label="工作区与会话">
+    <aside className="navigation-panel" id={id} aria-label="工作区与会话">
       <div className="nav-actions">
         <button
           type="button"
@@ -379,7 +402,7 @@ export function Sidebar({
             </div>
             <div>
               <dt>模型</dt>
-              <dd>{activeProfile?.model ?? fallbackModel}</dd>
+              <dd>{currentModel || activeProfile?.model || fallbackModel}</dd>
             </div>
             <div>
               <dt>Agent Home</dt>
@@ -414,7 +437,9 @@ export function Sidebar({
       {workspaceDialog?.kind === 'path' && (
         <WorkspacePathDialog
           workspace={workspaceDialog.workspace}
+          initialError={workspaceDialog.error}
           onClose={() => setWorkspaceDialog(null)}
+          onReveal={() => actions.revealWorkspace(workspaceDialog.workspace.id)}
         />
       )}
       {workspaceDialog?.kind === 'delete' && (

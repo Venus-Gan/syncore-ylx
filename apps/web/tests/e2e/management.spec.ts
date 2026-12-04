@@ -113,7 +113,8 @@ test('configures a local provider with write-only credential and binds a model',
   await picker.getByRole('button', {name: /e2e-model/}).click();
   await expect(page.locator('.model-picker-trigger')).toContainText('e2e-model');
   const bound = await request.get('/api/workbench/bootstrap').then(response => response.json());
-  expect(bound.snapshot.profile.model).toBe('e2e-model');
+  expect(bound.snapshot.conversation.model).toBe('e2e-model');
+  expect(bound.snapshot.profile.model).toBe('deepseek-chat');
 
   await page.getByRole('button', {name: '切换到明亮主题'}).click();
   await sidebar.getByRole('button', {name: '模型与密钥'}).click();

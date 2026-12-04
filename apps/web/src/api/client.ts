@@ -1,6 +1,7 @@
 import type {
   Bootstrap,
   Conversation,
+  ContextUsage,
   CredentialStatus,
   DiscoverModelsRequest,
   DiscoverModelsResponse,
@@ -71,6 +72,18 @@ export const workbenchApi = {
     }),
   deleteConversation: (conversationId: string) =>
     request<void>('/conversations/' + conversationId, {method: 'DELETE'}),
+  updateConversationModel: (
+    conversationId: string,
+    body: {provider_id: string; model: string; thinking: boolean | null},
+  ) =>
+    request<Conversation>('/conversations/' + conversationId + '/model', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  contextUsage: (conversationId: string) =>
+    request<ContextUsage>('/conversations/' + conversationId + '/context-usage'),
+  revealWorkspace: (workspaceId: string) =>
+    request<void>('/workspaces/' + workspaceId + '/reveal', {method: 'POST'}),
   createWorkspace: (rootPath: string, name?: string) =>
     request<Workspace>('/workspaces', {
       method: 'POST',

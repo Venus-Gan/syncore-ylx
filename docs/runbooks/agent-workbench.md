@@ -63,11 +63,21 @@ mise exec -- uv run --directory apps/cli --extra dev ylx dev
 
 脚本只调用 PATH 中的 uv、pnpm、Node 和 Python，由 mise 提供一致的进程环境，不包含个人 shim 或机器绝对路径。
 
+需要单独调试时，可分别启动前后端（`uv run --directory apps/web/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
+
+```bash
+# 仅前端（Vite 开发服务器，5173）
+mise exec -- pnpm --filter @syncore-ylx/web dev
+
+# 仅后端（FastAPI，8000）
+mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
 生产构建：
 
 ```bash
-pnpm --filter @syncore-ylx/web build
-uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir apps/web/backend/src --host 127.0.0.1 --port 8000
+mise exec -- pnpm --filter @syncore-ylx/web build
+mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
 后端检测到 `apps/web/dist` 时会在 `/` 提供静态页面。

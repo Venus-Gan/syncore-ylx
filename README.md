@@ -287,6 +287,25 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 
 `setup`、`dev`、`generate contracts` 和 `test` 已调用真实工程命令；`logs` 和 `db` 仍是规划命令，只有对应能力落地后才会注册。详见[CLI 模块地图](docs/modules/cli/overview.md)和[CLI 使用手册](docs/runbooks/cli.md)。
 
+### 本地工作台常用命令
+
+依赖已由 `ylx setup` 安装后，可直接使用以下基础命令；全部在仓库根目录执行，并经 `mise exec` 使用项目工具链。
+
+| 用途 | 命令 |
+| --- | --- |
+| 联合启动前后端 | `mise exec -- uv run --directory apps/cli --extra dev ylx dev` |
+| 仅启动前端（Vite，5173） | `mise exec -- pnpm --filter @syncore-ylx/web dev` |
+| 仅启动后端（FastAPI，8000） | `mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000` |
+| 前端构建 | `mise exec -- pnpm --filter @syncore-ylx/web build` |
+| 重新安装锁定依赖 | `mise exec -- uv run --directory apps/cli --extra dev ylx setup` |
+| 生成契约产物 | `mise exec -- uv run --directory apps/cli --extra dev ylx generate contracts` |
+| 运行测试与检查 | `mise exec -- uv run --directory apps/cli --extra dev ylx test` |
+| 环境诊断 | `mise exec -- uv run --directory apps/cli --extra dev ylx doctor` |
+
+单独启动后端时，`uv run --directory apps/web/backend` 已把工作目录切到该目录，`--app-dir` 因此使用相对的 `src`。前端单独启动需要后端同时运行才能取到数据。
+
+网络受限时可通过环境变量自行指定依赖镜像，项目不固定镜像源，详见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
+
 ## 开发协作
 
 分支命名、Conventional Commits、变更集成、评审合并及 Git 文件管理见[开发与 Git 协作规范](CONTRIBUTING.md)。提交前应同时核对代码、契约、测试、模块地图和历史记录。
@@ -311,4 +330,4 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 - `docs/contracts`：契约使用、修改与兼容说明，见[公共契约文档](docs/contracts/README.md)。
 - `docs/runbooks`：开发、发布和排障流程，见[Runbook 索引](docs/runbooks/README.md)。
 
-具体启动、生成、测试和构建命令在对应工程完成初始化后补充到本文件及相应运行手册。
+本地工作台的前后端启动、构建、生成与测试命令见上文"本地工作台常用命令"；尚未初始化的工程（桌面端、`services`）在完成初始化后再补充对应命令到本文件及相应运行手册。

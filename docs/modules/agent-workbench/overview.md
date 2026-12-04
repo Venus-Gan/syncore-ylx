@@ -269,6 +269,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。
 - Provider key、MCP secret 和配置中的敏感 header 不进入 Web、A2UI 或日志。
 - 自定义 Provider 的模型发现必须由后端发起，限制协议、重定向、超时和响应大小，并脱敏错误。
+- OpenAI 兼容协议在 Base URL 路径为空时自动补 `/v1`；已有路径、Anthropic 协议和自定义网关路径不猜测；模型列表返回 HTML 时提示检查 API 根路径。
 - A2UI renderer 只接受受信 Catalog，非法消息返回可见错误并降级为文本，不执行任意 HTML/JavaScript。
 - 工具错误和模型错误进入 Run 失败语义；不向浏览器泄露 provider secret、内部堆栈或完整 graph state。
 - 当前无多用户授权模型，不能将本地 HTTP 接口暴露给不受信网络或其他用户。
@@ -307,7 +308,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 32 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+已验证：后端 33 项、公共契约 22 项、Web 24 项测试，Ruff、TypeScript、Vite 构建、11 条浏览器 E2E 和左栏/Provider 深浅视觉矩阵；旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前未验证：三种 Provider 协议的真实模型调用、系统凭据库、Linux CI、其他操作系统行为；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
 
 本轮验收：Workspace 创建/切换/重命名/删除、Conversation 行内重命名/删除、空工作区恢复、Provider 配置与绑定均可用且不回归主对话区；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；系统凭据库或等价安全存储；专家默认目录与 SandboxPolicy 边界。
 

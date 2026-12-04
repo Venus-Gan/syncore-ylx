@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 import httpx
 import yaml
@@ -38,6 +38,17 @@ def _validate_url(value: str) -> str:
     if parsed.username or parsed.password:
         raise ValidationError("provider_url_invalid", "Base URL 不能包含用户名或密码")
     return value.strip().rstrip("/")
+
+
+def _normalize_base_url(value: str, protocol: str) -> str:
+    """Append /v1 only for OpenAI-compatible APIs with an empty path."""
+    validated = _validate_url(value)
+    if protocol not in {"openai-chat", "openai-responses"}:
+        return validated
+    parsed = urlsplit(validated)
+    if parsed.path in {"", "/"}:
+        return urlunsplit((parsed.scheme, parsed.netloc, "/v1", parsed.query, parsed.fragment))
+    return validated
 
 
 @dataclass
@@ -96,7 +107,7 @@ class ProviderRecord:
             raise ValidationError("provider_name_invalid", "Provider 名称不能为空")
         if self.protocol not in PROTOCOLS:
             raise ValidationError("provider_protocol_invalid", "不支持的 Provider 协议")
-        self.base_url = _validate_url(self.base_url)
+        self.base_url = _normalize_base_url(self.base_url, self.protocol)
         if self.models_path is not None:
             self.models_path = self.models_path.strip() or None
             if self.models_path and not self.models_path.startswith("/"):
@@ -340,7 +351,12 @@ class ProviderService:
         try:
             payload = response.json()
         except ValueError as exc:
-            raise ValidationError("provider_discovery_failed", "模型列表不是有效 JSON") from exc
+            content_type = getattr(response, "headers", {}).get("content-type", "").split(";")[0].strip()
+            suffix = f"（Content-Type: {content_type}）" if content_type else ""
+            raise ValidationError(
+                "provider_discovery_failed",
+                f"模型列表不是有效 JSON{suffix}；请检查 Base URL 是否指向 API 根路径",
+            ) from exc
         items = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(items, list):
             return [], "该服务不支持模型列表，请手动添加模型"

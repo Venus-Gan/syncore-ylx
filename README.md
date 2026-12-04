@@ -274,7 +274,7 @@ mise exec -- uv run --directory apps/cli --extra dev ylx dev
 - Web：`http://127.0.0.1:5173`
 - 后端：`http://127.0.0.1:8000/api/health`
 
-`mise exec` 只影响当前命令及其子进程，不做全局 Node/Python 版本切换。工具版本由 `mise.toml` 中的精确版本 固定，项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
+`mise exec` 只影响当前命令及其子进程，不做全局 Node/Python 版本切换。工具版本由 `mise.toml` 锁定（语言 runtime 固定 minor、允许 patch 更新，具体规则见[工具链版本治理](docs/architecture/toolchain-versioning.md)），项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
 
 项目专属 CLI 使用 Python + Typer，当前提供版本查询和环境诊断：
 

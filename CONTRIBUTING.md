@@ -92,7 +92,7 @@ docs(architecture): 明确客户端数据边界
 
 版本角色、升级规则和事实源分工见[工具链版本治理](docs/architecture/toolchain-versioning.md)，本文件不重复具体版本与命令。
 
-- 运行时统一由 `mise.toml` 中的精确版本管理，使用 `mise install` 与 `mise exec`，不在任务中全局切换或安装项目工具。
+- 运行时统一由 `mise.toml` 中锁定的版本管理，使用 `mise install` 与 `mise exec`，不在任务中全局切换或安装项目工具。
 - Python 依赖使用 uv 和锁文件，Node 依赖使用 pnpm 和锁文件；`.venv`、`node_modules` 在各自操作系统重新生成，不跨环境复制。
 - 镜像只改变下载通道，不得改变锁定版本或 hash；缓存、个人 shim、机器绝对路径和本地密钥不进入提交。
 - `.local` 只保存个人资料和本机缓存，不作为环境定义或跨机器安装来源。

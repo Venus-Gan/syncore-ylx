@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-03 — 增加工作台 P0 契约与生成链
+
+- **类型**：功能 / 契约变更
+- **状态或版本**：P0
+- **背景与原因**：本地工作台需要统一的 HTTP、SSE 和 A2UI 生产/消费边界，避免前后端各自维护字段。
+- **变更内容**：新增 RunEvent JSON Schema、受信 WorkbenchTable Catalog、FastAPI OpenAPI 快照及 TypeScript 生成命令。
+- **影响模块**：`agent-workbench` 后端、Web、`packages/typescript` 和 CI。
+- **兼容性**：首次实现，无旧客户端；后续变更需保留事件序号与 envelope 兼容语义。
+- **迁移与回滚**：无数据迁移；生成物随事实源重新生成。
+- **验证**：公共契约测试增至 22 个并通过；OpenAPI 生成一致性在完整后端验证后登记。
+- **关联链接**：`workbench/run-event.schema.json`、`a2ui/workbench-catalog.json`、`scripts/generate-contracts.mjs`。
+
 ## 2026-12-03 — 建立公共技术 Envelope 草案
 
 - **类型**：功能 / 契约变更

@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：从文档与工程骨架进入可执行基础能力建设。  
+> 当前阶段：P0 垂直切片、Workspace/Conversation 管理与 Provider 配置已实现；正在推进真实模型与专家管理验收。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，目标架构见[总体架构](architecture/overview.md)。
 
 ## 已落地的启动能力
@@ -9,20 +9,21 @@
 - 总体架构 SVG 和可编辑图源。
 - `apps/cli` 可安装入口，以及 `ylx --version`、`ylx --help`、`ylx doctor`。
 - CLI 模块地图、历史、单元测试和使用手册。
-- ADR 模板、生命周期索引及八项当前决策，包括统一工具链版本治理。
+- ADR 模板、生命周期索引及当前有效决策，包括数据根、Workspace/专家、Provider 配置和应用/服务边界。
 - 全工具链实际版本采集规则；最低支持、推荐开发、CI 验证和生产验证版本角色分离。
+- [Agent 工作台目标设计](modules/agent-workbench/overview.md)、P0 垂直切片、Workspace/Conversation 管理与 `~/.syncore-ylx` 数据根；Provider 配置 GUI 与绑定已落地，真实模型验收仍待完成。
 - Runbook 索引、操作模板和数据库迁移/恢复框架。
 - 文档、目录状态、模块路径、ADR、Runbook 与本地路径检查脚本。
 - 文档、CLI 与公共技术契约的最小 CI 工作流。
 - 日志、HTTP 错误响应和全链路 ID 的技术 Envelope 草案及 18 个 Schema 校验测试。
 
-## P0：开始业务编码前
+## P0 最终验收缺口
 
-1. 按统一版本治理规则，逐项确定语言、框架、包管理器、基础设施和目标平台的正式版本角色，并初始化各工作区、锁文件、格式化、静态检查和最小测试入口。
-2. 为即将开发的业务模块创建地图，至少包含上下文图、功能状态、数据归属、接口和直接依赖。
-3. 在各工程具备真实命令后，逐项实现 `ylx setup`、`ylx dev`、`ylx generate` 和 `ylx test`，不在目标能力缺失时注册空命令。
+- P0 工程、垂直切片、契约和 CLI 编排已实现，验证记录进入[工作台历史](modules/agent-workbench/history.md)与[项目变更记录](changelog.md)。
+- 执行三种 Provider 协议的真实模型 Smoke、系统凭据库验证和 Linux CI，登记最终验证状态；未通过前不得将模块标记为完整验收。
+- `ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证；该环境排除项单独记录。
 
-## P1：跨模块联调前
+## P1：本地工作台 v1 与跨模块联调前
 
 1. 完成实际 API、IPC、Kafka 事件契约和生产者/消费者清单。
 2. 明确客户端与服务端数据同步、资源 ID 和版本兼容策略。
@@ -31,6 +32,7 @@
 5. 初始化测试框架和模块到测试套件的映射，验证 `ylx test --changed` 能够执行。
 6. 选定指标、链路追踪和告警方案；ELK Stack 只覆盖日志，不承担全部可观测性。
 7. 在日志 Schema 和查询接口可用后实现 `ylx logs`。
+8. 在对话主链路稳定后开放专家管理：创建、选择、独立 Agent Home 和 SandboxPolicy；v1 不提前做专家页。
 
 ## P2：发布与规模化前
 

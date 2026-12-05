@@ -15,10 +15,10 @@
 | 命令注册与帮助 | 已实现 | `ylx`、`ylx --help` |
 | 版本查询 | 已实现 | `ylx --version`，版本来自安装包元数据 |
 | 环境诊断 | 已实现 | `ylx doctor` 检查项目位置、工具路径并采集实际版本；不强制未决策阈值 |
-| 环境初始化 | 规划 | `ylx setup`，等待各工程初始化方式确定 |
-| 应用与基础设施启动 | 规划 | `ylx dev ...`，等待目标工程存在 |
-| 契约生成 | 规划 | `ylx generate contracts`，等待生成流程落地 |
-| 按影响选测 | 规划 | `ylx test --changed`，等待模块测试映射 |
+| 环境初始化 | 已实现 | `ylx setup` 安装前后端锁定依赖 |
+| 应用与基础设施启动 | 已实现 | `ylx dev` 联合启动 FastAPI 与 Vite |
+| 契约生成 | 已实现 | `ylx generate contracts` 生成 OpenAPI 与 TypeScript 产物 |
+| P0 测试编排 | 已实现 | `ylx test` 执行工作台、直接调用方和契约检查；`--changed` 仍属 P1 |
 | 日志查询 | 规划 | `ylx logs ...`，等待日志 Schema 和查询接口 |
 | 数据库状态与迁移 | 规划 | `ylx db ...`，等待各模块迁移执行器和恢复验证 |
 
@@ -79,10 +79,10 @@ flowchart LR
 | `ylx --help` | CLI | 已实现 | 返回命令帮助 |
 | `ylx --version` | CLI | 已实现 | 输出安装包版本 |
 | `ylx doctor` | CLI | 已实现 | 工具齐全返回 0；缺少必要工具返回 1 |
-| `ylx setup` | CLI | 规划 | 尚未注册 |
-| `ylx dev <target>` | CLI | 规划 | 尚未注册 |
-| `ylx generate contracts` | CLI | 规划 | 尚未注册 |
-| `ylx test [--changed|--all]` | CLI | 规划 | 尚未注册 |
+| `ylx setup` | CLI | 已实现 | 逐步执行冻结依赖安装，失败返回对应退出码 |
+| `ylx dev` | CLI | 已实现 | 联合启动前后端，退出时清理子进程 |
+| `ylx generate contracts` | CLI | 已实现 | 调用真实生成脚本并传播失败 |
+| `ylx test` | CLI | 已实现 | 执行当前 P0 最小必测集合；`--changed`/`--all` 尚未注册 |
 | `ylx logs [operation_id]` | CLI | 规划 | 尚未注册 |
 | `ylx db <action>` | CLI | 规划 | 尚未注册；迁移与恢复流程见数据库 Runbook |
 
@@ -107,6 +107,7 @@ flowchart LR
 
 - 单元测试：版本回调、命令帮助、根目录查找、工具检查成功与缺失。
 - 安装 Smoke：隔离环境安装后执行 `ylx --version` 和 `ylx --help`。
+- P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`；均调用真实工程命令并传播非零退出码。
 - 后续新增命令：补参数、成功、失败和退出码测试；跨工程命令增加契约或集成测试。
 - 安装、升级和排障见[CLI 使用手册](../../runbooks/cli.md)。
 

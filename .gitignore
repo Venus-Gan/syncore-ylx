@@ -8,6 +8,7 @@
 # Personal workspace and individual agent workflow (root only)
 /.local/
 /agent.local
+/.var/
 
 # Python
 __pycache__/
@@ -15,6 +16,7 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+.pytest_tmp/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -29,6 +31,10 @@ coverage/
 .eslintcache
 .vite/
 .turbo/
+.playwright/
+playwright-report/
+test-results/
+.e2e-data/
 
 # Rust and Tauri build output
 target/

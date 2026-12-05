@@ -1,0 +1,453 @@
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+from sqlalchemy import create_engine, desc, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+from db_models import (
+    A2UIMessageRecord,
+    AgentProfileRecord,
+    ArtifactRecord,
+    Base,
+    ConversationRecord,
+    MessageRecord,
+    RunEventRecord,
+    RunRecord,
+    WorkspaceRecord,
+    iso_now,
+    new_id,
+)
+from errors import WorkbenchError
+
+ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
+TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
+DEFAULT_PROFILE_NAME = "Syncore Studio"
+DEFAULT_PROFILE_PROMPT = (
+    "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
+)
+
+
+class WorkbenchStore:
+    def __init__(self, database_url: str, data_dir: Path | None = None):
+        connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+        self.engine = create_engine(database_url, connect_args=connect_args)
+        self.sessions = sessionmaker(self.engine, expire_on_commit=False)
+        self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
+
+    def create_all(self) -> None:
+        Base.metadata.create_all(self.engine)
+
+    @staticmethod
+    def _ensure_private_dir(path: Path) -> Path:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path, 0o700)
+        return path.resolve()
+
+    def ensure_workspace(self, root_path: Path | str, name: str, kind: str = "user") -> WorkspaceRecord:
+        # 用户 Workspace 可能是已有项目目录，只对新建目录设置权限，不修改既有目录 mode。
+        candidate = Path(root_path).expanduser()
+        candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
+        resolved = candidate.resolve()
+        with self.sessions.begin() as session:
+            workspace = session.scalar(select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved)))
+            if workspace is None:
+                workspace = WorkspaceRecord(
+                    name=name,
+                    root_path=str(resolved),
+                    kind=kind,
+                    last_opened_at=iso_now(),
+                )
+                session.add(workspace)
+                session.flush()
+            else:
+                workspace.last_opened_at = iso_now()
+                workspace.updated_at = iso_now()
+            return workspace
+
+    def ensure_bootstrap(
+        self,
+        model: str,
+        workspace_root: Path,
+        workspace_name: str = "默认工作区",
+    ) -> tuple[AgentProfileRecord, ConversationRecord]:
+        current = self.ensure_workspace(workspace_root, workspace_name)
+        with self.sessions.begin() as session:
+            workspaces = list(session.scalars(select(WorkspaceRecord).order_by(WorkspaceRecord.created_at)))
+            for workspace in workspaces:
+                profile = session.scalar(
+                    select(AgentProfileRecord).where(
+                        AgentProfileRecord.workspace_id == workspace.id,
+                        AgentProfileRecord.kind == "default",
+                    )
+                )
+                if profile is None:
+                    profile_id = new_id()
+                    profile = AgentProfileRecord(
+                        id=profile_id,
+                        workspace_id=workspace.id,
+                        kind="default",
+                        name=DEFAULT_PROFILE_NAME,
+                        model=model,
+                        prompt=DEFAULT_PROFILE_PROMPT,
+                        agent_home=str(self.data_dir / "agents" / profile_id),
+                    )
+                    session.add(profile)
+                    session.flush()
+                expected_home = self.data_dir / "agents" / profile.id
+                if not profile.agent_home or not Path(profile.agent_home).exists():
+                    profile.agent_home = str(expected_home)
+                self._ensure_private_dir(Path(profile.agent_home))
+
+            current = session.get(WorkspaceRecord, current.id)
+            if current is None:
+                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
+            profile = session.scalar(
+                select(AgentProfileRecord).where(
+                    AgentProfileRecord.workspace_id == current.id,
+                    AgentProfileRecord.kind == "default",
+                )
+            )
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
+            conversation = session.scalar(
+                select(ConversationRecord)
+                .where(ConversationRecord.profile_id == profile.id)
+                .order_by(ConversationRecord.created_at)
+            )
+            if conversation is None:
+                conversation = ConversationRecord(profile_id=profile.id, title="探索 Agent 工作台")
+                session.add(conversation)
+                session.flush()
+            return profile, conversation
+
+    def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
+        return self.ensure_bootstrap(model, workspace)
+
+    def list_workspaces(self) -> list[WorkspaceRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(WorkspaceRecord).order_by(
+                        desc(WorkspaceRecord.last_opened_at),
+                        WorkspaceRecord.created_at,
+                    )
+                )
+            )
+
+    def get_workspace(self, workspace_id: str) -> WorkspaceRecord:
+        with self.sessions() as session:
+            workspace = session.get(WorkspaceRecord, workspace_id)
+            if workspace is None:
+                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
+            return workspace
+
+    def current_workspace_id(self) -> str:
+        workspaces = self.list_workspaces()
+        if not workspaces:
+            raise WorkbenchError("workspace_not_found", "当前没有可用 Workspace", 500)
+        return workspaces[0].id
+
+    def default_profile_for_workspace(self, workspace_id: str | None) -> AgentProfileRecord:
+        resolved_id = workspace_id or self.current_workspace_id()
+        self.get_workspace(resolved_id)
+        with self.sessions() as session:
+            profile = session.scalar(
+                select(AgentProfileRecord).where(
+                    AgentProfileRecord.workspace_id == resolved_id,
+                    AgentProfileRecord.kind == "default",
+                )
+            )
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "Workspace 没有默认专家", 404)
+            return profile
+
+    def list_profiles(self) -> list[AgentProfileRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(AgentProfileRecord).order_by(
+                        AgentProfileRecord.workspace_id,
+                        AgentProfileRecord.created_at,
+                    )
+                )
+            )
+
+    def list_conversations(self, profile_id: str | None = None) -> list[ConversationRecord]:
+        with self.sessions() as session:
+            query = select(ConversationRecord)
+            if profile_id:
+                query = query.where(ConversationRecord.profile_id == profile_id)
+            return list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
+
+    def get_profile(self, profile_id: str) -> AgentProfileRecord:
+        with self.sessions() as session:
+            profile = session.get(AgentProfileRecord, profile_id)
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "AgentProfile 不存在", 404)
+            return profile
+
+    def get_conversation(self, conversation_id: str) -> ConversationRecord:
+        with self.sessions() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
+            return conversation
+
+    def get_run(self, run_id: str) -> RunRecord:
+        with self.sessions() as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                raise WorkbenchError("run_not_found", "Run 不存在", 404)
+            return run
+
+    def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
+        profile = self.default_profile_for_workspace(workspace_id)
+        with self.sessions.begin() as session:
+            profile = session.get(AgentProfileRecord, profile.id)
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
+            conversation = ConversationRecord(profile=profile, profile_id=profile.id, title=title)
+            session.add(conversation)
+            session.flush()
+            return conversation
+
+    def update_profile(
+        self,
+        profile_id: str,
+        name: str | None,
+        prompt: str | None,
+        provider_id: str | None = None,
+        model: str | None = None,
+        provider_id_set: bool = False,
+        thinking: bool | None = None,
+        thinking_set: bool = False,
+    ) -> AgentProfileRecord:
+        with self.sessions.begin() as session:
+            profile = session.get(AgentProfileRecord, profile_id)
+            if profile is None:
+                raise WorkbenchError("profile_not_found", "AgentProfile 不存在", 404)
+            active = session.scalar(
+                select(RunRecord)
+                .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+                .where(ConversationRecord.profile_id == profile_id, RunRecord.status.in_(ACTIVE_STATUSES))
+            )
+            if active:
+                raise WorkbenchError("profile_busy", "Agent 仍有活动 Run，不能更新配置")
+            if name is not None:
+                profile.name = name
+            if prompt is not None:
+                profile.prompt = prompt
+            if provider_id_set:
+                profile.provider_id = provider_id
+            if model is not None:
+                profile.model = model
+            if thinking_set:
+                profile.thinking = thinking
+            profile.updated_at = iso_now()
+            return profile
+
+    def create_run(self, conversation_id: str, operation_id: str, message: str) -> tuple[RunRecord, bool]:
+        self.get_conversation(conversation_id)
+        try:
+            with self.sessions.begin() as session:
+                existing = session.scalar(
+                    select(RunRecord).where(
+                        RunRecord.conversation_id == conversation_id,
+                        RunRecord.operation_id == operation_id,
+                    )
+                )
+                if existing:
+                    original = session.scalar(
+                        select(MessageRecord).where(
+                            MessageRecord.run_id == existing.id,
+                            MessageRecord.role == "user",
+                        )
+                    )
+                    if original and original.content != message:
+                        raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                    return existing, True
+                active = session.scalar(
+                    select(RunRecord).where(
+                        RunRecord.conversation_id == conversation_id,
+                        RunRecord.status.in_(ACTIVE_STATUSES),
+                    )
+                )
+                if active:
+                    raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
+                run = RunRecord(conversation_id=conversation_id, operation_id=operation_id, status="pending")
+                session.add(run)
+                session.flush()
+                session.add(
+                    MessageRecord(
+                        conversation_id=conversation_id,
+                        run_id=run.id,
+                        role="user",
+                        content=message,
+                    )
+                )
+                conversation = session.get(ConversationRecord, conversation_id)
+                if conversation:
+                    if conversation.title_source == "auto":
+                        conversation.title = message.strip().splitlines()[0][:72]
+                    conversation.updated_at = iso_now()
+                return run, False
+        except IntegrityError as exc:
+            with self.sessions() as session:
+                existing = session.scalar(
+                    select(RunRecord).where(
+                        RunRecord.conversation_id == conversation_id,
+                        RunRecord.operation_id == operation_id,
+                    )
+                )
+                if existing:
+                    return existing, True
+            raise WorkbenchError("run_already_active", "当前会话已有活动 Run") from exc
+
+    def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
+        with self.sessions.begin() as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                raise WorkbenchError("run_not_found", "Run 不存在", 404)
+            run.status = status
+            run.error = error
+            run.updated_at = iso_now()
+            return run
+
+    def next_seq(self, run_id: str) -> int:
+        with self.sessions.begin() as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                raise WorkbenchError("run_not_found", "Run 不存在", 404)
+            run.seq += 1
+            run.updated_at = iso_now()
+            return run.seq
+
+    def add_event(self, run: RunRecord, seq: int, event_type: str, payload: dict) -> None:
+        with self.sessions.begin() as session:
+            session.add(
+                RunEventRecord(
+                    run_id=run.id,
+                    seq=seq,
+                    conversation_id=run.conversation_id,
+                    operation_id=run.operation_id,
+                    type=event_type,
+                    payload=payload,
+                )
+            )
+
+    def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
+        with self.sessions.begin() as session:
+            message = MessageRecord(
+                conversation_id=run.conversation_id,
+                run_id=run.id,
+                role="assistant",
+                content=content,
+            )
+            session.add(message)
+            session.flush()
+            return message
+
+    def save_a2ui(self, run: RunRecord, surface_id: str, payload: dict) -> A2UIMessageRecord:
+        with self.sessions.begin() as session:
+            message = A2UIMessageRecord(
+                conversation_id=run.conversation_id,
+                run_id=run.id,
+                surface_id=surface_id,
+                payload=payload,
+            )
+            session.add(message)
+            session.flush()
+            return message
+
+    def save_artifact(
+        self,
+        run: RunRecord,
+        profile_id: str,
+        name: str,
+        relative_path: str,
+        content_type: str,
+        size: int,
+    ) -> ArtifactRecord:
+        with self.sessions.begin() as session:
+            artifact = ArtifactRecord(
+                profile_id=profile_id,
+                run_id=run.id,
+                name=name,
+                relative_path=relative_path,
+                content_type=content_type,
+                size=size,
+            )
+            session.add(artifact)
+            session.flush()
+            return artifact
+
+    def snapshot(self, conversation_id: str) -> dict:
+        with self.sessions() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
+            profile = session.get(AgentProfileRecord, conversation.profile_id)
+            runs = list(
+                session.scalars(
+                    select(RunRecord)
+                    .where(RunRecord.conversation_id == conversation_id)
+                    .order_by(desc(RunRecord.created_at))
+                )
+            )
+            messages = list(
+                session.scalars(
+                    select(MessageRecord)
+                    .where(MessageRecord.conversation_id == conversation_id)
+                    .order_by(MessageRecord.created_at)
+                )
+            )
+            a2ui = list(
+                session.scalars(
+                    select(A2UIMessageRecord)
+                    .where(A2UIMessageRecord.conversation_id == conversation_id)
+                    .order_by(A2UIMessageRecord.created_at)
+                )
+            )
+            artifacts = list(
+                session.scalars(
+                    select(ArtifactRecord)
+                    .where(ArtifactRecord.profile_id == conversation.profile_id)
+                    .order_by(desc(ArtifactRecord.created_at))
+                )
+            )
+            active = next((run for run in runs if run.status in ACTIVE_STATUSES), None)
+            focus = active or (runs[0] if runs else None)
+            return {
+                "profile": profile,
+                "conversation": conversation,
+                "runs": runs,
+                "messages": messages,
+                "a2ui_messages": a2ui,
+                "artifacts": artifacts,
+                "active_run_id": active.id if active else None,
+                "last_seq": focus.seq if focus else 0,
+                "draft": "",
+            }
+
+    def interrupt_active_runs(self) -> int:
+        with self.sessions.begin() as session:
+            runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))
+            for run in runs:
+                run.status = "interrupted"
+                run.error = "后端重启，运行已中断"
+                run.updated_at = iso_now()
+            return len(runs)
+
+    def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(RunEventRecord)
+                    .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
+                    .order_by(RunEventRecord.seq)
+                )
+            )

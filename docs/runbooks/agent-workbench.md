@@ -1,0 +1,165 @@
+# Agent 工作台使用手册
+
+> 所属模块：`agent-workbench`  
+> 适用环境：local  
+> 状态：draft  
+> 最后验证：2026-12-04 Workspace/Conversation 管理与 Provider 配置验收通过；真实模型待执行
+> 对应版本或提交：P0 实施分支
+
+## 1. 当前范围
+
+本地单用户工作台覆盖 Workspace 创建/切换/重命名/删除、默认专家、Conversation 重命名/删除、Provider 配置与模型绑定、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。专家创建/切换、真实模型多协议验收、云端、多用户、ACP 和 Tauri 不在当前范围。
+
+## 2. 工具链与依赖
+
+通过 `mise.toml` 中锁定的版本准备 Python 3.13（minor 固定、patch 由 mise 选择）、Node 26（Active LTS）、uv 0.13.9 和 pnpm 12.21.0。根 `packageManager` 与 `mise.toml` 中的 pnpm 版本必须一致。
+
+```bash
+mise install
+mise exec -- uv run --directory apps/cli --extra dev ylx setup
+```
+
+`mise exec` 只影响当前命令及子进程，不需要全局切换 Node 或 Python。锁文件之外的 mise、uv、pnpm、浏览器和测试缓存不是环境事实源；沙箱需要重定向时只在当次进程中使用 `.local/cache`，不复制为跨机器安装包。
+
+依赖下载镜像不受项目限制，按当前网络自行选择即可，例如通过环境变量临时指定，不需要修改仓库文件：
+
+```bash
+# 仅为示例：任选可用的 PyPI 镜像；npm 侧可用 --registry 或 npmrc 指定
+UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory apps/web/backend
+```
+
+镜像只改变下载通道，不得改变锁定版本或 hash。网络较慢时提高超时并降低并发下载，避免 uv 并发连接超时：
+
+```bash
+UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory apps/web/backend
+```
+
+`uv sync` 采用“全部下载完成后再安装”，任一包超时都会导致 `.venv` 保持原状，需要按上面的方式重试直到整体成功。
+
+Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
+
+## 3. OpenAI 兼容模型配置
+
+复制 `apps/web/backend/.env.example` 为同目录 `.env`，只在本机填写：
+
+```dotenv
+SYNCore_RUNTIME=octop
+SYNCore_DATA_DIR=
+SYNCore_WORKSPACE_DIR=
+OPENAI_BASE_URL=https://api.deepseek.com
+OPENAI_MODEL_NAME=deepseek-chat
+OPENAI_API_KEY=
+```
+
+`SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
+
+也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，默认上下文 512K、最大输出 128K。Provider 配置写入 `~/.syncore-ylx/providers.yaml`；密钥写入权限 `0600` 的 `~/.syncore-ylx/credentials.json`，界面只显示末四位或“已保存”。当前没有系统凭据库集成，因此该文件是受文件权限保护的本机明文回退，不能把数据根同步到不可信位置。
+
+## 4. 启动与构建
+
+```bash
+mise exec -- uv run --directory apps/cli --extra dev ylx dev
+```
+
+- Web：`http://127.0.0.1:5173`
+- 后端：`http://127.0.0.1:8000/api/health`
+- OpenAPI：`http://127.0.0.1:8000/api/openapi.json`
+
+脚本只调用 PATH 中的 uv、pnpm、Node 和 Python，由 mise 提供一致的进程环境，不包含个人 shim 或机器绝对路径。
+
+需要单独调试时，可分别启动前后端（`uv run --directory apps/web/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
+
+```bash
+# 仅前端（Vite 开发服务器，5173）
+mise exec -- pnpm --filter @syncore-ylx/web dev
+
+# 仅后端（FastAPI，8000）
+mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+生产构建：
+
+```bash
+mise exec -- pnpm --filter @syncore-ylx/web build
+mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+后端检测到 `apps/web/dist` 时会在 `/` 提供静态页面。
+
+## 5. 契约生成
+
+```bash
+pnpm generate:contracts
+```
+
+- FastAPI/Pydantic 生成 `packages/contracts/openapi/workbench-openapi.json`。
+- OpenAPI 生成 `packages/typescript/types/workbench-api.ts`。
+- SSE JSON Schema 生成 `packages/typescript/types/workbench-events.ts`。
+
+生成物不接受手改；修改事实源后重新生成并审查差异。
+
+## 6. 验证
+
+```bash
+mise exec -- uv run --directory apps/cli --extra dev ylx test
+mise exec -- pnpm --filter @syncore-ylx/web build
+mise exec -- python scripts/check_ui.py
+mise exec -- python scripts/check_docs.py
+```
+
+当前已验证：后端 41 项、公共契约 22 项、Web 42 项、CLI 15 项测试，以及 16 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+
+浏览器 E2E 首次需要安装 Chromium：
+
+```bash
+mise exec -- pnpm --filter @syncore-ylx/web exec playwright install chromium
+mise exec -- pnpm --filter @syncore-ylx/web test:e2e
+```
+
+E2E 默认使用 5173/8000，并以 fake runtime 启动临时数据根。手动开发服务占用这两个端口时，可改用隔离端口，不会连接手动后端或真实 Provider：
+
+```bash
+SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
+  mise exec -- pnpm --filter @syncore-ylx/web test:e2e
+```
+
+真实模型 Smoke 必须使用 `SYNCore_RUNTIME=octop` 和本机 `.env`，不得将 fake runtime 结果登记为真实模型通过。日志级别可用 `SYNCore_LOG_LEVEL=DEBUG|INFO|WARNING|ERROR` 覆盖；octop-harness 的日志会进入同一个 `logs/workbench.jsonl`，不再单独写 `~/.octop-harness/logs`。
+
+`ylx setup` 已在正常命令编排和 uv/pnpm 分项中验证；当前 DSH 沙箱内，pnpm 12 的 Windows operation lock 固定写入用户目录且官方不支持重定向，因此该完整命令不在此沙箱登记为通过。可直接执行本节的 `uv sync` 与 `pnpm install` 分项。
+
+## 7. 数据与恢复
+
+默认数据根目录是 `~/.syncore-ylx/`，权限 `0700`；数据库文件权限 `0600`：
+
+- `workbench.db`：Workspace、默认专家、Conversation、Run、最终消息、A2UI 和 Artifact 元数据。
+- `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
+- `providers.yaml`：Provider 身份、协议、端点与模型元数据；不含明文密钥。
+- `logs/workbench.jsonl`：结构化 JSONL 应用日志，10 MB 轮转保留 5 份，权限 `0600`；记录 `request_id`、`trace_id`、`operation_id`、`run_id`、`conversation_id` 和错误摘要，不记录密钥或完整请求体。`run.first_delta` 记录首个 reasoning/text 增量的耗时，用于区分上游首 token 延迟与后端缓冲。
+- `credentials.json`：Provider ID 到密钥的本机明文映射，权限 `0600`；不进入 SQLite、API 响应或日志。
+- `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
+
+默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。
+
+旧开发数据需要显式迁移，启动过程不会扫描或覆盖旧目录：
+
+```bash
+# 先停止后端；目标目录必须为空
+mise exec -- uv run --directory apps/web/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
+  --source .var/agent \
+  --target ~/.syncore-ylx \
+  --workspace-root ~/syncore-workspace
+```
+
+脚本先用 SQLite backup 复制数据库，再执行 Alembic 升级，把旧 Workspace 文件复制到目标 Workspace，把 runtime/artifacts 复制到 `agents/<profile-id>/`，最后写入迁移清单。`--dry-run` 只检查计划；目标非空或源库不是 `0001_initial` 时直接拒绝。
+
+后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
+
+不要执行会删除未跟踪本地数据的 `git clean -xfd`。备份和恢复操作前同时考虑应用 SQLite 与 Agent Home，不用 Git 回滚替代数据恢复。
+
+## 8. 排障
+
+- **后端无法启动**：检查 Python 3.13、`uv sync --frozen` 和 8000 端口。
+- **真实模型失败**：检查 `.env` 的 base URL、模型和密钥；不要把密钥贴入日志或 Issue。
+- **页面提示事件中断**：保持后端运行，Web 会重新获取快照并续订；持续失败时检查代理和 SSE 响应。
+- **A2UI 被降级**：消息未通过协议或受信 Catalog 校验，不允许通过放宽校验隐藏问题。
+- **Artifact 不可读取**：确认文件仍位于隔离 workspace，且路径不含越界、`.octop` 或敏感环境文件。

@@ -25,7 +25,7 @@ React、FastAPI、Tauri 和 Kafka 消费端若分别维护字段与类型，容�
 
 ## 当前架构落点
 
-见[总体架构的公共契约](../architecture/overview.md)及[公共契约模块总览](../modules/contracts/overview.md)。日志、错误和全链路 ID 技术 Envelope 草案已落地；OpenAPI、IPC 和领域事件仍待实现。
+见[总体架构的公共契约](../architecture/overview.md)及[公共契约模块总览](../modules/contracts/overview.md)。日志、错误和全链路 ID 技术 Envelope 草案已落地；工作台 OpenAPI 已随 P0 生成；IPC 和领域事件仍待实现。
 
 ## 验证与复审
 

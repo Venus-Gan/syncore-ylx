@@ -19,7 +19,9 @@ jobs:
         with:
           python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
       - name: 检查文档和仓库约定
-        run: python3 scripts/check_docs.py
+        run: |
+          python3 scripts/check_docs.py
+          python3 scripts/check_toolchain.py
 
   contracts:
     name: 公共技术契约 Schema 校验
@@ -29,12 +31,9 @@ jobs:
         working-directory: packages/contracts
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
-          enable-cache: true
+      - uses: jdx/mise-action@v5
       - name: 校验公共技术 Envelope
-        run: uv run --group dev pytest
+        run: mise exec -- uv run --group dev pytest
 
   secrets:
     name: 密钥与 Git 历史扫描
@@ -60,13 +59,52 @@ jobs:
         working-directory: apps/cli
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.13" # 当前验证环境，不是项目全局 Python 版本决策
-          enable-cache: true
+      - uses: jdx/mise-action@v5
       - name: 运行 CLI 单元与文档一致性测试
-        run: uv run --extra dev pytest
+        run: mise exec -- uv run --extra dev pytest
       - name: 验证 CLI 入口
         run: |
-          uv run --extra dev ylx --version
-          uv run --extra dev ylx --help
+          mise exec -- uv run --extra dev ylx --version
+          mise exec -- uv run --extra dev ylx --help
+
+  workbench:
+    name: Agent 工作台契约、后端与 Web
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v5
+      - name: 安装前后端锁定依赖
+        run: |
+          mise exec -- uv sync --frozen --directory backend
+          mise exec -- pnpm install --frozen-lockfile --dir ../..
+      - name: 运行后端静态检查与测试
+        run: |
+          mise exec -- uv run --directory backend --no-sync --frozen ruff check src tests scripts migrations
+          mise exec -- uv run --directory backend --no-sync --frozen ruff format --check src tests scripts migrations
+          mise exec -- uv run --directory backend --no-sync --frozen pytest
+      - name: 运行 Web 类型、组件与构建检查
+        run: |
+          mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web typecheck
+          mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web test
+          mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web build
+      - name: 校验契约生成物
+        run: |
+          mise exec -- pnpm --dir ../.. generate:contracts
+          git diff --exit-code -- ../../packages/contracts/openapi ../../packages/typescript
+      - name: 安装浏览器
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
+            mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright install --with-deps chromium
+          else
+            mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright install chromium
+          fi
+      - name: 运行浏览器 E2E
+        run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web test:e2e

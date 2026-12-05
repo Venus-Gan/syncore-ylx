@@ -6,7 +6,8 @@
 
 - 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。
 - 修复三处只适用于 POSIX 的后端测试断言：权限位检查拆为 POSIX 专用测试并在 Windows 显式跳过，内容类断言在全部平台保留；工作区根路径断言改为跨平台比较。
-- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。详见[工作台历史](modules/agent-workbench/history.md)。
+- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。
+- 统一浏览器 E2E 中等待运行终态的断言超时（15 秒），此前沿用 5 秒默认值，在较慢的 Windows runner 上会误判失败。详见[工作台历史](modules/agent-workbench/history.md)。
 
 ## 2026-12-04 — M1 每日可用工作台前端
 

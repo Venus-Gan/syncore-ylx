@@ -6,12 +6,12 @@
 
 - **类型**：缺陷修复
 - **状态或版本**：开发中；CI 三平台矩阵通过
-- **背景与原因**：M1 合并到 `main` 前，CI 的 `ruff format --check` 在三平台同时失败（17 个后端文件未按锁定的 ruff 0.17.6 排版），后续步骤全部被跳过，Windows 平台的 pytest 从未真正执行。修复排版后，Windows 暴露出 3 个平台相关失败：两处直接断言 POSIX 权限位（`0o600`/`0o700`），一处断言 `root_path` 以 `/workspace` 结尾。根因是测试假设了 POSIX 文件权限位与路径分隔符，而 Windows 的文件权限由 NTFS ACL 决定、路径分隔符为 `\`。排版修复后浏览器 E2E 首次在 Windows 上执行，又暴露两处 POSIX 假设并导致该步骤长时间挂起：E2E 用例硬编码 `/tmp` 工作区路径（Windows 无该路径），前端启动脚本以 `shell: false` 调用 `pnpm`（Windows 下 `pnpm` 是 `.cmd` 包装，无法直接 spawn）。首轮修复改用 `pnpm.cmd` 仍失败：Node 自 18.20.2 起出于安全原因拒绝以 `shell: false` 直接 spawn `.cmd`/`.bat`，抛 `EINVAL`，前端 webServer 无法启动，Playwright 随后长时间空等直至运行被取消。
-- **变更内容**：后端 17 个文件按 ruff 0.17.6 归一排版（纯排版，AST 逐文件比对无变化）；权限位断言拆分为 POSIX 专用测试（`test_configure_logging_restricts_permissions_on_posix`、`test_provider_credential_file_is_owner_only_on_posix`）并在 Windows 显式跳过，内容类断言在全部平台保留；`root_path` 断言改用 `Path(...).parts[-1]` 跨平台比较；E2E 工作区路径改用 `os.tmpdir()` + `path.join()`；前端启动脚本不再经由 pnpm 或 `.cmd`，改为用当前 Node 解释器直接执行 `vite/bin/vite.js`，并保留 `error` 事件处理，使启动失败可立即报错而非静默挂起。
+- **背景与原因**：M1 合并到 `main` 前，CI 的 `ruff format --check` 在三平台同时失败（17 个后端文件未按锁定的 ruff 0.17.6 排版），后续步骤全部被跳过，Windows 平台的 pytest 从未真正执行。修复排版后，Windows 暴露出 3 个平台相关失败：两处直接断言 POSIX 权限位（`0o600`/`0o700`），一处断言 `root_path` 以 `/workspace` 结尾。根因是测试假设了 POSIX 文件权限位与路径分隔符，而 Windows 的文件权限由 NTFS ACL 决定、路径分隔符为 `\`。排版修复后浏览器 E2E 首次在 Windows 上执行，又暴露两处 POSIX 假设并导致该步骤长时间挂起：E2E 用例硬编码 `/tmp` 工作区路径（Windows 无该路径），前端启动脚本以 `shell: false` 调用 `pnpm`（Windows 下 `pnpm` 是 `.cmd` 包装，无法直接 spawn）。首轮修复改用 `pnpm.cmd` 仍失败：Node 自 18.20.2 起出于安全原因拒绝以 `shell: false` 直接 spawn `.cmd`/`.bat`，抛 `EINVAL`，前端 webServer 无法启动，Playwright 随后长时间空等直至运行被取消。最终改为用当前 Node 解释器直接执行 `vite/bin/vite.js` 后，Windows 上 E2E 得以实际运行，暴露出最后一处问题：三处「等待运行终态」的断言沿用 Playwright 默认 5 秒超时，而运行完成依赖 `run.completed` 事件后异步刷新快照，Windows runner 上耗时超过 5 秒即判定失败。同仓库 `management.spec.ts` 早已使用 `timeout: 15000`，此处属遗漏，已统一补齐。
+- **变更内容**：后端 17 个文件按 ruff 0.17.6 归一排版（纯排版，AST 逐文件比对无变化）；权限位断言拆分为 POSIX 专用测试（`test_configure_logging_restricts_permissions_on_posix`、`test_provider_credential_file_is_owner_only_on_posix`）并在 Windows 显式跳过，内容类断言在全部平台保留；`root_path` 断言改用 `Path(...).parts[-1]` 跨平台比较；E2E 工作区路径改用 `os.tmpdir()` + `path.join()`；前端启动脚本不再经由 pnpm 或 `.cmd`，改为用当前 Node 解释器直接执行 `vite/bin/vite.js`，并保留 `error` 事件处理，使启动失败可立即报错而非静默挂起；`m1-workbench.spec.ts` 与 `workbench.spec.ts` 中等待运行终态和重新连接的断言统一补上 `timeout: 15000`，与仓库既有写法一致。
 - **影响模块**：`web` 后端测试、浏览器 E2E 用例与本地 E2E 脚本、`docs`。
 - **兼容性**：无接口、契约或数据变化；不降低 POSIX 平台的检查强度，Windows 上由跳过原因说明差异来源。
 - **迁移与回滚**：无迁移；回滚本条提交即可恢复原断言。
-- **验证**：Linux 本地 ruff check/format、后端 43 项、公共契约 22 项、TypeScript 与前端 42 项测试通过，16 条浏览器 E2E 通过；前端启动脚本已在 Windows 本机验证（vite 启动成功、首页返回 200）；Windows 完整行为由 CI `windows-latest` 矩阵验证。
+- **验证**：Linux 本地 ruff check/format、后端 43 项、公共契约 22 项、TypeScript 与前端 42 项测试通过，16 条浏览器 E2E 通过；前端启动脚本已在 Windows 本机验证（vite 启动成功、首页返回 200）；Windows CI 上 E2E 已实际执行（修复前 15 通过 1 失败），完整三平台矩阵由 CI `windows-latest` 复验。
 - **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
 
 ## 2026-12-04 — M1 每日可用工作台前端

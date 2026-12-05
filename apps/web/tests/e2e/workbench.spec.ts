@@ -14,9 +14,9 @@ test('streams a real fake-runtime response and restores it after refresh', async
   await input.fill('你好，工作台');
   await page.getByRole('button', {name: '发起运行'}).click();
   await expect(page.getByText(/工作台已连接/)).toBeVisible({timeout: 15000});
-  await expect(page.getByText('运行完成')).toBeVisible();
+  await expect(page.getByText('运行完成')).toBeVisible({timeout: 15000});
   await page.reload();
-  await expect(page.getByText(/工作台已连接/)).toBeVisible();
+  await expect(page.getByText(/工作台已连接/)).toBeVisible({timeout: 15000});
 });
 
 test('renders a trusted A2UI table', async ({page}) => {

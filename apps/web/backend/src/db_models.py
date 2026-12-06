@@ -105,6 +105,14 @@ class ConversationRecord(Base):
     def workspace_id(self) -> str:
         return self.profile.workspace_id
 
+    @property
+    def active_run_status(self) -> str | None:
+        return getattr(self, "_active_run_status", None)
+
+    @property
+    def latest_run_status(self) -> str | None:
+        return getattr(self, "_latest_run_status", None)
+
 
 class RunRecord(Base):
     __tablename__ = "runs"

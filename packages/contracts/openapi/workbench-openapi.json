@@ -1725,6 +1725,50 @@
             ],
             "title": "Thinking"
           },
+          "active_run_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting_for_approval",
+                  "cancelling",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Run Status",
+            "description": "当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。"
+          },
+          "latest_run_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting_for_approval",
+                  "cancelling",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Run Status",
+            "description": "最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"

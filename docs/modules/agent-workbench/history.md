@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — Conversation 真实 Run 状态投影
+
+- **类型**：功能 / 契约 / 查询优化
+- **状态或版本**：F2b 后端已验收；前端 badge 待接入
+- **变更内容**：ConversationDTO 增加 additive optional active_run_status/latest_run_status；活动 Run 与最近终态分别投影，活动不覆盖终态；列表、Bootstrap、snapshot、重命名和模型更新复用同一逻辑，批量查询避免 N+1。
+- **兼容性**：无 Run 为 null，无数据库列变化；OpenAPI/TS 同步。
+- **验证**：多 Workspace、无 Run、活动/待审批/失败/完成、活动优先、查询次数和删除清理通过；后端全量 exit 0，contracts 26 项、Ruff 通过。
+- **关联链接**：[投影实现](../../../apps/web/backend/src/store.py)、[投影测试](../../../apps/web/backend/tests/test_conversation_run_projection.py)。
+
 ## 2026-12-06 — 本地 API token、Origin 与请求防护
 
 - **类型**：安全 / 契约 / 中间件

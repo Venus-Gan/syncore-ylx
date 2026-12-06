@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -41,6 +42,22 @@ RUN_TRANSITIONS: dict[str, frozenset[str]] = {
     "interrupted": frozenset(),
 }
 DEFAULT_PROFILE_NAME = "Syncore Studio"
+
+
+@dataclass(frozen=True)
+class ConversationRunStatus:
+    active_run_status: str | None
+    latest_run_status: str | None
+
+
+def project_conversation_run_status(statuses: Iterable[str]) -> ConversationRunStatus:
+    """从按 created_at 倒序排列的 Run 状态中投影活动状态与最近终态。"""
+    ordered = tuple(statuses)
+    active = next((status for status in ordered if status in ACTIVE_STATUSES), None)
+    latest_terminal = next((status for status in ordered if status in TERMINAL_STATUSES), None)
+    return ConversationRunStatus(active_run_status=active, latest_run_status=latest_terminal)
+
+
 DEFAULT_PROFILE_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
 )
@@ -191,12 +208,45 @@ class WorkbenchStore:
                 )
             )
 
+    @staticmethod
+    def _attach_conversation_run_statuses(
+        session,
+        conversations: list[ConversationRecord],
+    ) -> list[ConversationRecord]:
+        """一次批量查询为整页 Conversation 附加真实 Run 投影，避免逐条查询。"""
+        if not conversations:
+            return conversations
+        conversation_ids = [conversation.id for conversation in conversations]
+        rows = session.execute(
+            select(RunRecord.conversation_id, RunRecord.status)
+            .where(RunRecord.conversation_id.in_(conversation_ids))
+            .order_by(
+                RunRecord.conversation_id,
+                desc(RunRecord.created_at),
+                desc(RunRecord.id),
+            )
+        )
+        grouped: dict[str, list[str]] = {conversation_id: [] for conversation_id in conversation_ids}
+        for conversation_id, status in rows:
+            grouped[conversation_id].append(status)
+        for conversation in conversations:
+            projection = project_conversation_run_status(grouped[conversation.id])
+            conversation._active_run_status = projection.active_run_status
+            conversation._latest_run_status = projection.latest_run_status
+        return conversations
+
     def list_conversations(self, profile_id: str | None = None) -> list[ConversationRecord]:
         with self.sessions() as session:
             query = select(ConversationRecord)
             if profile_id:
                 query = query.where(ConversationRecord.profile_id == profile_id)
-            return list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
+            conversations = list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
+            return self._attach_conversation_run_statuses(session, conversations)
+
+    def project_conversation(self, conversation: ConversationRecord) -> ConversationRecord:
+        """为单个 Conversation 响应附加与列表一致的 Run 投影。"""
+        with self.sessions() as session:
+            return self._attach_conversation_run_statuses(session, [conversation])[0]
 
     def get_profile(self, profile_id: str) -> AgentProfileRecord:
         with self.sessions() as session:
@@ -771,7 +821,7 @@ class WorkbenchStore:
                 session.scalars(
                     select(RunRecord)
                     .where(RunRecord.conversation_id == conversation_id)
-                    .order_by(desc(RunRecord.created_at))
+                    .order_by(desc(RunRecord.created_at), desc(RunRecord.id))
                 )
             )
             messages = list(
@@ -797,6 +847,9 @@ class WorkbenchStore:
             )
             active = next((run for run in runs if run.status in ACTIVE_STATUSES), None)
             focus = active or (runs[0] if runs else None)
+            projection = project_conversation_run_status(run.status for run in runs)
+            conversation._active_run_status = projection.active_run_status
+            conversation._latest_run_status = projection.latest_run_status
             return {
                 "profile": profile,
                 "conversation": conversation,

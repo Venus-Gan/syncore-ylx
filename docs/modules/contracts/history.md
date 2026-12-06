@@ -2,6 +2,14 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — Conversation Run 状态投影契约
+
+- **类型**：契约变更
+- **变更内容**：ConversationDTO 增加 active_run_status/latest_run_status，供导航展示真实活动与最近终态。
+- **兼容性**：additive optional，无 Run 为 null，无数据库迁移。
+- **验证**：contracts 26 项及后端多场景/批量查询测试通过；前端 badge 另行接入。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-06 — 本地 token 获取契约
 
 - **类型**：契约 / 安全

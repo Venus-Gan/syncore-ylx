@@ -641,6 +641,16 @@ export type components = {
             readonly model?: string | null;
             /** Thinking */
             readonly thinking?: boolean | null;
+            /**
+             * Active Run Status
+             * @description 当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。
+             */
+            readonly active_run_status?: ("pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted") | null;
+            /**
+             * Latest Run Status
+             * @description 最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。
+             */
+            readonly latest_run_status?: ("pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted") | null;
             /** Created At */
             readonly created_at: string;
             /** Updated At */

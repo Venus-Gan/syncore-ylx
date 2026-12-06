@@ -79,6 +79,17 @@ def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
     assert {"root_kind", "content_hash"} <= set(schemas["ArtifactDTO"]["properties"])
 
 
+def test_openapi_exposes_conversation_run_projection():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    conversation = schemas["ConversationDTO"]["properties"]
+    for field in ("active_run_status", "latest_run_status"):
+        variants = conversation[field]["anyOf"]
+        status_schema = next(item for item in variants if item.get("type") == "string")
+        assert {"pending", "running", "waiting_for_approval", "cancelling"} <= set(status_schema["enum"])
+        assert {"succeeded", "failed", "cancelled", "interrupted"} <= set(status_schema["enum"])
+        assert any(item.get("type") == "null" for item in variants)
+
+
 def test_openapi_exposes_local_token_contract():
     schema = load("openapi/workbench-openapi.json")
     operation = schema["paths"]["/api/workbench/local-token"]["get"]

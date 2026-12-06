@@ -262,7 +262,8 @@ async def delete_workspace(
 
 @router.patch("/workbench/conversations/{conversation_id}", response_model=ConversationDTO)
 def update_conversation(conversation_id: str, body: ConversationUpdate, request: Request):
-    return request.app.state.conversations.rename(conversation_id, body.title)
+    conversation = request.app.state.conversations.rename(conversation_id, body.title)
+    return request.app.state.store.project_conversation(conversation)
 
 
 @router.get("/workbench/conversations/{conversation_id}/context-usage", response_model=ContextUsageDTO)
@@ -295,12 +296,13 @@ async def update_conversation_model(conversation_id: str, body: ConversationMode
     profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
     async with request.app.state.coordinator.locked_profiles({profile.id}):
         request.app.state.providers.validate_binding(body.provider_id, body.model)
-        return request.app.state.conversations.update_model(
+        conversation = request.app.state.conversations.update_model(
             conversation_id,
             body.provider_id,
             body.model,
             body.thinking,
         )
+        return store.project_conversation(conversation)
 
 
 @router.delete("/workbench/conversations/{conversation_id}", status_code=204)

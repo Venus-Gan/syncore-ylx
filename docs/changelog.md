@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — Conversation Run 状态投影
+
+- Conversation 列表、Bootstrap 与 snapshot 新增 active/latest Run 状态投影，批量查询避免 N+1；OpenAPI/TypeScript 同步。
+- contracts 26 项及后端多场景测试通过；前端 badge 在独立切片接入。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — 本地 API token 与请求防护
 
 - 新增回环/Host/Origin 校验、随机本地 token、X-Syncore-Token 授权、请求大小/速率/超时限制及 no-store token 获取端点。

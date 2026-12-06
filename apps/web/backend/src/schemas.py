@@ -72,6 +72,14 @@ class ConversationDTO(BaseModel):
     provider_id: str | None = None
     model: str | None = None
     thinking: bool | None = None
+    active_run_status: RunStatus | None = Field(
+        default=None,
+        description="当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。",
+    )
+    latest_run_status: RunStatus | None = Field(
+        default=None,
+        description="最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。",
+    )
     created_at: str
     updated_at: str
 

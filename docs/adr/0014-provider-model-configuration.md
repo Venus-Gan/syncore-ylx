@@ -145,15 +145,15 @@ v1 不开放温度、Top P、最大输出等运行时参数；思考只开放 oc
 
 ## 当前架构落点
 
-- 当前 [config.py](../../apps/web/backend/src/config.py) 只有 `OPENAI_*` 环境变量；目标改为 Provider/模型配置。
-- 当前 [runtime_adapter.py](../../apps/web/backend/src/runtime_adapter.py) 固定 Provider ID 和默认模型；目标改为从 `AgentRuntimeSpec` 读取，并按协议选择适配器。
-- [providers.py](../../apps/web/backend/src/providers.py) 已实现 Provider 配置仓储、模型发现、凭据引用与专家绑定校验。
-- [api.py](../../apps/web/backend/src/api.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
-- [runtime_adapter.py](../../apps/web/backend/src/runtime_adapter.py) 已按三协议映射到 octop-harness `ProviderConfig`。
-- [ProviderSettings.tsx](../../apps/web/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录和密钥只写，不再展示或绑定默认专家。
-- [ModelPicker.tsx](../../apps/web/src/features/provider/ModelPicker.tsx) 在主对话输入区消费全局 Provider/模型表，并写入隐藏默认专家的模型与 thinking；专家级模型子集留给后续专家管理。
+- 当前 [config.py](../../app/backend/src/config.py) 只有 `OPENAI_*` 环境变量；目标改为 Provider/模型配置。
+- 当前 [runtime_adapter.py](../../app/backend/src/runtime_adapter.py) 固定 Provider ID 和默认模型；目标改为从 `AgentRuntimeSpec` 读取，并按协议选择适配器。
+- [providers.py](../../app/backend/src/providers.py) 已实现 Provider 配置仓储、模型发现、凭据引用与专家绑定校验。
+- [api.py](../../app/backend/src/api.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
+- [runtime_adapter.py](../../app/backend/src/runtime_adapter.py) 已按三协议映射到 octop-harness `ProviderConfig`。
+- [ProviderSettings.tsx](../../app/frontend/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录和密钥只写，不再展示或绑定默认专家。
+- [ModelPicker.tsx](../../app/frontend/src/features/provider/ModelPicker.tsx) 在主对话输入区消费全局 Provider/模型表，并写入隐藏默认专家的模型与 thinking；专家级模型子集留给后续专家管理。
 - Bootstrap 已返回全局 Provider/模型表，主对话无需先进入设置页即可切换模型。
-- [store.py](../../apps/web/backend/src/store.py) 创建默认专家时播种 `model`，启动不再覆盖已有值。
+- [store.py](../../app/backend/src/store.py) 创建默认专家时播种 `model`，启动不再覆盖已有值。
 - 专家与 Profile 的关系见 [ADR-0013](0013-workspace-profile-agent-home.md)。
 - 数据根与凭据位置见 [ADR-0012](0012-local-data-root.md)。
 

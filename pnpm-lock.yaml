@@ -182,7 +182,7 @@ importers:
         specifier: 7.13.0
         version: 7.13.0(typescript@5.9.3)
 
-  apps/web:
+  app/frontend:
     dependencies:
       '@a2ui/markdown-it':
         specifier: 0.2.5

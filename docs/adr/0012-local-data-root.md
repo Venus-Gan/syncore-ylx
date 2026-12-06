@@ -9,7 +9,7 @@
 
 ## 背景与问题
 
-本地工作台当前在 [config.py](../../apps/web/backend/src/config.py) 中用 `Path(__file__).resolve().parents[4]` 推导仓库内的 `.var/agent` 作为数据目录。这种方式只适用于源码工作区：PyInstaller 解包目录、安装目录和 Tauri 资源目录都可能只读或随进程退出而消失，不能作为发布形态的数据落点。
+本地工作台当前在 [config.py](../../app/backend/src/config.py) 中用 `Path(__file__).resolve().parents[4]` 推导仓库内的 `.var/agent` 作为数据目录。这种方式只适用于源码工作区：PyInstaller 解包目录、安装目录和 Tauri 资源目录都可能只读或随进程退出而消失，不能作为发布形态的数据落点。
 
 产品已确定采用与 Codex、Claude、DSH 类似的用户主目录约定，数据根固定为 `~/.syncore-ylx`。同时需要区分两类目录：
 
@@ -84,9 +84,9 @@
 
 ## 当前架构落点
 
-- [config.py](../../apps/web/backend/src/config.py) 已使用 `Path.home() / ".syncore-ylx"`，并支持 `SYNCore_DATA_DIR` 覆盖与 `0700/0600` 权限。
-- [main.py](../../apps/web/backend/src/main.py) 已装配数据根、Workspace、默认专家与 Agent Home；不再创建仓库内 `.var/agent`。
-- [store.py](../../apps/web/backend/src/store.py) 已由 Workspace 记录和 `agent_home` 归属替代 Profile 绝对 workspace。
+- [config.py](../../app/backend/src/config.py) 已使用 `Path.home() / ".syncore-ylx"`，并支持 `SYNCore_DATA_DIR` 覆盖与 `0700/0600` 权限。
+- [main.py](../../app/backend/src/main.py) 已装配数据根、Workspace、默认专家与 Agent Home；不再创建仓库内 `.var/agent`。
+- [store.py](../../app/backend/src/store.py) 已由 Workspace 记录和 `agent_home` 归属替代 Profile 绝对 workspace。
 - [迁移脚本](../../scripts/migrate_legacy_workbench.py) 提供显式旧数据迁移，目标非空时拒绝覆盖。
 - Workspace、专家和 Agent Home 的关系由 [ADR-0013](0013-workspace-profile-agent-home.md) 定义。
 - 总体架构见[总体架构](../architecture/overview.md)，模块状态见[Agent 工作台总览](../modules/agent-workbench/overview.md)。

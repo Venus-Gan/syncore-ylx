@@ -33,7 +33,7 @@ ADR-0011 以 apps/web 同时表示 Web 前端和完整本地应用。产品需�
 
 ## 当前架构落点
 
-当前代码入口为 apps/web 与 apps/web/backend；目标映射见本地设计 06-current-repository-mapping。正式模块状态以模块索引为准。
+当前代码入口为 app/frontend、app/backend 与 app/scripts；迁移已完成并通过等价验证，正式模块状态以模块索引为准。
 
 ## 验证与复审
 

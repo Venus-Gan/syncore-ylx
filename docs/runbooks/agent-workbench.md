@@ -25,22 +25,22 @@ mise exec -- uv run --directory apps/cli --extra dev ylx setup
 
 ```bash
 # 仅为示例：任选可用的 PyPI 镜像；npm 侧可用 --registry 或 npmrc 指定
-UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory apps/web/backend
+UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory app/backend
 ```
 
 镜像只改变下载通道，不得改变锁定版本或 hash。网络较慢时提高超时并降低并发下载，避免 uv 并发连接超时：
 
 ```bash
-UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory apps/web/backend
+UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory app/backend
 ```
 
 `uv sync` 采用“全部下载完成后再安装”，任一包超时都会导致 `.venv` 保持原状，需要按上面的方式重试直到整体成功。
 
-Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
+Python 项目依赖进入 `app/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
 
 ## 3. OpenAI 兼容模型配置
 
-复制 `apps/web/backend/.env.example` 为同目录 `.env`，只在本机填写：
+复制 `app/backend/.env.example` 为同目录 `.env`，只在本机填写：
 
 ```dotenv
 SYNCore_RUNTIME=octop
@@ -67,24 +67,24 @@ mise exec -- uv run --directory apps/cli --extra dev ylx dev
 
 脚本只调用 PATH 中的 uv、pnpm、Node 和 Python，由 mise 提供一致的进程环境，不包含个人 shim 或机器绝对路径。
 
-需要单独调试时，可分别启动前后端（`uv run --directory apps/web/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
+需要单独调试时，可分别启动前后端（`uv run --directory app/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
 
 ```bash
 # 仅前端（Vite 开发服务器，5173）
 mise exec -- pnpm --filter @syncore-ylx/web dev
 
 # 仅后端（FastAPI，8000）
-mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+mise exec -- uv run --directory app/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
 生产构建：
 
 ```bash
 mise exec -- pnpm --filter @syncore-ylx/web build
-mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+mise exec -- uv run --directory app/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
-后端检测到 `apps/web/dist` 时会在 `/` 提供静态页面。
+后端检测到 `app/frontend/dist` 时会在 `/` 提供静态页面。
 
 ## 5. 契约生成
 
@@ -144,7 +144,7 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 
 ```bash
 # 先停止后端；目标目录必须为空
-mise exec -- uv run --directory apps/web/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
+mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
   --source .var/agent \
   --target ~/.syncore-ylx \
   --workspace-root ~/syncore-workspace

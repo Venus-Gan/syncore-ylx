@@ -23,7 +23,7 @@
 
 ![syncore-ylx 目标总体架构](../assets/architecture-overview.svg)
 
-阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `apps/web/src → apps/web/backend → 进程内 octop-harness` 的链路；已批准目标是独立迁移到 `app/frontend → app/backend → 进程内 octop-harness`，迁移前禁止双写。桌面端后置复用同一前端与 Python Host sidecar。
+阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `app/frontend/src → app/backend → 进程内 octop-harness` 的链路；目录迁移已完成并通过等价验证，禁止与旧路径双写。桌面端后置复用同一前端与 Python Host sidecar。
 
 图中所有运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。未来桌面由 Tauri 提供窗口、原生权限和进程生命周期，业务与 SQLite 仍由 Python Host 负责；两者最终统一打包。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
 
@@ -31,7 +31,7 @@
 
 ### 4.1 浏览器端
 
-当前 `apps/web` 承载浏览器端 React + TypeScript 应用，目标独立迁移到 `app/frontend`。前端通过本地 FastAPI 的 HTTP 命令与 SSE 事件使用 Agent 能力，并按 Surface/Workspace 条件使用 A2UI React/Web Core 渲染受信 Catalog。
+当前 `app/frontend` 承载浏览器端 React + TypeScript 应用。前端通过本地 FastAPI 的 HTTP 命令与 SSE 事件使用 Agent 能力，并按 Surface/Workspace 条件使用 A2UI React/Web Core 渲染受信 Catalog。
 
 ### 4.2 桌面客户端
 
@@ -52,11 +52,11 @@
 当前运行形态为单本地用户、单 FastAPI 后端进程与浏览器 Web：
 
 ```text
-apps/web/src → HTTP 命令 / SSE 事件 → apps/web/backend
+app/frontend/src → HTTP 命令 / SSE 事件 → app/backend
                                       └─ 进程内 HarnessAgentManager → octop-harness
 ```
 
-当前 `apps/web` 是联合交付的完整本地应用，目标产品根为 `app/`。后端初期在 `backend/src` 使用扁平模块，不预设具名应用包；目标领域模型为 Workspace → Conversation → Run，并拥有应用读模型和条件化 A2UI 投影。每个 Conversation 同时最多一个活动 Run；HITL 通过 HTTP POST 返回并延续原 Run；ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
+当前 `app/` 是联合交付的完整本地产品根。后端初期在 `backend/src` 使用扁平模块，不预设具名应用包；目标领域模型为 Workspace → Conversation → Run，并拥有应用读模型和条件化 A2UI 投影。每个 Conversation 同时最多一个活动 Run；HITL 通过 HTTP POST 返回并延续原 Run；ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
 
 应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。本地数据根固定为 `~/.syncore-ylx`，目标按 Workspace 派生 runtime 私有目录，见 [ADR-0018](../adr/0018-workspace-runtime-data-layout.md) 与 [ADR-0017](../adr/0017-workspace-conversation-run.md)；Provider 权威配置目标进入 Host SQLite，见 [ADR-0019](../adr/0019-provider-sqlite-secret-reference.md)。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0016](../adr/0016-app-product-root.md)和[ADR-0020](../adr/0020-conditional-a2ui-hybrid-events.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
 
@@ -142,7 +142,7 @@ marketplace
 
 完整目录树、目录职责及落地状态见根目录 [README.md](../../README.md)，全部文档从[文档总地图](../README.md)进入。
 
-- `app` 是已批准但尚未迁移的本地产品根；`apps` 存放其他用户入口及开发期 `ylx` CLI。当前 `apps/web/backend` 是应用内本地后端，不是独立服务。
+- `app` 是当前本地产品根；`apps` 存放其他用户入口及开发期 `ylx` CLI。`app/backend` 是应用内本地后端，不是独立服务。
 - `services` 存放独立部署、独立数据和独立生命周期的 Python 服务端运行单元；服务之间不 import 实现。
 - `packages` 存放公共契约和确有至少两个消费者的共享包；当前不创建 `packages/ui`。
 - `infra` 存放本地依赖、ELK Stack 与部署配置。

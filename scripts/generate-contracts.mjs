@@ -6,7 +6,7 @@ import openapiTS, {astToString, COMMENT_HEADER} from 'openapi-typescript';
 import {compileFromFile} from 'json-schema-to-typescript';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const backend = path.join(root, 'apps', 'web', 'backend');
+const backend = path.join(root, 'app', 'backend');
 const output = path.join(root, 'packages', 'typescript', 'types');
 const openapiPath = path.join(root, 'packages', 'contracts', 'openapi', 'workbench-openapi.json');
 const uv = process.env.UV_BIN ?? 'uv';

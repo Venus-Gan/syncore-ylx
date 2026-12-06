@@ -1,9 +1,17 @@
+import {delimiter} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {defineConfig} from '@playwright/test';
 
 const backendPort = process.env.SYNCore_E2E_BACKEND_PORT ?? '8000';
 const frontendPort = process.env.SYNCore_E2E_FRONTEND_PORT ?? '5173';
+// 让初始 python 就来自项目 venv，避免启动脚本 os.execv 切换解释器后改变 PID。
+const backendVenvBin = fileURLToPath(new URL(
+  '../backend/.venv/' + (process.platform === 'win32' ? 'Scripts' : 'bin'),
+  import.meta.url,
+));
 const e2eEnv = {
   ...process.env,
+  PATH: [backendVenvBin, process.env.PATH].filter(Boolean).join(delimiter),
   SYNCore_E2E_BACKEND_PORT: backendPort,
   SYNCore_E2E_FRONTEND_PORT: frontendPort,
 };
@@ -21,7 +29,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'python scripts/run_backend_for_e2e.py',
+      command: 'python ../scripts/run_backend_for_e2e.py',
       cwd: '.',
       env: e2eEnv,
       url: 'http://127.0.0.1:' + backendPort + '/api/health',
@@ -29,7 +37,7 @@ export default defineConfig({
       timeout: 30000,
     },
     {
-      command: 'node scripts/run_frontend_for_e2e.mjs',
+      command: 'node ../scripts/run_frontend_for_e2e.mjs',
       cwd: '.',
       env: e2eEnv,
       url: 'http://127.0.0.1:' + frontendPort,

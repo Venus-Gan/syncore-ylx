@@ -4,7 +4,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const port = process.env.SYNCore_E2E_FRONTEND_PORT ?? '5173';
-const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'frontend');
 
 // 直接执行 vite 的 JS 入口，不经过 pnpm 或 .cmd 包装。
 // Windows 上 pnpm 是 .cmd 批处理，Node 自 18.20.2 起拒绝以 shell:false 直接 spawn，

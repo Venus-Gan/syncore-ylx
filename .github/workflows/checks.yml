@@ -76,19 +76,19 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: app/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v5
       - name: 安装前后端锁定依赖
         run: |
-          mise exec -- uv sync --frozen --directory backend
+          mise exec -- uv sync --frozen --directory ../backend
           mise exec -- pnpm install --frozen-lockfile --dir ../..
       - name: 运行后端静态检查与测试
         run: |
-          mise exec -- uv run --directory backend --no-sync --frozen ruff check src tests scripts migrations
-          mise exec -- uv run --directory backend --no-sync --frozen ruff format --check src tests scripts migrations
-          mise exec -- uv run --directory backend --no-sync --frozen pytest
+          mise exec -- uv run --directory ../backend --no-sync --frozen ruff check src tests scripts migrations
+          mise exec -- uv run --directory ../backend --no-sync --frozen ruff format --check src tests scripts migrations
+          mise exec -- uv run --directory ../backend --no-sync --frozen pytest
       - name: 运行 Web 类型、组件与构建检查
         run: |
           mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web typecheck

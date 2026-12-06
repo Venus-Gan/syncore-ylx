@@ -37,8 +37,8 @@ ADR-0009 将本地工作台后端放入 `services/api`，当时尚未明确本�
 
 ## 当前架构落点
 
-- [Agent 工作台总览](../modules/agent-workbench/overview.md)记录 `apps/web` 内的结构；初始为规划，P0 已实现，当前状态以模块索引为准。
-- [总体架构](../architecture/overview.md)和[工具链版本治理](../architecture/toolchain-versioning.md)使用 `apps/web/backend` 作为后端事实源位置。
+- [Agent 工作台总览](../modules/agent-workbench/overview.md)最初记录 `apps/web` 内的结构；当前已迁移到 `app/`，状态以模块索引为准。
+- [总体架构](../architecture/overview.md)和[工具链版本治理](../architecture/toolchain-versioning.md)使用 `app/backend` 作为当前后端事实源位置。
 - 未来平台服务边界仍由 `services/api` 承担，当前没有实现或依赖关系。
 
 ## 验证与复审
@@ -47,4 +47,4 @@ ADR-0009 将本地工作台后端放入 `services/api`，当时尚未明确本�
 
 ### 发布形态的前瞻约束（开发期不实现）
 
-当前处于开发期，不实现打包；但后续形成发布产物时应满足：自带 Python 运行时与 `apps/web/backend/uv.lock` 锁定的依赖，内置已构建 Web 静态资源，用户安装后无需自行安装 Python、uv 或 pnpm。开发期代码应避免依赖仓库根路径：数据根目录、静态资源位置和 Agent Home 应在安装期由外壳或配置注入（开发期可继续使用仓库内默认路径）。该约束用于避免未来打包时重构路径逻辑，具体打包技术与发布顺序留待后续决策。
+当前处于开发期，不实现打包；但后续形成发布产物时应满足：自带 Python 运行时与 `app/backend/uv.lock` 锁定的依赖，内置已构建 Web 静态资源，用户安装后无需自行安装 Python、uv 或 pnpm。开发期代码应避免依赖仓库根路径：数据根目录、静态资源位置和 Agent Home 应在安装期由外壳或配置注入（开发期可继续使用仓库内默认路径）。该约束用于避免未来打包时重构路径逻辑，具体打包技术与发布顺序留待后续决策。

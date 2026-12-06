@@ -1,11 +1,11 @@
 # Agent 工作台总览
 
 > 模块 ID：`agent-workbench`
-> 代码路径：`apps/web`（前端 `src/`，后端 `backend/src/`）
+> 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
 > 状态：开发中；M1“每日可用工作台”前端已实现，真实模型执行与专家管理待完成
 > 维护责任：暂未指定
 > 最后核对：2026-12-06
-> 目标决策：产品根 `app/`，领域模型 Workspace → Conversation → Run；当前仍只在 `apps/web` 实施，Profile 为过渡内部模型
+> 目标决策：产品根 `app/`，领域模型 Workspace → Conversation → Run；已完成目录迁移，Profile 为过渡内部模型
 
 ## 1. 功能与目标
 
@@ -65,7 +65,7 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`apps/web/src` 承载 React 与 A2UI renderer；`apps/web/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **目标领域模型**：见[ADR-0017](../../adr/0017-workspace-conversation-run.md)。
@@ -82,8 +82,8 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 
 ```mermaid
 flowchart LR
-    User["本地用户"] -->|"浏览器操作"| Web["apps/web<br/>对话工作台"]
-    Web -->|"HTTP 命令 / SSE 事件"| Workbench["apps/web/backend<br/>应用内后端"]
+    User["本地用户"] -->|"浏览器操作"| Web["app/frontend<br/>对话工作台"]
+    Web -->|"HTTP 命令 / SSE 事件"| Workbench["app/backend<br/>应用内后端"]
     Workbench -->|"Python adapter"| Octop["octop-harness<br/>单一进程内 manager"]
     Workbench -->|"应用读模型"| AppDB["应用 SQLite<br/>~/.syncore-ylx/workbench.db"]
     Octop -->|"checkpoint / memory / session"| RuntimeStore["Agent Home<br/>~/.syncore-ylx/agents/<profile-id>"]
@@ -225,7 +225,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Workspace | 工作台 | 应用 SQLite | 0002 迁移新增；`root_path` 唯一 | 用户本地目录与对话作用域；不含 runtime 状态 |
 | Provider 配置 | 工作台 | `~/.syncore-ylx/providers.yaml` | 版本化 YAML；不含明文密钥 | 预设、协议、端点与模型元数据 |
 | Provider 凭据 | 工作台 | `~/.syncore-ylx/credentials.json` | 权限 `0600`；仅 Provider ID → secret | 不进入 API 响应、SQLite 或日志 |
-| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../apps/web/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
+| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
 | Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 会话覆盖；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |

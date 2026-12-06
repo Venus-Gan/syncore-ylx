@@ -15,7 +15,7 @@ from runtime_adapter import OctopRuntime  # noqa: E402
 async def main() -> None:
     settings = Settings(runtime="octop")
     if not settings.openai_api_key:
-        raise SystemExit("未配置 OPENAI_API_KEY；请在 apps/web/backend/.env 本机文件中设置")
+        raise SystemExit("未配置 OPENAI_API_KEY；请在 app/backend/.env 本机文件中设置")
     workspace = settings.data_dir / "model-smoke"
     workspace.mkdir(parents=True, exist_ok=True)
     profile = AgentProfileRecord(

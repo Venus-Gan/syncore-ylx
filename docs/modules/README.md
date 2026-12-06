@@ -9,8 +9,8 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
-| `agent-workbench` | 本地 Agent 工作台 | 当前 `apps/web`；目标 `app/` | 开发中；核心后端治理与前端 F0–F4 已验收，app/ 独占目录迁移待完成 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
-| `web` | 浏览器端 | `apps/web` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
+| `agent-workbench` | 本地 Agent 工作台 | `app/frontend` + `app/backend` + `app/scripts` | 开发中；核心后端治理与前端 F0–F4 已验收，app/ 目录迁移已完成，G4 治理待完成 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
+| `web` | 浏览器端 | `app/frontend` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |

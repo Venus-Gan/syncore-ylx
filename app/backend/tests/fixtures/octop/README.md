@@ -4,9 +4,9 @@
 
 ## 来源
 
-- 运行时：`octop-harness==1.0.14`，Python 3.13.16；版本由 `apps/web/backend/pyproject.toml` 和 `uv.lock` 锁定。
+- 运行时：`octop-harness==1.0.14`，Python 3.13.16；版本由 `app/backend/pyproject.toml` 和 `uv.lock` 锁定。
 - 记录脚本：`record_events.py`。
-- 执行方式：在仓库根目录运行 `mise exec -- uv run --directory apps/web/backend --no-sync python tests/fixtures/octop/record_events.py`。
+- 执行方式：在仓库根目录运行 `mise exec -- uv run --directory app/backend --no-sync python tests/fixtures/octop/record_events.py`。
 - 网络与凭据：脚本只构造本地 LangGraph 图和本地假模型，不连接外网、不读取 API key。
 
 脚本调用已安装包中的 `octop_harness.protocols.langgraph.LangGraphProtocol`，使用与生产 Adapter 相同的协议投影代码；图中的模型、工具、自定义事件、HITL 和异常都是固定合成场景，因此样本可由脚本重复生成，不需要真实上游模型。

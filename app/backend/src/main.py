@@ -164,7 +164,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         )
 
     app.include_router(router, prefix="/api")
-    dist = Path(__file__).resolve().parents[2] / "dist"
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if dist.exists():
         app.mount("/", StaticFiles(directory=dist, html=True), name="workbench-web")
     return app

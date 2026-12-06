@@ -20,7 +20,7 @@ def message_to_dict(message) -> dict:
 
 
 def catalog_path() -> Path:
-    return Path(__file__).resolve().parents[4] / "packages" / "contracts" / "a2ui" / "workbench-catalog.json"
+    return Path(__file__).resolve().parents[3] / "packages" / "contracts" / "a2ui" / "workbench-catalog.json"
 
 
 def table_message(surface_id: str = "run-metrics") -> dict[str, Any]:

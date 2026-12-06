@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 独占迁移到 app 产品根
+
+- **类型**：目录与构建迁移；无功能行为变化
+- **状态或版本**：app/frontend、app/backend、app/scripts 已成为唯一活跃源码位置
+- **背景与原因**：apps/web 同时表示 Web 前端和完整产品，需按 ADR-0016/0023 分离产品根、后端和联合脚本，且不夹带功能修改。
+- **变更内容**：使用 git mv 迁移 125 个 tracked 文件；更新 pnpm workspace/lock importer、CI 工作目录、CLI setup/dev/test、契约生成与静态资源/A2UI 根推算；Playwright 在 e2eEnv 前置项目 venv PATH，避免 Windows os.execv 改 PID 导致 teardown 挂起。正式文档、Runbook、README 与历史源码链接同步。
+- **影响模块**：app、apps/cli、CI、生成链和文档；API、Schema、UI 与 Runtime 行为不变。
+- **兼容性**：@syncore-ylx/web 包名不变；依赖按锁文件在新位置生成，未复制 node_modules/.venv/dist/运行数据；忽略的 .env 由 Lead 移至 app/backend，未进入 Git。
+- **验证**：后端 139 passed、3 skipped；前端 typecheck、Vitest 81 项、build；CLI 15 项与入口；契约重复生成无 diff；文档检查通过；默认 proxy Playwright 22 passed、1 skipped、干净退出码 0；新路径真实 LLM smoke 返回 reasoning 9、正文 2 字符及 usage，快照 hash 64 位。
+- **关联链接**：[前端](../../../app/frontend)、[后端](../../../app/backend)、[联合脚本](../../../app/scripts)、[ADR-0016](../../adr/0016-app-product-root.md)。
+
 ## 2026-12-06 — 前端 F3b/F4/F2b 恢复、真实审批、Artifact 与状态徽标
 
 - **类型**：功能 / 缺陷修复 / 安全 / 可访问性 / 浏览器验收
@@ -12,7 +23,7 @@
 - **兼容性**：token 不进入 URL/localStorage/日志；默认 E2E 走真实 Vite proxy，只有显式 SYNCORE_E2E_DIRECT_BACKEND=1 才允许诊断直连；没有重复安全网关。
 - **验证**：TypeScript、Vitest 11 文件 81 项、Vite build 通过；默认 proxy 全量 Playwright 21 passed、1 skipped，workbench 7 项通过；无 token 401、合法 token 200，HITL/Blob/reset/badge 均覆盖。
 - **视觉证据**：可信 1440×1000 dark 的 HITL、Artifact 和 A2UI disabled 截图，无 Before 宣称。
-- **关联链接**：[会话 store](../../../apps/web/src/app/conversationStore.ts)、[API client](../../../apps/web/src/api/client.ts)、[状态行](../../../apps/web/src/features/conversation/ConversationRow.tsx)、[E2E fixtures](../../../apps/web/tests/e2e/fixtures.ts)。
+- **关联链接**：[会话 store](../../../app/frontend/src/app/conversationStore.ts)、[API client](../../../app/frontend/src/api/client.ts)、[状态行](../../../app/frontend/src/features/conversation/ConversationRow.tsx)、[E2E fixtures](../../../app/frontend/tests/e2e/fixtures.ts)。
 
 ## 2026-12-06 — Conversation 真实 Run 状态投影
 
@@ -21,7 +32,7 @@
 - **变更内容**：ConversationDTO 增加 additive optional active_run_status/latest_run_status；活动 Run 与最近终态分别投影，活动不覆盖终态；列表、Bootstrap、snapshot、重命名和模型更新复用同一逻辑，批量查询避免 N+1。
 - **兼容性**：无 Run 为 null，无数据库列变化；OpenAPI/TS 同步。
 - **验证**：多 Workspace、无 Run、活动/待审批/失败/完成、活动优先、查询次数和删除清理通过；后端全量 exit 0，contracts 26 项、Ruff 通过。
-- **关联链接**：[投影实现](../../../apps/web/backend/src/store.py)、[投影测试](../../../apps/web/backend/tests/test_conversation_run_projection.py)。
+- **关联链接**：[投影实现](../../../app/backend/src/store.py)、[投影测试](../../../app/backend/tests/test_conversation_run_projection.py)。
 
 ## 2026-12-06 — 本地 API token、Origin 与请求防护
 
@@ -33,7 +44,7 @@
 - **兼容性**：X-Syncore-Token 不进入 URL/日志/事件；SSE 豁免 handler 超时但保持授权；非 loopback bind_host 启动失败。
 - **验证**：非 loopback、恶意 Host/Origin、无/错 token、合法 CORS、声明/分块超大请求、429、504、token 文件损坏与权限均有测试；后端 137 passed、3 skipped，contracts 25 项、Ruff、重复生成一致性通过。
 - **未验证项**：Windows token ACL 仅尽力而为；浏览器代理接入由前端最终 E2E 证明。
-- **关联链接**：[本地安全](../../../apps/web/backend/src/local_security.py)、[启动装配](../../../apps/web/backend/src/main.py)、[安全测试](../../../apps/web/backend/tests/test_local_api_security.py)。
+- **关联链接**：[本地安全](../../../app/backend/src/local_security.py)、[启动装配](../../../app/backend/src/main.py)、[安全测试](../../../app/backend/tests/test_local_api_security.py)。
 
 ## 2026-12-06 — G3b 条件状态机、取消与删除恢复
 
@@ -45,7 +56,7 @@
 - **兼容性**：重复取消/重复终态幂等，非法迁移 Conflict；用户 Workspace 和 Artifact 文件不删除，元数据删除后下载 404。
 - **验证**：G3b 22 项、完整后端 126 项通过，2 个既有跳过；真实 Octop 创建并删除实际 thread checkpoint、重复删除通过；模型前/流中/工具前/未知副作用/工具完成/HITL/Host close 均覆盖；Ruff、生成一致性、前端 typecheck 通过。
 - **未验证项**：真实进程崩溃、多进程删除竞争、Windows 文件锁导致的 Agent Home 删除失败未做故障注入；真实外部 smoke 通过。
-- **关联链接**：[状态迁移](../../../apps/web/backend/src/store.py)、[Workspace 删除](../../../apps/web/backend/src/workspaces.py)、[0011 迁移](../../../apps/web/backend/migrations/versions/0011_g3b_deletion_retention.py)、[G3b 测试](../../../apps/web/backend/tests/test_g3b_cancel_delete_recovery.py)。
+- **关联链接**：[状态迁移](../../../app/backend/src/store.py)、[Workspace 删除](../../../app/backend/src/workspaces.py)、[0011 迁移](../../../app/backend/migrations/versions/0011_g3b_deletion_retention.py)、[G3b 测试](../../../app/backend/tests/test_g3b_cancel_delete_recovery.py)。
 
 ## 2026-12-06 — 前端 F3a 会话隔离与 A2UI 稳定性
 
@@ -57,7 +68,7 @@
 - **兼容性**：不改变 HTTP/SSE；恢复成功后清理错误，不保留陈旧提示。
 - **验证**：旧实现 5 项稳定失败，修后 TypeScript、Vitest 56 项、Vite build 通过；独立受管服务下完整 Playwright 17 passed、1 skipped、0 failed。
 - **视觉证据**：无回归风险布局变化，A2UI 仅错误摘要和回调时序，未生成 Before/After。
-- **关联链接**：[会话 store](../../../apps/web/src/app/conversationStore.ts)、[A2UI 组件](../../../apps/web/src/features/a2ui/A2uiMessages.tsx)、[E2E 后端启动](../../../apps/web/scripts/run_backend_for_e2e.py)。
+- **关联链接**：[会话 store](../../../app/frontend/src/app/conversationStore.ts)、[A2UI 组件](../../../app/frontend/src/features/a2ui/A2uiMessages.tsx)、[E2E 后端启动](../../../app/scripts/run_backend_for_e2e.py)。
 
 ## 2026-12-06 — G2b 真实工具、usage、Workspace Artifact 与条件化 A2UI
 
@@ -69,7 +80,7 @@
 - **兼容性**：旧 Run usage 保持 NULL，旧 Artifact root_kind=agent_home；新真实产物 root_kind=workspace。文件捕获视图适配锁定 Octop 1.0.14 私有 _file_capture/_workspace，升级内核必须重新跑真实集成。
 - **验证**：G2b 14 项通过；真实 Octop + 本地 mock Provider 完成 approved.txt → artifact.available → 快照 → 下载，hash 一致；并行/分片工具、无 usage、越界/UNC/符号链接/缺失和 1 MiB 流式下载通过。完整后端 104 项 exit 0，contracts 24 项、Ruff、生成一致性和前端 typecheck 通过。
 - **真实外部 smoke**：普通流式调用新增 usage 事件，正文和快照保持正常；未触发外部真实工具副作用。
-- **关联链接**：[Artifact 路径模块](../../../apps/web/backend/src/artifacts.py)、[0010 迁移](../../../apps/web/backend/migrations/versions/0010_g2b_tools_artifacts.py)、[G2b 测试](../../../apps/web/backend/tests/test_g2b_tools_artifacts_a2ui.py)。
+- **关联链接**：[Artifact 路径模块](../../../app/backend/src/artifacts.py)、[0010 迁移](../../../app/backend/migrations/versions/0010_g2b_tools_artifacts.py)、[G2b 测试](../../../app/backend/tests/test_g2b_tools_artifacts_a2ui.py)。
 
 ## 2026-12-06 — G2a 真实工具安全与 HITL
 
@@ -81,7 +92,7 @@
 - **兼容性**：既有 approve/reject 保持，新增 respond/answer 和动作摘要字段；0009 为不可逆安全清理，downgrade 不恢复原值。
 - **验证**：真实 HarnessAgentManager + 本地 mock Provider 验证 approve 前无文件且只写一次、reject 不写、respond 到达下一模型轮次、Workspace 越界/敏感路径拒绝、重启无 pending UI；SQLite 直接检查无 secret/原 request/正文。完整后端 87 passed、2 skipped、1 xfailed；contracts 23 项、OpenAPI/TS 生成一致性、Ruff 通过。
 - **真实外部 smoke**：deepseek-v4.1-flash 返回 reasoning 5 个事件、正文 2 字符，快照 hash 64 位；未调用真实外部工具。
-- **关联链接**：[安全与审批动作](../../../apps/web/backend/src/approval_actions.py)、[0009 安全清理](../../../apps/web/backend/migrations/versions/0009_approval_redaction.py)、[真实 HITL 测试](../../../apps/web/backend/tests/test_g2a_security_hitl.py)。
+- **关联链接**：[安全与审批动作](../../../app/backend/src/approval_actions.py)、[0009 安全清理](../../../app/backend/migrations/versions/0009_approval_redaction.py)、[真实 HITL 测试](../../../app/backend/tests/test_g2a_security_hitl.py)。
 
 ## 2026-12-06 — G3a 事件事务、SSE reset 与 Approval 持久化
 
@@ -94,7 +105,7 @@
 - **迁移与回滚**：0007 可 downgrade 删除 Approval 表；已有 0002 迁移补 foreign_key_check，运行库与 Alembic 使用同一 PRAGMA 配置。
 - **验证**：完整后端 75 passed、2 skipped、1 xfailed；contracts 23 passed；Ruff、生成物重复一致性、TS 生成类型检查通过。100k delta 用时 91.860s，buffer 固定 256，最终 seq 100000，慢订阅者独立断开。
 - **未验证项**：真实工具审批/参数绑定、取消/删除副作用和前端 reset 集成属于 G2/G3b/F3b。
-- **关联链接**：[事件协调](../../../apps/web/backend/src/coordinator.py)、[0007 迁移](../../../apps/web/backend/migrations/versions/0007_approvals.py)、[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[契约历史](../contracts/history.md)。
+- **关联链接**：[事件协调](../../../app/backend/src/coordinator.py)、[0007 迁移](../../../app/backend/migrations/versions/0007_approvals.py)、[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[契约历史](../contracts/history.md)。
 
 ## 2026-12-06 — 前端 F0/F1a/F2a 基线、可读性与 Workspace 导航
 
@@ -106,7 +117,7 @@
 - **兼容性**：保留旧折叠键迁移；不支持的能力没有新增入口。
 - **验证**：TypeScript、Vitest 9 文件 48 项、Vite build 通过；相关 Playwright 8/8、隔离视觉证据 1/1，无 unexpected/flaky；1024/1200/1440 无横向溢出，最小可见文字 11px，token 对比度最低 4.52:1。
 - **视觉证据限制**：本次仅采用可信 After；旧 Before 与早期 After 数据不一致，已明确标为不可采用，不声称严格跨版本 Before/After。
-- **关联链接**：[Sidebar](../../../apps/web/src/app/Sidebar.tsx)、[视觉证据测试](../../../apps/web/tests/e2e/visual-baseline.spec.ts)、[模块总览](overview.md)。
+- **关联链接**：[Sidebar](../../../app/frontend/src/app/Sidebar.tsx)、[视觉证据测试](../../../app/frontend/tests/e2e/visual-baseline.spec.ts)、[模块总览](overview.md)。
 
 ## 2026-12-06 — G1 Runtime 隔离、执行快照与真实装配
 
@@ -119,7 +130,7 @@
 - **迁移与回滚**：0006 提供 downgrade，但回滚只应在保留旧字段兼容的版本内进行；旧 Run 摘要是回填证据，不伪造当时真实 hash。
 - **验证**：完整后端 57 项基线以上全部通过（2 个平台跳过、3 个 G3 strict xfail）；G1 13 项、backend 私有路径与 namespace 回归通过；Ruff check/format 通过。真实 live smoke 使用本地 .env、临时数据目录和 deepseek-v4.1-flash，返回 1 个正文事件、2 个字符，快照 hash 64 位；未输出密钥或正文。
 - **未验证项**：其他 Provider 协议、真实工具审批/副作用、checkpoint 删除与恢复仍在 G2/G3b；live smoke 不证明这些能力。
-- **关联链接**：[Runtime 请求](../../../apps/web/backend/src/runtime_request.py)、[0006 迁移](../../../apps/web/backend/migrations/versions/0006_run_runtime_snapshot.py)、[live smoke](../../../apps/web/backend/tests/live_smoke.py)、[模块总览](overview.md)。
+- **关联链接**：[Runtime 请求](../../../app/backend/src/runtime_request.py)、[0006 迁移](../../../app/backend/migrations/versions/0006_run_runtime_snapshot.py)、[live smoke](../../../app/backend/tests/live_smoke.py)、[模块总览](overview.md)。
 
 ## 2026-12-06 — 建立 G0 真实协议 fixture 与回归基线
 
@@ -132,7 +143,7 @@
 - **迁移与回滚**：无迁移；删除新增测试文件即可回退测试基线，但不得以此掩盖已确认缺陷。
 - **验证**：fixture 连续两次生成 SHA256 均为 335bf9bc4401272c3371167e5a65d9fca97cde4f6a52a8ab45efbdbe911d4219；G0 Before 为 4 failed、2 passed，普通 After 为 3 passed、4 xfailed；Lead 使用 mise exec -- uv run --directory apps/web/backend --no-sync pytest -q 运行完整后端套件，退出码 0；Ruff check/format 通过。
 - **未验证项**：真实外部 Provider、三协议网络调用和真实工具副作用不属于本地合成 fixture 的证明范围；Linux/macOS 本轮未运行。
-- **关联链接**：[fixture 说明](../../../apps/web/backend/tests/fixtures/octop/README.md)、[回归测试](../../../apps/web/backend/tests/test_regression_baseline.py)、[模块总览](overview.md)。
+- **关联链接**：[fixture 说明](../../../app/backend/tests/fixtures/octop/README.md)、[回归测试](../../../app/backend/tests/test_regression_baseline.py)、[模块总览](overview.md)。
 
 ## 2026-12-06 — 替代本地工作台关键架构决策
 

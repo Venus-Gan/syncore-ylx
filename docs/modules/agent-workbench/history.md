@@ -2,6 +2,16 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G4 SQLite 在线备份与临时恢复
+
+- **类型**：功能 / 数据可靠性 / 恢复验证
+- **状态或版本**：Host DB 在线备份已验收；不宣称完整 Agent Home 备份
+- **变更内容**：新增 SQLite Online Backup、manifest 自摘要与 artifact hash、WAL/schema 元数据、临时恢复 integrity/外键/关键表校验；支持显式 Octop checkpoint DB；活动 Run 只在副本中恢复为 interrupted。
+- **兼容性**：备份目标与恢复目标已存在均拒绝；不覆盖生产 Host DB；不包含 memory、Artifact 文件或完整 Agent Home。
+- **安全边界**：不复制 providers.yaml、credentials.json、.env、local-api-token 等旁路凭据；数据库内部内容按原样复制，备份目录仍属敏感数据。
+- **验证**：11 项专项通过，完整后端 exit 0；覆盖运行中 Run、并发写、重复备份、损坏 DB/manifest、路径逃逸、密钥排除与显式 Octop checkpoint；源库 running 在副本变为 interrupted，源库不变。
+- **关联链接**：[备份实现](../../../app/backend/src/backup.py)、[测试](../../../app/backend/tests/test_backup.py)、[数据库手册](../../runbooks/database-migrations.md)。
+
 ## 2026-12-06 — G4 确定性本地 Eval 基线
 
 - **类型**：测试 / 评测 / 数据集版本

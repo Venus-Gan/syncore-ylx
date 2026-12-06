@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — SQLite 在线备份与恢复验证
+
+- 新增 Host DB Online Backup、manifest/hash 校验、显式 Octop checkpoint 和临时恢复；活动 Run 仅在副本标 interrupted，不覆盖生产数据。
+- 不包含 memory、Artifact 或完整 Agent Home，不复制旁路凭据文件；11 项专项及完整后端通过。详见[工作台历史](modules/agent-workbench/history.md)和[数据库手册](runbooks/database-migrations.md)。
+
 ## 2026-12-06 — 本地确定性 Eval 基线
 
 - 新增独立 JSONL Eval runner、11 个 scorer、阈值门禁和 bad case 版本晋升；核心 10 个安全/恢复/Artifact/长上下文/注入案例全部通过。

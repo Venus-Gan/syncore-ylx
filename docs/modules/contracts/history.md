@@ -2,6 +2,14 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 本地 token 获取契约
+
+- **类型**：契约 / 安全
+- **变更内容**：OpenAPI/TypeScript 新增 GET /api/workbench/local-token 响应，业务请求使用 X-Syncore-Token，响应 no-store。
+- **兼容性**：health 可匿名，其他既有业务路径增加本机 token 校验；token 不进入 URL 或普通 DTO 字段。
+- **验证**：contracts 25 项及后端安全矩阵通过；浏览器消费另行验收。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-06 — 工作台公开 Run usage、A2UI 与 Artifact 归属
 
 - **类型**：契约变更

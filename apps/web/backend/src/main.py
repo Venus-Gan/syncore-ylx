@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -16,6 +17,13 @@ from config import Settings, get_settings
 from conversations import ConversationService
 from coordinator import RunCoordinator
 from errors import WorkbenchError
+from local_security import (
+    LocalApiSecurityMiddleware,
+    LocalSecurityState,
+    SlidingWindowRateLimiter,
+    allowed_local_origins,
+    load_or_create_local_token,
+)
 from logging_setup import configure_logging, log_context, shutdown_logging
 from migrations_runner import run_migrations
 from providers import CredentialStore, ProviderService
@@ -28,6 +36,7 @@ logger = logging.getLogger("syncore.workbench")
 
 def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     settings = settings or get_settings()
+    allowed_origins = allowed_local_origins(settings.web_origin)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -39,6 +48,21 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 "event": "workbench.starting",
                 "context": {"data_dir": str(settings.data_dir), "log_file": str(log_file)},
             },
+        )
+        app.state.local_security = LocalSecurityState(
+            token=load_or_create_local_token(settings.data_dir),
+            allowed_origins=allowed_origins,
+            max_request_body_bytes=settings.max_request_body_bytes,
+            rate_limit_requests=settings.rate_limit_requests,
+            rate_limit_window_seconds=settings.rate_limit_window_seconds,
+        )
+        app.state.rate_limiter = SlidingWindowRateLimiter(
+            settings.rate_limit_requests,
+            settings.rate_limit_window_seconds,
+        )
+        logger.info(
+            "local API security ready",
+            extra={"event": "local_api.ready", "context": {"bind_host": settings.bind_host}},
         )
         run_migrations(settings.resolved_database_url)
         settings.secure_database_file()
@@ -73,10 +97,13 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.web_origin, "http://localhost:5173"],
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=sorted(allowed_origins),
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Syncore-Token", "X-Request-Id", "X-Trace-Id"],
+        expose_headers=["X-Request-Id", "X-Trace-Id"],
     )
+    # 最后添加，确保安全拒绝先于 CORS 预检；拒绝响应自行补 CORS 头。
+    app.add_middleware(LocalApiSecurityMiddleware)
 
     @app.middleware("http")
     async def correlation(request: Request, call_next):
@@ -85,7 +112,24 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         started = time.perf_counter()
         with log_context(request_id=request_id, trace_id=trace_id):
             try:
-                response = await call_next(request)
+                if request.url.path.startswith("/api") and not request.url.path.endswith("/events"):
+                    async with asyncio.timeout(settings.request_timeout_seconds):
+                        response = await call_next(request)
+                else:
+                    response = await call_next(request)
+            except TimeoutError:
+                logger.warning(
+                    "request timed out",
+                    extra={
+                        "event": "http.request_timeout",
+                        "duration_ms": (time.perf_counter() - started) * 1000,
+                        "context": {"method": request.method, "path": request.url.path},
+                    },
+                )
+                response = JSONResponse(
+                    status_code=504,
+                    content={"error": {"code": "request_timeout", "message": "请求处理超时", "details": {}}},
+                )
             except Exception:
                 logger.exception(
                     "request failed",

@@ -21,6 +21,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/local-token": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Local Token */
+        readonly get: operations["local_token_api_workbench_local_token_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/bootstrap": {
         readonly parameters: {
             readonly query?: never;
@@ -717,6 +734,11 @@ export type components = {
             /** Detail */
             readonly detail?: readonly components["schemas"]["ValidationError"][];
         };
+        /** LocalTokenResponse */
+        readonly LocalTokenResponse: {
+            /** Token */
+            readonly token: string;
+        };
         /** MessageDTO */
         readonly MessageDTO: {
             /** Id */
@@ -1039,6 +1061,26 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
+                };
+            };
+        };
+    };
+    readonly local_token_api_workbench_local_token_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LocalTokenResponse"];
                 };
             };
         };

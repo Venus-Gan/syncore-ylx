@@ -81,9 +81,7 @@ def test_real_tool_chunks_aggregate_parallel_fragments_and_errors_without_secret
         )
     )
     events.extend(
-        projector.feed_chunk(
-            {"type": "tool_call_chunk", "id": "", "name": "", "args": first_args[split:], "index": 0}
-        )
+        projector.feed_chunk({"type": "tool_call_chunk", "id": "", "name": "", "args": first_args[split:], "index": 0})
     )
     events.extend(
         projector.feed_chunk(
@@ -238,7 +236,6 @@ def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and
     assert getattr(missing_error.value, "status_code", None) == 404
 
 
-
 def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tmp_path):
     import sqlite3
 
@@ -298,7 +295,7 @@ def test_legacy_agent_home_artifact_download_is_explicit(tmp_path):
 
 
 def test_workspace_artifact_http_download_streams_large_file(tmp_path):
-    from fastapi.testclient import TestClient
+    from conftest import authorized_client
 
     from main import create_app
 
@@ -309,7 +306,7 @@ def test_workspace_artifact_http_download_streams_large_file(tmp_path):
         runtime="fake",
         stream_delay=0,
     )
-    with TestClient(create_app(settings)) as client:
+    with authorized_client(create_app(settings)) as client:
         data = client.get("/api/workbench/bootstrap").json()
         store = client.app.state.store
         conversation = store.get_conversation(data["snapshot"]["conversation"]["id"])
@@ -331,6 +328,7 @@ def test_workspace_artifact_http_download_streams_large_file(tmp_path):
         response = client.get(f"/api/workbench/artifacts/{artifact.id}")
         assert response.status_code == 200
         assert len(response.content) == len(body)
+
 
 def test_run_usage_is_null_until_real_usage_then_accumulates_and_survives_snapshot(tmp_path):
     store = make_store(tmp_path)

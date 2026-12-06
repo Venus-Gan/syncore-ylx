@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from conftest import operation_id
+from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, operation_id
 
 from config import Settings
 from main import create_app
@@ -168,9 +168,9 @@ class EventBlockingRuntime(FakeRuntime):
 async def async_client(settings: Settings, runtime):
     app = create_app(settings, runtime=runtime)
     async with app.router.lifespan_context(app):
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            yield client, app
+        transport = httpx.ASGITransport(app=app, client=LOCAL_CLIENT)
+        async with httpx.AsyncClient(transport=transport, base_url=LOCAL_BASE_URL) as client:
+            yield await authorize_async_client(client), app
 
 
 async def test_second_active_run_is_rejected(settings):

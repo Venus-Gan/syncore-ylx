@@ -308,8 +308,10 @@ class FakeRuntime:
         return RuntimeRequest.from_run(run, profile, base.system_prompt)
 
     async def stream(self, profile, conversation_id, run_id, message, resume_decision):
-        a2ui_enabled = profile.a2ui_enabled if isinstance(profile, RuntimeRequest) else bool(
-            getattr(profile, "a2ui_enabled", True)
+        a2ui_enabled = (
+            profile.a2ui_enabled
+            if isinstance(profile, RuntimeRequest)
+            else bool(getattr(profile, "a2ui_enabled", True))
         )
         if resume_decision:
             self.pending.pop(conversation_id, None)
@@ -793,7 +795,6 @@ class OctopRuntime:
                 discard_changes = getattr(agent_entry.agent, "discard_file_changes", None)
                 if callable(discard_changes):
                     discard_changes(conversation_id)
-
 
     def security_snapshot(self) -> dict:
         return security_snapshot()

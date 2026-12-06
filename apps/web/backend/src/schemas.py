@@ -322,3 +322,7 @@ class ErrorPayload(BaseModel):
     code: str
     message: str
     details: dict[str, Any] = {}
+
+
+class LocalTokenResponse(BaseModel):
+    token: str

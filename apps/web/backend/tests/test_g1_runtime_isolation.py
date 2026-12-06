@@ -9,8 +9,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import operation_id
-from fastapi.testclient import TestClient
+from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, authorized_client, operation_id
 
 from config import Settings
 from coordinator import RunCoordinator
@@ -381,9 +380,9 @@ class InvalidationSpyRuntime(FakeRuntime):
 async def async_client(settings, runtime):
     app = create_app(settings, runtime=runtime)
     async with app.router.lifespan_context(app):
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            yield client, app
+        transport = httpx.ASGITransport(app=app, client=LOCAL_CLIENT)
+        async with httpx.AsyncClient(transport=transport, base_url=LOCAL_BASE_URL) as client:
+            yield await authorize_async_client(client), app
 
 
 def bootstrap(client):
@@ -518,7 +517,7 @@ def test_new_run_persists_immutable_configuration_snapshot(client, monkeypatch):
 
 def test_provider_change_invalidates_only_referenced_idle_profiles(settings):
     runtime = InvalidationSpyRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         provider = create_bound_provider(client, "idle-provider")
         profile = bootstrap(client)["snapshot"]["profile"]
         bound = client.patch(

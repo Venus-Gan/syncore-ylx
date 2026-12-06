@@ -21,6 +21,24 @@
         }
       }
     },
+    "/api/workbench/local-token": {
+      "get": {
+        "summary": "Local Token",
+        "operationId": "local_token_api_workbench_local_token_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalTokenResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/bootstrap": {
       "get": {
         "summary": "Bootstrap",
@@ -2030,6 +2048,19 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LocalTokenResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "LocalTokenResponse"
       },
       "MessageDTO": {
         "properties": {

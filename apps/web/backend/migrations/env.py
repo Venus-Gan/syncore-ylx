@@ -32,8 +32,7 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         legacy_rebuild = (
-            connection.dialect.name == "sqlite"
-            and context.get_context().get_current_revision() == "0001_initial"
+            connection.dialect.name == "sqlite" and context.get_context().get_current_revision() == "0001_initial"
         )
         # SQLite 的重建表迁移要求在建表事务之外临时关闭 FK 校验；迁移结束后立即恢复并校验。
         if legacy_rebuild:

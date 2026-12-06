@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 本地 API token 与请求防护
+
+- 新增回环/Host/Origin 校验、随机本地 token、X-Syncore-Token 授权、请求大小/速率/超时限制及 no-store token 获取端点。
+- OpenAPI/TypeScript 同步；后端 137 项、contracts 25 项通过。浏览器授权接入在独立前端切片验收。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — G3b 状态机、取消与 checkpoint 删除
 
 - Run 状态改为条件迁移；取消有界等待上游并区分 cancelled/interrupted，Host close 复用结算。

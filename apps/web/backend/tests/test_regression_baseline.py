@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from conftest import authorized_client
 
 from config import Settings
 from coordinator import RunCoordinator
@@ -145,7 +145,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
 
 def test_provider_change_does_not_reset_unrelated_runtime(settings):
     runtime = SpyRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         created = client.post(
             "/api/workbench/providers",
             json={
@@ -161,7 +161,7 @@ def test_provider_change_does_not_reset_unrelated_runtime(settings):
 
 def test_workspace_delete_cleans_runtime_conversations(settings):
     runtime = SpyRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         initial_workspace = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
         workspace = client.post(
             "/api/workbench/workspaces",

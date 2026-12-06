@@ -32,9 +32,7 @@ TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
 RUN_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling", *TERMINAL_STATUSES)
 RUN_TRANSITIONS: dict[str, frozenset[str]] = {
     "pending": frozenset({"running", "waiting_for_approval", "cancelling", "cancelled", "interrupted", "failed"}),
-    "running": frozenset(
-        {"waiting_for_approval", "cancelling", "succeeded", "failed", "cancelled", "interrupted"}
-    ),
+    "running": frozenset({"waiting_for_approval", "cancelling", "succeeded", "failed", "cancelled", "interrupted"}),
     "waiting_for_approval": frozenset({"running", "cancelling", "failed", "cancelled", "interrupted"}),
     "cancelling": frozenset({"cancelled", "interrupted"}),
     "succeeded": frozenset(),

@@ -294,14 +294,8 @@ class RunCoordinator:
         return True
 
     async def _settle_cancel(self, run, reason: str, target: str | None = None) -> bool:
-        resolved = target or (
-            "interrupted" if self.pending_tool_calls.get(run.id) else "cancelled"
-        )
-        error = (
-            "工具已接受但结果未知，不能确认副作用是否完成"
-            if resolved == "interrupted"
-            else None
-        )
+        resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
+        error = "工具已接受但结果未知，不能确认副作用是否完成" if resolved == "interrupted" else None
         payload = {"status": resolved, "reason": reason}
         if resolved == "interrupted":
             payload["unknown_side_effects"] = True

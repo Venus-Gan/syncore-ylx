@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 本地 API token、Origin 与请求防护
+
+- **类型**：安全 / 契约 / 中间件
+- **状态或版本**：后端已验收；浏览器授权接入另行验收
+- **背景与原因**：CORS 不是本机授权，原 API 仅凭回环部署无法阻止恶意 Host/Origin 或跨站写，Artifact 下载也需要统一授权通道。
+- **变更内容**：新增 LocalApiSecurityMiddleware、数据根随机 token 原子创建/复用、X-Syncore-Token 常量时间校验、Host/peer/Origin 检查、请求体大小、滑动窗口速率与 handler 超时；GET local-token 采用 no-store，health 仅豁免 token；OpenAPI/TS 同步。
+- **影响模块**：agent-workbench 后端、本地安全契约和测试；前端 token/Blob 消费在独立切片。
+- **兼容性**：X-Syncore-Token 不进入 URL/日志/事件；SSE 豁免 handler 超时但保持授权；非 loopback bind_host 启动失败。
+- **验证**：非 loopback、恶意 Host/Origin、无/错 token、合法 CORS、声明/分块超大请求、429、504、token 文件损坏与权限均有测试；后端 137 passed、3 skipped，contracts 25 项、Ruff、重复生成一致性通过。
+- **未验证项**：Windows token ACL 仅尽力而为；浏览器代理接入由前端最终 E2E 证明。
+- **关联链接**：[本地安全](../../../apps/web/backend/src/local_security.py)、[启动装配](../../../apps/web/backend/src/main.py)、[安全测试](../../../apps/web/backend/tests/test_local_api_security.py)。
+
 ## 2026-12-06 — G3b 条件状态机、取消与删除恢复
 
 - **类型**：缺陷修复 / 状态机 / 数据迁移 / 真实 checkpoint 验收

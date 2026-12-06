@@ -29,6 +29,7 @@ from schemas import (
     DiscoveredModel,
     DiscoverModelsRequest,
     DiscoverModelsResponse,
+    LocalTokenResponse,
     ProfileDTO,
     ProfileUpdate,
     ProviderCreate,
@@ -86,6 +87,13 @@ def provider_slug(value: str) -> str:
 @router.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@router.get("/workbench/local-token", response_model=LocalTokenResponse)
+def local_token(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return LocalTokenResponse(token=request.app.state.local_security.token)
 
 
 @router.get("/workbench/bootstrap", response_model=BootstrapResponse)

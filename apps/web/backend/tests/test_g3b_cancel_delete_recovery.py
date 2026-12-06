@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from conftest import authorized_client
 from sqlalchemy import select
 
 from config import Settings
@@ -256,7 +256,7 @@ def test_conversation_delete_failure_keeps_host_row_and_retry_succeeds(tmp_path)
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
         runtime.fail_ids.add(conversation["id"])
         failed = client.delete(f"/api/workbench/conversations/{conversation['id']}")
@@ -278,7 +278,7 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
     file_path = tmp_path / "workspace" / "kept.txt"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text("retained", encoding="utf-8")
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         store = client.app.state.store
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "artifact-delete-12345678", "artifact")
@@ -321,7 +321,7 @@ def test_workspace_delete_removes_all_checkpoints_and_retains_agent_home_record(
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         workspace, conversations = _create_second_workspace(client, tmp_path)
         runtime.fail_ids.add(conversations[1]["id"])
         failed = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
@@ -345,7 +345,7 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with TestClient(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_app(settings, runtime=runtime)) as client:
         workspace, _ = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         with store.sessions() as session:

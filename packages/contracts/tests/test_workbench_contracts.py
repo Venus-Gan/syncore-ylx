@@ -77,3 +77,14 @@ def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
     assert "a2ui_enabled" in schemas["RunDTO"]["properties"]
     assert schemas["RunDTO"]["properties"]["usage"]["anyOf"][0]["$ref"].endswith("/UsageDTO")
     assert {"root_kind", "content_hash"} <= set(schemas["ArtifactDTO"]["properties"])
+
+
+def test_openapi_exposes_local_token_contract():
+    schema = load("openapi/workbench-openapi.json")
+    operation = schema["paths"]["/api/workbench/local-token"]["get"]
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/LocalTokenResponse"
+    )
+    token_schema = schema["components"]["schemas"]["LocalTokenResponse"]
+    assert token_schema["required"] == ["token"]
+    assert token_schema["properties"]["token"]["type"] == "string"

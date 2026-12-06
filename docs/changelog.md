@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 默认关闭的 Langfuse 观测接入
+
+- 复用 Octop Langfuse callback，补 Run/session/metadata 对齐及成功/异常/取消/close flush；本地 JSONL 审计独立，故障不改变 Run 终态。
+- observability 为独立可选依赖组，默认零上报且不读取凭据；11 项专项、完整后端和真实 smoke 通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — Provider SQLite 与独立 SecretStore
 
 - 0012 将 Provider/模型权威配置迁入 Host SQLite，一次性导入旧 YAML 并校验引用；密钥与敏感 header 由 OS Keychain、受限文件回退或 Env 管理，DB 只保存 secret_ref。

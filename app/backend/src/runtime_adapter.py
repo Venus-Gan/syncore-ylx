@@ -21,6 +21,7 @@ from approval_actions import (
 from artifacts import build_artifact_events
 from config import Settings
 from errors import WorkbenchError
+from observability import DisabledObservability
 from providers import ProviderService
 from runtime_backend import RuntimeWorkspaceBackend
 from runtime_events import ToolEventProjector, UsageEventProjector
@@ -43,8 +44,9 @@ class _RuntimeEntry:
 class OctopRuntime:
     """一个 HarnessAgentManager + 按 runtime/profile 隔离的懒加载 entries。"""
 
-    def __init__(self, settings: Settings, providers: ProviderService | None = None):
+    def __init__(self, settings: Settings, providers: ProviderService | None = None, observability=None):
         self.settings = settings
+        self.observability = observability or DisabledObservability()
         if providers is None:
             from migrations_runner import run_migrations
             from secret_store import SecretStore
@@ -272,6 +274,7 @@ class OctopRuntime:
         # 不校正会让 pop_file_changes 的绝对路径无法快照。仅替换捕获视图，不改
         # agent 的 checkpoint/memory 工作目录。
         agent = manager.get_agent(entry.agent_id).agent
+        self.observability.bind_agent(agent)
         capture = getattr(agent, "_file_capture", None)
         if capture is not None and hasattr(capture, "_workspace"):
             from octop_harness.backends.workspace import BackendWorkspace
@@ -332,16 +335,20 @@ class OctopRuntime:
             decisions = build_resume_decisions(resume_decision)
             chunks = manager.resume_hitl(entry.agent_id, conversation_id, decisions)
         else:
-            chunks = manager.stream(
-                entry.agent_id,
-                ChatRequest(
-                    messages=message or "",
-                    thread_id=conversation_id,
-                    user="local-user",
-                    model=request.model_ref,
-                    allowed_tools=list(ALLOWED_TOOL_NAMES),
-                ),
+            chat_request = ChatRequest(
+                messages=message or "",
+                thread_id=conversation_id,
+                user="local-user",
+                source="workbench",
+                model=request.model_ref,
+                allowed_tools=list(ALLOWED_TOOL_NAMES),
             )
+            chat_request = self.observability.annotate(
+                chat_request,
+                run_context=request.run_context,
+                runtime_request=request,
+            )
+            chunks = manager.stream(entry.agent_id, chat_request)
         a2ui_stream = None
         if request.a2ui_enabled:
             processor = self.projector.generator.create_processor(
@@ -450,6 +457,9 @@ class OctopRuntime:
                 discard_changes = getattr(agent_entry.agent, "discard_file_changes", None)
                 if callable(discard_changes):
                     discard_changes(conversation_id)
+            # 成功、异常、取消与 HITL 暂停都在生成器关闭时结算本轮观测数据；
+            # flush 失败由 observability 自行降级，不能改变 Run 终态。
+            await self.observability.flush(run_id)
 
     def security_snapshot(self) -> dict:
         return security_snapshot()
@@ -542,15 +552,22 @@ class OctopRuntime:
                     await self._manager.aremove_agent(entry.agent_id)
 
     async def close(self) -> None:
-        if self._manager is not None:
-            await self._manager.aclose()
-            self._manager = None
-        self.entries.clear()
+        try:
+            if self._manager is not None:
+                await self._manager.aclose()
+                self._manager = None
+            self.entries.clear()
+        finally:
+            await self.observability.flush()
 
 
-def create_runtime(settings: Settings, providers: ProviderService | None = None) -> RuntimeAdapter:
+def create_runtime(
+    settings: Settings,
+    providers: ProviderService | None = None,
+    observability=None,
+) -> RuntimeAdapter:
     if settings.runtime == "fake":
         return FakeRuntime(settings)
     if settings.runtime == "octop":
-        return OctopRuntime(settings, providers)
+        return OctopRuntime(settings, providers, observability)
     raise ValueError(f"未知 SYNCore_RUNTIME: {settings.runtime}")

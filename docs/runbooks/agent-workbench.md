@@ -135,7 +135,9 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 - `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
 - `providers.yaml`：Provider 身份、协议、端点与模型元数据；不含明文密钥。
 - `logs/workbench.jsonl`：结构化 JSONL 应用日志，10 MB 轮转保留 5 份，权限 `0600`；记录 `request_id`、`trace_id`、`operation_id`、`run_id`、`conversation_id` 和错误摘要，不记录密钥或完整请求体。`run.first_delta` 记录首个 reasoning/text 增量的耗时，用于区分上游首 token 延迟与后端缓冲。
-- `credentials.json`：Provider ID 到密钥的本机明文映射，权限 `0600`；不进入 SQLite、API 响应或日志。
+- SecretStore：Provider 与 Langfuse 密钥独立管理，优先 OS Keychain；显式受限文件回退使用 `0600`、加锁、原子替换和备份，开发期可用 Env。SQLite 只保存 secret_ref，不进入 API 响应或日志。
+- `local-api-token`：本地 API 随机授权文件，权限 `0600`，通过 `GET /api/workbench/local-token` 获取，仅内存使用，不进入 URL 或 localStorage。
+- Langfuse：默认 `SYNCore_LANGFUSE_ENABLED=false`，不构造客户端且零上报。显式开启时安装 `observability` dependency group，配置 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 或对应 secret_ref；运行 metadata 包含 operation/run/conversation/workspace/config hash。初始化、上报和 flush 失败只降级，不改变本地 Run 终态。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 
 默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。

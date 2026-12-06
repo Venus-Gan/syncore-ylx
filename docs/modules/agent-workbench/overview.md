@@ -293,7 +293,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
 - 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux/macOS 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
 - octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
-- 本地观测目标为 JSONL + 默认关闭的 Langfuse + 可选 OTel，见 ADR-0022；当前 Langfuse/OTel 尚未实现，指标和告警不提前承诺。
+- 本地观测为 JSONL + 默认关闭的 Langfuse + 可选 OTel，见 ADR-0022；Langfuse 已复用 Octop callback 实现 Run metadata、flush 和故障隔离，默认零上报，OTel 与指标/告警不提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。
 - ACP 不启用，云端配置、用户体系和桌面安装路径均不在当前配置范围内。
 - 配置入口包括 Provider 预设、模型发现、手工模型元数据、密钥引用和会话级模型选择；系统凭据库仍待实现，当前使用 `0600` 的凭据回退文件。

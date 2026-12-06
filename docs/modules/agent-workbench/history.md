@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G4 默认关闭的 Langfuse 观测
+
+- **类型**：可观测性 / 可选依赖 / 故障隔离
+- **状态或版本**：Langfuse 已接入并默认关闭；未执行真实上报
+- **变更内容**：新增 observability.py，复用 Octop LangfuseConfig/LangfuseTracer/CallbackHandler；Agent 创建时绑定回调，Run metadata 带 operation/run/conversation/workspace/config_hash/source/revision/langfuse_session_id，resume 复用同一身份；成功、异常、取消、HITL 与 close 均 flush 且故障降级。
+- **影响模块**：Runtime、配置与 SecretStore；本地 JSONL 审计保持独立，无新增 HTTP DTO。
+- **兼容性**：observability 是独立 dependency group，默认 langfuse_enabled=False，未开启不读凭据、不构造客户端；初始化/metadata/flush 失败不改变 Run 终态。
+- **验证**：11 项专项覆盖默认零上报、Env/SecretStore、callback 绑定、metadata 对齐、成功/异常/取消/关闭 flush、初始化与 flush 故障、public/secret key 脱敏；完整后端和真实 smoke 通过，uv.lock 已刷新且未固定下载镜像。
+- **未验证项**：未执行真实 Langfuse 上报或 OTel 平台验收。
+- **关联链接**：[观测适配](../../../app/backend/src/observability.py)、[配置](../../../app/backend/src/config.py)、[测试](../../../app/backend/tests/test_langfuse_observability.py)、[ADR-0022](../../adr/0022-local-jsonl-langfuse-otel.md)。
+
 ## 2026-12-06 — G4 Provider SQLite 与独立 SecretStore
 
 - **类型**：数据迁移 / 安全 / 凭据管理 / 契约

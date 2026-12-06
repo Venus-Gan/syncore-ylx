@@ -26,6 +26,7 @@ from local_security import (
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
 from migrations_runner import run_migrations
+from observability import create_observability
 from providers import ProviderService
 from runtime_adapter import create_runtime
 from secret_store import SecretStore
@@ -98,8 +99,10 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         interrupted = store.interrupt_active_runs()
         if interrupted:
             logger.info("recovered_interrupted_runs count=%s", interrupted)
-        adapter = runtime or create_runtime(settings, providers)
+        observability = create_observability(settings, secrets)
+        adapter = runtime or create_runtime(settings, providers, observability)
         app.state.store = store
+        app.state.observability = observability
         app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
         app.state.settings = settings
         try:

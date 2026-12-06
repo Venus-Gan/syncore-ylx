@@ -6,12 +6,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SYNCore_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="SYNCore_",
+        env_file=".env",
+        extra="ignore",
+        populate_by_name=True,
+    )
 
     data_dir: Path = Field(default_factory=lambda: Path.home() / ".syncore-ylx")
     workspace_dir: Path = Field(default_factory=lambda: Path.home() / "syncore-workspace")
@@ -28,6 +33,26 @@ class Settings(BaseSettings):
     secret_store: Literal["auto", "keychain", "file", "env"] = "auto"
     stream_delay: float = 0.025
     log_level: str = "INFO"
+
+    # Langfuse 是可选观测后端；默认关闭，本地 JSONL 审计不依赖它。
+    langfuse_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("LANGFUSE_ENABLED", "SYNCore_LANGFUSE_ENABLED"),
+    )
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_HOST", "SYNCore_LANGFUSE_HOST"),
+    )
+    langfuse_public_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("LANGFUSE_PUBLIC_KEY", "SYNCore_LANGFUSE_PUBLIC_KEY"),
+    )
+    langfuse_public_key_ref: str | None = None
+    langfuse_secret_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("LANGFUSE_SECRET_KEY", "SYNCore_LANGFUSE_SECRET_KEY"),
+    )
+    langfuse_secret_key_ref: str = "langfuse_secret_key"
 
     @field_validator("bind_host")
     @classmethod

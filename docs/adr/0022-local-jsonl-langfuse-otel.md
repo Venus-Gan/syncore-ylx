@@ -33,7 +33,7 @@ ADR-0004 默认以 ELK 统一管理全部结构化日志，对单本地用户产
 
 ## 当前架构落点
 
-当前 logging_setup.py 与公共日志 Schema 是实现基础；Langfuse/OTel 属于后续 G4 能力，未实施前不得宣称已验收。
+当前 logging_setup.py 与公共日志 Schema 提供独立 JSONL 审计；observability.py 已复用 Octop LangfuseConfig/Tracer/CallbackHandler，默认关闭，支持 Run metadata 与故障隔离。OTel 仍为可选后续能力。
 
 ## 验证与复审
 

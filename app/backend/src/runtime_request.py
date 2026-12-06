@@ -21,6 +21,8 @@ class RuntimeRequest:
     runtime_revision: int
     config_hash: str
     a2ui_enabled: bool = True
+    # 只供观测关联，不写入 Run 快照；由 coordinator 从持久化 Run 重建。
+    run_context: dict[str, str] | None = None
 
     @property
     def model_ref(self) -> str | None:
@@ -56,6 +58,11 @@ class RuntimeRequest:
             runtime_revision=run.runtime_revision or 1,
             config_hash=run.config_hash or "",
             a2ui_enabled=bool(run.a2ui_enabled),
+            run_context={
+                "operation_id": str(run.operation_id),
+                "run_id": str(run.id),
+                "conversation_id": str(run.conversation_id),
+            },
         )
 
 

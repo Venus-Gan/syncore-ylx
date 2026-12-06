@@ -1,11 +1,11 @@
 # ADR-0011：本地工作台以 apps/web 作为联合交付应用
 
 > ID：ADR-0011
-> 状态：accepted
+> 状态：superseded
 > 范围：agent-workbench
 > 日期：2026-12-03
 > Supersedes：ADR-0009
-> Superseded by：无
+> Superseded by：[ADR-0016](0016-app-product-root.md)
 
 ## 背景与问题
 

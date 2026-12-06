@@ -6,7 +6,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台，支持 AgentProfile、Conversation、Run、取消、HITL 和本地恢复。
+- 实现单本地用户的 Agent 工作台，目标领域模型为 Workspace → Conversation → Run，支持取消、HITL 和本地恢复；不引入当前必需的 AgentProfile。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
@@ -27,7 +27,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | 服务端主存储 | PostgreSQL |
 | 缓存与短期状态 | Redis |
 | 异步消息 | Kafka |
-| 日志管理 | ELK Stack（Elasticsearch、Logstash、Kibana） |
+| 日志与观测 | 本地结构化 JSONL；Langfuse 可选；OTel 可选；ELK 仅作未来平台 sink |
 
 ## 总体结构
 
@@ -41,10 +41,11 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/web` | 本地 Agent 工作台完整应用；React 前端、A2UI 渲染及随 Web 交付的本地 FastAPI 后端 |
+| `app` | 已批准的目标产品根，规划包含 `frontend`、`backend`、`scripts`；尚未创建或迁移 |
+| `apps/web` | 当前本地 Agent 工作台完整应用与唯一实施位置；后续独立迁移到 `app/`，禁止双写 |
 | `apps/cli` | 项目专属 `ylx` 命令行应用 |
-| `apps/desktop/frontend` | 桌面客户端前端 |
-| `apps/desktop/src-tauri` | 桌面客户端后端、IPC 命令、系统权限及 SQLite |
+| `apps/desktop/frontend` | 未来桌面壳宿主适配；复用工作台前端构建产物，不复制业务页面 |
+| `apps/desktop/src-tauri` | 未来 Tauri 原生壳、进程与系统权限；Python Host 作为 sidecar，SQLite 仍归 Host |
 | `services/api` | 未来平台层 FastAPI 主服务；不承载当前本地工作台 |
 | `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | 异步任务与 Kafka 消费者 |
@@ -252,9 +253,9 @@ syncore-ylx/                                      [目录] 项目根目录
 
 ## 核心架构约定
 
-- 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog，当前不启用 ACP。
+- 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog 并按 Surface/Workspace 条件启用，当前不启用 ACP。
 - 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
-- 桌面客户端的 `frontend` 与 `src-tauri` 独立开发，通过 IPC 契约交互，最终统一打包；当前阶段不进入桌面发布。
+- 桌面客户端后置复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界，当前阶段不进入桌面发布。
 - 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
 - `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
 - SQLite、PostgreSQL、Redis、Kafka 和 ELK Stack 的职责及全链路 ID 语义由总体架构统一定义。

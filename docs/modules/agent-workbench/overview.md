@@ -4,11 +4,12 @@
 > 代码路径：`apps/web`（前端 `src/`，后端 `backend/src/`）
 > 状态：开发中；M1“每日可用工作台”前端已实现，真实模型执行与专家管理待完成
 > 维护责任：暂未指定
-> 最后核对：2026-12-04
+> 最后核对：2026-12-06
+> 目标决策：产品根 `app/`，领域模型 Workspace → Conversation → Run；当前仍只在 `apps/web` 实施，Profile 为过渡内部模型
 
 ## 1. 功能与目标
 
-Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先做类似 Codex/DSH 的专家对话主链路，再开放专家的创建、切换和管理。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
+Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先稳定类似 Codex/DSH 的 Workspace/Conversation/Run 主链路；专家、ACP、用户体系与平台能力后置。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
 M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、Provider 设置弹窗。桌面目标宽度为 1024/1200/1440；移动端仍不在本轮范围。左栏结构如下，只显示已经具备能力的入口：
 
@@ -66,12 +67,14 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
 - **代码归属**：`apps/web/src` 承载 React 与 A2UI renderer；`apps/web/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
-- **应用与 runtime 决策**：见[ADR-0011](../../adr/0011-apps-web-local-workbench.md)。
-- **数据根与 Agent Home**：见[ADR-0012](../../adr/0012-local-data-root.md)。
-- **Workspace、专家与 Agent Home**：见[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)。
-- **Provider 与模型配置**：见[ADR-0014](../../adr/0014-provider-model-configuration.md)。
-- **apps/services/packages 边界**：见[ADR-0015](../../adr/0015-apps-services-boundaries.md)。
-- **富 UI 与传输决策**：见[ADR-0010](../../adr/0010-a2ui-over-http-sse.md)。
+- **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
+- **目标领域模型**：见[ADR-0017](../../adr/0017-workspace-conversation-run.md)。
+- **数据根与 Agent Home**：见[ADR-0018](../../adr/0018-workspace-runtime-data-layout.md)。
+- **Provider 与模型配置**：见[ADR-0019](../../adr/0019-provider-sqlite-secret-reference.md)。
+- **富 UI、事件与传输**：见[ADR-0020](../../adr/0020-conditional-a2ui-hybrid-events.md)。
+- **桌面复用边界**：见[ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md)。
+- **本地观测**：见[ADR-0022](../../adr/0022-local-jsonl-langfuse-otel.md)。
+- **app/apps/services/packages 边界**：见[ADR-0023](../../adr/0023-app-services-packages-boundaries.md)。
 
 ## 3. 图形视图
 
@@ -87,7 +90,7 @@ flowchart LR
     Workbench -->|"文件工具 root_dir"| Files["用户 Workspace<br/>本机目录"]
 ```
 
-阅读起点为本地用户。应用数据根、Workspace 和 Agent Home 的关系以 ADR-0012/0013 为准；当前代码已使用 `~/.syncore-ylx`、独立用户 Workspace 与 Agent Home。Web 不直接读取 checkpoint、memory 或 Agent 文件系统。
+阅读起点为本地用户。图中 Profile 路径是当前过渡实现；目标关系以 ADR-0017/0018 为准，迁移未完成前不得把目标写成现状。当前代码已使用 `~/.syncore-ylx`、独立用户 Workspace 与 Agent Home，Web 不直接读取 checkpoint、memory 或 Agent 文件系统。
 
 ### 3.2 内部结构图
 
@@ -177,7 +180,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | --- | --- | --- | --- |
 | 本地用户 | 通过浏览器使用工作台 | Web 页面 | 无直接代码契约 |
 | `ylx CLI` | 后续开发启动、检查和测试编排 | CLI 调用真实工程命令 | 只编排，不复制工作台业务逻辑 |
-| 未来桌面壳 | 复用本地后端和 Web 产物 | 后续 ADR | 当前不预设 Tauri IPC |
+| 未来桌面壳 | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md) | 当前不预设 Tauri IPC |
 
 ## 5. 对外接口
 
@@ -290,7 +293,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
 - 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux/macOS 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
 - octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
-- 指标、链路追踪和告警选型仍未决定，不由本模块提前承诺。
+- 本地观测目标为 JSONL + 默认关闭的 Langfuse + 可选 OTel，见 ADR-0022；当前 Langfuse/OTel 尚未实现，指标和告警不提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。
 - ACP 不启用，云端配置、用户体系和桌面安装路径均不在当前配置范围内。
 - 配置入口包括 Provider 预设、模型发现、手工模型元数据、密钥引用和会话级模型选择；系统凭据库仍待实现，当前使用 `0600` 的凭据回退文件。
@@ -298,6 +301,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 ## 10. 验证与操作
 
 工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
+
+G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归；完整后端套件退出码 0。Provider 全局 reset、Workspace 删除未清理 runtime、SSE 终态重放和慢订阅者四项缺陷分别有 Before 红色证据，当前以 strict xfail 登记，不能解读为生产行为已修复。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 

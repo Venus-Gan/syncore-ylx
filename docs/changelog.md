@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 替代本地工作台关键架构决策
+
+- 新增 ADR-0016 至 ADR-0023，明确 app 产品根、Workspace → Conversation → Run、Provider Host SQLite、条件化 A2UI 与混合事件、桌面 Python sidecar、本地 JSONL/Langfuse/可选 OTel 和仓库边界；旧 ADR 保留并双向链接。
+- 同步根 README、总体架构、术语表、模块索引和工作台总览；当前实现仍只在 apps/web，不代表目录、数据或 runtime 已迁移。
+- 文档一致性检查通过；本项没有生产代码变化。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。

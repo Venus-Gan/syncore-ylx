@@ -1,11 +1,11 @@
 # ADR-0004：统一使用 ELK Stack 管理结构化日志
 
 > ID：ADR-0004  
-> 状态：accepted  
+> 状态：superseded
 > 范围：observability  
 > 日期：2026-12-03  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0022](0022-local-jsonl-langfuse-otel.md)
 
 ## 背景与问题
 

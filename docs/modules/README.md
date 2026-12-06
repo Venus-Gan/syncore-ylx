@@ -9,7 +9,7 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
-| `agent-workbench` | 本地 Agent 工作台 | `apps/web` | 开发中；M1 每日可用工作台前后端已实现，多协议真实模型与专家管理待验证 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
+| `agent-workbench` | 本地 Agent 工作台 | 当前 `apps/web`；目标 `app/` | 开发中；M1 fake 垂直切片已实现，G0 真实 runtime 证据与回归基线推进中 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
 | `web` | 浏览器端 | `apps/web` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |

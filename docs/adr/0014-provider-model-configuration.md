@@ -1,11 +1,11 @@
 # ADR-0014：模型服务采用预设、发现与手工元数据三层配置
 
 > ID：ADR-0014  
-> 状态：accepted  
+> 状态：superseded
 > 范围：agent-workbench  
 > 日期：2026-12-04  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0019](0019-provider-sqlite-secret-reference.md)
 
 ## 背景与问题
 

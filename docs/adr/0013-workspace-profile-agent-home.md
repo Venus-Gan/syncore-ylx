@@ -1,11 +1,11 @@
 # ADR-0013：以 Workspace 分隔本地目录，以专家定义 AgentProfile
 
 > ID：ADR-0013  
-> 状态：accepted  
+> 状态：superseded
 > 范围：agent-workbench  
 > 日期：2026-12-04  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0017](0017-workspace-conversation-run.md)
 
 ## 背景与问题
 

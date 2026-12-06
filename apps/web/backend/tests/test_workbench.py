@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from conftest import operation_id
+
+from config import Settings
+from main import create_app
+from runtime_adapter import FakeRuntime
 
 
 def bootstrap(client):
@@ -131,17 +138,65 @@ def test_hitl_approval_continues_same_run_and_creates_artifact(client):
     assert "获批" in download.text
 
 
-def test_second_active_run_is_rejected(client):
-    conversation_id = bootstrap(client)["snapshot"]["conversation"]["id"]
-    first = create_run(client, conversation_id, "第一段消息", operation_id("first"))
-    second = client.post(
-        f"/api/workbench/conversations/{conversation_id}/runs",
-        json={"message": "并发消息", "operation_id": operation_id("second")},
-    )
-    assert second.status_code in {202, 409}
-    if second.status_code == 409:
+class EventBlockingRuntime(FakeRuntime):
+    def __init__(self, settings: Settings):
+        super().__init__(settings)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.cancelled = asyncio.Event()
+
+    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+        if resume_decision:
+            async for event in super().stream(profile, conversation_id, run_id, message, resume_decision):
+                yield event
+            return
+        self.entered.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+        yield {"type": "text", "content": "阻塞流已释放"}
+
+
+@asynccontextmanager
+async def async_client(settings: Settings, runtime):
+    app = create_app(settings, runtime=runtime)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client, app
+
+
+async def test_second_active_run_is_rejected(settings):
+    runtime = EventBlockingRuntime(settings)
+    async with async_client(settings, runtime) as (client, app):
+        bootstrap_data = (await client.get("/api/workbench/bootstrap")).json()
+        conversation_id = bootstrap_data["snapshot"]["conversation"]["id"]
+        first_response = await client.post(
+            f"/api/workbench/conversations/{conversation_id}/runs",
+            json={"message": "第一段消息", "operation_id": operation_id("first")},
+        )
+        assert first_response.status_code == 202, first_response.text
+        first = first_response.json()["run"]
+
+        await asyncio.wait_for(runtime.entered.wait(), timeout=2)
+        running = await client.get(f"/api/workbench/runs/{first['id']}")
+        assert running.json()["status"] == "running"
+
+        second = await client.post(
+            f"/api/workbench/conversations/{conversation_id}/runs",
+            json={"message": "并发消息", "operation_id": operation_id("second")},
+        )
+        assert second.status_code == 409, second.text
         assert second.json()["error"]["code"] == "run_already_active"
-    read_events(client, first["run"]["id"])
+
+        cancelled = await client.post(f"/api/workbench/runs/{first['id']}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        await asyncio.wait_for(runtime.cancelled.wait(), timeout=2)
+        final = await client.get(f"/api/workbench/runs/{first['id']}")
+        assert final.json()["status"] == "cancelled"
+        assert first["id"] not in app.state.coordinator.tasks
 
 
 def test_sse_disconnect_resumes_from_last_sequence(client):

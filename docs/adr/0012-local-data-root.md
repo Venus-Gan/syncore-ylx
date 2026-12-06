@@ -1,11 +1,11 @@
 # ADR-0012：本地工作台使用 ~/.syncore-ylx 作为应用数据根
 
 > ID：ADR-0012  
-> 状态：accepted  
+> 状态：superseded
 > 范围：agent-workbench  
 > 日期：2026-12-04  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0018](0018-workspace-runtime-data-layout.md)
 
 ## 背景与问题
 

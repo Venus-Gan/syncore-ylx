@@ -1,11 +1,11 @@
 # ADR-0005：桌面前后端分离并通过 Tauri 统一打包
 
 > ID：ADR-0005  
-> 状态：accepted  
+> 状态：superseded
 > 范围：desktop  
 > 日期：2026-12-03  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0021](0021-desktop-shell-python-sidecar.md)
 
 ## 背景与问题
 

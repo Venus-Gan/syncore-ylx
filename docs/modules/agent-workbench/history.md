@@ -2,6 +2,31 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 建立 G0 真实协议 fixture 与回归基线
+
+- **类型**：测试 / 缺陷回归基线
+- **状态或版本**：G0 已验收；四项生产缺陷仍由 strict xfail 明确登记，未宣称修复
+- **背景与原因**：旧并发测试允许第二请求返回 202 或 409，且没有用例稳定复现 Provider 全局 reset、Workspace 删除未清理 runtime、SSE 终态重放悬挂和慢订阅者 QueueFull。
+- **变更内容**：以本地合成 LangGraph 图驱动锁定 octop-harness 1.0.14 的 LangGraphProtocol，保存 31 条脱敏事件/异常记录与可重复生成脚本；补 Adapter 未知事件测试；第二活跃 Run 测试改用 asyncio.Event 和真实 ASGI 异步客户端，固定验证 running → 409 → cancel → cancelled；四项缺陷先记录红色证据，再以 strict xfail 关联 G1/G3。
+- **影响模块**：agent-workbench 后端测试；没有生产代码、API、Schema、依赖或数据迁移变化。
+- **兼容性**：现有接口不变；strict xfail 在对应缺陷修复后会强制要求移除标记，不允许静默 XPASS。
+- **迁移与回滚**：无迁移；删除新增测试文件即可回退测试基线，但不得以此掩盖已确认缺陷。
+- **验证**：fixture 连续两次生成 SHA256 均为 335bf9bc4401272c3371167e5a65d9fca97cde4f6a52a8ab45efbdbe911d4219；G0 Before 为 4 failed、2 passed，普通 After 为 3 passed、4 xfailed；Lead 使用 mise exec -- uv run --directory apps/web/backend --no-sync pytest -q 运行完整后端套件，退出码 0；Ruff check/format 通过。
+- **未验证项**：真实外部 Provider、三协议网络调用和真实工具副作用不属于本地合成 fixture 的证明范围；Linux/macOS 本轮未运行。
+- **关联链接**：[fixture 说明](../../../apps/web/backend/tests/fixtures/octop/README.md)、[回归测试](../../../apps/web/backend/tests/test_regression_baseline.py)、[模块总览](overview.md)。
+
+## 2026-12-06 — 替代本地工作台关键架构决策
+
+- **类型**：架构决策 / 文档
+- **状态或版本**：目标决策已接受；代码与数据迁移尚未实施
+- **背景与原因**：原 ADR 将完整产品绑定到 apps/web，以 AgentProfile 作为所有权中间层，并把 Provider YAML、默认 ELK、桌面的 Rust 数据层和始终启用 A2UI 固化为目标，与单本地用户、唯一 Python Host 和可恢复工作台方向不一致。
+- **变更内容**：新增 ADR-0016 至 ADR-0023，分别确定 app 产品根、Workspace → Conversation → Run、按 Workspace 派生 runtime 目录、Provider Host SQLite、条件化 A2UI 与混合事件、桌面前端复用 + Python sidecar、本地 JSONL/Langfuse/可选 OTel，以及 app/apps/services/packages 边界；旧 ADR 保留历史并完成双向替代链接。
+- **影响模块**：agent-workbench、desktop、observability、repository 文档；当前没有生产代码、契约或数据库行为变化。
+- **兼容性**：目标变化不等于立即破坏现有 API；Conversation 归属、Provider 配置和目录迁移必须分别采用兼容窗口、备份与可回滚步骤。
+- **迁移与回滚**：本阶段只修改文档；代码迁移仍按 ADR 和后续独立切片执行。
+- **验证**：mise exec -- python scripts/check_docs.py 通过；未运行 runtime 测试，因为本条仅登记决策。
+- **关联链接**：[ADR 索引](../../adr/README.md)、[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - **类型**：缺陷修复

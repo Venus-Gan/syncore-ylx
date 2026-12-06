@@ -9,6 +9,7 @@ import type {
   Provider,
   ProviderModel,
   ProviderPreset,
+  ApprovalRequest,
   Run,
   RunEvent,
   Snapshot,
@@ -16,6 +17,10 @@ import type {
 } from './types';
 
 const API = '/api/workbench';
+const TOKEN_HEADER = 'X-Syncore-Token';
+
+let localToken: string | null = null;
+let tokenRequest: Promise<string> | null = null;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,8 +34,70 @@ export class ApiError extends Error {
   }
 }
 
+async function readToken(): Promise<string> {
+  const response = await fetch(API + '/local-token', {headers: {Accept: 'application/json'}});
+  const body = await response.json().catch(() => null) as {token?: unknown} | null;
+  if (!response.ok || typeof body?.token !== 'string' || !body.token.trim()) {
+    throw new ApiError(
+      response.status || 502,
+      'local_token_unavailable',
+      '无法读取本地访问令牌（' + (response.status || 502) + '）',
+    );
+  }
+  return body.token;
+}
+
+/**
+ * 本地 token 只驻留内存：并发请求共享同一个获取 Promise，失败后不缓存，
+ * 下一次请求重新尝试；切换页面或测试卸载时由调用方显式清理。
+ */
+export function getLocalToken(): Promise<string> {
+  if (localToken) return Promise.resolve(localToken);
+  if (!tokenRequest) {
+    const attempt = (async () => {
+      let lastCause: unknown;
+      for (let count = 0; count < 2; count += 1) {
+        try {
+          const token = await readToken();
+          localToken = token;
+          return token;
+        } catch (cause) {
+          lastCause = cause;
+          if (count === 0) await new Promise(resolve => setTimeout(resolve, 150));
+        }
+      }
+      throw lastCause instanceof Error ? lastCause : new Error('无法读取本地访问令牌');
+    })();
+    tokenRequest = attempt.catch(cause => {
+      tokenRequest = null;
+      throw cause;
+    });
+  }
+  return tokenRequest;
+}
+
+export function clearLocalToken(): void {
+  localToken = null;
+  tokenRequest = null;
+}
+
+async function authorizedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const send = async (token: string) => {
+    const headers = new Headers(init.headers);
+    headers.set(TOKEN_HEADER, token);
+    return fetch(input, {...init, headers});
+  };
+  let response = await send(await getLocalToken());
+  // 401 只重取一次 token，避免失效 token 造成永久失败或无限重试。
+  if (response.status === 401) {
+    clearLocalToken();
+    response = await send(await getLocalToken());
+  }
+  return response;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API + path, {
+  const response = await authorizedFetch(API + path, {
     ...init,
     headers: {'Content-Type': 'application/json', ...init?.headers},
   });
@@ -94,6 +161,11 @@ export const workbenchApi = {
       method: 'PATCH',
       body: JSON.stringify({name}),
     }),
+  updateWorkspaceA2UI: (workspaceId: string, enabled: boolean) =>
+    request<Workspace>('/workspaces/' + workspaceId, {
+      method: 'PATCH',
+      body: JSON.stringify({a2ui_enabled: enabled}),
+    }),
   activateWorkspace: (workspaceId: string) =>
     request<Workspace>('/workspaces/' + workspaceId + '/activate', {method: 'POST'}),
   deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) =>
@@ -106,10 +178,10 @@ export const workbenchApi = {
       body: JSON.stringify({message, operation_id: operationId}),
     }),
   cancel: (runId: string) => request<Run>('/runs/' + runId + '/cancel', {method: 'POST'}),
-  approve: (runId: string, decision: 'approve' | 'reject') =>
+  approve: (runId: string, body: ApprovalRequest) =>
     request<Run>('/runs/' + runId + '/approval', {
       method: 'POST',
-      body: JSON.stringify({decision}),
+      body: JSON.stringify(body),
     }),
   listProviders: () => request<Provider[]>('/providers'),
   providerPresets: () => request<ProviderPreset[]>('/providers/presets'),
@@ -156,6 +228,18 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({action, operation_id: operationId}),
     }),
+  artifactBlob: async (artifactId: string) => {
+    const response = await authorizedFetch(API + '/artifacts/' + artifactId);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        body?.error?.code ?? 'artifact_unavailable',
+        body?.error?.message ?? '无法下载产物（' + response.status + '）',
+      );
+    }
+    return response.blob();
+  },
 };
 
 export async function streamRun(
@@ -164,7 +248,7 @@ export async function streamRun(
   onEvent: (event: RunEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(API + '/runs/' + runId + '/events?after=' + after, {signal});
+  const response = await authorizedFetch(API + '/runs/' + runId + '/events?after=' + after, {signal});
   if (!response.ok || !response.body) throw new Error('无法订阅 Run 事件');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 前端恢复、真实审批与授权下载
+
+- run.reset 原子恢复快照并重建 A2UI；HITL 支持完整动作/respond/防双击，Artifact 使用授权 Blob 下载，Workspace A2UI 可持久化开关。
+- 本地 token 内存接入所有 REST/SSE/Blob，侧栏展示 active ?? latest 的八态 Run badge。
+- Vitest 81 项、默认 Vite proxy Playwright 21 项通过；HITL/Artifact/A2UI disabled 有真实截图。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — Conversation Run 状态投影
 
 - Conversation 列表、Bootstrap 与 snapshot 新增 active/latest Run 状态投影，批量查询避免 N+1；OpenAPI/TypeScript 同步。

@@ -12,6 +12,8 @@ export interface ConversationEntry {
   sending: boolean;
   streamRunId: string | null;
   streamToken: number;
+  /** 每次快照恢复/切换递增，A2UI renderer 以它作为重建边界。 */
+  a2uiResetVersion: number;
 }
 
 export interface ConversationStoreState {
@@ -53,6 +55,7 @@ type Action =
   | {type: 'stream.begin'; token: StreamToken}
   | {type: 'stream.connection'; token: StreamToken; connected: boolean}
   | {type: 'stream.event'; token: StreamToken; event: RunEvent}
+  | {type: 'stream.reset'; token: StreamToken; event: RunEvent; snapshot: Snapshot}
   | {type: 'stream.end'; token: StreamToken}
   | {type: 'run.prepare'; generation: number; conversationId: string}
   | {type: 'run.setSending'; generation: number; conversationId: string; sending: boolean}
@@ -128,12 +131,48 @@ function approvalPayload(payload: Record<string, unknown>): ApprovalPayload | nu
   ) {
     return null;
   }
+  const stringList = (value: unknown): string[] => Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+  const record = (value: unknown): Record<string, unknown> | null => (
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : null
+  );
+  const contentSummary = record(payload.content_summary);
   return {
     approval_id: payload.approval_id,
     title: payload.title,
     description: payload.description,
     action: payload.action,
+    kind: typeof payload.kind === 'string' ? payload.kind : null,
+    tool_name: typeof payload.tool_name === 'string' ? payload.tool_name : null,
+    parameters: record(payload.parameters) ?? {},
+    paths: stringList(payload.paths),
+    content_summary: contentSummary
+      ? Object.fromEntries(Object.entries(contentSummary).filter((entry): entry is [string, number] => typeof entry[1] === 'number'))
+      : null,
+    risk: record(payload.risk),
+    allowed_decisions: stringList(payload.allowed_decisions),
+    action_hash: typeof payload.action_hash === 'string' ? payload.action_hash : null,
+    expires_at: typeof payload.expires_at === 'string' ? payload.expires_at : null,
+    answer_chars: typeof payload.answer_chars === 'number' ? payload.answer_chars : null,
   };
+}
+
+function validReset(state: ConversationStoreState, action: Extract<Action, {type: 'stream.reset'}>): boolean {
+  const latest = action.event.payload.latest_seq;
+  return action.event.type === 'run.reset'
+    && action.event.conversation_id === action.token.conversationId
+    && action.event.run_id === action.token.runId
+    && action.snapshot.conversation.id === action.token.conversationId
+    && typeof latest === 'number'
+    && Number.isInteger(latest)
+    && latest >= 0
+    && latest === action.event.seq
+    && action.snapshot.last_seq === latest
+    && action.snapshot.runs.some(run => run.id === action.token.runId)
+    && sameStream(state, action.token);
 }
 
 function applyEvent(entry: ConversationEntry, event: RunEvent): ConversationEntry {
@@ -163,6 +202,40 @@ function applyEvent(entry: ConversationEntry, event: RunEvent): ConversationEntr
       approval: approvalPayload(event.payload),
       snapshot: updateRunStatus(entry.snapshot, event.run_id, 'waiting_for_approval'),
     };
+  }
+  if (event.type === 'artifact.available') {
+    const payload = event.payload;
+    if (
+      typeof payload.id === 'string'
+      && typeof payload.name === 'string'
+      && typeof payload.relative_path === 'string'
+      && typeof payload.content_type === 'string'
+      && typeof payload.size === 'number'
+    ) {
+      const artifact = {
+        id: payload.id,
+        profile_id: entry.snapshot.profile.id,
+        run_id: event.run_id,
+        name: payload.name,
+        root_kind: typeof payload.root_kind === 'string' ? payload.root_kind : null,
+        relative_path: payload.relative_path,
+        content_type: payload.content_type,
+        size: payload.size,
+        content_hash: typeof payload.content_hash === 'string' ? payload.content_hash : null,
+        created_at: new Date().toISOString(),
+      };
+      return {
+        ...entry,
+        events,
+        snapshot: {
+          ...entry.snapshot,
+          artifacts: [
+            ...entry.snapshot.artifacts.filter(item => item.id !== artifact.id),
+            artifact,
+          ],
+        },
+      };
+    }
   }
   return {...entry, events};
 }
@@ -198,6 +271,7 @@ export function conversationStoreReducer(
         sending: previous?.sending ?? false,
         streamRunId: reset ? null : previous?.streamRunId ?? null,
         streamToken: reset ? 0 : previous?.streamToken ?? 0,
+        a2uiResetVersion: (previous?.a2uiResetVersion ?? 0) + (reset ? 1 : 0),
       };
       return {
         ...state,
@@ -249,6 +323,20 @@ export function conversationStoreReducer(
         return state;
       }
       return withEntry(state, action.token.conversationId, entry => applyEvent(entry, action.event));
+    case 'stream.reset': {
+      if (!validReset(state, action)) return state;
+      const previous = state.entries[action.token.conversationId];
+      if (previous && action.event.seq <= previous.snapshot.last_seq) return state;
+      return withEntry(state, action.token.conversationId, entry => ({
+        ...entry,
+        snapshot: action.snapshot,
+        draft: action.snapshot.draft,
+        reasoning: '',
+        events: [action.event],
+        approval: action.snapshot.approval ?? null,
+        a2uiResetVersion: entry.a2uiResetVersion + 1,
+      }));
+    }
     case 'stream.end':
       if (!sameStream(state, action.token)) return state;
       return withEntry(state, action.token.conversationId, entry => ({
@@ -384,6 +472,10 @@ export function useConversationStore() {
     dispatch({type: 'stream.event', token, event});
   }, []);
 
+  const applyReset = useCallback((token: StreamToken, event: RunEvent, snapshot: Snapshot) => {
+    dispatch({type: 'stream.reset', token, event, snapshot});
+  }, []);
+
   const endStream = useCallback((token: StreamToken) => {
     if (currentStream.current?.streamToken === token.streamToken) currentStream.current = null;
     dispatch({type: 'stream.end', token});
@@ -435,6 +527,7 @@ export function useConversationStore() {
     beginStream,
     setConnected,
     applyEvent,
+    applyReset,
     endStream,
     prepareRun,
     beginRun,

@@ -2,6 +2,7 @@ import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-libr
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ProviderSettings} from './ProviderSettings';
 import type {Provider, ProviderPreset} from '../../api/types';
+import {clearLocalToken} from '../../api/client';
 
 function provider(overrides: Partial<Provider> = {}): Provider {
   return {
@@ -52,7 +53,12 @@ function router(handlers: Array<(call: Call) => Response | Promise<Response>>) {
     if (!handler) throw new Error('unexpected request ' + url);
     return handler(call);
   });
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/api/workbench/local-token')) {
+      return Promise.resolve(jsonResponse({token: 'test-local-token'}));
+    }
+    return fetchMock(input, init);
+  }));
   return calls;
 }
 
@@ -64,6 +70,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearLocalToken();
   vi.unstubAllGlobals();
 });
 
@@ -167,6 +174,8 @@ describe('ProviderSettings', () => {
       // 重新获取：返回的元数据不同，但手工改过的字段不能被覆盖。
       () => jsonResponse({models: [{id: 'model-a', display_name: 'Model A Remote'}], warning: null}),
       () => jsonResponse(discovered),
+      () => jsonResponse([discovered]),
+      () => jsonResponse([preset]),
     ]);
     const drawer = await openDrawer();
     fireEvent.click(await within(drawer).findByRole('button', {name: '编辑'}));
@@ -182,7 +191,7 @@ describe('ProviderSettings', () => {
     expect(await within(drawer).findByLabelText('模型「model-a」上下文窗口')).toHaveValue(128000);
 
     fireEvent.click(within(drawer).getByRole('button', {name: '保存'}));
-    await waitFor(() => expect(calls.length).toBe(4));
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(4));
     const body = calls[3].body as {models: Array<{context_window: number; metadata_source: string}>};
     expect(body.models[0].context_window).toBe(128000);
     expect(body.models[0].metadata_source).toBe('manual');

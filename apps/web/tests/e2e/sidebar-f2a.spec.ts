@@ -1,6 +1,6 @@
 import {rm} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {expect, test} from '@playwright/test';
+import {expect, test} from './fixtures';
 
 const STORAGE_KEY = 'syncore-nav-collapsed-workspaces-v1';
 

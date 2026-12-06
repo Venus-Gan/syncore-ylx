@@ -8,15 +8,17 @@ interface Props {
   conversationId: string;
   messages: readonly A2uiRecord[];
   onAction: (action: unknown) => void;
+  /** 快照 reset 时递增，强制销毁旧 processor/surface，禁止旧 delta 拼回。 */
+  resetKey?: number;
 }
 
-export function A2uiMessages({conversationId, messages, onAction}: Props) {
+export function A2uiMessages({conversationId, messages, onAction, resetKey = 0}: Props) {
   // processor 生命周期只跟会话走，但回调必须读取最新闭包，避免 busy/切换后的旧状态被绕过。
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
   const processor = useMemo(
     () => createWorkbenchProcessor(action => onActionRef.current(action)),
-    [conversationId],
+    [conversationId, resetKey],
   );
   const [surfaces, setSurfaces] = useState<Array<SurfaceModel<ReactCatalogComponent>>>([]);
   const [errors, setErrors] = useState<string[]>([]);

@@ -1,6 +1,13 @@
-import {describe, expect, it, vi} from 'vitest';
-import {streamRun} from './client';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {clearLocalToken, getLocalToken, streamRun, workbenchApi} from './client';
 import type {RunEvent} from './types';
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {'Content-Type': 'application/json'},
+  });
+}
 
 function sseResponse(chunks: string[]) {
   const encoder = new TextEncoder();
@@ -13,8 +20,66 @@ function sseResponse(chunks: string[]) {
   return new Response(stream, {status: 200});
 }
 
-describe('streamRun', () => {
-  it('parses named SSE events across chunk boundaries', async () => {
+function installFetch(handler: (url: string, init?: RequestInit) => Promise<Response>) {
+  const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/api/workbench/local-token')) {
+      return Promise.resolve(jsonResponse({token: 'local-secret'}));
+    }
+    return handler(url, init);
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+function headerOf(init: RequestInit | undefined, name: string) {
+  return new Headers(init?.headers).get(name);
+}
+
+beforeEach(() => clearLocalToken());
+afterEach(() => {
+  clearLocalToken();
+  vi.unstubAllGlobals();
+});
+
+describe('local token authorization', () => {
+  it('deduplicates concurrent token reads and keeps the token out of request URLs', async () => {
+    let release!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      String(input).endsWith('/api/workbench/local-token')
+        ? pending
+        : Promise.resolve(jsonResponse({})));
+
+    vi.stubGlobal('fetch', fetchMock);
+    const first = getLocalToken();
+    const second = getLocalToken();
+    release(jsonResponse({token: 'deduped-token'}));
+    await expect(Promise.all([first, second])).resolves.toEqual(['deduped-token', 'deduped-token']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/workbench/local-token');
+  });
+
+  it('retries a failed token read once and does not cache the failure', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({error: 'down'}, 503))
+      .mockResolvedValueOnce(jsonResponse({token: 'retry-token'}))
+      .mockResolvedValueOnce(jsonResponse({error: 'down'}, 503))
+      .mockResolvedValueOnce(jsonResponse({error: 'down'}, 503))
+      .mockResolvedValueOnce(jsonResponse({token: 'later-token'}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getLocalToken()).resolves.toBe('retry-token');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    clearLocalToken();
+    await expect(getLocalToken()).rejects.toThrow('无法读取本地访问令牌');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await expect(getLocalToken()).resolves.toBe('later-token');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('adds the token header to API and SSE requests', async () => {
     const event = {
       version: '1',
       run_id: 'run-1',
@@ -24,16 +89,53 @@ describe('streamRun', () => {
       type: 'run.completed',
       payload: {status: 'succeeded'},
     };
-    const wire = 'event: run.completed\ndata: ' + JSON.stringify(event) + '\nretry: 1000\n\n';
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([wire.slice(0, 19), wire.slice(19)])));
+    const fetchMock = installFetch(async (url, init) => {
+      if (url.includes('/runs/run-1/events')) {
+        const wire = 'event: run.completed\ndata: ' + JSON.stringify(event) + '\n\n';
+        return sseResponse([wire.slice(0, 19), wire.slice(19)]);
+      }
+      return jsonResponse({bootstrap: true});
+    });
     const received: RunEvent[] = [];
     await streamRun('run-1', 0, item => received.push(item), new AbortController().signal);
+    await workbenchApi.bootstrap();
+
     expect(received).toEqual([event]);
+    expect(headerOf(fetchMock.mock.calls[1][1], 'X-Syncore-Token')).toBe('local-secret');
+    expect(headerOf(fetchMock.mock.calls[2][1], 'X-Syncore-Token')).toBe('local-secret');
+    expect(String(fetchMock.mock.calls[2][0])).not.toContain('local-secret');
   });
 
-  it('rejects an unavailable event stream', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, {status: 503})));
-    await expect(streamRun('run-1', 0, () => undefined, new AbortController().signal))
-      .rejects.toThrow('无法订阅 Run 事件');
+  it('refreshes an invalid token exactly once after a 401', async () => {
+    let tokenReads = 0;
+    let apiCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/local-token')) {
+        tokenReads += 1;
+        return Promise.resolve(jsonResponse({token: 'token-' + tokenReads}));
+      }
+      apiCalls += 1;
+      return Promise.resolve(apiCalls === 1 ? jsonResponse({}, 401) : jsonResponse({ok: true}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(workbenchApi.bootstrap()).resolves.toEqual({ok: true});
+    expect(tokenReads).toBe(2);
+    expect(apiCalls).toBe(2);
+    expect(headerOf(fetchMock.mock.calls[3][1], 'X-Syncore-Token')).toBe('token-2');
+  });
+
+  it('downloads an artifact as an authorized Blob', async () => {
+    const fetchMock = installFetch(async (url) => {
+      if (url.endsWith('/artifacts/artifact-1')) {
+        return new Response(new Blob(['report']), {status: 200, headers: {'Content-Type': 'text/markdown'}});
+      }
+      return jsonResponse({}, 404);
+    });
+    const blob = await workbenchApi.artifactBlob('artifact-1');
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(0);
+    expect(headerOf(fetchMock.mock.calls[1][1], 'X-Syncore-Token')).toBe('local-secret');
   });
 });

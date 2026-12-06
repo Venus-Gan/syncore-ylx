@@ -17,6 +17,7 @@ export type RunEvent<T = Record<string, unknown>> = Omit<SyncoreWorkbenchRunEven
 };
 
 export type ApprovalPayload = components['schemas']['ApprovalDTO'];
+export type ApprovalRequest = components['schemas']['ApprovalRequest'];
 export type Provider = components['schemas']['ProviderDTO'];
 export type ProviderModel = components['schemas']['ProviderModelDTO'];
 export type ProviderPreset = components['schemas']['ProviderPresetDTO'];

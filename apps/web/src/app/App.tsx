@@ -37,7 +37,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {newOperationId, streamRun, workbenchApi} from '../api/client';
+import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
 import {Sidebar, type SidebarActions} from './Sidebar';
 import {ResizeHandle} from '../components/ResizeHandle';
 import {ConversationStream} from '../features/conversation/ConversationStream';
@@ -46,10 +46,14 @@ import {ModelPicker} from '../features/provider/ModelPicker';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
 import {isTerminalEvent, useConversationStore} from './conversationStore';
 import type {
+  ApprovalPayload,
+  Artifact,
   Bootstrap,
   Conversation,
   ContextUsage,
+  RunEvent,
   RunStatus,
+  Snapshot,
 } from '../api/types';
 
 const A2uiMessages = lazy(() =>
@@ -68,6 +72,42 @@ const statusLabels: Record<RunStatus, string> = {
   cancelled: '已取消',
   interrupted: '已中断',
 };
+
+function resetSnapshotFor(
+  event: RunEvent,
+  conversationId: string,
+  runId: string,
+): Snapshot | null {
+  const latest = event.payload.latest_seq;
+  const snapshot = event.payload.snapshot as Snapshot | undefined;
+  if (
+    event.type !== 'run.reset'
+    || event.conversation_id !== conversationId
+    || event.run_id !== runId
+    || !snapshot
+    || snapshot.conversation?.id !== conversationId
+    || typeof latest !== 'number'
+    || !Number.isInteger(latest)
+    || latest < 0
+    || latest !== event.seq
+    || snapshot.last_seq !== latest
+    || !snapshot.runs?.some(run => run.id === runId)
+  ) {
+    return null;
+  }
+  return snapshot;
+}
+
+function approvalAction(decision: 'approve' | 'reject' | 'respond'): string {
+  if (decision === 'approve') return '批准继续';
+  if (decision === 'reject') return '拒绝';
+  return '提交回答';
+}
+
+function riskLabel(approval: ApprovalPayload): string {
+  const level = approval.risk?.level;
+  return typeof level === 'string' ? level : '未标注';
+}
 
 function formatTokens(value: number) {
   if (!Number.isFinite(value) || value <= 0) return '0';
@@ -90,7 +130,12 @@ export function App() {
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
   const [contextLoading, setContextLoading] = useState(false);
+  const [approvalAnswer, setApprovalAnswer] = useState('');
+  const [approvalSubmitting, setApprovalSubmitting] = useState(false);
+  const [artifactDownloadId, setArtifactDownloadId] = useState<string | null>(null);
+  const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const subscription = useRef<AbortController | null>(null);
+  const streamTask = useRef<Promise<void> | null>(null);
   const contextRequest = useRef(0);
   const conversationStore = useConversationStore();
   const initialLoad = useRef<{
@@ -117,13 +162,13 @@ export function App() {
   }, [theme]);
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
-  const refreshSnapshot = async (conversationId?: string) => {
+  const refreshSnapshot = async (conversationId?: string, resetTransient = false) => {
     const id = conversationId ?? conversationStore.currentConversationId();
     if (!id) return null;
     const token = conversationStore.beginSnapshot(id);
     try {
       const fresh = await workbenchApi.snapshot(id);
-      return conversationStore.applySnapshot(token, fresh) ? fresh : null;
+      return conversationStore.applySnapshot(token, fresh, resetTransient) ? fresh : null;
     } catch (cause) {
       conversationStore.failRequest(token, cause instanceof Error ? cause.message : '无法读取会话快照');
       throw cause;
@@ -164,6 +209,7 @@ export function App() {
     let cursor = after;
     let terminal = false;
     while (!controller.signal.aborted && !terminal) {
+      let needsSnapshot = false;
       try {
         conversationStore.clearError(conversationId);
         conversationStore.setConnected(streamToken, true);
@@ -172,15 +218,44 @@ export function App() {
           cursor,
           event => {
             if (!conversationStore.isStreamCurrent(streamToken)) return;
-            if (
-              event.conversation_id !== conversationId
-              || event.run_id !== runId
-              || event.seq <= cursor
-            ) {
+            if (event.conversation_id !== conversationId || event.run_id !== runId) return;
+            if (event.seq <= cursor) return;
+
+            if (event.type === 'run.reset') {
+              const resetSnapshot = resetSnapshotFor(event, conversationId, runId);
+              if (!resetSnapshot) {
+                // reset 自身字段不可信时不能部分消费，直接以权威快照重新对齐。
+                needsSnapshot = true;
+                throw new Error('run_reset_invalid');
+              }
+              conversationStore.applyReset(streamToken, event, resetSnapshot);
+              cursor = resetSnapshot.last_seq;
+              const resetRun = resetSnapshot.runs.find(run => run.id === runId);
+              if (
+                resetSnapshot.active_run_id !== runId
+                || !resetRun
+                || terminalStatuses.includes(resetRun.status)
+              ) {
+                terminal = true;
+                conversationStore.setConnected(streamToken, false);
+                if (resetSnapshot.messages.length > 0 || resetSnapshot.a2ui_messages.length > 0) {
+                  void refreshContextUsage(conversationId);
+                }
+              }
               return;
+            }
+
+            if (event.seq !== cursor + 1) {
+              // 服务端应先用 run.reset 覆盖缺口；客户端仍保留跳号防线。
+              needsSnapshot = true;
+              throw new Error('event_seq_gap');
             }
             cursor = event.seq;
             conversationStore.applyEvent(streamToken, event);
+            if (event.type === 'approval.required') {
+              // 权威快照带回 conversation.active_run_status，左栏状态不应等到终态才变。
+              void refreshSnapshot(conversationId).catch(() => undefined);
+            }
             if (isTerminalEvent(event.type)) {
               terminal = true;
               conversationStore.setConnected(streamToken, false);
@@ -204,16 +279,20 @@ export function App() {
         if (controller.signal.aborted) break;
         conversationStore.setConnected(streamToken, false);
         if (!conversationStore.isStreamCurrent(streamToken)) break;
-        const message = cause instanceof Error && cause.name !== 'TypeError'
-          ? cause.message
-          : '事件连接中断，正在从快照恢复';
-        conversationStore.setError(message, generation, conversationId);
+        if (!needsSnapshot) {
+          const message = cause instanceof Error && cause.name !== 'TypeError'
+            ? cause.message
+            : '事件连接中断，正在从快照恢复';
+          conversationStore.setError(message, generation, conversationId);
+        }
       }
       if (controller.signal.aborted || terminal || !conversationStore.isStreamCurrent(streamToken)) break;
       try {
-        const fresh = await refreshSnapshot(conversationId);
+        // 跳号/非法 reset 的恢复必须丢弃 transient，避免旧 delta 拼到新快照上。
+        const fresh = await refreshSnapshot(conversationId, needsSnapshot);
         if (!fresh?.active_run_id || fresh.active_run_id !== runId) break;
         cursor = fresh.last_seq;
+        if (needsSnapshot) continue;
         await new Promise(resolve => setTimeout(resolve, 700));
       } catch {
         await new Promise(resolve => setTimeout(resolve, 1200));
@@ -240,7 +319,7 @@ export function App() {
           void refreshContextUsage(data.snapshot.conversation.id);
         }
         if (data.snapshot.active_run_id) {
-          void followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
+          streamTask.current = followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
         }
       })
       .catch(cause => {
@@ -285,6 +364,16 @@ export function App() {
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
   const modelLabel = selectedModel?.display_name
     ?? (bootstrap?.runtime === 'fake' ? bootstrap.model : '未选择模型');
+  const currentWorkspace = bootstrap?.workspaces.find(
+    workspace => workspace.id === bootstrap.current_workspace_id,
+  ) ?? null;
+  const a2uiEnabled = currentWorkspace?.a2ui_enabled !== false;
+  const allowedApprovalDecisions = approval?.allowed_decisions?.length
+    ? approval.allowed_decisions
+    : ['approve', 'reject'];
+  const riskReasons = Array.isArray(approval?.risk?.reasons)
+    ? approval.risk.reasons.filter((item): item is string => typeof item === 'string')
+    : [];
 
   const activeRun = useMemo(
     () => snapshot?.runs.find(run => run.id === snapshot.active_run_id && !terminalStatuses.includes(run.status)) ?? null,
@@ -315,7 +404,7 @@ export function App() {
       void refreshContextUsage(data.snapshot.conversation.id);
     }
     if (data.snapshot.active_run_id) {
-      void followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
+      streamTask.current = followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
     }
   };
 
@@ -335,7 +424,7 @@ export function App() {
         void refreshContextUsage(fresh.conversation.id);
       }
       if (fresh.active_run_id) {
-        void followRun(fresh.active_run_id, fresh.last_seq, token.generation);
+        streamTask.current = followRun(fresh.active_run_id, fresh.last_seq, token.generation);
       }
     } catch (cause) {
       // 切换失败时 reducer 仍保留旧会话，避免主对话区被清空。
@@ -371,7 +460,7 @@ export function App() {
       conversationStore.beginRun(conversationId, result.run);
       const fresh = await refreshSnapshot(conversationId);
       if (!conversationStore.isGenerationCurrent(generation)) return;
-      void followRun(result.run.id, fresh?.last_seq ?? 0, generation);
+      streamTask.current = followRun(result.run.id, fresh?.last_seq ?? 0, generation);
     } catch (cause) {
       if (conversationStore.isGenerationCurrent(generation)) {
         conversationStore.setError(
@@ -386,6 +475,10 @@ export function App() {
   };
 
   const sendAction = async (action: unknown) => {
+    if (!a2uiEnabled) {
+      setError('当前 Workspace 已关闭 A2UI，不能发起界面操作');
+      return;
+    }
     if (!snapshot || busy) {
       setError('当前 Run 结束后才能发起新的界面操作');
       return;
@@ -404,7 +497,7 @@ export function App() {
       conversationStore.beginRun(conversationId, result.run);
       const fresh = await refreshSnapshot(conversationId);
       if (!conversationStore.isGenerationCurrent(generation)) return;
-      void followRun(result.run.id, fresh?.last_seq ?? 0, generation);
+      streamTask.current = followRun(result.run.id, fresh?.last_seq ?? 0, generation);
     } catch (cause) {
       if (conversationStore.isGenerationCurrent(generation)) {
         conversationStore.setError(
@@ -513,14 +606,101 @@ export function App() {
 
   const cancel = async () => {
     if (!activeRun) return;
-    await workbenchApi.cancel(activeRun.id);
+    const conversationId = snapshot?.conversation.id;
+    try {
+      await workbenchApi.cancel(activeRun.id);
+      if (conversationId) void refreshSnapshot(conversationId).catch(() => undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '取消 Run 失败');
+    }
   };
 
-  const decide = async (decision: 'approve' | 'reject') => {
-    if (!activeRun || !snapshot) return;
+  const decide = async (decision: 'approve' | 'reject' | 'respond') => {
+    if (!activeRun || !snapshot || !approval || approvalSubmitting) return;
+    const answer = approvalAnswer.trim();
+    if (decision === 'respond' && !answer) {
+      setError('回答不能为空');
+      return;
+    }
     const conversationId = snapshot.conversation.id;
-    await workbenchApi.approve(activeRun.id, decision);
-    conversationStore.decideApproval(conversationId, activeRun.id);
+    const generation = conversationStore.currentGeneration();
+    setApprovalSubmitting(true);
+    // 长连接会占用浏览器到同一 origin 的请求槽；先释放 SSE，决策成功后再重连。
+    subscription.current?.abort();
+    subscription.current = null;
+    // abort 只发出取消信号；优先等 follow loop 退出并 endStream，但设置
+    // 上限，避免异常/被代理卡住的长连接永久阻塞审批。
+    await Promise.race([
+      streamTask.current?.catch(() => undefined) ?? Promise.resolve(),
+      new Promise(resolve => setTimeout(resolve, 500)),
+    ]);
+    try {
+      await workbenchApi.approve(activeRun.id, {
+        decision,
+        answer: decision === 'respond' ? answer : null,
+        expected_action_hash: approval.action_hash ?? null,
+        interrupt_id: approval.approval_id,
+      });
+      // 只有服务端确认成功才收起卡片；失败保留并允许重试。
+      conversationStore.decideApproval(conversationId, activeRun.id);
+      setApprovalAnswer('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '审批提交失败');
+      setApprovalSubmitting(false);
+      return;
+    }
+    try {
+      const fresh = await refreshSnapshot(conversationId);
+      if (fresh?.active_run_id && conversationStore.isGenerationCurrent(generation)) {
+        streamTask.current = followRun(fresh.active_run_id, fresh.last_seq, generation);
+      }
+    } catch {
+      setError('审批已提交，但运行事件重连失败；可刷新会话恢复');
+    } finally {
+      setApprovalSubmitting(false);
+    }
+  };
+
+  const toggleWorkspaceA2UI = async () => {
+    if (!currentWorkspace || workspaceSaving) return;
+    setWorkspaceSaving(true);
+    setError('');
+    try {
+      const updated = await workbenchApi.updateWorkspaceA2UI(
+        currentWorkspace.id,
+        !a2uiEnabled,
+      );
+      setBootstrap(previous => previous ? {
+        ...previous,
+        workspaces: previous.workspaces.map(item => item.id === updated.id ? updated : item),
+      } : previous);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'A2UI 设置保存失败');
+    } finally {
+      setWorkspaceSaving(false);
+    }
+  };
+
+  const downloadArtifact = async (artifact: Artifact) => {
+    if (artifactDownloadId) return;
+    setArtifactDownloadId(artifact.id);
+    let objectUrl = '';
+    try {
+      const blob = await workbenchApi.artifactBlob(artifact.id);
+      objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = artifact.name;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '产物下载失败');
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setArtifactDownloadId(null);
+    }
   };
 
   const suggestion = (text: string) => {
@@ -532,6 +712,21 @@ export function App() {
     '--pointer-x': '72%',
     '--pointer-y': '18%',
   } as CSSProperties;
+
+  useEffect(() => {
+    setApprovalAnswer('');
+    setApprovalSubmitting(false);
+  }, [approval?.approval_id]);
+
+  // token 仅存在于模块内存；页面卸载或离开时立即清空，不写入 URL/Storage。
+  useEffect(() => {
+    const clear = () => clearLocalToken();
+    window.addEventListener('pagehide', clear);
+    return () => {
+      window.removeEventListener('pagehide', clear);
+      clear();
+    };
+  }, []);
 
   const usagePercent = contextUsage?.available && contextUsage.max_tokens > 0
     ? Math.min(100, Math.max(0, (contextUsage.used_tokens / contextUsage.max_tokens) * 100))
@@ -725,14 +920,19 @@ export function App() {
               reasoning={reasoning}
               waiting={Boolean(activeRun) && !draft && !reasoning && !approval}
             />
-            {snapshot.a2ui_messages.length > 0 && (
+            {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
               <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
                 <A2uiMessages
+                  key={snapshot.conversation.id + ':' + activeView?.a2uiResetVersion}
                   conversationId={snapshot.conversation.id}
                   messages={snapshot.a2ui_messages}
+                  resetKey={activeView?.a2uiResetVersion ?? 0}
                   onAction={action => void sendAction(action)}
                 />
               </Suspense>
+            )}
+            {!a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
+              <p className="empty-note a2ui-disabled-note">当前 Workspace 已关闭 A2UI，历史界面不会渲染。</p>
             )}
           </section>
           <div className="composer-dock">
@@ -850,6 +1050,18 @@ export function App() {
             )}
           </section>
 
+          {focusRun?.usage && (
+            <section className="inspector-section run-usage-section">
+              <div className="section-heading"><span>运行用量</span><span>{focusRun.usage.calls} calls</span></div>
+              <dl className="usage-breakdown">
+                <div><dt>输入</dt><dd>{formatTokens(focusRun.usage.input_tokens ?? 0)}</dd></div>
+                <div><dt>输出</dt><dd>{formatTokens(focusRun.usage.output_tokens ?? 0)}</dd></div>
+                <div><dt>缓存读</dt><dd>{formatTokens(focusRun.usage.cache_read_tokens ?? 0)}</dd></div>
+              </dl>
+              <p className="usage-source">total / {formatTokens(focusRun.usage.total_tokens ?? 0)} tokens</p>
+            </section>
+          )}
+
           <AnimatePresence>
             {approval && activeRun && (
               <motion.section
@@ -862,10 +1074,67 @@ export function App() {
                 <span className="eyebrow">HUMAN IN THE LOOP</span>
                 <h3>{approval.title}</h3>
                 <p>{approval.description}</p>
-                <code>{approval.action}</code>
-                <div className="approval-actions">
-                  <button className="approve" onClick={() => void decide('approve')}><Check size={16} />批准继续</button>
-                  <button className="reject" onClick={() => void decide('reject')}><X size={16} />拒绝</button>
+                <dl className="approval-meta">
+                  <div><dt>动作</dt><dd>{approval.tool_name || approval.action}</dd></div>
+                  <div><dt>风险</dt><dd className={'risk-' + riskLabel(approval)}>{riskLabel(approval)}</dd></div>
+                  {approval.expires_at && <div><dt>过期</dt><dd>{approval.expires_at}</dd></div>}
+                </dl>
+                {riskReasons.length > 0 && (
+                  <ul className="approval-risk-reasons">
+                    {riskReasons.map(reason => <li key={reason}>{reason}</li>)}
+                  </ul>
+                )}
+                {approval.paths && approval.paths.length > 0 && (
+                  <div className="approval-block">
+                    <span>路径</span>
+                    <ul className="approval-paths">
+                      {approval.paths.map(path => <li key={path}><code>{path}</code></li>)}
+                    </ul>
+                  </div>
+                )}
+                {approval.parameters && Object.keys(approval.parameters).length > 0 && (
+                  <div className="approval-block">
+                    <span>脱敏参数</span>
+                    <pre className="approval-json">{JSON.stringify(approval.parameters, null, 2)}</pre>
+                  </div>
+                )}
+                {approval.content_summary && (
+                  <p className="approval-summary">正文摘要：{approval.content_summary.chars} 字符</p>
+                )}
+                {allowedApprovalDecisions.includes('respond') && (
+                  <label className="approval-answer">
+                    <span>回答</span>
+                    <textarea
+                      value={approvalAnswer}
+                      onChange={event => setApprovalAnswer(event.target.value)}
+                      placeholder="输入非空回答后提交"
+                      maxLength={4000}
+                      rows={3}
+                      disabled={approvalSubmitting}
+                    />
+                  </label>
+                )}
+                <div className={'approval-actions decisions-' + allowedApprovalDecisions.length}>
+                  {allowedApprovalDecisions.includes('approve') && (
+                    <button type="button" className="approve" onClick={() => void decide('approve')} disabled={approvalSubmitting}>
+                      <Check size={16} />{approvalSubmitting ? '提交中…' : approvalAction('approve')}
+                    </button>
+                  )}
+                  {allowedApprovalDecisions.includes('reject') && (
+                    <button type="button" className="reject" onClick={() => void decide('reject')} disabled={approvalSubmitting}>
+                      <X size={16} />{approvalAction('reject')}
+                    </button>
+                  )}
+                  {allowedApprovalDecisions.includes('respond') && (
+                    <button
+                      type="button"
+                      className="approve"
+                      onClick={() => void decide('respond')}
+                      disabled={approvalSubmitting || !approvalAnswer.trim()}
+                    >
+                      <Check size={16} />{approvalSubmitting ? '提交中…' : approvalAction('respond')}
+                    </button>
+                  )}
                 </div>
               </motion.section>
             )}
@@ -885,15 +1154,50 @@ export function App() {
             </div>
           </section>
 
+          <section className="inspector-section workspace-a2ui-section">
+            <div className="section-heading">
+              <span><Braces size={14} aria-hidden="true" /> Workspace A2UI</span>
+              <span>{a2uiEnabled ? 'ON' : 'OFF'}</span>
+            </div>
+            <div className="workspace-a2ui-row">
+              <div>
+                <strong>受信界面渲染</strong>
+                <small>关闭后不加载 renderer，也不发送 A2UI action。</small>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                className={cx('workspace-a2ui-switch', a2uiEnabled && 'is-on')}
+                aria-label="启用 A2UI 界面"
+                aria-checked={a2uiEnabled}
+                onClick={() => void toggleWorkspaceA2UI()}
+                disabled={workspaceSaving || !currentWorkspace}
+              >
+                <span />
+              </button>
+            </div>
+          </section>
+
           <section className="inspector-section artifact-section">
             <div className="section-heading"><span>本地产物</span><FileText size={15} /></div>
             {snapshot.artifacts.length === 0 && <p className="empty-note">经过审批生成的文件会出现在这里。</p>}
             {snapshot.artifacts.map(artifact => (
-              <a className="artifact-card" key={artifact.id} href={'/api/workbench/artifacts/' + artifact.id} download>
+              <button
+                type="button"
+                className="artifact-card"
+                key={artifact.id}
+                onClick={() => void downloadArtifact(artifact)}
+                disabled={artifactDownloadId === artifact.id}
+                title={'下载 ' + artifact.name}
+              >
                 <FileText size={17} />
-                <div><strong>{artifact.name}</strong><small>{artifact.size} bytes · {artifact.content_type}</small></div>
+                <div>
+                  <strong>{artifact.name}</strong>
+                  <small>{artifact.root_kind ?? 'unknown'} · {artifact.relative_path}</small>
+                  <small>{artifact.size} bytes · {artifact.content_type}{artifact.content_hash ? ' · ' + artifact.content_hash.slice(0, 12) : ''}</small>
+                </div>
                 <Download size={15} />
-              </a>
+              </button>
             ))}
           </section>
 

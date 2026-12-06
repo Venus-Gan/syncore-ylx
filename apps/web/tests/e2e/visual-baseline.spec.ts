@@ -1,6 +1,6 @@
 import {mkdir, rm, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {expect, test} from '@playwright/test';
+import {expect, test} from './fixtures';
 
 /**
  * F0/F1a/F2a 的视觉证据。此用例只允许在全新 E2E 后端上单独运行：

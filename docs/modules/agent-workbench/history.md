@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 前端 F3b/F4/F2b 恢复、真实审批、Artifact 与状态徽标
+
+- **类型**：功能 / 缺陷修复 / 安全 / 可访问性 / 浏览器验收
+- **状态或版本**：F3b、F4、F2b 已验收；默认 Vite proxy 全量通过
+- **背景与原因**：run.reset 尚未消费，HITL 缺少完整动作和 respond，Artifact 裸链接无法携带本地 token，Workspace/A2UI 没有真实开关，侧栏缺少真实 Run 状态。
+- **变更内容**：reset 按 conversation/run/stream/latest_seq 原子替换并支持 A2UI 重建，跳号强制快照恢复；审批展示脱敏参数/路径/风险/过期，支持 respond、expected_action_hash/interrupt_id、失败保留与防双击；Artifact 事件即时投影和授权 Blob 下载；token 内存单例/去重/单次 401 刷新；Workspace A2UI 真实 PATCH 和 renderer 禁用；ConversationRow 使用 active ?? latest 的八态 badge。
+- **影响模块**：agent-workbench 前端、E2E fixtures 和浏览器证据；后端契约由各自切片提供。
+- **兼容性**：token 不进入 URL/localStorage/日志；默认 E2E 走真实 Vite proxy，只有显式 SYNCORE_E2E_DIRECT_BACKEND=1 才允许诊断直连；没有重复安全网关。
+- **验证**：TypeScript、Vitest 11 文件 81 项、Vite build 通过；默认 proxy 全量 Playwright 21 passed、1 skipped，workbench 7 项通过；无 token 401、合法 token 200，HITL/Blob/reset/badge 均覆盖。
+- **视觉证据**：可信 1440×1000 dark 的 HITL、Artifact 和 A2UI disabled 截图，无 Before 宣称。
+- **关联链接**：[会话 store](../../../apps/web/src/app/conversationStore.ts)、[API client](../../../apps/web/src/api/client.ts)、[状态行](../../../apps/web/src/features/conversation/ConversationRow.tsx)、[E2E fixtures](../../../apps/web/tests/e2e/fixtures.ts)。
+
 ## 2026-12-06 — Conversation 真实 Run 状态投影
 
 - **类型**：功能 / 契约 / 查询优化

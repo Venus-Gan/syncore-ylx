@@ -2,7 +2,9 @@ import {StrictMode} from 'react';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {App} from './App';
-import type {Bootstrap, Conversation, Profile, Provider, Run, RunEvent, Snapshot, Workspace} from '../api/types';
+import {clearLocalToken} from '../api/client';
+import type {A2uiRecord, Bootstrap, Conversation, Profile, Provider, Run, RunEvent, Snapshot, Workspace} from '../api/types';
+import {WORKBENCH_CATALOG_ID} from '../features/a2ui/catalog';
 
 const workspace: Workspace = {
   id: 'workspace-1',
@@ -88,6 +90,34 @@ function eventFor(
     seq,
     type,
     payload,
+  };
+}
+
+function a2uiFor(surfaceId: string, caption: string): A2uiRecord {
+  return {
+    id: 'a2ui-' + surfaceId,
+    conversation_id: active.id,
+    run_id: 'run-1',
+    surface_id: surfaceId,
+    created_at: '2026-01-01T00:00:00Z',
+    payload: {
+      version: '1.0',
+      createSurface: {
+        surfaceId,
+        catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+        components: [
+          {id: 'root', component: 'Column', children: ['metrics']},
+          {
+            id: 'metrics',
+            component: 'WorkbenchTable',
+            '@catalogId': WORKBENCH_CATALOG_ID,
+            caption,
+            columns: ['阶段', '状态'],
+            rows: [['推理', '完成']],
+          },
+        ],
+      },
+    },
   };
 }
 
@@ -201,15 +231,28 @@ function errorResponse(status: number, message: string) {
   });
 }
 
+type FetchHandler = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/** token 端点独立旁路，业务 fetch 仍保持测试原有的调用序号与断言。 */
+function stubFetch(handler: FetchHandler) {
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/api/workbench/local-token')) {
+      return Promise.resolve(jsonResponse({token: 'test-local-token'}));
+    }
+    return handler(input, init);
+  }));
+}
+
 afterEach(() => {
   cleanup();
+  clearLocalToken();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
 
 describe('App', () => {
   it('loads the real empty state and fills a suggested operation', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     expect(await screen.findByText('让想法')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: /生成 A2UI 表格/}));
@@ -218,7 +261,7 @@ describe('App', () => {
   });
 
   it('switches between complete dark and light themes', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     const toggle = await screen.findByRole('button', {name: '切换到明亮主题'});
     fireEvent.click(toggle);
@@ -229,7 +272,7 @@ describe('App', () => {
   });
 
   it('groups conversations by workspace and marks the active one', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     expect(within(sidebar).getByText('默认工作区')).toBeInTheDocument();
@@ -245,7 +288,7 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({conversations: [created], snapshot: snapshotFor(created)})))
       .mockResolvedValueOnce(jsonResponse(snapshotFor(created)))
       .mockResolvedValueOnce(errorResponse(404, 'Workspace 不存在'));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建对话'}));
 
@@ -261,7 +304,7 @@ describe('App', () => {
 
   it('keeps a conversation whose workspace is unknown in an unassigned group', async () => {
     const orphan = conversation({id: 'conversation-9', workspace_id: 'workspace-gone', title: '孤儿会话'});
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({conversations: [active, orphan]}))));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({conversations: [active, orphan]}))));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     expect(within(sidebar).getByText('未归属')).toBeInTheDocument();
@@ -271,7 +314,7 @@ describe('App', () => {
   it('keeps the active group expanded and lets other groups collapse', async () => {
     const other: Workspace = {...workspace, id: 'workspace-2', name: '另一个工作区', root_path: '/tmp/other'};
     const otherProfile: Profile = {...profile, id: 'profile-2', workspace_id: other.id, agent_home: '/tmp/data/agents/profile-2'};
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
       workspaces: [workspace, other],
       profiles: [profile, otherProfile],
     }))));
@@ -292,7 +335,7 @@ describe('App', () => {
   });
 
   it('shows read-only local information without fake controls', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     const toggle = within(sidebar).getByRole('button', {name: '本地运行信息'});
@@ -305,7 +348,7 @@ describe('App', () => {
   });
 
   it('shows unselected model and disables send without a usable provider', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
       providers: [],
       runtime: 'octop',
     }))));
@@ -329,7 +372,7 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(base))
       .mockResolvedValueOnce(jsonResponse(selected))
       .mockResolvedValueOnce(jsonResponse(thinking));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', {name: /moss \/ deepseek-flash/}));
@@ -378,7 +421,7 @@ describe('App', () => {
         profile: providerProfile,
         conversation: selectedA,
       }));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -421,7 +464,7 @@ describe('App', () => {
         snapshot: {...snapshotFor(active), profile: providerProfile, messages: [message]},
       })))
       .mockResolvedValueOnce(jsonResponse(usage));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
 
     expect(await screen.findByText('12K')).toBeInTheDocument();
@@ -431,7 +474,7 @@ describe('App', () => {
   });
 
   it('shows unknown context usage instead of a fake zero percentage', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     expect(await screen.findByText('未知')).toBeInTheDocument();
     expect(screen.getByText(/不能用 0% 代替/)).toBeInTheDocument();
@@ -443,7 +486,7 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(errorResponse(409, '无法打开系统文件管理器'))
       .mockResolvedValueOnce(new Response(null, {status: 204}));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -462,7 +505,7 @@ describe('App', () => {
   });
 
   it('resizes and collapses panels with persisted layout state', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     const handle = await screen.findByRole('separator', {name: '调整左栏宽度'});
     expect(handle).toHaveAttribute('aria-valuenow', '238');
@@ -504,7 +547,7 @@ describe('App', () => {
         conversations: [seeded, active],
         snapshot: {...snapshotFor(seeded), profile: seededProfile},
       })));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
 
@@ -534,7 +577,7 @@ describe('App', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(errorResponse(409, '该目录已是工作区「默认工作区」'));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
     const dialog = await screen.findByRole('dialog', {name: '新建工作区'});
@@ -560,7 +603,7 @@ describe('App', () => {
         conversations: [otherConversation, active],
         snapshot: snapshotFor(otherConversation),
       })));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -583,7 +626,7 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(jsonResponse(renamed))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({workspaces: [renamed]})));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -610,7 +653,7 @@ describe('App', () => {
         workspaces: [workspace, other],
         profiles: [profile, otherProfile],
       })));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     let sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -641,7 +684,7 @@ describe('App', () => {
       })))
       .mockResolvedValueOnce(new Response(null, {status: 204}))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -670,7 +713,7 @@ describe('App', () => {
         conversations: [seeded],
         snapshot: snapshotFor(seeded),
       })));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
@@ -715,7 +758,7 @@ describe('App', () => {
       if (url.endsWith('/conversations/conversation-b/snapshot')) return Promise.resolve(jsonResponse(snapshotB));
       return Promise.reject(new Error('unexpected request ' + url));
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     expect(await screen.findByRole('button', {name: '停止运行'})).toBeInTheDocument();
@@ -758,7 +801,7 @@ describe('App', () => {
       if (url.endsWith('/conversations/conversation-b/snapshot')) return Promise.resolve(jsonResponse(snapshotB));
       return Promise.reject(new Error('unexpected request ' + url));
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
@@ -811,7 +854,7 @@ describe('App', () => {
       }
       return Promise.reject(new Error('unexpected request ' + url));
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
@@ -865,7 +908,7 @@ describe('App', () => {
       }
       return Promise.reject(new Error('unexpected request ' + url));
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<App />);
     await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
 
@@ -875,9 +918,249 @@ describe('App', () => {
     stream.close();
   });
 
+  it('applies run.reset atomically, ignores stale deltas and rebuilds A2UI', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const oldSurface = a2uiFor('reset-surface', 'Old surface');
+    const newSurface = a2uiFor('reset-surface', 'Rebuilt surface');
+    const resetSnapshot = {
+      ...snapshot,
+      runs: [run],
+      active_run_id: run.id,
+      last_seq: 12,
+      draft: '权威快照草稿',
+      a2ui_messages: [newSurface],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, draft: '旧草稿', a2ui_messages: [oldSurface]},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    expect(await screen.findByRole('table', {name: 'Old surface'})).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    stream.push(eventFor('run.reset', {reason: 'delta_gap', latest_seq: 12, snapshot: resetSnapshot}, 12));
+    expect(await screen.findByText('权威快照草稿')).toBeInTheDocument();
+    expect(screen.queryByText('旧草稿')).toBeNull();
+    expect(await screen.findByRole('table', {name: 'Rebuilt surface'})).toBeInTheDocument();
+    expect(screen.queryByRole('table', {name: 'Old surface'})).toBeNull();
+
+    stream.push(eventFor('message.delta', {text: '旧 delta 不得拼回'}, 11));
+    stream.push(eventFor('run.reset', {reason: 'delta_gap', latest_seq: 12, snapshot: resetSnapshot}, 12));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText('权威快照草稿')).toBeInTheDocument();
+    expect(screen.queryByText('旧 delta 不得拼回')).toBeNull();
+    expect(screen.getAllByRole('table', {name: 'Rebuilt surface'})).toHaveLength(1);
+    stream.close();
+  });
+
+  it('recovers from a client-observed sequence gap without applying the skipped event', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const recovered = {
+      ...snapshot,
+      runs: [{...run, status: 'succeeded' as const}],
+      active_run_id: null,
+      last_seq: 12,
+      draft: '快照恢复草稿',
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, draft: '跳跃前'},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/conversations/conversation-1/snapshot')) return Promise.resolve(jsonResponse(recovered));
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    stream.push(eventFor('message.delta', {text: '跳跃 delta'}, 12));
+    expect(await screen.findByText('快照恢复草稿')).toBeInTheDocument();
+    expect(screen.queryByText('跳跃 delta')).toBeNull();
+    await waitFor(() => expect(fetchMock.mock.calls.some(call =>
+      String(call[0]).endsWith('/conversations/conversation-1/snapshot'),
+    )).toBe(true));
+    stream.close();
+  });
+
+  it('stops following when run.reset carries a terminal snapshot', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    let eventCalls = 0;
+    const terminalSnapshot = {
+      ...snapshot,
+      runs: [{...run, status: 'succeeded' as const}],
+      active_run_id: null,
+      last_seq: 11,
+      draft: '最终快照',
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) {
+        eventCalls += 1;
+        return Promise.resolve(stream.response);
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+    await waitFor(() => expect(eventCalls).toBe(1));
+
+    stream.push(eventFor('run.reset', {reason: 'delta_gap', latest_seq: 11, snapshot: terminalSnapshot}, 11));
+    expect(await screen.findByText('运行完成')).toBeInTheDocument();
+    expect(screen.getByText('最终快照')).toBeInTheDocument();
+    expect(eventCalls).toBe(1);
+    stream.close();
+  });
+
+  it('submits a non-empty respond decision with the approval identity and hash', async () => {
+    const stream = controlledEventStream();
+    const run = {...runFor(), status: 'waiting_for_approval' as const};
+    const approval = {
+      approval_id: 'hitl-1',
+      title: 'Agent 需要你的回答',
+      description: '请回答问题后继续。',
+      action: 'ask_user_question',
+      kind: 'question',
+      tool_name: 'ask_user_question',
+      parameters: {question: '选择哪个目录？', token: '[redacted]'},
+      paths: ['/workspace/report.md'],
+      risk: {level: 'low', reasons: ['human_decision']},
+      allowed_decisions: ['respond'],
+      action_hash: 'a'.repeat(64),
+      expires_at: '2026-01-01T00:15:00Z',
+    };
+    const waiting = {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, approval};
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) return Promise.resolve(jsonResponse(bootstrapWith({snapshot: waiting})));
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/runs/run-1/approval')) return Promise.resolve(jsonResponse({...run, status: 'running'}));
+      if (url.endsWith('/conversations/conversation-1/snapshot')) {
+        return Promise.resolve(jsonResponse({
+          ...waiting,
+          approval: null,
+          active_run_id: null,
+          runs: [{...run, status: 'succeeded'}],
+          last_seq: 11,
+        }));
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    expect(await screen.findByText('Agent 需要你的回答')).toBeInTheDocument();
+    expect(screen.getByText('/workspace/report.md')).toBeInTheDocument();
+    expect(screen.getByText(/human_decision/)).toBeInTheDocument();
+    expect(screen.getByText(/选择哪个目录/).closest('pre')).toHaveTextContent('[redacted]');
+    const submit = screen.getByRole('button', {name: '提交回答'});
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('输入非空回答后提交'), {target: {value: '选择 docs 目录'}});
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(call =>
+      String(call[0]).endsWith('/runs/run-1/approval'),
+    )).toBe(true));
+    const approvalCall = fetchMock.mock.calls.find(call => String(call[0]).endsWith('/runs/run-1/approval'))!;
+    expect(JSON.parse(String(approvalCall[1]?.body))).toEqual({
+      decision: 'respond',
+      answer: '选择 docs 目录',
+      expected_action_hash: 'a'.repeat(64),
+      interrupt_id: 'hitl-1',
+    });
+    await waitFor(() => expect(screen.queryByText('Agent 需要你的回答')).toBeNull());
+    stream.close();
+  });
+
+  it('keeps the approval card and shows the error when submission fails', async () => {
+    const stream = controlledEventStream();
+    const run = {...runFor(), status: 'waiting_for_approval' as const};
+    const approval = {
+      approval_id: 'hitl-2',
+      title: '允许写入？',
+      description: '检查参数',
+      action: 'write_file',
+      allowed_decisions: ['approve', 'reject'],
+      parameters: {file_path: '/workspace/report.md'},
+      paths: ['/workspace/report.md'],
+      risk: {level: 'high', reasons: ['workspace_write']},
+      action_hash: 'b'.repeat(64),
+    };
+    const waiting = {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, approval};
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) return Promise.resolve(jsonResponse(bootstrapWith({snapshot: waiting})));
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/runs/run-1/approval')) return Promise.resolve(errorResponse(409, '审批已过期'));
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', {name: '批准继续'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('审批已过期');
+    expect(screen.getByText('允许写入？')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '批准继续'})).toBeEnabled();
+    stream.close();
+  });
+
+  it('persists the Workspace A2UI switch and stops rendering surfaces when disabled', async () => {
+    const a2ui = a2uiFor('toggle-surface', 'Toggle surface');
+    const enabledWorkspace = {...workspace, a2ui_enabled: true};
+    const disabledWorkspace = {...enabledWorkspace, a2ui_enabled: false};
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          workspaces: [enabledWorkspace],
+          snapshot: {...snapshot, a2ui_messages: [a2ui]},
+        })));
+      }
+      if (url.endsWith('/workspaces/workspace-1') && init?.method === 'PATCH') {
+        return Promise.resolve(jsonResponse(disabledWorkspace));
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    expect(await screen.findByRole('table', {name: 'Toggle surface'})).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', {name: '启用 A2UI 界面'});
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(screen.queryByRole('table', {name: 'Toggle surface'})).toBeNull());
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/历史界面不会渲染/)).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(call => call[1]?.method === 'PATCH')!;
+    expect(JSON.parse(String(patchCall[1]?.body))).toEqual({a2ui_enabled: false});
+  });
+
   it('bootstraps the initial snapshot under StrictMode', async () => {
     const fetchMock = vi.fn((_input: RequestInfo | URL) => Promise.resolve(jsonResponse(bootstrapWith())));
-    vi.stubGlobal('fetch', fetchMock);
+    stubFetch(fetchMock);
     render(<StrictMode><App /></StrictMode>);
     expect(await screen.findByText('让想法')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/bootstrap'))).toHaveLength(1);

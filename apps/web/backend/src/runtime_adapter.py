@@ -10,6 +10,15 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from a2ui_projector import A2UIStreamProjector, part_payload, table_message
+from approval_actions import (
+    ALLOWED_TOOL_NAMES,
+    DISABLED_TOOL_NAMES,
+    build_resume_decisions,
+    normalize_hitl_event,
+    resume_decision_value,
+    security_policy,
+    security_snapshot,
+)
 from config import Settings
 from providers import ProviderService
 from runtime_backend import RuntimeWorkspaceBackend
@@ -89,7 +98,7 @@ class FakeRuntime:
     async def stream(self, profile, conversation_id, run_id, message, resume_decision):
         if resume_decision:
             self.pending.pop(conversation_id, None)
-            if resume_decision == "approve":
+            if resume_decision_value(resume_decision)["decision"] == "approve":
                 agent_home = profile.agent_home if isinstance(profile, RuntimeRequest) else profile.agent_home
                 artifact = Path(agent_home) / "artifacts" / f"run-{run_id[:8]}.md"
                 artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -185,6 +194,11 @@ class OctopRuntime:
             from octop_harness import HarnessAgentManager
 
             self._manager = HarnessAgentManager(file_logging=False)
+            # Manager 会在创建/重建 Agent 时再次应用自己的策略；必须设置显式策略，
+            # 否则默认的 HITL 关闭会覆盖 Host 传入的 interrupt_on。
+            setter = getattr(self._manager, "set_security_policy", None)
+            if callable(setter):
+                setter(security_policy())
         return self._manager
 
     def _lock(self, profile_id: str) -> asyncio.Lock:
@@ -302,6 +316,8 @@ class OctopRuntime:
                 "system_prompt": system_prompt,
                 "memory_namespace": runtime_memory_namespace(str(profile.id)),
                 "selected_provider": fingerprints.get(provider_id or configs[0].id),
+                "security": security_snapshot(),
+                "allowed_tools": list(ALLOWED_TOOL_NAMES),
                 "runtime_revision": revision,
             }
         )
@@ -323,7 +339,7 @@ class OctopRuntime:
         from octop_harness import HarnessAgentConfig
 
         default_model = request.model_ref or f"{providers[0].id}/{request.model}"
-        return HarnessAgentConfig(
+        config = HarnessAgentConfig(
             workspace_dir=Path(request.agent_home),
             name=request.runtime_id,
             system_files_path=".octop",
@@ -336,7 +352,17 @@ class OctopRuntime:
             providers=providers,
             default_model=default_model,
             memory_namespace=runtime_memory_namespace(request.runtime_id),
+            ask_user_enabled=True,
+            web_search_tools=False,
+            team_enabled=False,
+            acp_delegate_enabled=False,
+            mcp_server_configs={},
+            subagents_path=None,
+            subagents_auto_load=False,
+            subagents=None,
+            tools_disabled=frozenset(DISABLED_TOOL_NAMES),
         )
+        return security_policy().apply_to_config(config)
 
     async def _ensure_agent(
         self,
@@ -406,7 +432,7 @@ class OctopRuntime:
         from octop_harness import ChatRequest
 
         if resume_decision:
-            decisions = [{"type": "approve" if resume_decision == "approve" else "reject"}]
+            decisions = build_resume_decisions(resume_decision)
             chunks = manager.resume_hitl(entry.agent_id, conversation_id, decisions)
         else:
             chunks = manager.stream(
@@ -416,6 +442,7 @@ class OctopRuntime:
                     thread_id=conversation_id,
                     user="local-user",
                     model=request.model_ref,
+                    allowed_tools=list(ALLOWED_TOOL_NAMES),
                 ),
             )
         processor = self.projector.generator.create_processor(
@@ -447,15 +474,19 @@ class OctopRuntime:
                     else:
                         yield {"type": "a2ui_error", "message": projected["message"]}
             elif chunk_type == "hitl_required":
-                payload = chunk.get("payload") if isinstance(chunk.get("payload"), dict) else chunk
+                normalized = normalize_hitl_event(chunk, fallback_id=run_id)
+                # LangGraph 的 interrupt checkpoint 在流结束后才稳定；提前关闭会让
+                # resume 从模型节点重跑并再次中断。这里先排空剩余快照再交给 Host。
+                async for _remaining in chunks:
+                    pass
                 yield {
                     "type": "hitl_required",
-                    "approval_id": str(payload.get("id") or payload.get("interrupt_id") or run_id),
-                    "title": "Agent 请求工具审批",
-                    "description": "请审查工具操作后决定是否继续。",
-                    "action": str(payload.get("action") or "tool_call"),
-                    "raw": payload,
+                    **normalized["public"],
+                    "risk": normalized["risk"],
+                    "internal": normalized["internal"],
+                    "action_payload": normalized["action_payload"],
                 }
+                return
             elif chunk_type in {"tool_started", "tool_completed", "tool_failed"}:
                 yield {
                     "type": chunk_type.replace("_", "."),
@@ -473,6 +504,9 @@ class OctopRuntime:
             else:
                 yield {"type": "a2ui_error", "message": projected["message"]}
         entry.a2ui_streams.pop(conversation_id, None)
+
+    def security_snapshot(self) -> dict:
+        return security_snapshot()
 
     def cancel(self, profile, conversation_id: str) -> None:
         runtime_id = profile.runtime_id if isinstance(profile, RuntimeRequest) else str(profile.id)

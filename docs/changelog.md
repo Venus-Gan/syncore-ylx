@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — G2a 真实工具审批与安全策略
+
+- 明确文件工具白名单、危险写 interrupt 和敏感路径 deny；Approval 支持脱敏动作快照、过期及 approve/reject/respond。
+- OpenAPI/TypeScript 已同步；真实 Octop 本地集成验证审批副作用，SQLite 不保存密钥、原始 request 或正文。
+- 后端 87 passed、2 skipped、1 xfailed，contracts 23 项通过；真实环境 Provider smoke 保持通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — G3a 事件可靠性与审批持久化
 
 - 工作台 EventJournal 改为序号/Run.seq/持久事件单事务，SSE 支持终态即停、heartbeat、慢订阅者断开和 run.reset 快照恢复。

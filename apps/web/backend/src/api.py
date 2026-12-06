@@ -425,7 +425,13 @@ async def cancel(run_id: str, request: Request):
 
 @router.post("/workbench/runs/{run_id}/approval", response_model=RunDTO)
 async def approval(run_id: str, body: ApprovalRequest, request: Request):
-    await request.app.state.coordinator.approve(run_id, body.decision)
+    await request.app.state.coordinator.approve(
+        run_id,
+        body.decision,
+        answer=body.answer,
+        expected_action_hash=body.expected_action_hash,
+        expected_interrupt_id=body.interrupt_id,
+    )
     return request.app.state.store.get_run(run_id)
 
 

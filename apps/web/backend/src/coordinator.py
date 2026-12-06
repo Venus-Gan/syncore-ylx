@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 from pydantic import TypeAdapter
 
+from approval_actions import normalize_hitl_event
 from logging_setup import log_context
 from profile_view import effective_profile
 from runtime_adapter import RuntimeAdapter
@@ -156,7 +157,33 @@ class RunCoordinator:
                 elif event_type == "a2ui_error":
                     await self.emit(run, "a2ui.error", {"message": str(event.get("message", "A2UI 解析失败"))})
                 elif event_type == "hitl_required":
-                    approval = self.store.create_pending_approval(run, event)
+                    try:
+                        approval = self.store.create_pending_approval(run, event)
+                    except WorkbenchError as exc:
+                        if exc.code != "approval_already_exists":
+                            raise
+                        existing = self.store.approval_for_interrupt(run.id, str(event.get("approval_id") or ""))
+                        if existing is None or existing.status not in ("responding", "resolved"):
+                            raise
+                        replayed = normalize_hitl_event(event)["action_payload"]
+                        replayed_hash = self.store.approval_action_hash(
+                            run.id,
+                            existing.interrupt_id,
+                            replayed,
+                            existing.config_hash,
+                            existing.runtime_revision,
+                        )
+                        if replayed_hash != existing.action_hash:
+                            raise
+                        # 某些 LangGraph 恢复流会先重放已解决的旧 interrupt；Host 幂等忽略。
+                        logger.info(
+                            "duplicate hitl event ignored",
+                            extra={
+                                "event": "run.approval_duplicate_ignored",
+                                "context": {"approval_id": existing.interrupt_id},
+                            },
+                        )
+                        continue
                     logger.info(
                         "run waiting for approval",
                         extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
@@ -276,9 +303,25 @@ class RunCoordinator:
             self.store.set_run_status(run_id, "cancelled")
             await self.emit(run, "run.cancelled", {"status": "cancelled"})
 
-    async def approve(self, run_id: str, decision: str) -> None:
+    async def approve(
+        self,
+        run_id: str,
+        decision: str,
+        *,
+        answer: str | None = None,
+        expected_action_hash: str | None = None,
+        expected_interrupt_id: str | None = None,
+    ) -> None:
         run = self.store.get_run(run_id)
-        approval_id = self.store.claim_approval(run_id, decision)
+        approval_id = self.store.claim_approval(
+            run_id,
+            decision,
+            answer=answer,
+            expected_action_hash=expected_action_hash,
+            expected_interrupt_id=expected_interrupt_id,
+        )
+        resume = self.store.claimed_resume(run_id)
+        resume["answer"] = answer
         logger.info(
             "run approval decided",
             extra={
@@ -292,7 +335,7 @@ class RunCoordinator:
         previous = self.tasks.get(run_id)
         if previous and not previous.done():
             await previous
-        self.start_run(run_id, None, decision)
+        self.start_run(run_id, None, resume)
 
     def apply_snapshot(self, snapshot: dict) -> dict:
         run_id = snapshot.get("active_run_id")

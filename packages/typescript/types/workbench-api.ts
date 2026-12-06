@@ -476,6 +476,32 @@ export type components = {
             readonly description: string;
             /** Action */
             readonly action: string;
+            /** Kind */
+            readonly kind?: string | null;
+            /** Tool Name */
+            readonly tool_name?: string | null;
+            /** Parameters */
+            readonly parameters?: {
+                readonly [key: string]: unknown;
+            };
+            /** Paths */
+            readonly paths?: readonly string[];
+            /** Content Summary */
+            readonly content_summary?: {
+                readonly [key: string]: number;
+            } | null;
+            /** Risk */
+            readonly risk?: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** Allowed Decisions */
+            readonly allowed_decisions?: readonly string[];
+            /** Action Hash */
+            readonly action_hash?: string | null;
+            /** Expires At */
+            readonly expires_at?: string | null;
+            /** Answer Chars */
+            readonly answer_chars?: number | null;
         };
         /** ApprovalRequest */
         readonly ApprovalRequest: {
@@ -483,7 +509,13 @@ export type components = {
              * Decision
              * @enum {string}
              */
-            readonly decision: "approve" | "reject";
+            readonly decision: "approve" | "reject" | "respond";
+            /** Answer */
+            readonly answer?: string | null;
+            /** Expected Action Hash */
+            readonly expected_action_hash?: string | null;
+            /** Interrupt Id */
+            readonly interrupt_id?: string | null;
         };
         /** ArtifactDTO */
         readonly ArtifactDTO: {

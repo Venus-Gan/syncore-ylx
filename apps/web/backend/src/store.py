@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine, desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from approval_actions import approval_expiry, hash_action, normalize_hitl_event, public_approval
 from db_models import (
     A2UIMessageRecord,
     AgentProfileRecord,
@@ -466,32 +466,34 @@ class WorkbenchStore:
             return artifact
 
     @staticmethod
-    def approval_action_hash(run_id: str, interrupt_id: str, action: str, config_hash: str) -> str:
-        payload = {
-            "run_id": run_id,
-            "interrupt_id": interrupt_id,
-            "action": action,
-            "config_hash": config_hash,
-        }
-        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    def approval_action_hash(
+        run_id: str,
+        interrupt_id: str,
+        action_payload: dict,
+        config_hash: str,
+        runtime_revision: int,
+    ) -> str:
+        return hash_action(run_id, interrupt_id, action_payload, config_hash, runtime_revision)
 
     @staticmethod
     def approval_payload(record: ApprovalRecord) -> dict:
-        return {
-            "approval_id": record.interrupt_id,
-            "title": record.title,
-            "description": record.description,
-            "action": record.action,
-        }
+        return public_approval(record)
 
     def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
-        interrupt_id = str(event["approval_id"])
-        action = str(event.get("action") or "tool_call")
-        title = str(event.get("title") or "Agent 请求审批")
-        description = str(event.get("description") or "请审查后决定是否继续。")
-        action_hash = self.approval_action_hash(run.id, interrupt_id, action, run.config_hash)
+        normalized = normalize_hitl_event(event, fallback_id=run.id)
+        interrupt_id = normalized["approval_id"]
+        action_payload = normalized["action_payload"]
+        action = normalized["tool_name"]
+        title = normalized["title"]
+        description = normalized["description"]
+        action_hash = self.approval_action_hash(
+            run.id,
+            interrupt_id,
+            action_payload,
+            run.config_hash,
+            run.runtime_revision,
+        )
         now = iso_now()
         with self.sessions.begin() as session:
             current = session.get(RunRecord, run.id)
@@ -509,13 +511,19 @@ class WorkbenchStore:
                 run_id=run.id,
                 conversation_id=run.conversation_id,
                 interrupt_id=interrupt_id,
+                kind=normalized["kind"],
+                decision_kind=normalized["kind"],
                 status="pending",
                 title=title,
                 description=description,
                 action=action,
                 action_hash=action_hash,
-                allowed_decisions=["approve", "reject"],
+                action_payload=action_payload,
+                risk=normalized["risk"],
+                runtime_revision=run.runtime_revision,
+                allowed_decisions=normalized["allowed_decisions"],
                 config_hash=run.config_hash,
+                expires_at=approval_expiry(),
                 created_at=now,
                 updated_at=now,
             )
@@ -524,6 +532,15 @@ class WorkbenchStore:
             current.updated_at = now
             session.flush()
             return self.approval_payload(record)
+
+    def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(ApprovalRecord).where(
+                    ApprovalRecord.run_id == run_id,
+                    ApprovalRecord.interrupt_id == interrupt_id,
+                )
+            )
 
     def pending_approval(self, run_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
@@ -537,9 +554,18 @@ class WorkbenchStore:
         record = self.pending_approval(run_id)
         return self.approval_payload(record) if record is not None else None
 
-    def claim_approval(self, run_id: str, decision: str) -> str:
-        """一次性领取 pending Approval；重复、跨 Run 或配置不一致均冲突。"""
-        now = iso_now()
+    def claim_approval(
+        self,
+        run_id: str,
+        decision: str,
+        *,
+        answer: str | None = None,
+        expected_action_hash: str | None = None,
+        expected_interrupt_id: str | None = None,
+    ) -> str:
+        """一次性领取 pending Approval；哈希、配置、修订、过期任一不符即拒绝。"""
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat()
         with self.sessions.begin() as session:
             run = session.get(RunRecord, run_id)
             if run is None:
@@ -551,23 +577,77 @@ class WorkbenchStore:
             )
             if run.status != "waiting_for_approval" or record is None:
                 raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
+            if expected_interrupt_id and expected_interrupt_id != record.interrupt_id:
+                raise WorkbenchError("approval_target_mismatch", "审批中断与当前请求不一致")
             if record.config_hash != run.config_hash:
                 raise WorkbenchError("approval_config_changed", "Run 配置已变化，审批不能恢复")
-            if decision not in (record.allowed_decisions or []):
-                raise WorkbenchError("approval_decision_invalid", "审批决策不在允许范围内")
-            result = session.execute(
-                update(ApprovalRecord)
-                .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
-                .values(
-                    status="responding",
-                    response={"decision": decision, "claimed_at": now},
-                    updated_at=now,
-                )
-                .execution_options(synchronize_session=False)
+            if int(record.runtime_revision or 1) != int(run.runtime_revision or 1):
+                raise WorkbenchError("approval_revision_changed", "Run 版本已变化，审批不能恢复")
+            stored_hash = self.approval_action_hash(
+                run.id,
+                record.interrupt_id,
+                record.action_payload or {},
+                record.config_hash,
+                record.runtime_revision,
             )
-            if result.rowcount != 1:
-                raise WorkbenchError("approval_consumed", "审批已被领取")
-            return record.interrupt_id
+            if stored_hash != record.action_hash:
+                raise WorkbenchError("approval_hash_mismatch", "审批动作快照已被篡改")
+            if expected_action_hash and expected_action_hash != record.action_hash:
+                raise WorkbenchError("approval_hash_mismatch", "审批动作摘要不匹配")
+            if record.expires_at and datetime.fromisoformat(record.expires_at) <= now_dt:
+                session.execute(
+                    update(ApprovalRecord)
+                    .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
+                    .values(
+                        status="expired",
+                        resolved_at=now,
+                        updated_at=now,
+                        error_code="approval_expired",
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+            else:
+                self._claim_record(session, record, decision, answer, now)
+                return record.interrupt_id
+        raise WorkbenchError("approval_expired", "审批已过期，不能恢复")
+
+    def _claim_record(self, session, record: ApprovalRecord, decision: str, answer: str | None, now: str) -> None:
+        if decision not in (record.allowed_decisions or []):
+            raise WorkbenchError("approval_decision_invalid", "审批决策不在允许范围内")
+        response = {"decision": decision, "claimed_at": now}
+        if decision == "respond":
+            if not isinstance(answer, str) or not answer.strip():
+                raise WorkbenchError("approval_answer_invalid", "回答不能为空")
+            response["answer_chars"] = len(answer)
+        result = session.execute(
+            update(ApprovalRecord)
+            .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
+            .values(status="responding", response=response, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise WorkbenchError("approval_consumed", "审批已被领取")
+
+    def claimed_resume(self, run_id: str) -> dict:
+        """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
+        with self.sessions() as session:
+            record = session.scalar(
+                select(ApprovalRecord)
+                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status.in_(("responding", "resolved")))
+                .order_by(desc(ApprovalRecord.updated_at))
+            )
+            if record is None or not isinstance(record.response, dict):
+                raise WorkbenchError("approval_not_pending", "Run 当前没有已领取审批")
+            payload = record.action_payload or {}
+            count = payload.get("action_request_count")
+            legacy = payload.get("action_requests")
+            if not isinstance(count, int):
+                count = len(legacy) if isinstance(legacy, list) else 1
+            return {
+                "decision": str(record.response.get("decision") or "reject"),
+                "answer": None,
+                "action_requests": max(1, count),
+            }
 
     def resolve_approval(self, run_id: str, success: bool) -> None:
         now = iso_now()

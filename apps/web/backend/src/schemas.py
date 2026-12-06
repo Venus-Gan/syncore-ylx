@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 RunStatus = Literal[
     "pending",
@@ -243,7 +243,16 @@ class RunCreateResult(BaseModel):
 
 
 class ApprovalRequest(BaseModel):
-    decision: Literal["approve", "reject"]
+    decision: Literal["approve", "reject", "respond"]
+    answer: str | None = Field(default=None, max_length=4000)
+    expected_action_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    interrupt_id: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_answer(self):
+        if self.decision == "respond" and not (self.answer or "").strip():
+            raise ValueError("respond 决策必须提供非空 answer")
+        return self
 
 
 class ActionRequest(BaseModel):
@@ -256,6 +265,16 @@ class ApprovalDTO(BaseModel):
     title: str
     description: str
     action: str
+    kind: str | None = None
+    tool_name: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    paths: list[str] = Field(default_factory=list)
+    content_summary: dict[str, int] | None = None
+    risk: dict[str, Any] | None = None
+    allowed_decisions: list[str] = Field(default_factory=lambda: ["approve", "reject"])
+    action_hash: str | None = None
+    expires_at: str | None = None
+    answer_chars: int | None = None
 
 
 class ConversationSnapshot(BaseModel):

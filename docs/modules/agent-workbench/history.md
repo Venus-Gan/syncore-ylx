@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G2a 真实工具安全与 HITL
+
+- **类型**：功能 / 安全 / 数据迁移 / 契约 / 真实运行时验收
+- **状态或版本**：G2a 已验收；未声明 OS 级强沙箱
+- **背景与原因**：原 Runtime 未显式配置安全策略，审批只有动作名且存内存；初版真实 DTO 脱敏但 Host DB 仍可能保存原始 request、密钥和正文。
+- **变更内容**：新增统一 SecurityPolicy/工具白名单与敏感路径 deny；write/edit/delete 触发真实 interrupt；解析 request/action_requests，Approval 支持脱敏参数、路径、内容摘要、风险、过期、approve/reject/respond 与一次性领取；0008 保存动作快照，0009 清空早期潜在原值并取消不可安全恢复的 pending；修复 interrupt 提前关闭和恢复重复中断。
+- **影响模块**：agent-workbench 后端、Approval OpenAPI/TS、真实本地集成测试；前端 F4 后续接入。
+- **兼容性**：既有 approve/reject 保持，新增 respond/answer 和动作摘要字段；0009 为不可逆安全清理，downgrade 不恢复原值。
+- **验证**：真实 HarnessAgentManager + 本地 mock Provider 验证 approve 前无文件且只写一次、reject 不写、respond 到达下一模型轮次、Workspace 越界/敏感路径拒绝、重启无 pending UI；SQLite 直接检查无 secret/原 request/正文。完整后端 87 passed、2 skipped、1 xfailed；contracts 23 项、OpenAPI/TS 生成一致性、Ruff 通过。
+- **真实外部 smoke**：deepseek-v4.1-flash 返回 reasoning 5 个事件、正文 2 字符，快照 hash 64 位；未调用真实外部工具。
+- **关联链接**：[安全与审批动作](../../../apps/web/backend/src/approval_actions.py)、[0009 安全清理](../../../apps/web/backend/migrations/versions/0009_approval_redaction.py)、[真实 HITL 测试](../../../apps/web/backend/tests/test_g2a_security_hitl.py)。
+
 ## 2026-12-06 — G3a 事件事务、SSE reset 与 Approval 持久化
 
 - **类型**：缺陷修复 / 数据迁移 / 契约 / 并发可靠性

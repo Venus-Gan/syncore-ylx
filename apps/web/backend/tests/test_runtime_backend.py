@@ -29,3 +29,6 @@ def test_private_runtime_scan_is_empty_without_weakening_workspace_root(tmp_path
     assert any(item["path"].endswith("visible.txt") for item in backend.ls("/").entries or [])
     with pytest.raises(ValueError):
         backend.ls("/../outside")
+    with pytest.raises(ValueError):
+        backend.write("/../outside.txt", "escape")
+    assert not (tmp_path / "outside.txt").exists()

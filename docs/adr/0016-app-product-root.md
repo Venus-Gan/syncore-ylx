@@ -1,10 +1,10 @@
 # ADR-0016：以 app 作为本地工作台产品根
 
-> ID：ADR-0016  
-> 状态：accepted  
-> 范围：agent-workbench  
-> 日期：2026-12-06  
-> Supersedes：ADR-0011  
+> ID：ADR-0016
+> 状态：accepted
+> 范围：agent-workbench
+> 日期：2026-12-06
+> Supersedes：ADR-0011
 > Superseded by：无
 
 ## 背景与问题

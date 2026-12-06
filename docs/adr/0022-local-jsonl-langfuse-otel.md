@@ -1,10 +1,10 @@
 # ADR-0022：本地观测采用 JSONL、Langfuse 与可选 OTel
 
-> ID：ADR-0022  
-> 状态：accepted  
-> 范围：observability  
-> 日期：2026-12-06  
-> Supersedes：ADR-0004  
+> ID：ADR-0022
+> 状态：accepted
+> 范围：observability
+> 日期：2026-12-06
+> Supersedes：ADR-0004
 > Superseded by：无
 
 ## 背景与问题

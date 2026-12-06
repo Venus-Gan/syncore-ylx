@@ -1,10 +1,10 @@
 # ADR-0023：按 app、apps、services、packages 治理交付与复用边界
 
-> ID：ADR-0023  
-> 状态：accepted  
-> 范围：repository  
-> 日期：2026-12-06  
-> Supersedes：ADR-0015  
+> ID：ADR-0023
+> 状态：accepted
+> 范围：repository
+> 日期：2026-12-06
+> Supersedes：ADR-0015
 > Superseded by：无
 
 ## 背景与问题

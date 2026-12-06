@@ -1,10 +1,10 @@
 # ADR-0018：保留本地数据根并按 Workspace 派生 runtime 目录
 
-> ID：ADR-0018  
-> 状态：accepted  
-> 范围：agent-workbench  
-> 日期：2026-12-06  
-> Supersedes：ADR-0012  
+> ID：ADR-0018
+> 状态：accepted
+> 范围：agent-workbench
+> 日期：2026-12-06
+> Supersedes：ADR-0012
 > Superseded by：无
 
 ## 背景与问题

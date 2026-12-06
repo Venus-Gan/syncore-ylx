@@ -1,10 +1,10 @@
 # ADR-0019：Provider 配置进入 Host SQLite
 
-> ID：ADR-0019  
-> 状态：accepted  
-> 范围：agent-workbench  
-> 日期：2026-12-06  
-> Supersedes：ADR-0014  
+> ID：ADR-0019
+> 状态：accepted
+> 范围：agent-workbench
+> 日期：2026-12-06
+> Supersedes：ADR-0014
 > Superseded by：无
 
 ## 背景与问题

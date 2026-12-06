@@ -1,10 +1,10 @@
 # ADR-0021：桌面壳复用前端与 Python sidecar
 
-> ID：ADR-0021  
-> 状态：accepted  
-> 范围：desktop  
-> 日期：2026-12-06  
-> Supersedes：ADR-0005  
+> ID：ADR-0021
+> 状态：accepted
+> 范围：desktop
+> 日期：2026-12-06
+> Supersedes：ADR-0005
 > Superseded by：无
 
 ## 背景与问题

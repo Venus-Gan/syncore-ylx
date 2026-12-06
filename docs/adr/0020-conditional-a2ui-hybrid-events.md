@@ -1,10 +1,10 @@
 # ADR-0020：条件化 A2UI 并采用混合事件持久化
 
-> ID：ADR-0020  
-> 状态：accepted  
-> 范围：agent-workbench  
-> 日期：2026-12-06  
-> Supersedes：ADR-0010  
+> ID：ADR-0020
+> 状态：accepted
+> 范围：agent-workbench
+> 日期：2026-12-06
+> Supersedes：ADR-0010
 > Superseded by：无
 
 ## 背景与问题

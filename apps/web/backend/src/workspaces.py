@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from db_models import (
     A2UIMessageRecord,
     AgentProfileRecord,
+    ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
     WorkspaceRecord,
+    WorkspaceRetentionRecord,
     iso_now,
     new_id,
 )
@@ -140,16 +142,52 @@ class WorkspaceService:
             workspace.updated_at = now
             return workspace
 
-    def delete(self, workspace_id: str, delete_agent_home: bool = False) -> None:
+    def profiles_for_workspace(self, workspace_id: str) -> list[AgentProfileRecord]:
+        self.get(workspace_id)
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(AgentProfileRecord)
+                    .where(AgentProfileRecord.workspace_id == workspace_id)
+                    .order_by(AgentProfileRecord.created_at)
+                )
+            )
+
+    def conversation_ids_for_workspace(self, workspace_id: str) -> list[str]:
+        profiles = self.profiles_for_workspace(workspace_id)
+        if not profiles:
+            return []
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ConversationRecord.id)
+                    .where(ConversationRecord.profile_id.in_([profile.id for profile in profiles]))
+                    .order_by(ConversationRecord.created_at)
+                )
+            )
+
+    def delete_host(
+        self,
+        workspace_id: str,
+        *,
+        retain_agent_homes: bool,
+        reason: str = "delete_agent_home_false",
+    ) -> list[tuple[str, Path]]:
+        """只在 Runtime checkpoint 已全部删除后移除 Host 映射，并记录保留的 Agent Home。"""
         if workspace_id == self.current_id():
             raise ConflictError("workspace_active", "当前工作区不能删除，请先切换到其他工作区")
         with self.sessions.begin() as session:
             workspace = session.get(WorkspaceRecord, workspace_id)
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
-            profile_ids = list(
-                session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.workspace_id == workspace_id))
+            profiles = list(
+                session.scalars(
+                    select(AgentProfileRecord)
+                    .where(AgentProfileRecord.workspace_id == workspace_id)
+                    .order_by(AgentProfileRecord.created_at)
+                )
             )
+            profile_ids = [profile.id for profile in profiles]
             conversation_ids = (
                 list(
                     session.scalars(select(ConversationRecord.id).where(ConversationRecord.profile_id.in_(profile_ids)))
@@ -165,7 +203,10 @@ class WorkspaceService:
                     )
                 )
                 if active is not None:
-                    raise ConflictError("workspace_busy", "该工作区有运行中的会话，请先停止或等待完成")
+                    raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，不能删除 Host 映射")
+                session.query(ApprovalRecord).filter(ApprovalRecord.conversation_id.in_(conversation_ids)).delete(
+                    synchronize_session=False
+                )
                 session.query(RunEventRecord).filter(RunEventRecord.conversation_id.in_(conversation_ids)).delete(
                     synchronize_session=False
                 )
@@ -193,11 +234,52 @@ class WorkspaceService:
                 session.query(AgentProfileRecord).filter(AgentProfileRecord.id.in_(profile_ids)).delete(
                     synchronize_session=False
                 )
+            homes: list[tuple[str, Path]] = []
+            for profile in profiles:
+                home = Path(profile.agent_home)
+                if not home.exists():
+                    continue
+                homes.append((profile.id, home))
+                if retain_agent_homes:
+                    session.add(
+                        WorkspaceRetentionRecord(
+                            workspace_id=workspace.id,
+                            workspace_name=workspace.name,
+                            workspace_root=workspace.root_path,
+                            profile_id=profile.id,
+                            agent_home=str(home),
+                            reason=reason,
+                            detail="删除 Workspace 时保留 Agent Home；用户 Workspace 目录不受影响。",
+                        )
+                    )
             session.delete(workspace)
+            return homes
 
-        if delete_agent_home:
-            agent_root = (self.data_dir / "agents").resolve()
-            for profile_id in profile_ids:
-                home = (agent_root / profile_id).resolve()
-                if agent_root in home.parents and home.is_dir():
-                    shutil.rmtree(home)
+    def record_retention(self, workspace, profile, reason: str, detail: str) -> WorkspaceRetentionRecord:
+        with self.sessions.begin() as session:
+            record = WorkspaceRetentionRecord(
+                workspace_id=workspace.id,
+                workspace_name=workspace.name,
+                workspace_root=workspace.root_path,
+                profile_id=profile.id,
+                agent_home=profile.agent_home,
+                reason=reason,
+                detail=detail,
+            )
+            session.add(record)
+            session.flush()
+            return record
+
+    def delete_agent_homes(self, homes: list[tuple[str, Path]]) -> list[tuple[str, Path, str]]:
+        """仅删除应用数据根下的 Agent Home，失败项返回给调用方登记诊断。"""
+        agent_root = (self.data_dir / "agents").resolve()
+        failed: list[tuple[str, Path, str]] = []
+        for profile_id, home in homes:
+            resolved = home.resolve()
+            if agent_root not in resolved.parents or not resolved.is_dir():
+                continue
+            try:
+                shutil.rmtree(resolved)
+            except OSError as exc:
+                failed.append((profile_id, resolved, str(exc)))
+        return failed

@@ -35,6 +35,22 @@ class WorkspaceRecord(Base):
     profiles: Mapped[list[AgentProfileRecord]] = relationship(back_populates="workspace_record")
 
 
+class WorkspaceRetentionRecord(Base):
+    """Workspace 删除后仍需保留的 Agent Home 诊断记录。"""
+
+    __tablename__ = "workspace_retention_records"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(String(32), index=True)
+    workspace_name: Mapped[str] = mapped_column(String(120))
+    workspace_root: Mapped[str] = mapped_column(Text)
+    profile_id: Mapped[str] = mapped_column(String(32), index=True)
+    agent_home: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(80))
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
 class AgentProfileRecord(Base):
     __tablename__ = "agent_profiles"
     __table_args__ = (

@@ -27,6 +27,7 @@ from approval_actions import (
 )
 from artifacts import build_artifact_events
 from config import Settings
+from errors import WorkbenchError
 from providers import ProviderService
 from runtime_backend import RuntimeWorkspaceBackend
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
@@ -812,18 +813,62 @@ class OctopRuntime:
         return usage.to_dict()
 
     async def delete_conversation(self, profile, conversation_id: str) -> None:
-        runtime_id = profile.runtime_id if isinstance(profile, RuntimeRequest) else str(profile.id)
+        """调用 Octop 公共 checkpoint 删除契约；任何不支持/失败都向 Host 抛出，不能假成功。"""
+        request = profile if isinstance(profile, RuntimeRequest) else await self.prepare_request(profile)
+        runtime_id = request.runtime_id
         entry = self.entries.get(runtime_id)
         if entry is None or self._manager is None:
-            return
+            raise WorkbenchError(
+                "runtime_checkpoint_delete_failed",
+                "Runtime 尚未加载，无法确认 checkpoint 已删除",
+                409,
+            )
         agent_entry = self._manager.get_agent(entry.agent_id)
-        checkpointer = getattr(agent_entry.agent, "checkpointer", None)
-        delete = getattr(checkpointer, "adelete_thread", None)
-        if delete is None:
-            logger.warning("runtime checkpointer cannot delete thread=%s", conversation_id)
-            return
-        async with agent_entry.agent.checkpoint_activity(conversation_id):
-            await delete(conversation_id)
+        agent = agent_entry.agent
+        delete = getattr(agent, "adelete_thread", None)
+        try:
+            if callable(delete):
+                # 1.0.14 的公共入口负责 checkpoint_activity、文件快照清理和支持性判定。
+                await delete(conversation_id)
+                return
+            checkpointer = getattr(agent, "checkpointer", None)
+            fallback = getattr(checkpointer, "adelete_thread", None)
+            if not callable(fallback):
+                raise NotImplementedError("runtime agent/checkpointer 不支持 adelete_thread")
+            async with agent.checkpoint_activity(conversation_id):
+                await fallback(conversation_id)
+        except NotImplementedError as exc:
+            logger.warning(
+                "runtime cannot delete checkpoint thread; host row kept",
+                extra={
+                    "event": "runtime.checkpoint_delete_unsupported",
+                    "context": {"run_id": None, "conversation_id": conversation_id, "agent_id": entry.agent_id},
+                },
+            )
+            raise WorkbenchError(
+                "runtime_checkpoint_delete_unsupported",
+                "Runtime 不支持删除该 Conversation 的 checkpoint，Host 记录未删除",
+                409,
+            ) from exc
+        except WorkbenchError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "runtime checkpoint delete failed; host row kept",
+                extra={
+                    "event": "runtime.checkpoint_delete_failed",
+                    "context": {
+                        "conversation_id": conversation_id,
+                        "agent_id": entry.agent_id,
+                        "error_type": type(exc).__name__,
+                    },
+                },
+            )
+            raise WorkbenchError(
+                "runtime_checkpoint_delete_failed",
+                "删除 Runtime checkpoint 失败，Host 记录保留以便重试",
+                409,
+            ) from exc
 
     async def reconfigure(self, profile) -> None:
         await self.close_profile(str(profile.id))

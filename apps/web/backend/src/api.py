@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -45,6 +46,7 @@ from schemas import (
 from system_open import reveal_directory
 
 router = APIRouter()
+logger = logging.getLogger("syncore.workbench.api")
 
 
 def as_dto(model, value):
@@ -192,12 +194,61 @@ def activate_workspace(workspace_id: str, request: Request):
 
 
 @router.delete("/workbench/workspaces/{workspace_id}", status_code=204)
-def delete_workspace(
+async def delete_workspace(
     workspace_id: str,
     request: Request,
     delete_agent_home: bool = Query(default=False),
 ):
-    request.app.state.workspaces.delete(workspace_id, delete_agent_home)
+    service = request.app.state.workspaces
+    store = request.app.state.store
+    coordinator = request.app.state.coordinator
+    workspace = service.get(workspace_id)
+    if workspace_id == service.current_id():
+        raise ConflictError("workspace_active", "当前工作区不能删除，请先切换到其他工作区")
+    profiles = service.profiles_for_workspace(workspace_id)
+    conversation_ids = service.conversation_ids_for_workspace(workspace_id)
+    profile_ids = {profile.id for profile in profiles}
+
+    async with coordinator.locked_profiles(profile_ids):
+        # 1) 先停止该 Workspace 内所有活动 Run，避免删除与写入并发。
+        for conversation_id in conversation_ids:
+            active = store.active_run_for_conversation(conversation_id)
+            if active is not None:
+                await coordinator.cancel(active.id)
+            if store.active_run_for_conversation(conversation_id) is not None:
+                raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，删除已中止")
+        # 2) 逐个删除 Runtime checkpoint；任一失败保留全部 Host 行用于重试。
+        for conversation_id in conversation_ids:
+            conversation = store.get_conversation(conversation_id)
+            profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
+            await coordinator.runtime.delete_conversation(profile, conversation_id)
+        # 3) checkpoint 全部成功后才删除 Host 映射与数据。
+        homes = service.delete_host(
+            workspace_id,
+            retain_agent_homes=not delete_agent_home,
+            reason="delete_agent_home_false",
+        )
+        if delete_agent_home:
+            failed = service.delete_agent_homes(homes)
+            for profile_id, home, detail in failed:
+                profile = next((item for item in profiles if item.id == profile_id), None)
+                if profile is not None:
+                    service.record_retention(workspace, profile, "agent_home_delete_failed", detail)
+                logger.warning(
+                    "agent home deletion failed and was retained",
+                    extra={
+                        "event": "workspace.agent_home_retain",
+                        "context": {"workspace_id": workspace_id, "profile_id": profile_id, "path": str(home)},
+                    },
+                )
+        if not delete_agent_home:
+            logger.info(
+                "workspace deleted while retaining agent homes",
+                extra={
+                    "event": "workspace.agent_home_retained",
+                    "context": {"workspace_id": workspace_id, "profile_count": len(homes)},
+                },
+            )
     return Response(status_code=204)
 
 

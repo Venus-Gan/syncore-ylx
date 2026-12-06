@@ -159,7 +159,6 @@ def test_provider_change_does_not_reset_unrelated_runtime(settings):
         assert runtime.reset_calls == 0
 
 
-@pytest.mark.xfail(strict=True, reason="G3-4: Workspace 删除尚未清理 runtime conversation/checkpoint")
 def test_workspace_delete_cleans_runtime_conversations(settings):
     runtime = SpyRuntime(settings)
     with TestClient(create_app(settings, runtime=runtime)) as client:

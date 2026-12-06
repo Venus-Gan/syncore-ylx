@@ -42,15 +42,18 @@ class RunCoordinator:
         runtime: RuntimeAdapter,
         buffer_size: int = 2048,
         heartbeat_seconds: float = 15.0,
+        cancel_timeout_seconds: float = 1.0,
     ):
         self.store = store
         self.runtime = runtime
         self.buffer_size = buffer_size
         self.heartbeat_seconds = heartbeat_seconds
+        self.cancel_timeout_seconds = cancel_timeout_seconds
         self.tasks: dict[str, asyncio.Task] = {}
         self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.drafts: dict[str, str] = defaultdict(str)
+        self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
         self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.closing = False
 
@@ -107,7 +110,15 @@ class RunCoordinator:
             extra={"event": "run.started", "context": {"resume": not initial}},
         )
         try:
-            self.store.set_run_status(run.id, "running")
+            try:
+                self.store.transition(run.id, ("pending", "waiting_for_approval"), "running")
+            except WorkbenchError as exc:
+                if exc.code != "run_status_conflict":
+                    raise
+                current = self.store.get_run(run.id)
+                if current.status == "cancelling":
+                    await self._settle_cancel(run, "cancel_before_execution")
+                return
             if initial:
                 await self.emit(run, "run.started", {"status": "running"})
             async for event in self.runtime.stream(
@@ -218,36 +229,97 @@ class RunCoordinator:
                     payload = event.get("payload") or {}
                     self.store.record_usage(run.id, payload, call_id=payload.get("call_id"))
                 elif event_type and event_type.startswith("tool."):
-                    await self.emit(run, event_type, event.get("payload", {}))
+                    payload = event.get("payload", {})
+                    call_id = str(payload.get("tool_call_id") or "")
+                    if call_id:
+                        if event_type == "tool.started":
+                            self.pending_tool_calls[run.id].add(call_id)
+                        elif event_type in ("tool.completed", "tool.failed"):
+                            self.pending_tool_calls[run.id].discard(call_id)
+                    await self.emit(run, event_type, payload)
+            current = self.store.get_run(run.id)
+            if current.status == "cancelling":
+                await self._settle_cancel(run, "cancel_race")
+                return
+            if self.pending_tool_calls.get(run.id):
+                # 工具已接受但没有结果：不能伪装为成功，也不得自动重放非幂等副作用。
+                await self._settle_terminal(
+                    run,
+                    "interrupted",
+                    "工具已接受但结果未知，运行标为 interrupted",
+                    {"status": "interrupted", "reason": "unknown_tool_result"},
+                )
+                return
             if self.drafts.get(run.id):
                 saved = self.store.complete_message(run, self.drafts[run.id])
                 await self.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
             self.drafts.pop(run.id, None)
-            self.store.set_run_status(run.id, "succeeded")
-            self.store.resolve_approval(run.id, success=True)
-            logger.info("run completed", extra={"event": "run.completed"})
-            await self.emit(run, "run.completed", {"status": "succeeded"})
+            await self._settle_terminal(run, "succeeded", None, {"status": "succeeded"})
+            if self.store.get_run(run.id).status == "succeeded":
+                self.store.resolve_approval(run.id, success=True)
+                logger.info("run completed", extra={"event": "run.completed"})
         except asyncio.CancelledError:
-            status = "interrupted" if self.closing else "cancelled"
-            self.store.set_run_status(run.id, status)
-            self.store.cancel_pending_approvals(run.id)
-            self.store.resolve_approval(run.id, success=False)
-            logger.info("run %s", status, extra={"event": "run." + status})
-            await self.emit(run, "run." + status, {"status": status})
-            self.drafts.pop(run.id, None)
+            target = "interrupted" if self.closing or self.pending_tool_calls.get(run.id) else "cancelled"
+            await self._settle_cancel(run, "host_closing" if self.closing else "cancel_requested", target)
         except Exception as exc:
             message = safe_error(exc)
-            self.store.set_run_status(run.id, "failed", message)
-            self.store.cancel_pending_approvals(run.id)
-            self.store.resolve_approval(run.id, success=False)
+            current = self.store.get_run(run.id)
+            if current.status == "cancelling":
+                await self._settle_cancel(run, "cancel_race")
+            else:
+                await self._settle_terminal(run, "failed", message, {"status": "failed", "message": message})
             logger.error(
                 "run failed",
                 extra={"event": "run.failed", "error_code": "RUN_FAILED", "context": {"error": message}},
             )
-            await self.emit(run, "run.failed", {"status": "failed", "message": message})
-            self.drafts.pop(run.id, None)
         finally:
             self.tasks.pop(run.id, None)
+            self.pending_tool_calls.pop(run.id, None)
+
+    async def _settle_terminal(self, run, target: str, error: str | None, payload: dict) -> bool:
+        try:
+            self.store.transition(run.id, ACTIVE_STATUSES, target, error)
+        except WorkbenchError as exc:
+            if exc.code != "run_status_conflict":
+                raise
+            logger.warning(
+                "terminal transition rejected",
+                extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
+            )
+            return False
+        if target != "succeeded":
+            self.store.cancel_pending_approvals(run.id)
+            self.store.resolve_approval(run.id, success=False)
+        await self.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
+        return True
+
+    async def _settle_cancel(self, run, reason: str, target: str | None = None) -> bool:
+        resolved = target or (
+            "interrupted" if self.pending_tool_calls.get(run.id) else "cancelled"
+        )
+        error = (
+            "工具已接受但结果未知，不能确认副作用是否完成"
+            if resolved == "interrupted"
+            else None
+        )
+        payload = {"status": resolved, "reason": reason}
+        if resolved == "interrupted":
+            payload["unknown_side_effects"] = True
+        try:
+            self.store.transition(run.id, ACTIVE_STATUSES, resolved, error)
+        except WorkbenchError as exc:
+            if exc.code != "run_status_conflict":
+                raise
+            current = self.store.get_run(run.id)
+            if current.status in TERMINAL_STATUSES:
+                return False
+            raise
+        self.store.cancel_pending_approvals(run.id)
+        self.store.resolve_approval(run.id, success=False)
+        self.drafts.pop(run.id, None)
+        logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
+        await self.emit(run, "run." + resolved, payload)
+        return True
 
     async def emit(self, run, event_type: str, payload: dict) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
@@ -295,9 +367,17 @@ class RunCoordinator:
 
     async def cancel(self, run_id: str) -> None:
         run = self.store.get_run(run_id)
-        if run.status not in ACTIVE_STATUSES:
+        if run.status in TERMINAL_STATUSES:
             return
-        self.store.set_run_status(run_id, "cancelling")
+        if run.status != "cancelling":
+            try:
+                self.store.transition(run_id, ACTIVE_STATUSES, "cancelling")
+            except WorkbenchError as exc:
+                if exc.code != "run_status_conflict":
+                    raise
+                run = self.store.get_run(run_id)
+                if run.status in TERMINAL_STATUSES:
+                    return
         self.store.cancel_pending_approvals(run_id)
         logger.info(
             "run cancellation requested",
@@ -310,15 +390,26 @@ class RunCoordinator:
         )
         conversation = self.store.get_conversation(run.conversation_id)
         profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
-        self.runtime.cancel(profile, run.conversation_id)
+        try:
+            self.runtime.cancel(profile, run.conversation_id)
+        except Exception:
+            logger.exception("runtime cancel failed", extra={"event": "run.cancel_runtime_failed"})
         task = self.tasks.get(run_id)
         if task and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        else:
-            self.store.set_run_status(run_id, "cancelled")
-            await self.emit(run, "run.cancelled", {"status": "cancelled"})
+            # 先等 Runtime 协作停止；超过有界窗口才取消 Host task 兜底。
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=self.cancel_timeout_seconds)
+            except TimeoutError:
+                logger.warning(
+                    "runtime cancel exceeded grace; cancelling host task",
+                    extra={"event": "run.cancel_timeout", "run_id": run_id},
+                )
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        current = self.store.get_run(run_id)
+        if current.status in ACTIVE_STATUSES:
+            await self._settle_cancel(run, "cancel_without_executor")
 
     async def approve(
         self,
@@ -439,9 +530,30 @@ class RunCoordinator:
 
     async def close(self) -> None:
         self.closing = True
+        run_ids = list(self.tasks)
         tasks = list(self.tasks.values())
+        for run_id in run_ids:
+            try:
+                run = self.store.get_run(run_id)
+                conversation = self.store.get_conversation(run.conversation_id)
+                profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+                self.runtime.cancel(profile, run.conversation_id)
+            except Exception:
+                logger.exception("runtime cancel failed during close", extra={"event": "run.cancel_runtime_failed"})
         for task in tasks:
             task.cancel()
         if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+            _done, pending = await asyncio.wait(tasks, timeout=self.cancel_timeout_seconds)
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.wait(pending, timeout=1.0)
+        # Host 关闭与显式取消共用同一结算语义；未响应取消的任务也留下明确终态。
+        for run_id in run_ids:
+            try:
+                run = self.store.get_run(run_id)
+            except WorkbenchError:
+                continue
+            if run.status in ACTIVE_STATUSES:
+                await self._settle_cancel(run, "host_closing", "interrupted")
         await self.runtime.close()

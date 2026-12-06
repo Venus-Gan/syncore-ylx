@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G3b 条件状态机、取消与删除恢复
+
+- **类型**：缺陷修复 / 状态机 / 数据迁移 / 真实 checkpoint 验收
+- **状态或版本**：G3b 已验收；全部 G0 strict xfail 已消除
+- **背景与原因**：原状态可无条件覆盖，取消把 task.cancel 等同业务停止，删除 Host 记录前未确认 checkpoint 清理，Workspace 多 Conversation 失败会留下不可追踪状态。
+- **变更内容**：新增 RUN_TRANSITIONS 与原子条件迁移；取消先 runtime.cancel 并有界等待，再兜底 Host task，未知工具副作用标 interrupted；Conversation/Workspace 删除先停止 Run、逐个调用 Octop adelete_thread，全部成功后才删 Host；0011 新增 WorkspaceRetentionRecord，Agent Home 保留可诊断；Approval 外键同步清理。
+- **影响模块**：agent-workbench 后端、删除/恢复测试；公共 HTTP API 和契约无变化。
+- **兼容性**：重复取消/重复终态幂等，非法迁移 Conflict；用户 Workspace 和 Artifact 文件不删除，元数据删除后下载 404。
+- **验证**：G3b 22 项、完整后端 126 项通过，2 个既有跳过；真实 Octop 创建并删除实际 thread checkpoint、重复删除通过；模型前/流中/工具前/未知副作用/工具完成/HITL/Host close 均覆盖；Ruff、生成一致性、前端 typecheck 通过。
+- **未验证项**：真实进程崩溃、多进程删除竞争、Windows 文件锁导致的 Agent Home 删除失败未做故障注入；真实外部 smoke 通过。
+- **关联链接**：[状态迁移](../../../apps/web/backend/src/store.py)、[Workspace 删除](../../../apps/web/backend/src/workspaces.py)、[0011 迁移](../../../apps/web/backend/migrations/versions/0011_g3b_deletion_retention.py)、[G3b 测试](../../../apps/web/backend/tests/test_g3b_cancel_delete_recovery.py)。
+
 ## 2026-12-06 — 前端 F3a 会话隔离与 A2UI 稳定性
 
 - **类型**：缺陷修复 / 前端状态所有权 / 测试基础设施

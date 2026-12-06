@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — G3b 状态机、取消与 checkpoint 删除
+
+- Run 状态改为条件迁移；取消有界等待上游并区分 cancelled/interrupted，Host close 复用结算。
+- Conversation/Workspace 在 checkpoint 全部删除后才移除 Host；0011 持久化 Agent Home 保留诊断，全部 G0 strict xfail 已消除。
+- G3b 22 项、后端 126 项通过，真实 Octop checkpoint 与外部 smoke 均验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — G2b 工具、用量与 Workspace Artifact
 
 - 新增真实 tool chunk/result 聚合、Run usage 持久化、Workspace 条件化 A2UI，以及带 root_kind/hash 的 Artifact 投影与安全下载。

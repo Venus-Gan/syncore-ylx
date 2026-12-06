@@ -5,6 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
+    ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
     MessageRecord,
@@ -85,6 +86,9 @@ class ConversationService:
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
             run_ids = list(session.scalars(select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)))
+            session.query(ApprovalRecord).filter(ApprovalRecord.conversation_id == conversation_id).delete(
+                synchronize_session=False
+            )
             session.query(RunEventRecord).filter(RunEventRecord.conversation_id == conversation_id).delete(
                 synchronize_session=False
             )

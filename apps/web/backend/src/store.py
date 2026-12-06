@@ -24,11 +24,24 @@ from db_models import (
     iso_now,
     new_id,
 )
-from errors import WorkbenchError
+from errors import ConflictError, WorkbenchError
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
 ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
 TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
+RUN_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling", *TERMINAL_STATUSES)
+RUN_TRANSITIONS: dict[str, frozenset[str]] = {
+    "pending": frozenset({"running", "waiting_for_approval", "cancelling", "cancelled", "interrupted", "failed"}),
+    "running": frozenset(
+        {"waiting_for_approval", "cancelling", "succeeded", "failed", "cancelled", "interrupted"}
+    ),
+    "waiting_for_approval": frozenset({"running", "cancelling", "failed", "cancelled", "interrupted"}),
+    "cancelling": frozenset({"cancelled", "interrupted"}),
+    "succeeded": frozenset(),
+    "failed": frozenset(),
+    "cancelled": frozenset(),
+    "interrupted": frozenset(),
+}
 DEFAULT_PROFILE_NAME = "Syncore Studio"
 DEFAULT_PROFILE_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
@@ -217,6 +230,15 @@ class WorkbenchStore:
                 )
             )
 
+    def active_run_for_conversation(self, conversation_id: str) -> RunRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(RunRecord).where(
+                    RunRecord.conversation_id == conversation_id,
+                    RunRecord.status.in_(ACTIVE_STATUSES),
+                )
+            )
+
     def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
         profile = self.default_profile_for_workspace(workspace_id)
         with self.sessions.begin() as session:
@@ -384,15 +406,37 @@ class WorkbenchStore:
             for profile in profiles:
                 profile.runtime_revision = (profile.runtime_revision or 1) + 1
 
-    def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
+    def transition(
+        self,
+        run_id: str,
+        expected: str | tuple[str, ...] | list[str] | set[str],
+        target: str,
+        error: str | None = None,
+    ) -> RunRecord:
+        """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
+        if target not in RUN_STATUSES:
+            raise ValueError(f"未知 Run 状态: {target}")
+        expected_statuses = {expected} if isinstance(expected, str) else set(expected)
         with self.sessions.begin() as session:
             run = session.get(RunRecord, run_id)
             if run is None:
                 raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            run.status = status
+            if run.status == target:
+                # 重复取消/重复终态回调是幂等 no-op，不制造第二个终态事件。
+                return run
+            if run.status not in expected_statuses or target not in RUN_TRANSITIONS[run.status]:
+                raise ConflictError(
+                    "run_status_conflict",
+                    f"Run 状态不能从 {run.status} 迁移到 {target}",
+                )
+            run.status = target
             run.error = error
             run.updated_at = iso_now()
             return run
+
+    def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
+        """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""
+        return self.transition(run_id, RUN_STATUSES, status, error)
 
     def append_event(self, run_id: str, event_type: str, payload: dict, durable: bool = True) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
@@ -544,6 +588,11 @@ class WorkbenchStore:
             )
             if existing is not None:
                 raise WorkbenchError("approval_already_exists", "该中断已有审批记录")
+            if current.status not in ("pending", "running"):
+                raise ConflictError(
+                    "run_status_conflict",
+                    f"Run 状态不能从 {current.status} 迁移到 waiting_for_approval",
+                )
             record = ApprovalRecord(
                 run_id=run.id,
                 conversation_id=run.conversation_id,
@@ -767,6 +816,11 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))
             for run in runs:
+                if "interrupted" not in RUN_TRANSITIONS[run.status]:
+                    raise ConflictError(
+                        "run_status_conflict",
+                        f"Run 状态不能从 {run.status} 迁移到 interrupted",
+                    )
                 run.status = "interrupted"
                 run.error = "后端重启，运行已中断"
                 run.updated_at = now

@@ -93,10 +93,7 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
     run_migrations(url)
     run_migrations(url)
     with sqlite3.connect(database) as connection:
-        tables = {
-            row[0]
-            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        }
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         foreign_keys = connection.execute("PRAGMA foreign_key_list('provider_models')").fetchall()
         model_indexes = {row[1] for row in connection.execute("PRAGMA index_list('provider_models')")}
@@ -104,9 +101,7 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
             table: {row[1] for row in connection.execute(f"PRAGMA index_list('{table}')")}
             for table in ("agent_profiles", "conversations", "runs")
         }
-        account_columns = {
-            row[1] for row in connection.execute("PRAGMA table_info('provider_accounts')")
-        }
+        account_columns = {row[1] for row in connection.execute("PRAGMA table_info('provider_accounts')")}
     assert version == "0012_g4_provider_sqlite_secrets"
     assert {"provider_accounts", "provider_models", "provider_config_imports"} <= tables
     assert any(row[2] == "provider_accounts" for row in foreign_keys)
@@ -120,10 +115,7 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
 
     downgrade_migrations(url, "0011_g3b_deletion_retention")
     with sqlite3.connect(database) as connection:
-        remaining = {
-            row[0]
-            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        }
+        remaining = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "provider_accounts" not in remaining
 
 
@@ -244,9 +236,12 @@ def test_legacy_yaml_and_credentials_import_once_with_backup_and_reference_valid
         assert client.get("/api/workbench/providers/export").text.find("legacy-secret") == -1
         marker = client.app.state.store.sessions()
         with marker as session:
-            assert session.execute(
-                __import__("sqlalchemy").text("SELECT count(*) FROM provider_config_imports")
-            ).scalar_one() == 1
+            assert (
+                session.execute(
+                    __import__("sqlalchemy").text("SELECT count(*) FROM provider_config_imports")
+                ).scalar_one()
+                == 1
+            )
         assert list(settings.data_dir.glob("providers.yaml.import-*.bak"))
         assert not (settings.data_dir / "credentials.json").exists()
 
@@ -546,6 +541,7 @@ def test_secret_store_status_http_serializes_every_backend_without_secret(
 ):
     canary = "status-canary-secret"
     if form == "keychain":
+
         class Vault:
             data: dict[tuple[str, str], str] = {}
 
@@ -583,6 +579,7 @@ def test_secret_store_status_http_serializes_every_backend_without_secret(
         monkeypatch.setenv("SYNCORE_SECRET_PROVIDER_TEST_API_KEY", canary)
         store = SecretStore(tmp_path / form, mode="env", environment="development")
     else:
+
         class UnavailableKeyring:
             class errors:  # noqa: N801 - 模拟第三方模块命名
                 class KeyringError(Exception):

@@ -494,9 +494,7 @@ class WorkbenchStore:
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         expected_statuses = {expected} if isinstance(expected, str) else set(expected)
-        allowed_sources = {
-            status for status in expected_statuses if target in RUN_TRANSITIONS.get(status, frozenset())
-        }
+        allowed_sources = {status for status in expected_statuses if target in RUN_TRANSITIONS.get(status, frozenset())}
         with self.sessions.begin() as session:
             run = session.get(RunRecord, run_id)
             if run is None:

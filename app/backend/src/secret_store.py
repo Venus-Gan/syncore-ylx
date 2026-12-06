@@ -222,9 +222,19 @@ class _NativeKeychainBackend:
                 raise SecretStoreUnavailableError("Windows Credential Manager 写入失败")
             return
         if self.platform == "darwin":
-            result = self._run([
-                "security", "add-generic-password", "-U", "-s", SECRET_SERVICE_NAME, "-a", ref, "-w", value,
-            ])
+            result = self._run(
+                [
+                    "security",
+                    "add-generic-password",
+                    "-U",
+                    "-s",
+                    SECRET_SERVICE_NAME,
+                    "-a",
+                    ref,
+                    "-w",
+                    value,
+                ]
+            )
         else:
             result = self._run(
                 [

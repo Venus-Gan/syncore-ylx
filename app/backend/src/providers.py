@@ -429,8 +429,7 @@ class ProviderService:
             with self.store.sessions.begin() as session:
                 row = ProviderAccountRecord(**self._account_values(record))
                 row.models = [
-                    ProviderModelRecord(provider_id=record.id, **values)
-                    for values in self._model_values(record)
+                    ProviderModelRecord(provider_id=record.id, **values) for values in self._model_values(record)
                 ]
                 session.add(row)
         except IntegrityError as exc:
@@ -706,22 +705,15 @@ class ProviderService:
                 record.secret_ref = secret_ref_for(record.id)
                 row = ProviderAccountRecord(**self._account_values(record))
                 row.models = [
-                    ProviderModelRecord(provider_id=record.id, **values)
-                    for values in self._model_values(record)
+                    ProviderModelRecord(provider_id=record.id, **values) for values in self._model_values(record)
                 ]
                 session.add(row)
         return [self.get(record.id) for record in records]
 
     def _validate_references(self, session, provider_ids: set[str], models: dict[str, set[str]]) -> None:
-        profiles = list(
-            session.scalars(
-                select(AgentProfileRecord).where(AgentProfileRecord.provider_id.is_not(None))
-            )
-        )
+        profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.provider_id.is_not(None))))
         conversations = list(
-            session.scalars(
-                select(ConversationRecord).where(ConversationRecord.provider_id.is_not(None))
-            )
+            session.scalars(select(ConversationRecord).where(ConversationRecord.provider_id.is_not(None)))
         )
         runs = list(session.scalars(select(RunRecord).where(RunRecord.provider_id.is_not(None))))
         for label, rows in (("profile", profiles), ("conversation", conversations), ("run", runs)):
@@ -732,11 +724,7 @@ class ProviderService:
                         "providers_import_reference_invalid",
                         f"{label} {row.id} 引用了迁移配置中不存在的 Provider {provider_id}",
                     )
-                if (
-                    label != "run"
-                    and getattr(row, "model", None)
-                    and row.model not in models.get(provider_id, set())
-                ):
+                if label != "run" and getattr(row, "model", None) and row.model not in models.get(provider_id, set()):
                     raise ValidationError(
                         "providers_import_reference_invalid",
                         f"{label} {row.id} 引用了 Provider {provider_id} 中不存在的模型 {row.model}",
@@ -818,8 +806,7 @@ class ProviderService:
                 for record in records:
                     row = ProviderAccountRecord(**self._account_values(record))
                     row.models = [
-                        ProviderModelRecord(provider_id=record.id, **values)
-                        for values in self._model_values(record)
+                        ProviderModelRecord(provider_id=record.id, **values) for values in self._model_values(record)
                     ]
                     session.add(row)
                 session.flush()

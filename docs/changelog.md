@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- Windows 上 E2E 测试本体约 1 分钟完成，但 Playwright 关闭 webServer 时，前端 Vite 子进程与后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 一直等到作业超时；此前把上限提高到 45/60 分钟只是延后取消。
+- 前端 E2E 启动脚本改为同进程启动 Vite；后端 webServer 固定使用 `apps/web/backend/.venv` 解释器；E2E 步骤增加 10 分钟超时与 list/JSON 报告 artifact，作业总上限恢复到 30 分钟。
+- Windows 16 条 E2E 通过，耗时 1.2 分钟；三平台矩阵全绿。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。

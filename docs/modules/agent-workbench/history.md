@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- **类型**：缺陷修复
+- **状态或版本**：开发中；CI 三平台矩阵通过
+- **背景与原因**：Windows CI 的 E2E 经常在 30–60 分钟上限处被取消，日志却显示 16 条测试已通过。定位发现测试本体约 1 分钟完成，随后 Playwright 关闭 webServer 时，前端脚本派生的 Vite 子进程和后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 等待 `close` 事件直到作业超时。多一层子进程是根因；提高作业上限只会延后取消。
+- **变更内容**：`run_frontend_for_e2e.mjs` 改为同进程调用 Vite `createServer`，不再 spawn 子进程；`playwright.config.ts` 将后端命令固定到 `apps/web/backend/.venv` 解释器，避免 PATH launcher；E2E 步骤设 10 分钟超时并保留 list/JSON 报告与 artifact，作业总上限恢复 30 分钟。
+- **影响模块**：`web` 浏览器 E2E 配置与本地启动脚本、CI、`docs`。
+- **兼容性**：无接口、契约或数据变化；本地仍可直接运行 `node scripts/run_frontend_for_e2e.mjs`。
+- **迁移与回滚**：无迁移；回滚本条提交即可恢复旧的子进程启动方式。
+- **验证**：Windows CI 的 16 条 E2E 通过，耗时 1.2 分钟；两条 webServer 均在约 90–130ms 内 `Terminated`；Linux/macOS/Windows 三平台矩阵全绿；后端、Web、契约与 CLI 检查通过。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - **类型**：缺陷修复

@@ -70,7 +70,7 @@ jobs:
   workbench:
     name: Agent 工作台契约、后端与 Web
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
@@ -110,16 +110,7 @@ jobs:
         timeout-minutes: 10
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
-          DEBUG: pw:webserver
         run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright test --reporter=list,json
-      - name: 诊断 E2E 收尾
-        if: always()
-        shell: bash
-        run: |
-          echo "== ports =="
-          if command -v netstat >/dev/null; then netstat -ano 2>/dev/null | grep -E ':(8000|5173)' || true; fi
-          echo "== processes =="
-          if command -v tasklist >/dev/null; then tasklist | grep -Ei 'node|python|chrome' || true; else ps -ef | grep -E 'playwright|vite|uvicorn|run_backend' | grep -v grep || true; fi
       - name: 上传 Playwright 报告
         if: always()
         uses: actions/upload-artifact@v4

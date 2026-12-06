@@ -128,9 +128,9 @@ test('recovers received content after an SSE interruption', async ({page}) => {
   await page.getByPlaceholder(/描述一个任务/).fill('你好，工作台');
   await page.getByRole('button', {name: '发起运行'}).click();
 
-  await expect(page.getByRole('alert')).toContainText('正在从快照恢复');
   await expect(page.getByText(/工作台已连接/)).toBeVisible({timeout: 15000});
   await expect(page.getByText('运行完成')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect(attempts).toBeGreaterThanOrEqual(2);
 });
 

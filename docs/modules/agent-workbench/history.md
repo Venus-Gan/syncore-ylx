@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 前端 F3a 会话隔离与 A2UI 稳定性
+
+- **类型**：缺陷修复 / 前端状态所有权 / 测试基础设施
+- **状态或版本**：F3a 已验收；run.reset 和 F4 未在本切片实现
+- **背景与原因**：原 App 全局写入让迟到快照和旧 SSE 可覆盖新会话；A2UI 保留旧 action 闭包且任一错误隐藏全部 surface。E2E 还存在真实 .env 污染、系统临时目录 ACL 和恢复后陈旧错误断言。
+- **变更内容**：新增按 conversation_id 隔离的 reducer/store，以 generation、requestId、streamToken/run_id 防迟到写入；run.interrupted 统一终态；StrictMode 首屏请求复用；A2UI 使用最新回调 ref、逐 surface 错误摘要和恢复。E2E 显式清空密钥、固定模型，Workspace 改用仓库内可写 .archify。
+- **影响模块**：agent-workbench 前端、Vitest/Playwright；后端/公共契约无变化。
+- **兼容性**：不改变 HTTP/SSE；恢复成功后清理错误，不保留陈旧提示。
+- **验证**：旧实现 5 项稳定失败，修后 TypeScript、Vitest 56 项、Vite build 通过；独立受管服务下完整 Playwright 17 passed、1 skipped、0 failed。
+- **视觉证据**：无回归风险布局变化，A2UI 仅错误摘要和回调时序，未生成 Before/After。
+- **关联链接**：[会话 store](../../../apps/web/src/app/conversationStore.ts)、[A2UI 组件](../../../apps/web/src/features/a2ui/A2uiMessages.tsx)、[E2E 后端启动](../../../apps/web/scripts/run_backend_for_e2e.py)。
+
 ## 2026-12-06 — G2b 真实工具、usage、Workspace Artifact 与条件化 A2UI
 
 - **类型**：功能 / 数据迁移 / 契约 / 路径安全

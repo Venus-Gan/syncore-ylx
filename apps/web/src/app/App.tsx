@@ -44,14 +44,12 @@ import {ConversationStream} from '../features/conversation/ConversationStream';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
 import {ModelPicker} from '../features/provider/ModelPicker';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
+import {isTerminalEvent, useConversationStore} from './conversationStore';
 import type {
-  ApprovalPayload,
   Bootstrap,
   Conversation,
   ContextUsage,
-  RunEvent,
   RunStatus,
-  Snapshot,
 } from '../api/types';
 
 const A2uiMessages = lazy(() =>
@@ -87,22 +85,29 @@ function initialTheme(): 'dark' | 'light' {
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(initialTheme);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [events, setEvents] = useState<RunEvent[]>([]);
-  const [draft, setDraft] = useState('');
-  const [reasoning, setReasoning] = useState('');
   const [input, setInput] = useState('');
-  const [approval, setApproval] = useState<ApprovalPayload | null>(null);
-  const [error, setError] = useState('');
-  const [sending, setSending] = useState(false);
-  const [connected, setConnected] = useState(false);
   const [providerSettingsOpen, setProviderSettingsOpen] = useState(false);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
   const [contextLoading, setContextLoading] = useState(false);
   const subscription = useRef<AbortController | null>(null);
-  const snapshotRef = useRef<Snapshot | null>(null);
   const contextRequest = useRef(0);
+  const conversationStore = useConversationStore();
+  const initialLoad = useRef<{
+    token: ReturnType<typeof conversationStore.beginReload>;
+    request: Promise<Bootstrap>;
+  } | null>(null);
+  const activeView = conversationStore.active;
+  const snapshot = activeView?.snapshot ?? null;
+  const events = activeView?.events ?? [];
+  const draft = activeView?.draft ?? '';
+  const reasoning = activeView?.reasoning ?? '';
+  const approval = activeView?.approval ?? null;
+  const sending = activeView?.sending ?? false;
+  const connected = activeView?.connected ?? false;
+  const error = conversationStore.error;
+  const setError = (message: string) => conversationStore.setError(message);
+  const clearError = () => conversationStore.clearError();
   const {layout, setLeft, setRight, resetLeft, resetRight, toggleLeft, toggleRight, keyboardStep} = usePanelLayout();
 
   useEffect(() => {
@@ -111,23 +116,23 @@ export function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#090b10' : '#eeefe9');
   }, [theme]);
 
-  useEffect(() => {
-    snapshotRef.current = snapshot;
-  }, [snapshot]);
-
+  /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
   const refreshSnapshot = async (conversationId?: string) => {
-    const id = conversationId ?? snapshotRef.current?.conversation.id;
-    if (!id) return;
-    const fresh = await workbenchApi.snapshot(id);
-    setSnapshot(fresh);
-    setDraft(fresh.draft);
-    setApproval(fresh.approval ?? null);
-    return fresh;
+    const id = conversationId ?? conversationStore.currentConversationId();
+    if (!id) return null;
+    const token = conversationStore.beginSnapshot(id);
+    try {
+      const fresh = await workbenchApi.snapshot(id);
+      return conversationStore.applySnapshot(token, fresh) ? fresh : null;
+    } catch (cause) {
+      conversationStore.failRequest(token, cause instanceof Error ? cause.message : '无法读取会话快照');
+      throw cause;
+    }
   };
 
   /** 上下文用量按会话读取；用请求序号丢弃切换会话后迟到的响应。 */
   const refreshContextUsage = async (conversationId?: string) => {
-    const id = conversationId ?? snapshotRef.current?.conversation.id;
+    const id = conversationId ?? conversationStore.currentConversationId();
     if (!id) return;
     const ticket = ++contextRequest.current;
     setContextLoading(true);
@@ -145,85 +150,106 @@ export function App() {
     }
   };
 
-  const followRun = async (runId: string, after = 0) => {
+  const followRun = async (
+    runId: string,
+    after = 0,
+    generation = conversationStore.currentGeneration(),
+  ) => {
+    const conversationId = conversationStore.currentConversationId();
+    if (!conversationId || !conversationStore.isGenerationCurrent(generation)) return;
     subscription.current?.abort();
     const controller = new AbortController();
     subscription.current = controller;
+    const streamToken = conversationStore.beginStream(conversationId, runId);
     let cursor = after;
     let terminal = false;
-    setConnected(false);
     while (!controller.signal.aborted && !terminal) {
       try {
-        setConnected(true);
+        conversationStore.clearError(conversationId);
+        conversationStore.setConnected(streamToken, true);
         await streamRun(
           runId,
           cursor,
           event => {
-            if (event.seq <= cursor) return;
+            if (!conversationStore.isStreamCurrent(streamToken)) return;
+            if (
+              event.conversation_id !== conversationId
+              || event.run_id !== runId
+              || event.seq <= cursor
+            ) {
+              return;
+            }
             cursor = event.seq;
-            setEvents(previous => [...previous.filter(item => item.seq !== event.seq), event]);
-            if (event.type === 'message.delta') {
-              setDraft(previous => previous + String(event.payload.text ?? ''));
-            }
-            if (event.type === 'message.reasoning') {
-              setReasoning(previous => previous + String(event.payload.text ?? ''));
-            }
-            if (event.type === 'approval.required') {
-              setApproval(event.payload as unknown as ApprovalPayload);
-              setSnapshot(previous => previous ? {
-                ...previous,
-                runs: previous.runs.map(run => run.id === runId ? {...run, status: 'waiting_for_approval'} : run),
-              } : previous);
-            }
-            if (event.type === 'run.failed' || event.type === 'run.completed' || event.type === 'run.cancelled') {
+            conversationStore.applyEvent(streamToken, event);
+            if (isTerminalEvent(event.type)) {
               terminal = true;
-              setApproval(null);
-              setConnected(false);
-              void refreshSnapshot().then(fresh => {
-                if (fresh && (fresh.messages.length > 0 || fresh.a2ui_messages.length > 0)) {
-                  void refreshContextUsage(fresh.conversation.id);
-                }
-              });
+              conversationStore.setConnected(streamToken, false);
+              void refreshSnapshot(conversationId)
+                .then(fresh => {
+                  if (
+                    fresh
+                    && conversationStore.isGenerationCurrent(generation)
+                    && (fresh.messages.length > 0 || fresh.a2ui_messages.length > 0)
+                  ) {
+                    void refreshContextUsage(fresh.conversation.id);
+                  }
+                })
+                .catch(() => undefined);
             }
           },
           controller.signal,
         );
-        setConnected(false);
+        conversationStore.setConnected(streamToken, false);
       } catch (cause) {
         if (controller.signal.aborted) break;
-        setConnected(false);
-        const message = cause instanceof Error && cause.name !== 'TypeError' ? cause.message : '事件连接中断，正在从快照恢复';
-        setError(message);
+        conversationStore.setConnected(streamToken, false);
+        if (!conversationStore.isStreamCurrent(streamToken)) break;
+        const message = cause instanceof Error && cause.name !== 'TypeError'
+          ? cause.message
+          : '事件连接中断，正在从快照恢复';
+        conversationStore.setError(message, generation, conversationId);
       }
-      if (controller.signal.aborted || terminal) break;
+      if (controller.signal.aborted || terminal || !conversationStore.isStreamCurrent(streamToken)) break;
       try {
-        const fresh = await refreshSnapshot();
-        if (!fresh?.active_run_id) break;
+        const fresh = await refreshSnapshot(conversationId);
+        if (!fresh?.active_run_id || fresh.active_run_id !== runId) break;
         cursor = fresh.last_seq;
         await new Promise(resolve => setTimeout(resolve, 700));
       } catch {
         await new Promise(resolve => setTimeout(resolve, 1200));
       }
     }
+    if (subscription.current === controller) subscription.current = null;
+    conversationStore.endStream(streamToken);
   };
 
   useEffect(() => {
+    // StrictMode 会先清理再重跑 effect；复用同一个首屏请求，避免两次并发 bootstrap。
+    if (!initialLoad.current) {
+      const token = conversationStore.beginReload();
+      initialLoad.current = {token, request: workbenchApi.bootstrap()};
+    }
+    const {token, request} = initialLoad.current;
     let alive = true;
-    workbenchApi.bootstrap()
+    request
       .then(data => {
-        if (!alive) return;
+        if (!alive || !conversationStore.isGenerationCurrent(token.generation)) return;
         setBootstrap(data);
-        setSnapshot(data.snapshot);
-        setDraft(data.snapshot.draft);
-        setApproval(data.snapshot.approval ?? null);
+        if (!conversationStore.applySnapshot(token, data.snapshot, true)) return;
         if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
           void refreshContextUsage(data.snapshot.conversation.id);
         }
         if (data.snapshot.active_run_id) {
-          void followRun(data.snapshot.active_run_id, data.snapshot.last_seq);
+          void followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
         }
       })
-      .catch(cause => setError(cause instanceof Error ? cause.message : '无法连接本地后端'));
+      .catch(cause => {
+        if (!alive) return;
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : '无法连接本地后端',
+          token.generation,
+        );
+      });
     return () => {
       alive = false;
       subscription.current?.abort();
@@ -268,66 +294,57 @@ export function App() {
   const busy = sending || Boolean(activeRun);
 
   const applyConversation = (conversation: Conversation) => {
-    setSnapshot(previous =>
-      previous && previous.conversation.id === conversation.id
-        ? {...previous, conversation}
-        : previous,
-    );
+    conversationStore.updateConversation(conversation);
   };
 
   /** 管理操作成功后统一重拉 bootstrap；当前工作区没有会话时 snapshot 置空，主区显示空态。 */
   const reloadBootstrap = async () => {
-    const data = await workbenchApi.bootstrap();
+    const token = conversationStore.beginReload();
     subscription.current?.abort();
+    const data = await workbenchApi.bootstrap();
+    if (!conversationStore.isGenerationCurrent(token.generation)) return;
     setBootstrap(data);
-    setError('');
-    setEvents([]);
-    setApproval(null);
-    setDraft('');
-    setReasoning('');
     setContextUsage(null);
     setContextError('');
     if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
-      setSnapshot(null);
+      conversationStore.clearSnapshot(token);
       return;
     }
-    setSnapshot(data.snapshot);
-    setDraft(data.snapshot.draft);
-    setApproval(data.snapshot.approval ?? null);
+    if (!conversationStore.applySnapshot(token, data.snapshot, true)) return;
     if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
       void refreshContextUsage(data.snapshot.conversation.id);
     }
-    if (data.snapshot.active_run_id) void followRun(data.snapshot.active_run_id, data.snapshot.last_seq);
+    if (data.snapshot.active_run_id) {
+      void followRun(data.snapshot.active_run_id, data.snapshot.last_seq, token.generation);
+    }
   };
 
   const selectConversation = async (conversationId: string) => {
-    const previous = snapshotRef.current;
-    if (conversationId === previous?.conversation.id) return;
+    const previousId = conversationStore.currentConversationId();
+    if (conversationId === previousId) return;
+    const token = conversationStore.beginSwitch(conversationId);
     subscription.current?.abort();
-    setError('');
-    setEvents([]);
-    setApproval(null);
     contextRequest.current += 1;
     setContextUsage(null);
     setContextError('');
     setContextLoading(false);
     try {
       const fresh = await workbenchApi.snapshot(conversationId);
-      setSnapshot(fresh);
-      setDraft(fresh.draft);
-      setApproval(fresh.approval ?? null);
+      if (!conversationStore.applySnapshot(token, fresh, true)) return;
       if (fresh.messages.length > 0 || fresh.a2ui_messages.length > 0) {
         void refreshContextUsage(fresh.conversation.id);
       }
-      if (fresh.active_run_id) void followRun(fresh.active_run_id, fresh.last_seq);
-    } catch (cause) {
-      // 切换失败时保持当前会话，避免主对话区被清空。
-      if (previous) {
-        setSnapshot(previous);
-        setDraft(previous.draft);
-        setApproval(previous.approval ?? null);
+      if (fresh.active_run_id) {
+        void followRun(fresh.active_run_id, fresh.last_seq, token.generation);
       }
-      setError(cause instanceof Error ? cause.message : '无法加载会话');
+    } catch (cause) {
+      // 切换失败时 reducer 仍保留旧会话，避免主对话区被清空。
+      if (!conversationStore.isGenerationCurrent(token.generation)) return;
+      conversationStore.setError(
+        cause instanceof Error ? cause.message : '无法加载会话',
+        token.generation,
+        previousId ?? undefined,
+      );
     }
   };
 
@@ -335,31 +352,36 @@ export function App() {
     event?.preventDefault();
     const message = input.trim();
     if (!message || !snapshot || busy) return;
+    const conversationId = snapshot.conversation.id;
+    const generation = conversationStore.currentGeneration();
     if (!modelReady) {
       setError('请先在输入区选择模型');
       return;
     }
-    setSending(true);
-    setError('');
-    setEvents([]);
-    setApproval(null);
-    setDraft('');
-    setReasoning('');
+    conversationStore.prepareRun(conversationId);
     try {
-      const result = await workbenchApi.createRun(
-        snapshot.conversation.id,
-        message,
-        newOperationId(),
-      );
+      const result = await workbenchApi.createRun(conversationId, message, newOperationId());
+      if (
+        !conversationStore.isGenerationCurrent(generation)
+        || conversationStore.currentConversationId() !== conversationId
+      ) {
+        return;
+      }
       setInput('');
-      setSnapshot(previous => previous ? {...previous, active_run_id: result.run.id, runs: [result.run, ...previous.runs]} : previous);
-      const fresh = await refreshSnapshot(snapshot.conversation.id);
-      setConnected(true);
-      void followRun(result.run.id, fresh?.last_seq ?? 0);
+      conversationStore.beginRun(conversationId, result.run);
+      const fresh = await refreshSnapshot(conversationId);
+      if (!conversationStore.isGenerationCurrent(generation)) return;
+      void followRun(result.run.id, fresh?.last_seq ?? 0, generation);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Run 创建失败');
+      if (conversationStore.isGenerationCurrent(generation)) {
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : 'Run 创建失败',
+          generation,
+          conversationId,
+        );
+      }
     } finally {
-      setSending(false);
+      conversationStore.setSending(conversationId, false, generation);
     }
   };
 
@@ -368,17 +390,31 @@ export function App() {
       setError('当前 Run 结束后才能发起新的界面操作');
       return;
     }
-    setSending(true);
-    setError('');
-    setEvents([]);
+    const conversationId = snapshot.conversation.id;
+    const generation = conversationStore.currentGeneration();
+    conversationStore.prepareRun(conversationId);
     try {
-      const result = await workbenchApi.action(snapshot.conversation.id, action, newOperationId());
-      const fresh = await refreshSnapshot(snapshot.conversation.id);
-      void followRun(result.run.id, fresh?.last_seq ?? 0);
+      const result = await workbenchApi.action(conversationId, action, newOperationId());
+      if (
+        !conversationStore.isGenerationCurrent(generation)
+        || conversationStore.currentConversationId() !== conversationId
+      ) {
+        return;
+      }
+      conversationStore.beginRun(conversationId, result.run);
+      const fresh = await refreshSnapshot(conversationId);
+      if (!conversationStore.isGenerationCurrent(generation)) return;
+      void followRun(result.run.id, fresh?.last_seq ?? 0, generation);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '界面操作失败');
+      if (conversationStore.isGenerationCurrent(generation)) {
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : '界面操作失败',
+          generation,
+          conversationId,
+        );
+      }
     } finally {
-      setSending(false);
+      conversationStore.setSending(conversationId, false, generation);
     }
   };
 
@@ -386,16 +422,23 @@ export function App() {
   const selectModel = async (providerId: string, model: string) => {
     if (!snapshot) return;
     const conversationId = snapshot.conversation.id;
-    setError('');
+    const generation = conversationStore.currentGeneration();
+    conversationStore.clearError(conversationId);
     try {
       const updated = await workbenchApi.updateConversationModel(conversationId, {
         provider_id: providerId,
         model,
         thinking: effectiveThinking,
       });
-      applyConversation(updated);
+      if (conversationStore.isGenerationCurrent(generation)) applyConversation(updated);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '模型切换失败');
+      if (conversationStore.isGenerationCurrent(generation)) {
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : '模型切换失败',
+          generation,
+          conversationId,
+        );
+      }
       throw cause;
     }
   };
@@ -408,16 +451,23 @@ export function App() {
       throw cause;
     }
     const conversationId = snapshot.conversation.id;
-    setError('');
+    const generation = conversationStore.currentGeneration();
+    conversationStore.clearError(conversationId);
     try {
       const updated = await workbenchApi.updateConversationModel(conversationId, {
         provider_id: effectiveProviderId,
         model: effectiveModel,
         thinking,
       });
-      applyConversation(updated);
+      if (conversationStore.isGenerationCurrent(generation)) applyConversation(updated);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '思考模式切换失败');
+      if (conversationStore.isGenerationCurrent(generation)) {
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : '思考模式切换失败',
+          generation,
+          conversationId,
+        );
+      }
       throw cause;
     }
   };
@@ -467,13 +517,10 @@ export function App() {
   };
 
   const decide = async (decision: 'approve' | 'reject') => {
-    if (!activeRun) return;
-    setApproval(null);
+    if (!activeRun || !snapshot) return;
+    const conversationId = snapshot.conversation.id;
     await workbenchApi.approve(activeRun.id, decision);
-    setSnapshot(previous => previous ? {
-      ...previous,
-      runs: previous.runs.map(run => run.id === activeRun.id ? {...run, status: 'running'} : run),
-    } : previous);
+    conversationStore.decideApproval(conversationId, activeRun.id);
   };
 
   const suggestion = (text: string) => {
@@ -689,7 +736,7 @@ export function App() {
             )}
           </section>
           <div className="composer-dock">
-            {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')} aria-label="关闭错误"><X size={15} /></button></div>}
+            {error && <div className="error-banner" role="alert">{error}<button onClick={clearError} aria-label="关闭错误"><X size={15} /></button></div>}
             <form className={cx('composer', busy && 'is-busy')} onSubmit={send}>
               <div className="composer-topline">
                 <span><MessageSquare size={14} /> NEW OPERATION</span>

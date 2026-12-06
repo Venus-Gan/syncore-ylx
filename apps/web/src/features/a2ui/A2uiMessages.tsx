@@ -11,13 +11,21 @@ interface Props {
 }
 
 export function A2uiMessages({conversationId, messages, onAction}: Props) {
-  const processor = useMemo(() => createWorkbenchProcessor(onAction), [conversationId]);
+  // processor 生命周期只跟会话走，但回调必须读取最新闭包，避免 busy/切换后的旧状态被绕过。
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
+  const processor = useMemo(
+    () => createWorkbenchProcessor(action => onActionRef.current(action)),
+    [conversationId],
+  );
   const [surfaces, setSurfaces] = useState<Array<SurfaceModel<ReactCatalogComponent>>>([]);
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState<string[]>([]);
   const processed = useRef(0);
 
   useEffect(() => {
     processed.current = 0;
+    setErrors([]);
+    setSurfaces([]);
     const sync = () => setSurfaces(Array.from(processor.model.surfacesMap.values()));
     const created = processor.onSurfaceCreated(sync);
     const deleted = processor.onSurfaceDeleted(sync);
@@ -34,18 +42,21 @@ export function A2uiMessages({conversationId, messages, onAction}: Props) {
       return !createSurface?.surfaceId || !processor.model.surfacesMap.has(createSurface.surfaceId);
     });
     if (pending.length) {
-      const errors = processor.processMessagesWithErrors(pending.map(item => item.payload));
-      setError(errors[0]?.error.message ?? '');
+      const nextErrors = processor.processMessagesWithErrors(pending.map(item => item.payload));
+      // 单条 surface 失败只进入错误摘要，不阻断其他合法 surface；后续合法批次会清空摘要。
+      setErrors(nextErrors.map(item => item.error.message));
     }
     processed.current = messages.length;
   }, [messages, processor]);
 
-  if (error) {
-    return <div className="a2ui-error" role="alert">A2UI 已降级：{error}</div>;
-  }
   return (
     <div className="a2ui-surfaces">
       {surfaces.map(surface => <A2uiSurface key={surface.id} surface={surface} />)}
+      {errors.length > 0 && (
+        <div className="a2ui-error" role="alert">
+          A2UI 部分内容已降级：{errors.join('；')}
+        </div>
+      )}
     </div>
   );
 }

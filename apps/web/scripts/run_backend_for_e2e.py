@@ -24,6 +24,10 @@ os.environ["SYNCore_RUNTIME"] = "fake"
 os.environ["SYNCore_DATA_DIR"] = os.environ.get("SYNCore_E2E_DATA_DIR", str(run_root / "data"))
 os.environ["SYNCore_WORKSPACE_DIR"] = os.environ.get("SYNCore_E2E_WORKSPACE_DIR", str(run_root / "workspace"))
 os.environ["SYNCore_STREAM_DELAY"] = "0.03"
+# E2E 与开发者本地真实凭据/模型隔离，绝不因 .env 触发外部调用。
+os.environ["OPENAI_MODEL_NAME"] = "deepseek-chat"
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:9/v1"
 settings = Settings()
 port = int(os.environ.get("SYNCore_E2E_BACKEND_PORT", "8000"))
 uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")

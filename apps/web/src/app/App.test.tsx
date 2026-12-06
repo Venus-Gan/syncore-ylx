@@ -1,7 +1,8 @@
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {StrictMode} from 'react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {App} from './App';
-import type {Bootstrap, Conversation, Profile, Provider, Workspace} from '../api/types';
+import type {Bootstrap, Conversation, Profile, Provider, Run, RunEvent, Snapshot, Workspace} from '../api/types';
 
 const workspace: Workspace = {
   id: 'workspace-1',
@@ -58,6 +59,67 @@ function snapshotFor(active: Conversation) {
 
 const active = conversation();
 const snapshot = snapshotFor(active);
+
+function runFor(id = 'run-1', conversationId = active.id): Run {
+  return {
+    id,
+    conversation_id: conversationId,
+    operation_id: 'operation-' + id,
+    status: 'running',
+    seq: 10,
+    error: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  };
+}
+
+function eventFor(
+  type: RunEvent['type'],
+  payload: Record<string, unknown>,
+  seq: number,
+  runId = 'run-1',
+  conversationId = active.id,
+): RunEvent {
+  return {
+    version: '1',
+    run_id: runId,
+    conversation_id: conversationId,
+    operation_id: 'operation-' + runId,
+    seq,
+    type,
+    payload,
+  };
+}
+
+/** 可手动推送 SSE 帧的响应；测试用它模拟切换后才到达的旧事件。 */
+function controlledEventStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(value) {
+      controller = value;
+    },
+  });
+  const encoder = new TextEncoder();
+  return {
+    response: new Response(body, {status: 200, headers: {'Content-Type': 'text/event-stream'}}),
+    push(event: RunEvent) {
+      controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'));
+    },
+    close() {
+      controller.close();
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return {promise, resolve, reject};
+}
 
 const provider: Provider = {
   id: 'moss',
@@ -631,4 +693,194 @@ describe('App', () => {
     expect(screen.getByText('CONVERSATION / SEEDED-2')).toBeInTheDocument();
     expect(screen.getByText('让想法')).toBeInTheDocument();
   });
+
+  it('ignores a late SSE delta from the conversation that was active before switching', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const conversationB = conversation({
+      id: 'conversation-b',
+      title: '会话 B',
+      updated_at: '2026-01-02T00:00:00Z',
+    });
+    const snapshotB = {...snapshotFor(conversationB), draft: 'B 草稿'};
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          conversations: [active, conversationB],
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, draft: 'A 草稿'},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/conversations/conversation-b/snapshot')) return Promise.resolve(jsonResponse(snapshotB));
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    expect(await screen.findByRole('button', {name: '停止运行'})).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    fireEvent.click(within(sidebar).getByText('会话 B').closest('button')!);
+    const switchedDraft = await screen.findByRole('region', {name: '助手正在生成'});
+    await waitFor(() => expect(switchedDraft).toHaveTextContent('B 草稿'));
+
+    // 模拟旧 SSE 在 abort 之后仍已排队到达：旧 generation 的事件必须被丢弃。
+    stream.push(eventFor('message.delta', {text: '旧会话迟到 token'}, 11));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(screen.getByRole('region', {name: '助手正在生成'})).toHaveTextContent('B 草稿');
+    expect(screen.getByRole('region', {name: '助手正在生成'})).not.toHaveTextContent('旧会话迟到 token');
+    stream.close();
+  });
+
+  it('ignores a previous conversation snapshot that resolves during a switch', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const lateSnapshot = deferred<Snapshot>();
+    const conversationB = conversation({
+      id: 'conversation-b',
+      title: '会话 B',
+      updated_at: '2026-01-02T00:00:00Z',
+    });
+    const snapshotB = {...snapshotFor(conversationB), draft: 'B 草稿'};
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          conversations: [active, conversationB],
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/conversations/conversation-1/snapshot')) return lateSnapshot.promise.then(jsonResponse);
+      if (url.endsWith('/conversations/conversation-b/snapshot')) return Promise.resolve(jsonResponse(snapshotB));
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    stream.push(eventFor('run.completed', {status: 'succeeded'}, 11));
+    await waitFor(() => expect(fetchMock.mock.calls.some(call =>
+      String(call[0]).endsWith('/conversations/conversation-1/snapshot'),
+    )).toBe(true));
+
+    fireEvent.click(within(sidebar).getByText('会话 B').closest('button')!);
+    expect(await screen.findByText('B 草稿')).toBeInTheDocument();
+
+    await act(async () => {
+      lateSnapshot.resolve({
+        ...snapshot,
+        runs: [{...run, status: 'succeeded'}],
+        active_run_id: null,
+        last_seq: 11,
+        draft: 'A 刷新迟到',
+      });
+      await lateSnapshot.promise;
+    });
+
+    expect(screen.getByText('B 草稿')).toBeInTheDocument();
+    expect(screen.queryByText('A 刷新迟到')).toBeNull();
+    expect(within(sidebar).getByText('会话 B').closest('button')).toHaveAttribute('aria-current', 'true');
+    stream.close();
+  });
+
+  it('does not resurrect a deleted conversation from a late refresh snapshot', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const lateSnapshot = deferred<Snapshot>();
+    const seeded = conversation({id: 'seeded-3', title: '重建会话', updated_at: '2026-01-03T00:00:00Z'});
+    let bootstrapCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        bootstrapCalls += 1;
+        return Promise.resolve(jsonResponse(bootstrapCalls === 1
+          ? bootstrapWith({
+              snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10},
+            })
+          : bootstrapWith({conversations: [seeded], snapshot: snapshotFor(seeded)})));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/conversations/conversation-1/snapshot')) return lateSnapshot.promise.then(jsonResponse);
+      if (url.endsWith('/conversations/conversation-1') && init?.method === 'DELETE') {
+        return Promise.resolve(new Response(null, {status: 204}));
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    stream.push(eventFor('run.completed', {status: 'succeeded'}, 11));
+    await waitFor(() => expect(fetchMock.mock.calls.some(call =>
+      String(call[0]).endsWith('/conversations/conversation-1/snapshot'),
+    )).toBe(true));
+
+    fireEvent.click(within(sidebar).getByRole('button', {name: '「探索 Agent 工作台」更多操作'}));
+    fireEvent.click(within(sidebar).getByRole('menuitem', {name: /删除会话/}));
+    const dialog = await screen.findByRole('dialog', {name: '删除会话'});
+    fireEvent.click(within(dialog).getByRole('button', {name: '删除会话'}));
+    expect(await screen.findByText('CONVERSATION / SEEDED-3')).toBeInTheDocument();
+
+    await act(async () => {
+      lateSnapshot.resolve({
+        ...snapshot,
+        runs: [{...run, status: 'succeeded'}],
+        active_run_id: null,
+        last_seq: 11,
+        draft: '已删除会话的迟到快照',
+      });
+      await lateSnapshot.promise;
+    });
+
+    expect(screen.getByText('CONVERSATION / SEEDED-3')).toBeInTheDocument();
+    expect(screen.queryByText('已删除会话的迟到快照')).toBeNull();
+    expect(within(sidebar).getByText('重建会话').closest('button')).toHaveAttribute('aria-current', 'true');
+    stream.close();
+  });
+
+  it('treats run.interrupted as terminal and disconnects before the stream closes', async () => {
+    const stream = controlledEventStream();
+    const run = runFor();
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) {
+        return Promise.resolve(jsonResponse(bootstrapWith({
+          snapshot: {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10},
+        })));
+      }
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      if (url.endsWith('/conversations/conversation-1/snapshot')) {
+        return Promise.resolve(jsonResponse({
+          ...snapshot,
+          runs: [{...run, status: 'interrupted'}],
+          active_run_id: null,
+          last_seq: 11,
+        }));
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
+
+    stream.push(eventFor('run.interrupted', {status: 'interrupted'}, 11));
+    expect(await screen.findByText('已中断')).toBeInTheDocument();
+    expect(screen.getByText('LOCAL RUNTIME READY')).toBeInTheDocument();
+    stream.close();
+  });
+
+  it('bootstraps the initial snapshot under StrictMode', async () => {
+    const fetchMock = vi.fn((_input: RequestInfo | URL) => Promise.resolve(jsonResponse(bootstrapWith())));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StrictMode><App /></StrictMode>);
+    expect(await screen.findByText('让想法')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/bootstrap'))).toHaveLength(1);
+  });
+
 });

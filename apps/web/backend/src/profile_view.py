@@ -17,4 +17,5 @@ def effective_profile(profile, conversation):
         workspace=profile.workspace,
         agent_home=profile.agent_home,
         runtime_revision=getattr(profile, "runtime_revision", 1),
+        a2ui_enabled=bool(getattr(profile, "a2ui_enabled", True)),
     )

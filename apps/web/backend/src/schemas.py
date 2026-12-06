@@ -22,6 +22,7 @@ class WorkspaceDTO(BaseModel):
     name: str
     root_path: str
     kind: str
+    a2ui_enabled: bool | None = None
     last_opened_at: str
     created_at: str
     updated_at: str
@@ -96,7 +97,8 @@ class WorkspaceCreate(BaseModel):
 
 
 class WorkspaceUpdate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    a2ui_enabled: bool | None = None
 
 
 ProviderProtocol = Literal["openai-chat", "openai-responses", "anthropic-messages"]
@@ -187,6 +189,17 @@ class DiscoverModelsResponse(BaseModel):
     warning: str | None = None
 
 
+class UsageDTO(BaseModel):
+    input_tokens: int | None = None
+    uncached_input_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    output_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    total_tokens: int | None = None
+    calls: int = 0
+
+
 class RunDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -195,6 +208,8 @@ class RunDTO(BaseModel):
     status: RunStatus
     seq: int
     error: str | None
+    a2ui_enabled: bool | None = None
+    usage: UsageDTO | None = None
     created_at: str
     updated_at: str
 
@@ -226,9 +241,11 @@ class ArtifactDTO(BaseModel):
     profile_id: str
     run_id: str
     name: str
+    root_kind: str | None = None
     relative_path: str
     content_type: str
     size: int
+    content_hash: str | None = None
     created_at: str
 
 

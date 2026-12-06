@@ -8,6 +8,8 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import TypeAdapter
 
+from artifacts import resolve_artifact_path
+from db_models import ArtifactRecord
 from errors import ConflictError, WorkbenchError
 from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
@@ -181,7 +183,7 @@ def reveal_workspace(workspace_id: str, request: Request):
 
 @router.patch("/workbench/workspaces/{workspace_id}", response_model=WorkspaceDTO)
 def update_workspace(workspace_id: str, body: WorkspaceUpdate, request: Request):
-    return request.app.state.workspaces.update(workspace_id, body.name)
+    return request.app.state.workspaces.update(workspace_id, body.name, body.a2ui_enabled)
 
 
 @router.post("/workbench/workspaces/{workspace_id}/activate", response_model=WorkspaceDTO)
@@ -446,19 +448,10 @@ async def action(conversation_id: str, body: ActionRequest, request: Request):
 
 @router.get("/workbench/artifacts/{artifact_id}")
 def artifact(artifact_id: str, request: Request):
-    with request.app.state.store.sessions() as session:
-        from db_models import ArtifactRecord
-
+    store = request.app.state.store
+    with store.sessions() as session:
         item = session.get(ArtifactRecord, artifact_id)
         if item is None:
             raise WorkbenchError("artifact_not_found", "Artifact 不存在", 404)
-        profile = request.app.state.store.get_profile(item.profile_id)
-        root = Path(profile.agent_home).resolve()
-        candidate = (root / item.relative_path).resolve()
-        try:
-            candidate.relative_to(root)
-        except ValueError as exc:
-            raise WorkbenchError("artifact_forbidden", "Artifact 路径越界", 403) from exc
-        if ".octop" in candidate.parts or ".env" in candidate.name or not candidate.is_file():
-            raise WorkbenchError("artifact_forbidden", "Artifact 不可读取", 403)
+        candidate = resolve_artifact_path(store, item)
         return FileResponse(candidate, media_type=item.content_type, filename=item.name)

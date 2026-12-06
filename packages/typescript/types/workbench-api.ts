@@ -527,12 +527,16 @@ export type components = {
             readonly run_id: string;
             /** Name */
             readonly name: string;
+            /** Root Kind */
+            readonly root_kind?: string | null;
             /** Relative Path */
             readonly relative_path: string;
             /** Content Type */
             readonly content_type: string;
             /** Size */
             readonly size: number;
+            /** Content Hash */
+            readonly content_hash?: string | null;
             /** Created At */
             readonly created_at: string;
         };
@@ -934,10 +938,35 @@ export type components = {
             readonly seq: number;
             /** Error */
             readonly error: string | null;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled?: boolean | null;
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
             /** Created At */
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** UsageDTO */
+        readonly UsageDTO: {
+            /** Input Tokens */
+            readonly input_tokens?: number | null;
+            /** Uncached Input Tokens */
+            readonly uncached_input_tokens?: number | null;
+            /** Cache Read Tokens */
+            readonly cache_read_tokens?: number | null;
+            /** Cache Write Tokens */
+            readonly cache_write_tokens?: number | null;
+            /** Output Tokens */
+            readonly output_tokens?: number | null;
+            /** Reasoning Tokens */
+            readonly reasoning_tokens?: number | null;
+            /** Total Tokens */
+            readonly total_tokens?: number | null;
+            /**
+             * Calls
+             * @default 0
+             */
+            readonly calls: number;
         };
         /** ValidationError */
         readonly ValidationError: {
@@ -969,6 +998,8 @@ export type components = {
             readonly root_path: string;
             /** Kind */
             readonly kind: string;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled?: boolean | null;
             /** Last Opened At */
             readonly last_opened_at: string;
             /** Created At */
@@ -979,7 +1010,9 @@ export type components = {
         /** WorkspaceUpdate */
         readonly WorkspaceUpdate: {
             /** Name */
-            readonly name: string;
+            readonly name?: string | null;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled?: boolean | null;
         };
     };
     responses: never;

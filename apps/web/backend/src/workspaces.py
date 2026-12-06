@@ -115,12 +115,18 @@ class WorkspaceService:
             create_default_profile(session, workspace, self.data_dir, self.default_model)
             return workspace
 
-    def update(self, workspace_id: str, name: str) -> WorkspaceRecord:
+    def update(self, workspace_id: str, name: str | None = None, a2ui_enabled: bool | None = None) -> WorkspaceRecord:
         with self.sessions.begin() as session:
             workspace = session.get(WorkspaceRecord, workspace_id)
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
-            workspace.name = name.strip()
+            if name is not None:
+                clean_name = name.strip()
+                if not clean_name:
+                    raise ValidationError("workspace_name_invalid", "Workspace 名称不能为空")
+                workspace.name = clean_name
+            if a2ui_enabled is not None:
+                workspace.a2ui_enabled = bool(a2ui_enabled)
             workspace.updated_at = iso_now()
             return workspace
 

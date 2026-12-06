@@ -20,6 +20,7 @@ class RuntimeRequest:
     thinking: bool | None
     runtime_revision: int
     config_hash: str
+    a2ui_enabled: bool = True
 
     @property
     def model_ref(self) -> str | None:
@@ -37,6 +38,7 @@ class RuntimeRequest:
             "thinking": self.thinking,
             "runtime_revision": self.runtime_revision,
             "config_hash": self.config_hash,
+            "a2ui_enabled": self.a2ui_enabled,
         }
 
     @classmethod
@@ -53,6 +55,7 @@ class RuntimeRequest:
             thinking=run.thinking,
             runtime_revision=run.runtime_revision or 1,
             config_hash=run.config_hash or "",
+            a2ui_enabled=bool(run.a2ui_enabled),
         )
 
 

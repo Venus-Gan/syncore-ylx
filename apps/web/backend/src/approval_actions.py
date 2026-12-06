@@ -187,6 +187,41 @@ def _risk(tool_name: str) -> dict[str, Any]:
     return {"level": level, "reasons": reasons}
 
 
+def public_tool_parameters(args: dict[str, Any]) -> dict[str, Any]:
+    """工具事件的参数摘要：保留安全结构，移除正文类字段。"""
+    value = _redacted_parameters(args)
+    for key in ("content", "new_string", "old_string", "new_text"):
+        value.pop(key, None)
+    return value
+
+
+def public_tool_paths(args: dict[str, Any]) -> list[str]:
+    return _paths(args)
+
+
+def public_tool_content_summary(args: dict[str, Any]) -> dict[str, int] | None:
+    return _content_summary(args)
+
+
+def public_tool_result_summary(value: Any) -> dict[str, Any]:
+    """结果只保留长度与脱敏预览，禁止原始内容进入 SSE/DB。"""
+    if value is None:
+        text = ""
+    elif isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError):
+            text = str(value)
+    text = _scrub_text(text)
+    return {
+        "chars": len(text),
+        "preview": text[:MAX_PUBLIC_VALUE_CHARS],
+        "truncated": len(text) > MAX_PUBLIC_VALUE_CHARS,
+    }
+
+
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 

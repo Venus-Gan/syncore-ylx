@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 工作台公开 Run usage、A2UI 与 Artifact 归属
+
+- **类型**：契约变更
+- **状态或版本**：P0；additive 扩展
+- **变更内容**：OpenAPI/TypeScript 增加 Run usage/a2ui_enabled、Workspace a2ui_enabled 与 Artifact root_kind/relative_path/content_hash；补齐真实 payload 校验。
+- **兼容性**：旧 Run usage 为 NULL，旧 Artifact 默认 agent_home；没有删除既有字段。
+- **验证**：contracts 24 项、重复生成一致性和 TS 类型检查通过；生产端真实工具与下载证据见工作台历史。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-06 — RunEvent 增加 reset 快照恢复
 
 - **类型**：契约变更

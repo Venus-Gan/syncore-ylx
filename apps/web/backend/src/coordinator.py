@@ -198,8 +198,25 @@ class RunCoordinator:
                         event["relative_path"],
                         event["content_type"],
                         event["size"],
+                        root_kind=str(event.get("root_kind") or "workspace"),
+                        content_hash=event.get("content_hash"),
                     )
-                    await self.emit(run, "artifact.available", {"id": saved.id, "name": saved.name, "size": saved.size})
+                    await self.emit(
+                        run,
+                        "artifact.available",
+                        {
+                            "id": saved.id,
+                            "name": saved.name,
+                            "root_kind": saved.root_kind,
+                            "relative_path": saved.relative_path,
+                            "content_type": saved.content_type,
+                            "size": saved.size,
+                            "content_hash": saved.content_hash,
+                        },
+                    )
+                elif event_type == "usage":
+                    payload = event.get("payload") or {}
+                    self.store.record_usage(run.id, payload, call_id=payload.get("call_id"))
                 elif event_type and event_type.startswith("tool."):
                     await self.emit(run, event_type, event.get("payload", {}))
             if self.drafts.get(run.id):

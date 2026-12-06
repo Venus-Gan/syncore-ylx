@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
+import time
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -15,10 +17,15 @@ from approval_actions import (
     DISABLED_TOOL_NAMES,
     build_resume_decisions,
     normalize_hitl_event,
+    public_tool_content_summary,
+    public_tool_parameters,
+    public_tool_paths,
+    public_tool_result_summary,
     resume_decision_value,
     security_policy,
     security_snapshot,
 )
+from artifacts import build_artifact_events
 from config import Settings
 from providers import ProviderService
 from runtime_backend import RuntimeWorkspaceBackend
@@ -54,6 +61,209 @@ class RuntimeAdapter(Protocol):
     async def close(self) -> None: ...
 
 
+_USAGE_KEYS = (
+    "input_tokens",
+    "uncached_input_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+)
+
+
+def _message_value(message, key: str, default=None):
+    if isinstance(message, dict):
+        return message.get(key, default)
+    return getattr(message, key, default)
+
+
+class UsageEventProjector:
+    """把真实 Octop usage chunk 归一为可持久化桶，并按 call_id 去重。"""
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+
+    def add(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        raw = event.get("usage")
+        if not isinstance(raw, dict):
+            return None
+        normalized: dict[str, int] = {}
+        for key in _USAGE_KEYS:
+            value = raw.get(key)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                continue
+            normalized[key] = value
+        if not normalized:
+            return None
+        call_id = event.get("call_id")
+        if isinstance(call_id, str) and call_id:
+            if call_id in self._seen:
+                return None
+            self._seen.add(call_id)
+            normalized["call_id"] = call_id
+        model = event.get("model")
+        if isinstance(model, str) and model:
+            normalized["model"] = model
+        return normalized
+
+
+class ToolEventProjector:
+    """按 call id/index 聚合分片参数，并在真实 tool_result 后结算。"""
+
+    def __init__(self) -> None:
+        self._pending: list[dict[str, Any]] = []
+        self._settled: set[str] = set()
+
+    @staticmethod
+    def _parse_arguments(raw: str) -> tuple[dict[str, Any] | None, bool]:
+        text = raw.strip()
+        if not text:
+            return {}, True
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError:
+            return None, False
+        return (value, True) if isinstance(value, dict) else (None, False)
+
+    def _find(self, call_id: str, index: int | None, name: str, *, fallback: bool = False) -> dict[str, Any] | None:
+        if call_id:
+            for item in self._pending:
+                if item["id"] == call_id:
+                    return item
+        if index is not None:
+            for item in self._pending:
+                if item["index"] == index and (not call_id or not item["id"]):
+                    return item
+        if name:
+            for item in self._pending:
+                if item["name"] == name:
+                    return item
+        return self._pending[0] if fallback and self._pending else None
+
+    def _started_event(self, item: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+        payload = {
+            "tool_call_id": item["id"] or f"index:{item['index']}",
+            "name": item["name"] or "tool",
+            "index": item["index"],
+            "status": "started",
+            "arguments": public_tool_parameters(args),
+            "paths": public_tool_paths(args),
+            "content_summary": public_tool_content_summary(args),
+            "duration_ms": 0,
+        }
+        return {"type": "tool.started", "payload": payload}
+
+    def _failed_event(
+        self,
+        item: dict[str, Any],
+        error_code: str,
+        *,
+        result: Any = None,
+        args: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            "tool_call_id": item["id"] or f"index:{item['index']}",
+            "name": item["name"] or "tool",
+            "index": item["index"],
+            "status": "failed",
+            "arguments": public_tool_parameters(args or {}),
+            "paths": public_tool_paths(args or {}),
+            "content_summary": public_tool_content_summary(args or {}),
+            "result_summary": public_tool_result_summary(result),
+            "duration_ms": max(0, int((time.monotonic() - item["started_at"]) * 1000)),
+            "error_code": error_code,
+        }
+        return {"type": "tool.failed", "payload": payload}
+
+    def feed_chunk(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
+        call_id = str(chunk.get("id") or "")
+        index_raw = chunk.get("index", 0)
+        index = index_raw if isinstance(index_raw, int) else 0
+        name = str(chunk.get("name") or "")
+        item = self._find(call_id, index, "")
+        created = item is None
+        if created:
+            item = {
+                "id": call_id,
+                "index": index,
+                "name": name,
+                "args": "",
+                "started_at": time.monotonic(),
+                "started": False,
+            }
+            self._pending.append(item)
+        if call_id and not item["id"]:
+            item["id"] = call_id
+        if name and not item["name"]:
+            item["name"] = name
+        item["args"] += str(chunk.get("args") or "")
+        events: list[dict[str, Any]] = []
+        if not item["started"] and item["name"]:
+            args, valid = self._parse_arguments(item["args"])
+            if valid:
+                item["started"] = True
+                events.append(self._started_event(item, args or {}))
+        return events
+
+    def finish_result(self, messages: list[Any]) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        for message in messages:
+            call_id = str(_message_value(message, "tool_call_id", "") or "")
+            name = str(_message_value(message, "name", "") or "")
+            if call_id and call_id in self._settled:
+                continue
+            item = self._find(call_id, None, name, fallback=True)
+            if item is None:
+                item = {
+                    "id": call_id,
+                    "index": 0,
+                    "name": name,
+                    "args": "",
+                    "started_at": time.monotonic(),
+                    "started": False,
+                }
+                self._pending.append(item)
+            args, valid = self._parse_arguments(item["args"])
+            if not valid:
+                events.append(self._failed_event(item, "tool_arguments_invalid"))
+                if item["id"]:
+                    self._settled.add(item["id"])
+                self._pending.remove(item)
+                continue
+            if not item["started"]:
+                item["started"] = True
+                events.append(self._started_event(item, args or {}))
+            status = str(_message_value(message, "status", "success") or "success")
+            content = _message_value(message, "content", "")
+            if status in {"error", "failed"}:
+                events.append(self._failed_event(item, "tool_error", result=content, args=args))
+            else:
+                payload = {
+                    "tool_call_id": item["id"] or f"index:{item['index']}",
+                    "name": item["name"] or "tool",
+                    "index": item["index"],
+                    "status": "completed",
+                    "arguments": public_tool_parameters(args or {}),
+                    "paths": public_tool_paths(args or {}),
+                    "content_summary": public_tool_content_summary(args or {}),
+                    "result_summary": public_tool_result_summary(content),
+                    "duration_ms": max(0, int((time.monotonic() - item["started_at"]) * 1000)),
+                }
+                events.append({"type": "tool.completed", "payload": payload})
+            if item["id"]:
+                self._settled.add(item["id"])
+            self._pending.remove(item)
+        return events
+
+    def close(self) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        for item in list(self._pending):
+            events.append(self._failed_event(item, "tool_incomplete"))
+        self._pending.clear()
+        return events
+
+
 def _fake_request(profile) -> RuntimeRequest:
     if isinstance(profile, RuntimeRequest):
         return profile
@@ -80,6 +290,7 @@ def _fake_request(profile) -> RuntimeRequest:
         thinking=getattr(profile, "thinking", None),
         runtime_revision=max(1, int(getattr(profile, "runtime_revision", 1) or 1)),
         config_hash=digest,
+        a2ui_enabled=bool(getattr(profile, "a2ui_enabled", True)),
     )
 
 
@@ -96,23 +307,26 @@ class FakeRuntime:
         return RuntimeRequest.from_run(run, profile, base.system_prompt)
 
     async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+        a2ui_enabled = profile.a2ui_enabled if isinstance(profile, RuntimeRequest) else bool(
+            getattr(profile, "a2ui_enabled", True)
+        )
         if resume_decision:
             self.pending.pop(conversation_id, None)
             if resume_decision_value(resume_decision)["decision"] == "approve":
-                agent_home = profile.agent_home if isinstance(profile, RuntimeRequest) else profile.agent_home
-                artifact = Path(agent_home) / "artifacts" / f"run-{run_id[:8]}.md"
+                workspace = Path(profile.workspace_dir if isinstance(profile, RuntimeRequest) else profile.workspace)
+                artifact = workspace / "artifacts" / f"run-{run_id[:8]}.md"
                 artifact.parent.mkdir(parents=True, exist_ok=True)
-                artifact.write_text(
-                    "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n",
-                    encoding="utf-8",
-                )
+                body = "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n"
+                artifact.write_text(body, encoding="utf-8")
                 yield {"type": "text", "content": "审批已通过，文件已写入隔离工作区。"}
                 yield {
                     "type": "artifact",
                     "name": artifact.name,
-                    "relative_path": str(artifact.relative_to(Path(agent_home))),
+                    "root_kind": "workspace",
+                    "relative_path": artifact.relative_to(workspace).as_posix(),
                     "content_type": "text/markdown",
-                    "size": artifact.stat().st_size,
+                    "size": len(body.encode("utf-8")),
+                    "content_hash": hashlib.sha256(body.encode("utf-8")).hexdigest(),
                 }
             else:
                 yield {"type": "text", "content": "已拒绝文件写入，本次运行未修改任何文件。"}
@@ -131,6 +345,11 @@ class FakeRuntime:
             }
             return
         if "表格" in prompt or "指标" in prompt:
+            if not a2ui_enabled:
+                for text in ["当前 Workspace 未启用 A2UI，", "本次运行数据以普通文本返回。"]:
+                    await asyncio.sleep(self.settings.stream_delay)
+                    yield {"type": "text", "content": text}
+                return
             for text in ["我将本次运行数据", "投影为受信 A2UI 表格。"]:
                 await asyncio.sleep(self.settings.stream_delay)
                 yield {"type": "text", "content": text}
@@ -303,7 +522,10 @@ class OctopRuntime:
         workspace = str(Path(profile.workspace).resolve())
         agent_home = str(Path(profile.agent_home).resolve())
         configs, fingerprints, provider_id, model = self._provider_configs(profile)
-        system_prompt = profile.prompt + "\n" + self.projector.prompt_snippet
+        a2ui_enabled = bool(getattr(profile, "a2ui_enabled", True))
+        system_prompt = profile.prompt
+        if a2ui_enabled:
+            system_prompt += "\n" + self.projector.prompt_snippet
         revision = max(1, int(getattr(profile, "runtime_revision", 1) or 1))
         digest = config_hash(
             {
@@ -318,6 +540,7 @@ class OctopRuntime:
                 "selected_provider": fingerprints.get(provider_id or configs[0].id),
                 "security": security_snapshot(),
                 "allowed_tools": list(ALLOWED_TOOL_NAMES),
+                "a2ui_enabled": a2ui_enabled,
                 "runtime_revision": revision,
             }
         )
@@ -332,6 +555,7 @@ class OctopRuntime:
             thinking=getattr(profile, "thinking", None),
             runtime_revision=revision,
             config_hash=digest,
+            a2ui_enabled=a2ui_enabled,
         )
         return request, configs, fingerprints
 
@@ -386,6 +610,19 @@ class OctopRuntime:
             self.entries.pop(request.runtime_id, None)
         config = self._agent_config(request, providers)
         entry = await manager.acreate_agent(config, agent_id=request.runtime_id)
+        # HarnessAgent 的文件捕获默认绑定 agent_home，而 Host 把工具根挂到 Workspace；
+        # 不校正会让 pop_file_changes 的绝对路径无法快照。仅替换捕获视图，不改
+        # agent 的 checkpoint/memory 工作目录。
+        agent = manager.get_agent(entry.agent_id).agent
+        capture = getattr(agent, "_file_capture", None)
+        if capture is not None and hasattr(capture, "_workspace"):
+            from octop_harness.backends.workspace import BackendWorkspace
+
+            capture._workspace = BackendWorkspace(
+                agent.backend,
+                request.workspace_dir,
+                system_files_path=".octop",
+            )
         runtime_entry = _RuntimeEntry(
             agent_id=entry.agent_id,
             config_hash=request.config_hash,
@@ -417,7 +654,9 @@ class OctopRuntime:
         return request
 
     def request_from_run(self, run, profile) -> RuntimeRequest:
-        system_prompt = profile.prompt + "\n" + self.projector.prompt_snippet
+        system_prompt = profile.prompt
+        if bool(run.a2ui_enabled):
+            system_prompt += "\n" + self.projector.prompt_snippet
         return RuntimeRequest.from_run(run, profile, system_prompt)
 
     async def stream(self, profile, conversation_id, run_id, message, resume_decision):
@@ -445,65 +684,115 @@ class OctopRuntime:
                     allowed_tools=list(ALLOWED_TOOL_NAMES),
                 ),
             )
-        processor = self.projector.generator.create_processor(
-            {"1.0": {"supportedCatalogIds": self.projector.catalog_ids}}
-        )
-        a2ui_stream = entry.a2ui_streams.get(conversation_id)
-        if a2ui_stream is None:
-            a2ui_stream = processor.open_stream(after_rejected_block="continue")
-            entry.a2ui_streams[conversation_id] = a2ui_stream
-        async for chunk in chunks:
-            if not isinstance(chunk, dict):
-                content = getattr(chunk, "content", None)
-                if content:
-                    yield {"type": "text", "content": str(content)}
-                continue
-            chunk_type = chunk.get("type")
-            if chunk_type == "reasoning":
-                content = str(chunk.get("content", ""))
-                if content:
-                    yield {"type": "reasoning", "content": content}
-            elif chunk_type == "token":
-                content = str(chunk.get("content", ""))
-                for part in a2ui_stream.feed(content):
-                    projected = part_payload(part)
-                    if projected["kind"] == "text":
-                        yield {"type": "text", "content": projected["text"]}
-                    elif projected["kind"] == "a2ui":
-                        yield {"type": "a2ui", "messages": projected["messages"]}
+        a2ui_stream = None
+        if request.a2ui_enabled:
+            processor = self.projector.generator.create_processor(
+                {"1.0": {"supportedCatalogIds": self.projector.catalog_ids}}
+            )
+            a2ui_stream = entry.a2ui_streams.get(conversation_id)
+            if a2ui_stream is None:
+                a2ui_stream = processor.open_stream(after_rejected_block="continue")
+                entry.a2ui_streams[conversation_id] = a2ui_stream
+        tool_events = ToolEventProjector()
+        usage_events = UsageEventProjector()
+        hitl_event: dict[str, Any] | None = None
+        completed = False
+
+        def a2ui_parts(parts):
+            for part in parts:
+                projected = part_payload(part)
+                if projected["kind"] == "text":
+                    yield {"type": "text", "content": projected["text"]}
+                elif projected["kind"] == "a2ui":
+                    yield {"type": "a2ui", "messages": projected["messages"]}
+                else:
+                    yield {"type": "a2ui_error", "message": projected["message"]}
+
+        try:
+            async for chunk in chunks:
+                if not isinstance(chunk, dict):
+                    content = getattr(chunk, "content", None)
+                    if content:
+                        yield {"type": "text", "content": str(content)}
+                    continue
+                chunk_type = chunk.get("type")
+                if chunk_type == "reasoning":
+                    content = str(chunk.get("content", ""))
+                    if content:
+                        yield {"type": "reasoning", "content": content}
+                elif chunk_type == "token":
+                    content = str(chunk.get("content", ""))
+                    if a2ui_stream is None:
+                        if content:
+                            yield {"type": "text", "content": content}
                     else:
-                        yield {"type": "a2ui_error", "message": projected["message"]}
-            elif chunk_type == "hitl_required":
-                normalized = normalize_hitl_event(chunk, fallback_id=run_id)
-                # LangGraph 的 interrupt checkpoint 在流结束后才稳定；提前关闭会让
-                # resume 从模型节点重跑并再次中断。这里先排空剩余快照再交给 Host。
-                async for _remaining in chunks:
-                    pass
-                yield {
-                    "type": "hitl_required",
-                    **normalized["public"],
-                    "risk": normalized["risk"],
-                    "internal": normalized["internal"],
-                    "action_payload": normalized["action_payload"],
-                }
+                        for event in a2ui_parts(a2ui_stream.feed(content)):
+                            yield event
+                elif chunk_type == "tool_call_chunk":
+                    for event in tool_events.feed_chunk(chunk):
+                        yield event
+                elif chunk_type == "tool_result":
+                    messages = chunk.get("messages")
+                    if isinstance(messages, dict):
+                        messages = [messages]
+                    for event in tool_events.finish_result(list(messages or [])):
+                        yield event
+                elif chunk_type == "usage":
+                    usage = usage_events.add(chunk)
+                    if usage is not None:
+                        yield {"type": "usage", "payload": usage}
+                elif chunk_type == "hitl_required":
+                    normalized = normalize_hitl_event(chunk, fallback_id=run_id)
+                    # LangGraph 的 interrupt checkpoint 在流结束后才稳定；提前关闭会让
+                    # resume 从模型节点重跑并再次中断。这里先排空剩余快照再交给 Host。
+                    async for remaining in chunks:
+                        if not isinstance(remaining, dict):
+                            continue
+                        remaining_type = remaining.get("type")
+                        if remaining_type == "usage":
+                            usage = usage_events.add(remaining)
+                            if usage is not None:
+                                yield {"type": "usage", "payload": usage}
+                        elif remaining_type == "tool_call_chunk":
+                            for event in tool_events.feed_chunk(remaining):
+                                yield event
+                        elif remaining_type == "tool_result":
+                            messages = remaining.get("messages")
+                            if isinstance(messages, dict):
+                                messages = [messages]
+                            for event in tool_events.finish_result(list(messages or [])):
+                                yield event
+                    hitl_event = {
+                        "type": "hitl_required",
+                        **normalized["public"],
+                        "risk": normalized["risk"],
+                        "internal": normalized["internal"],
+                        "action_payload": normalized["action_payload"],
+                    }
+                    break
+            if hitl_event is not None:
+                yield hitl_event
                 return
-            elif chunk_type in {"tool_started", "tool_completed", "tool_failed"}:
-                yield {
-                    "type": chunk_type.replace("_", "."),
-                    "payload": {
-                        "name": chunk.get("name") or chunk.get("tool_name") or "tool",
-                        "status": chunk.get("status") or chunk_type,
-                    },
-                }
-        for part in a2ui_stream.close():
-            projected = part_payload(part)
-            if projected["kind"] == "text":
-                yield {"type": "text", "content": projected["text"]}
-            elif projected["kind"] == "a2ui":
-                yield {"type": "a2ui", "messages": projected["messages"]}
-            else:
-                yield {"type": "a2ui_error", "message": projected["message"]}
-        entry.a2ui_streams.pop(conversation_id, None)
+            for event in tool_events.close():
+                yield event
+            if a2ui_stream is not None:
+                for event in a2ui_parts(a2ui_stream.close()):
+                    yield event
+            agent_entry = manager.get_agent(entry.agent_id)
+            pop_changes = getattr(agent_entry.agent, "pop_file_changes", None)
+            changes = pop_changes(conversation_id) if callable(pop_changes) else []
+            for artifact in build_artifact_events(request.workspace_dir, request.agent_home, changes):
+                yield artifact
+            completed = True
+        finally:
+            if a2ui_stream is not None and hitl_event is None:
+                entry.a2ui_streams.pop(conversation_id, None)
+            if not completed and hitl_event is None:
+                agent_entry = manager.get_agent(entry.agent_id)
+                discard_changes = getattr(agent_entry.agent, "discard_file_changes", None)
+                if callable(discard_changes):
+                    discard_changes(conversation_id)
+
 
     def security_snapshot(self) -> dict:
         return security_snapshot()

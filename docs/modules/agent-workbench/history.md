@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G2b 真实工具、usage、Workspace Artifact 与条件化 A2UI
+
+- **类型**：功能 / 数据迁移 / 契约 / 路径安全
+- **状态或版本**：G2b 已验收；真实外部工具仍未调用
+- **背景与原因**：旧 Adapter 丢弃 tool_call_chunk/tool_result/usage，Artifact Fake 与真实路径分属 Agent Home/Workspace，A2UI 无条件注入 prompt 和 parser。
+- **变更内容**：新增 ToolEventProjector/UsageEventProjector，聚合分片参数、结算结果/错误/耗时并对 call_id 去重；0010 持久化 Run usage 与 A2UI 快照、Workspace 开关、Artifact root_kind/content_hash；新增 Artifact 路径归属、敏感过滤、SHA-256 和安全下载；Fake/真实统一 Workspace 写产物；A2UI 关闭时不注入 prompt 或创建 parser。
+- **影响模块**：agent-workbench 后端、OpenAPI/TS、契约测试；前端设置与消费后续接入。
+- **兼容性**：旧 Run usage 保持 NULL，旧 Artifact root_kind=agent_home；新真实产物 root_kind=workspace。文件捕获视图适配锁定 Octop 1.0.14 私有 _file_capture/_workspace，升级内核必须重新跑真实集成。
+- **验证**：G2b 14 项通过；真实 Octop + 本地 mock Provider 完成 approved.txt → artifact.available → 快照 → 下载，hash 一致；并行/分片工具、无 usage、越界/UNC/符号链接/缺失和 1 MiB 流式下载通过。完整后端 104 项 exit 0，contracts 24 项、Ruff、生成一致性和前端 typecheck 通过。
+- **真实外部 smoke**：普通流式调用新增 usage 事件，正文和快照保持正常；未触发外部真实工具副作用。
+- **关联链接**：[Artifact 路径模块](../../../apps/web/backend/src/artifacts.py)、[0010 迁移](../../../apps/web/backend/migrations/versions/0010_g2b_tools_artifacts.py)、[G2b 测试](../../../apps/web/backend/tests/test_g2b_tools_artifacts_a2ui.py)。
+
 ## 2026-12-06 — G2a 真实工具安全与 HITL
 
 - **类型**：功能 / 安全 / 数据迁移 / 契约 / 真实运行时验收

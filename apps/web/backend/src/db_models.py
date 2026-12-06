@@ -27,6 +27,7 @@ class WorkspaceRecord(Base):
     name: Mapped[str] = mapped_column(String(120))
     root_path: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16), default="user")
+    a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     last_opened_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
@@ -63,6 +64,10 @@ class AgentProfileRecord(Base):
     @property
     def workspace(self) -> str:
         return self.workspace_record.root_path
+
+    @property
+    def a2ui_enabled(self) -> bool:
+        return bool(self.workspace_record.a2ui_enabled)
 
 
 class ConversationRecord(Base):
@@ -108,6 +113,8 @@ class RunRecord(Base):
     provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
@@ -144,9 +151,11 @@ class ArtifactRecord(Base):
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
+    root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")
     relative_path: Mapped[str] = mapped_column(Text)
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(default=0)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
 

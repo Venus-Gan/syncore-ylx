@@ -302,7 +302,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
-G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归。G1 已完成 Profile/Workspace Runtime 隔离、请求级模型、局部 Provider 生命周期和 0006 Run 执行快照；模型切换不重建 Agent，thinking 因 Octop 1.0.14 的 ModelConfig 语义而局部重建。环境 OpenAI-compatible 的真实 Octop 流式 smoke 已通过；真实工具/HITL、其他协议和删除恢复仍未验收。Provider 全局 reset、SSE 终态重放和慢订阅者回归已转为普通通过；Workspace 删除仍为 G3b strict xfail。G3a 已实现事件单事务、run.reset、heartbeat、Approval 0007 持久化与一次性领取。G2a 已用真实 Octop + 本地 mock Provider 验收工具安全、approve/reject/respond、审批过期与参数/配置绑定；0008/0009 保存脱敏动作快照并清理历史潜在原值。前端 reset/HITL 接入和真实外部工具调用不在该结论内。
+G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归。G1 已完成 Profile/Workspace Runtime 隔离、请求级模型、局部 Provider 生命周期和 0006 Run 执行快照；模型切换不重建 Agent，thinking 因 Octop 1.0.14 的 ModelConfig 语义而局部重建。环境 OpenAI-compatible 的真实 Octop 流式 smoke 已通过；真实工具/HITL、其他协议和删除恢复仍未验收。Provider 全局 reset、SSE 终态重放和慢订阅者回归已转为普通通过；Workspace 删除仍为 G3b strict xfail。G3a 已实现事件单事务、run.reset、heartbeat、Approval 0007 持久化与一次性领取。G2a 已用真实 Octop + 本地 mock Provider 验收工具安全、approve/reject/respond、审批过期与参数/配置绑定；0008/0009 保存脱敏动作快照并清理历史潜在原值。G2b 已验收真实 tool/usage 投影、Workspace Artifact hash/下载和 Workspace 条件化 A2UI；0010 保持旧 Run/Artifact 兼容。前端设置、reset/HITL 接入和真实外部工具调用不在该结论内。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 

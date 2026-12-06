@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — G2b 工具、用量与 Workspace Artifact
+
+- 新增真实 tool chunk/result 聚合、Run usage 持久化、Workspace 条件化 A2UI，以及带 root_kind/hash 的 Artifact 投影与安全下载。
+- OpenAPI/TypeScript 同步；真实 Octop 本地链路完成文件产生、事件、刷新和下载，旧 Agent Home Artifact 保持兼容。
+- 后端 104 项 exit 0，contracts 24 项通过；外部 smoke 收到 usage，未触发真实外部工具。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — G2a 真实工具审批与安全策略
 
 - 明确文件工具白名单、危险写 interrupt 和敏感路径 deny；Approval 支持脱敏动作快照、过期及 approve/reject/respond。

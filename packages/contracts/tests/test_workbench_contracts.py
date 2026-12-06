@@ -70,3 +70,10 @@ def test_workbench_catalog_is_closed_to_one_custom_component():
     assert list(catalog["components"]) == ["WorkbenchTable"]
     assert catalog["$defs"]["anyFunction"] == {"not": {}}
     assert set(catalog["components"]).isdisjoint({"Script", "Html", "Iframe", "WebView"})
+
+def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    assert "a2ui_enabled" in schemas["WorkspaceDTO"]["properties"]
+    assert "a2ui_enabled" in schemas["RunDTO"]["properties"]
+    assert schemas["RunDTO"]["properties"]["usage"]["anyOf"][0]["$ref"].endswith("/UsageDTO")
+    assert {"root_kind", "content_hash"} <= set(schemas["ArtifactDTO"]["properties"])

@@ -1,0 +1,46 @@
+version: 1
+
+# 四个交付根之间允许的代码依赖方向；同单元内部实现不受此处限制。
+roots:
+  app:
+    path: app
+    may_import: [packages]
+  apps:
+    path: apps
+    may_import: [packages]
+  services:
+    path: services
+    may_import: [services, packages]
+  packages:
+    path: packages
+    may_import: [packages]
+
+# Python 模块搜索根，用于把绝对导入和扁平模块名解析回文件归属。
+source_roots:
+  - app/backend/src
+  - app/backend/tests
+  - app/scripts
+  - apps/cli/src
+  - apps/cli/tests
+  - .
+
+# 禁止跨单元深层导入：只能命中 public_entries 声明的入口。
+cross_unit_imports: public_only
+
+# 跨单元导入只允许命中公开入口；空列表表示该根尚无公开 Python 入口。
+public_entries:
+  app: []
+  apps: []
+  services: []
+  packages:
+    - packages
+
+# 运行时、缓存和本地资料目录不属于源码边界检查范围。
+exclude_dirs:
+  - .git
+  - .venv
+  - .pytest_cache
+  - .pytest_tmp
+  - __pycache__
+  - node_modules
+  - .local

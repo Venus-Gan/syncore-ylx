@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — Runtime 最小拆分与 AST 边界
+
+- Runtime 拆出 Port/Fake/Event projection 并保留兼容 re-export；新增 architecture-policy.yaml 和 AST 检查，接入 ylx test 与 CI。
+- 后端 161 项、CLI 21 项通过，非法跨单元/深层 import 有真实失败用例。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — SQLite 在线备份与恢复验证
 
 - 新增 Host DB Online Backup、manifest/hash 校验、显式 Octop checkpoint 和临时恢复；活动 Run 仅在副本标 interrupted，不覆盖生产数据。

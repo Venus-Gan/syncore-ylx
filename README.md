@@ -227,7 +227,8 @@ syncore-ylx/                                      [目录] 项目根目录
 │       ├── cli.md                                [文件] ylx 安装、验证与排障
 │       └── database-migrations.md                [文件] 数据库迁移与恢复框架（draft）
 ├── scripts/                                      [目录] 项目级生成、检查与启动脚本
-│   └── check_docs.py                             [文件] 文档、目录、ADR 与 Runbook 检查
+│   ├── check_docs.py                             [文件] 文档、目录、ADR 与 Runbook 检查
+│   └── check_boundaries.py                       [文件] Python import 依赖方向与公开入口检查
 ├── .github/                                      [目录] GitHub 协作配置
 │   ├── PULL_REQUEST_TEMPLATE.md                  [文件] PR 影响与验证检查清单
 │   └── workflows/                                [目录] CI 工作流
@@ -235,6 +236,7 @@ syncore-ylx/                                      [目录] 项目根目录
 ├── package.json                                  [文件] TypeScript 工作区根配置与 pnpm 版本
 ├── pnpm-workspace.yaml                           [文件] pnpm 包发现范围
 ├── pnpm-lock.yaml                                [文件] TypeScript 工作区固定依赖版本
+├── architecture-policy.yaml                     [文件] app/apps/services/packages 依赖方向与公开入口
 ├── mise.toml                                     [文件] Python、Node.js 与 uv 开发版本
 ├── .editorconfig                                 [规划] 跨编辑器基础格式
 ├── .local/                                       [本地] 已创建；个人调研、spec 草稿、拆票与执行记录，内部结构自定

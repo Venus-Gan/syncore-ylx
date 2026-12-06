@@ -34,7 +34,7 @@ ADR-0015 的模块化单体、真实复用准入和机器检查原则正确，�
 
 ## 当前架构落点
 
-当前仓库仍有 apps、services、packages；app 是已批准目标而非当前代码事实。产品根见 ADR-0016，桌面复用见 ADR-0021。
+当前产品根为 app，其他应用位于 apps，服务与共享包位于 services/packages；architecture-policy.yaml 与 scripts/check_boundaries.py 已实现并接入 CLI/CI。产品根见 ADR-0016，桌面复用见 ADR-0021。
 
 ## 验证与复审
 

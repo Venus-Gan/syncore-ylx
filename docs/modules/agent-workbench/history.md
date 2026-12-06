@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G4 Runtime 最小拆分与 AST 边界
+
+- **类型**：重构 / 工程门禁 / 依赖治理
+- **状态或版本**：Runtime 行为不变，ADR-0023 边界检查已接入 CLI 与 CI
+- **变更内容**：runtime_adapter 保留 OctopRuntime/create_runtime 和兼容 re-export；FakeRuntime 移到 runtime_fake，Tool/Usage projectors 移到 runtime_events，RuntimeAdapter Protocol 移到 runtime_port；新增 architecture-policy.yaml 与 AST check_boundaries，检查绝对/相对/别名/深层 import 和公开入口。
+- **影响模块**：app/backend、apps/cli、scripts、CI；Provider/HTTP/SSE 行为不变。
+- **验证**：后端 161 passed、3 skipped，CLI 21 项与边界正反例通过；真实仓库扫描退出码 0，非法 app→services、packages→apps 和深层 import 被拒绝；Ruff 通过。
+- **关联链接**：[架构策略](../../../architecture-policy.yaml)、[边界检查](../../../scripts/check_boundaries.py)、[Runtime Port](../../../app/backend/src/runtime_port.py)、[ADR-0023](../../adr/0023-app-services-packages-boundaries.md)。
+
 ## 2026-12-06 — G4 SQLite 在线备份与临时恢复
 
 - **类型**：功能 / 数据可靠性 / 恢复验证

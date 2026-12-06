@@ -80,9 +80,12 @@ def test_conversation_projection_batches_real_run_states_and_cleans_up(client, s
     remaining = client.get("/api/workbench/conversations").json()
     assert succeeded["id"] not in {item["id"] for item in remaining}
     with store.sessions() as session:
-        assert session.scalar(
-            select(func.count()).select_from(RunRecord).where(RunRecord.conversation_id == succeeded["id"])
-        ) == 0
+        assert (
+            session.scalar(
+                select(func.count()).select_from(RunRecord).where(RunRecord.conversation_id == succeeded["id"])
+            )
+            == 0
+        )
         assert store.get_run(active_run.id).status == "waiting_for_approval"
 
 

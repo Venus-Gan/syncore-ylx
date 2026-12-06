@@ -73,4 +73,5 @@ def test() -> None:
         [sys.executable, "scripts/check_ui.py"],
         [sys.executable, "scripts/check_docs.py"],
         [sys.executable, "scripts/check_toolchain.py"],
+        [sys.executable, "scripts/check_boundaries.py"],
     ], root))

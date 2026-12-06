@@ -62,6 +62,8 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: 运行 CLI 单元与文档一致性测试
         run: mise exec -- uv run --extra dev pytest
+      - name: 检查架构边界
+        run: mise exec -- uv run --extra dev python ../../scripts/check_boundaries.py
       - name: 验证 CLI 入口
         run: |
           mise exec -- uv run --extra dev ylx --version

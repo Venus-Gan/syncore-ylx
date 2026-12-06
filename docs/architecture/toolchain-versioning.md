@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：本地工作台 P0 组合已落地；真实模型与 Linux CI 最终验证待完成。
+> 当前状态：本地工作台核心组合与 Windows 真实模型 smoke 已验证；macOS/Linux Keychain、真实外部工具与上报仍待验收。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色
@@ -103,6 +103,15 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 7. 核心 runtime、数据库、框架或构建工具升级属于高风险变化，需要扩大回归范围；破坏性升级需要兼容、迁移和回滚说明。
 
 octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、checkpoint/memory、取消与 HITL、A2UI parser/renderer/Catalog 以及历史消息重放，不能只检查安装成功。
+
+### 5.1 octop-harness 升级专项约束
+
+- ModelConfig.thinking：Octop 1.0.14 的 thinking 不是任意 ChatRequest.configurable 私造字段。模型切换不重建，thinking 变化只局部重建目标 runtime；升级时先核验新的公开覆盖接口。
+- _file_capture/_workspace：Artifact 捕获视图属于锁定版本内部实现，升级时必须重跑真实 manager + 本地 mock Provider 的文件产生、pop_file_changes、快照和下载链路。
+- Workspace/Agent Home：workspace_dir、backend.root_dir 和 runtime 私有状态不得混用。Host backend 只读中转指定上下文，私有 Skills 不扫描，禁止通过扩大 root 规避路径错误。
+- Memory namespace：使用稳定带前缀哈希，禁止把可能以数字开头或含连字符的 UUID 直接拼接为 SQLite 表名。
+- HITL/chunk：必须覆盖 interrupt 排空、重复中断、脱敏动作快照、approve/reject/respond、tool_call_chunk 聚合和 usage 去重。
+- SSE：采用慢订阅者断开 + run.reset 快照恢复，禁止 drop-oldest 后声称 seq 连续。
 
 ## 6. 版本管理器与锁文件
 

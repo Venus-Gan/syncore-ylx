@@ -1,61 +1,46 @@
 # 当前缺口与推进路线
 
-> 当前阶段：P0 垂直切片、Workspace/Conversation 管理与 Provider 配置已实现；正在推进真实模型与专家管理验收。
-> 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，目标架构见[总体架构](architecture/overview.md)。
+> 当前阶段：既定非后置实施和 Windows 集成验收已完成；下一步验证真实外部行为与跨平台能力。
+> 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，换设备执行见[验收手册](runbooks/agent-workbench-acceptance.md)。
 
-## 已落地的启动能力
+## 当前基线
 
-- 项目目录、文档地图、Git 协作、测试与表达规范。
-- 总体架构 SVG 和可编辑图源。
-- `apps/cli` 可安装入口，以及 `ylx --version`、`ylx --help`、`ylx doctor`。
-- CLI 模块地图、历史、单元测试和使用手册。
-- ADR 模板、生命周期索引及当前有效决策，包括数据根、Workspace/专家、Provider 配置和应用/服务边界。
-- 全工具链实际版本采集规则；最低支持、推荐开发、CI 验证和生产验证版本角色分离。
-- [Agent 工作台目标设计](modules/agent-workbench/overview.md)、P0 垂直切片、Workspace/Conversation 管理与 `~/.syncore-ylx` 数据根；Provider 配置 GUI 与绑定已落地，真实模型验收仍待完成。
-- Runbook 索引、操作模板和数据库迁移/恢复框架。
-- 文档、目录状态、模块路径、ADR、Runbook 与本地路径检查脚本。
-- 文档、CLI 与公共技术契约的最小 CI 工作流。
-- 日志、HTTP 错误响应和全链路 ID 的技术 Envelope 草案及 18 个 Schema 校验测试。
+- 产品根为 app/，包含 frontend、backend、scripts；没有旧 apps/web 双写。
+- 领域关系为 Workspace → Conversation → Run，octop-harness 是唯一 Agent 内核。
+- Runtime 隔离、执行快照、EventJournal/SSE reset、真实 HITL/tool/usage/Artifact、取消删除和本地 API 安全已落地。
+- 前端 Workspace 导航、恢复、HITL、Artifact、A2UI 和 Run 状态已接入；默认 Vite proxy 浏览器测试通过。
+- Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
+- 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
+- 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
-## P0 最终验收缺口
+## 当前验收阶段
 
-- P0 工程、垂直切片、契约和 CLI 编排已实现，验证记录进入[工作台历史](modules/agent-workbench/history.md)与[项目变更记录](changelog.md)。
-- 执行三种 Provider 协议的真实模型 Smoke、系统凭据库验证和 Linux CI，登记最终验证状态；未通过前不得将模块标记为完整验收。
-- `ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证；该环境排除项单独记录。
+### 1. 三协议与 thinking 真实矩阵
 
-## P1：本地工作台 v1 与跨模块联调前
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 分别执行 mock 集成与真实 smoke。
+- 验证模型切换、布尔 thinking、usage、错误和未知元数据，不把单一 OpenAI-compatible 结果扩展为三协议承诺。
 
-1. 完成实际 API、IPC、Kafka 事件契约和生产者/消费者清单。
-2. 明确客户端与服务端数据同步、资源 ID 和版本兼容策略。
-3. 初始化 PostgreSQL/SQLite 迁移执行器，验证旧版本升级、备份和恢复，再实现 `ylx db`。
-4. 明确环境配置、密钥管理、权限边界及敏感数据处理。
-5. 初始化测试框架和模块到测试套件的映射，验证 `ylx test --changed` 能够执行。
-6. 选定指标、链路追踪和告警方案；ELK Stack 只覆盖日志，不承担全部可观测性。
-7. 在日志 Schema 和查询接口可用后实现 `ylx logs`。
-8. 在对话主链路稳定后开放专家管理：创建、选择、独立 Agent Home 和 SandboxPolicy；v1 不提前做专家页。
+### 2. 真实工具、崩溃与多进程恢复
 
-## P2：发布与规模化前
+- 执行真实外部工具 approve/reject/respond 和一次性副作用检查。
+- 注入真实进程崩溃、HITL 重启、多进程删除竞争与工具结果未知场景，确认无自动非幂等重放。
 
-1. 完成部署拓扑、环境划分、发布顺序、回滚、备份恢复和运行手册。
-2. 完成资产文件/安装包存储分发、客户端更新与签名方案。
-3. 对关键链路建立性能、容量、可用性和安全验证。
-4. 根据真实模块复杂度拆分过细或过粗的边界，而不是仅因目录已经存在就独立部署。
+### 3. macOS/Linux 原生 Keychain
+
+- 在 macOS Keychain 与 Linux Secret Service 实机验证存取、锁定/解锁和显式文件回退。
+- 后续形成打包应用时再验证可执行身份变化，不提前承诺打包行为。
+
+### 4. Langfuse 开启验收
+
+- 使用独立测试环境执行真实上报，验证 session/trace/run metadata、flush、脱敏和故障隔离。
+- 默认关闭仍保持零上报，外部服务不可用不得改变本地 Run 终态。
+
+## 后续阶段
+
+- 打包、签名、更新和桌面 Python sidecar：在上述恢复与密钥行为稳定后独立评审，不与当前缺陷修复混合。
+- 专家定义、Skills/MCP、记忆管理和更多资产能力：只有真实用户需求与对应 ADR/契约就绪后进入。
+- ACP、用户体系、平台服务和多 Agent Teams：继续后置，不通过空 DTO 或空导航提前引入。
 
 ## 路线维护
 
-### 收录范围
-
-roadmap 只回答“现在在哪里、下一步做什么、后续阶段有什么”，保留当前阶段、正在推进的事项和未来阶段的关键结果。任务执行过程放入 Issue/PR 或个人 `.local/`，模块细节放入模块 overview，决策理由放入 ADR，不在本文件展开。
-
-“已落地的启动能力”仅是当前基线摘要，不是持续追加的完成清单。新增完成事项先更新模块 history 或项目 changelog，再移除路线图中的待办。
-
-### 更新与退出
-
-- 在里程碑开始、阶段切换、优先级变化或阻塞条件变化时更新，不逐次提交记录流水账。
-- 完成项在当前里程碑核对期间可以短暂保留；进入下一里程碑前从 roadmap 删除，仅保留 history/changelog 链接。
-- 已取消事项说明取消原因后删除；重要取消决策关联 ADR。延期事项更新目标阶段或阻塞条件，不复制成新条目。
-- 每条事项只描述一个可验收结果，并链接所属模块、Issue 或 ADR；相同信息不在多个阶段重复保留。
-
-### 精简检查
-
-更新时先删除已完成、已取消和不再适用的内容，再添加新事项。如果连续内容超出“当前基线 + 当前阶段 + 后续阶段”能快速通读的范围，优先拆出历史、模块细节和任务清单，而不是继续增加 roadmap 章节。
+roadmap 只保留当前基线、正在推进的验收和未来关键结果。完成事项进入[工作台历史](modules/agent-workbench/history.md)与[项目变更记录](changelog.md)后从本文件移除，不追加执行流水账。

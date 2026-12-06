@@ -2,13 +2,13 @@
 
 > 所属模块：`agent-workbench`  
 > 适用环境：local  
-> 状态：draft  
-> 最后验证：2026-12-04 Workspace/Conversation 管理与 Provider 配置验收通过；真实模型待执行
-> 对应版本或提交：P0 实施分支
+> 状态：verified
+> 最后验证：2026-12-06，Windows 后端/前端/浏览器与真实模型 smoke
+> 对应版本或提交：d1ed2b8
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖 Workspace 创建/切换/重命名/删除、默认专家、Conversation 重命名/删除、Provider 配置与模型绑定、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。专家创建/切换、真实模型多协议验收、云端、多用户、ACP 和 Tauri 不在当前范围。
+本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。真实三协议、macOS/Linux Keychain、真实外部工具副作用、真实上报、云端、多用户、ACP、安装器和 Tauri 不在当前已验收范围。
 
 ## 2. 工具链与依赖
 

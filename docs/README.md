@@ -9,10 +9,11 @@
 │
 ├── 总体架构与技术治理
 │   ├── architecture/overview.md       系统目标、边界、技术选型、待决策事项
-│   └── architecture/toolchain-versioning.md  全工具链版本角色、升级和验证规则
+│   ├── architecture/toolchain-versioning.md  全工具链版本角色与升级规则
+│   ├── architecture/reference-implementations.md 同类 Agent/Harness 机制与兼容约束
 │
 ├── 阶段路线
-│   └── roadmap.md                     当前缺口、P0/P1/P2 和推进顺序
+│   └── roadmap.md                     当前基线、真实验收缺口和后续方向
 │
 ├── 统一术语
 │   └── glossary.md                    业务、架构和全链路标识的统一语义

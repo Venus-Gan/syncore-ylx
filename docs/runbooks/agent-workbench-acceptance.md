@@ -1,0 +1,112 @@
+# Agent 工作台换设备验收手册
+
+> 所属模块：`agent-workbench`
+> 适用环境：local
+> 状态：verified
+> 最后验证：2026-12-06，Windows
+> 对应版本或提交：d1ed2b8
+
+## 1. 目标与完成标准
+
+本手册用于在另一台设备上重复验证本地 Agent 工作台，不把作者机器的通过记录当作新设备证据。完成标准是：
+
+- 后端、CLI、公共契约、前端和浏览器检查通过。
+- 真实 OpenAI-compatible Provider 能完成模型装配、流式正文与 usage。
+- 人工关键场景有可复核结果，日志、数据库和截图不含真实密钥。
+- 未验证平台和外部行为单独列出，不通过反复重跑或修改断言制造通过。
+
+## 2. 前置条件
+
+- 能读取提交 d1ed2b8 的 Git 工作区；不要只复制源码而遗漏 .git 中的提交。
+- 使用 mise.toml 锁定的 Python、Node.js、uv 和 pnpm。
+- 准备一个本机测试 Provider 的 base URL、模型和密钥；密钥只写入被 Git 忽略的 app/backend/.env。
+- 不复制旧设备的 .venv、node_modules、数据库、日志、Agent Home 或真实备份。
+
+## 3. 影响与风险
+
+- 测试会使用本地数据库、临时 Workspace、浏览器和一次真实模型调用。请使用隔离测试数据，不指定生产 Workspace。
+- FakeRuntime 只证明界面与状态机，本地 mock Octop 只证明真实内核装配；二者都不能替代真实外部 Provider 或真实工具副作用验收。
+- 不要把真实 .env、token、备份目录或含敏感参数的 Run 记录发到 Issue、聊天或公共 CI。
+
+## 4. 操作步骤
+
+### 4.1 获取提交并重建环境
+
+```bash
+git switch -c feat/workbench-acceptance d1ed2b8
+mise install
+mise exec -- uv sync --frozen --directory app/backend
+mise exec -- pnpm install --frozen-lockfile
+```
+
+复制 app/backend/.env.example 为 app/backend/.env，只在本机填写测试配置。OpenAI-compatible base URL 按客户端约定包含 /v1；模型应来自实际模型发现，不写死到源码或测试。
+
+### 4.2 后端、CLI 与公共契约
+
+```bash
+mise exec -- uv run --directory app/backend --no-sync --frozen ruff check .
+mise exec -- uv run --directory app/backend --no-sync --frozen ruff format --check .
+mise exec -- uv run --directory app/backend --no-sync --frozen pytest -q
+mise exec -- uv run --directory packages/contracts --group dev pytest
+mise exec -- uv run --directory apps/cli --extra dev pytest
+mise exec -- uv run --directory apps/cli --extra dev python ../../scripts/check_boundaries.py
+```
+
+预期结果：后端完整套件通过（3 个既有平台跳过）、CLI 21 项、contracts 26 项、AST 边界检查通过。
+
+### 4.3 前端、生成物与文档
+
+```bash
+mise exec -- pnpm --filter @syncore-ylx/web typecheck
+mise exec -- pnpm --filter @syncore-ylx/web test
+mise exec -- pnpm --filter @syncore-ylx/web build
+mise exec -- uv run --directory apps/cli --extra dev ylx generate contracts
+git diff --exit-code -- packages/contracts packages/typescript
+mise exec -- python scripts/check_docs.py
+```
+
+预期结果：前端 82 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
+
+### 4.4 浏览器与真实模型
+
+```bash
+mise exec -- pnpm --filter @syncore-ylx/web test:e2e
+PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync python tests/live_smoke.py
+```
+
+预期结果：Playwright 22 项通过、1 项按设计跳过。真实 smoke 返回正文和 usage，快照 hash 为 64 位；输出不包含密钥或完整敏感正文。
+
+## 5. 人工验证
+
+逐项记录实际结果，不用“与上次相同”代替证据：
+
+| 场景 | 通过条件 |
+| --- | --- |
+| 两个 Workspace 与模型切换 | 文件根、Agent Home、Provider、checkpoint 不交叉；第二次真实请求使用新模型 |
+| SSE 断线与 reset | 无重复、缺号、旧 draft 拼接或旧 surface；终态连接能结束 |
+| 写入 approve/reject/respond | reject 不写文件，approve 只写一次，respond 到达后续模型轮次 |
+| 取消与删除 | 未知工具副作用为 interrupted；checkpoint 删除失败保留 Host 记录，成功后才删除 |
+| Artifact 与本地 token | 无 token 为 401；授权 Blob 下载成功，root_kind、路径和 hash 正确 |
+| Workspace A2UI | 开关持久化；关闭不加载 renderer/action，非法 surface 不影响合法 surface |
+| SQLite 备份恢复 | 临时副本通过完整性检查，活动 Run 只在副本变为 interrupted，源库不变 |
+
+证据至少保留实际命令、结果、临时目录说明和相关日志。需要视觉证据时使用同场景、同 viewport、同主题的 Before/After；没有可靠 Before 时只提供 After 并注明。
+
+## 6. 失败处理与回滚
+
+先分类再处理：
+
+1. **环境问题**：缺工具、依赖缓存/ACL、端口占用、浏览器缺失或临时目录不可写。记录实际错误，不改业务断言。
+2. **迁移问题**：目录、生成路径、锁文件或旧数据不兼容。停止后续阶段，先修迁移与恢复。
+3. **产品缺陷**：保留失败测试、日志和最小复现，先写稳定回归再修复。
+4. **尚未覆盖能力**：macOS/Linux Keychain、真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争不得标成通过。
+
+不要通过删除测试、批量接受快照、放宽断言或反复重跑直到成功来验收。真实 .env 泄漏到对话或日志后应轮换对应密钥。
+
+## 7. 关联资料
+
+- [Agent 工作台总览](../modules/agent-workbench/overview.md)
+- [启动、配置与恢复](agent-workbench.md)
+- [工作台历史](../modules/agent-workbench/history.md)
+- [同类实现参考](../architecture/reference-implementations.md)
+- [工具链版本治理](../architecture/toolchain-versioning.md)

@@ -404,8 +404,11 @@ async def events(run_id: str, request: Request, after: int = Query(default=0, ge
         async for event in request.app.state.coordinator.events(run_id, after):
             if await request.is_disconnected():
                 break
+            if event["type"] == "heartbeat":
+                yield ": heartbeat\n\n"
+                continue
             data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
-            yield f"event: {event['type']}\ndata: {data}\nretry: 1500\n\n"
+            yield f"id: {event['run_id']}:{event['seq']}\nevent: {event['type']}\ndata: {data}\nretry: 1500\n\n"
 
     return StreamingResponse(
         stream(),

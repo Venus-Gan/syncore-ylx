@@ -123,6 +123,8 @@ def test_hitl_approval_continues_same_run_and_creates_artifact(client):
     approval = waiting[-1]
     assert approval["type"] == "approval.required"
     assert client.get(f"/api/workbench/runs/{run_id}").json()["status"] == "waiting_for_approval"
+    pending_snapshot = client.get(f"/api/workbench/conversations/{conversation_id}/snapshot").json()
+    assert pending_snapshot["approval"]["approval_id"] == approval["payload"]["approval_id"]
 
     response = client.post(f"/api/workbench/runs/{run_id}/approval", json={"decision": "approve"})
     assert response.status_code == 200, response.text
@@ -130,6 +132,9 @@ def test_hitl_approval_continues_same_run_and_creates_artifact(client):
     assert completed[-1]["type"] == "run.completed"
     assert any(event["type"] == "artifact.available" for event in completed)
     assert completed[-1]["run_id"] == run_id
+    duplicate = client.post(f"/api/workbench/runs/{run_id}/approval", json={"decision": "approve"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "approval_not_pending"
 
     snapshot = client.get(f"/api/workbench/conversations/{conversation_id}/snapshot").json()
     artifact = snapshot["artifacts"][0]

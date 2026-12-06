@@ -2,6 +2,19 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G3a 事件事务、SSE reset 与 Approval 持久化
+
+- **类型**：缺陷修复 / 数据迁移 / 契约 / 并发可靠性
+- **状态或版本**：G3a 已验收；Workspace 删除仍是唯一 G3b strict xfail
+- **背景与原因**：原 EventJournal 将序号分配和事件落库拆成两个事务，终态 buffered replay 会等待 live queue，慢订阅者 QueueFull 会使 Run 失败；Approval 仅存内存，无法一次性领取或重启对账。
+- **变更内容**：统一 SQLite FK/WAL/busy_timeout；append_event 在单事务更新 Run.seq 并写持久事件，提交后才广播；durable/buffer/live 共用游标，终态立即结束；新增 run.reset 携带 reason/latest_seq/Host 完整快照；慢订阅者显式断开并支持 heartbeat；0007 新增 Approval 持久化、动作/配置摘要、一次性领取与重启 interrupted 对账，现有 Fake approve/reject 接入 DB。
+- **影响模块**：agent-workbench 后端、0007 迁移、contracts、packages/typescript；前端 run.reset 消费在后续 F3b 验收。
+- **兼容性**：既有事件名称和 envelope 不变，仅新增 run.reset；OpenAPI/HTTP API 无变化。缺口的 delta 不伪造补齐，客户端必须原子应用快照。
+- **迁移与回滚**：0007 可 downgrade 删除 Approval 表；已有 0002 迁移补 foreign_key_check，运行库与 Alembic 使用同一 PRAGMA 配置。
+- **验证**：完整后端 75 passed、2 skipped、1 xfailed；contracts 23 passed；Ruff、生成物重复一致性、TS 生成类型检查通过。100k delta 用时 91.860s，buffer 固定 256，最终 seq 100000，慢订阅者独立断开。
+- **未验证项**：真实工具审批/参数绑定、取消/删除副作用和前端 reset 集成属于 G2/G3b/F3b。
+- **关联链接**：[事件协调](../../../apps/web/backend/src/coordinator.py)、[0007 迁移](../../../apps/web/backend/migrations/versions/0007_approvals.py)、[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[契约历史](../contracts/history.md)。
+
 ## 2026-12-06 — 前端 F0/F1a/F2a 基线、可读性与 Workspace 导航
 
 - **类型**：功能 / 界面 / 可访问性 / 测试证据

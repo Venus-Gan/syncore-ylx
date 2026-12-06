@@ -14,7 +14,7 @@
 | 工作台 RunEvent | [run-event.schema.json](../../packages/contracts/workbench/run-event.schema.json) | P0 |
 | 工作台 A2UI Catalog | [workbench-catalog.json](../../packages/contracts/a2ui/workbench-catalog.json) | P0 |
 
-技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。
+技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
 ## 草案到采用
 

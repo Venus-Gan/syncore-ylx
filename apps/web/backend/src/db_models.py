@@ -150,6 +150,33 @@ class ArtifactRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
 
+class ApprovalRecord(Base):
+    __tablename__ = "approvals"
+    __table_args__ = (
+        UniqueConstraint("run_id", "interrupt_id", name="uq_approval_interrupt"),
+        Index("ix_approvals_pending_run", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    interrupt_id: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(16), default="approval")
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    title: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(String(120), default="tool_call")
+    action_hash: Mapped[str] = mapped_column(String(64))
+    allowed_decisions: Mapped[list] = mapped_column(JSON, default=lambda: ["approve", "reject"])
+    config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    response: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+    expires_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    resolved_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class RunEventRecord(Base):
     __tablename__ = "run_events"
 

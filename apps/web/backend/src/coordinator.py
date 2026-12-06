@@ -9,12 +9,17 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from pydantic import TypeAdapter
+
 from logging_setup import log_context
 from profile_view import effective_profile
 from runtime_adapter import RuntimeAdapter
-from store import ACTIVE_STATUSES, WorkbenchError, WorkbenchStore
+from schemas import ConversationSnapshot
+from store import ACTIVE_STATUSES, TERMINAL_STATUSES, WorkbenchError, WorkbenchStore
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning"}
+TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
+SUBSCRIBER_CLOSED = object()
 logger = logging.getLogger("syncore.workbench.coordinator")
 
 
@@ -30,15 +35,21 @@ def safe_error(exc: Exception) -> str:
 
 
 class RunCoordinator:
-    def __init__(self, store: WorkbenchStore, runtime: RuntimeAdapter, buffer_size: int = 2048):
+    def __init__(
+        self,
+        store: WorkbenchStore,
+        runtime: RuntimeAdapter,
+        buffer_size: int = 2048,
+        heartbeat_seconds: float = 15.0,
+    ):
         self.store = store
         self.runtime = runtime
         self.buffer_size = buffer_size
+        self.heartbeat_seconds = heartbeat_seconds
         self.tasks: dict[str, asyncio.Task] = {}
         self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.drafts: dict[str, str] = defaultdict(str)
-        self.approvals: dict[str, dict] = {}
         self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.closing = False
 
@@ -98,8 +109,6 @@ class RunCoordinator:
             self.store.set_run_status(run.id, "running")
             if initial:
                 await self.emit(run, "run.started", {"status": "running"})
-            else:
-                self.approvals.pop(run.id, None)
             async for event in self.runtime.stream(
                 runtime_request, run.conversation_id, run.id, message, resume_decision
             ):
@@ -147,14 +156,7 @@ class RunCoordinator:
                 elif event_type == "a2ui_error":
                     await self.emit(run, "a2ui.error", {"message": str(event.get("message", "A2UI 解析失败"))})
                 elif event_type == "hitl_required":
-                    approval = {
-                        "approval_id": event["approval_id"],
-                        "title": event["title"],
-                        "description": event["description"],
-                        "action": event["action"],
-                    }
-                    self.approvals[run.id] = approval
-                    self.store.set_run_status(run.id, "waiting_for_approval")
+                    approval = self.store.create_pending_approval(run, event)
                     logger.info(
                         "run waiting for approval",
                         extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
@@ -178,17 +180,22 @@ class RunCoordinator:
                 await self.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
             self.drafts.pop(run.id, None)
             self.store.set_run_status(run.id, "succeeded")
+            self.store.resolve_approval(run.id, success=True)
             logger.info("run completed", extra={"event": "run.completed"})
             await self.emit(run, "run.completed", {"status": "succeeded"})
         except asyncio.CancelledError:
             status = "interrupted" if self.closing else "cancelled"
             self.store.set_run_status(run.id, status)
+            self.store.cancel_pending_approvals(run.id)
+            self.store.resolve_approval(run.id, success=False)
             logger.info("run %s", status, extra={"event": "run." + status})
             await self.emit(run, "run." + status, {"status": status})
             self.drafts.pop(run.id, None)
         except Exception as exc:
             message = safe_error(exc)
             self.store.set_run_status(run.id, "failed", message)
+            self.store.cancel_pending_approvals(run.id)
+            self.store.resolve_approval(run.id, success=False)
             logger.error(
                 "run failed",
                 extra={"event": "run.failed", "error_code": "RUN_FAILED", "context": {"error": message}},
@@ -199,28 +206,55 @@ class RunCoordinator:
             self.tasks.pop(run.id, None)
 
     async def emit(self, run, event_type: str, payload: dict) -> dict:
-        seq = self.store.next_seq(run.id)
+        durable = event_type not in DURABLE_EXCLUSIONS
+        seq, conversation_id, operation_id = self.store.append_event(
+            run.id,
+            event_type,
+            payload,
+            durable=durable,
+        )
         event = {
             "version": "1",
             "run_id": run.id,
-            "conversation_id": run.conversation_id,
-            "operation_id": run.operation_id,
+            "conversation_id": conversation_id,
+            "operation_id": operation_id,
             "seq": seq,
             "type": event_type,
             "payload": payload,
         }
-        if event_type not in DURABLE_EXCLUSIONS:
-            self.store.add_event(run, seq, event_type, payload)
+        # 持久事件已提交后再进入 buffer/广播；delta 只进入有界 buffer。
         self.buffers[run.id].append(event)
         for queue in list(self.subscribers[run.id]):
-            queue.put_nowait(event)
+            if not self._offer(queue, event):
+                self._disconnect_subscriber(run.id, queue)
         return event
+
+    @staticmethod
+    def _offer(queue: asyncio.Queue, event: dict) -> bool:
+        try:
+            queue.put_nowait(event)
+            return True
+        except asyncio.QueueFull:
+            return False
+
+    def _disconnect_subscriber(self, run_id: str, queue: asyncio.Queue) -> None:
+        """只断开该慢订阅者，不把 QueueFull 暴露给 Run 执行。"""
+        self.subscribers[run_id].discard(queue)
+        with contextlib.suppress(asyncio.QueueEmpty):
+            queue.get_nowait()
+        with contextlib.suppress(asyncio.QueueFull):
+            queue.put_nowait(SUBSCRIBER_CLOSED)
+        logger.warning(
+            "slow SSE subscriber disconnected",
+            extra={"event": "sse.subscriber_disconnected", "context": {"run_id": run_id}},
+        )
 
     async def cancel(self, run_id: str) -> None:
         run = self.store.get_run(run_id)
         if run.status not in ACTIVE_STATUSES:
             return
         self.store.set_run_status(run_id, "cancelling")
+        self.store.cancel_pending_approvals(run_id)
         logger.info(
             "run cancellation requested",
             extra={
@@ -244,8 +278,7 @@ class RunCoordinator:
 
     async def approve(self, run_id: str, decision: str) -> None:
         run = self.store.get_run(run_id)
-        if run.status != "waiting_for_approval" or run_id not in self.approvals:
-            raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
+        approval_id = self.store.claim_approval(run_id, decision)
         logger.info(
             "run approval decided",
             extra={
@@ -253,7 +286,7 @@ class RunCoordinator:
                 "run_id": run.id,
                 "conversation_id": run.conversation_id,
                 "operation_id": run.operation_id,
-                "context": {"decision": decision},
+                "context": {"decision": decision, "approval_id": approval_id},
             },
         )
         previous = self.tasks.get(run_id)
@@ -264,44 +297,83 @@ class RunCoordinator:
     def apply_snapshot(self, snapshot: dict) -> dict:
         run_id = snapshot.get("active_run_id")
         snapshot["draft"] = self.drafts.get(run_id, "") if run_id else ""
-        snapshot["approval"] = self.approvals.get(run_id) if run_id else None
+        snapshot["approval"] = self.store.pending_approval_payload(run_id) if run_id else None
         return snapshot
 
+    def public_snapshot(self, conversation_id: str) -> dict:
+        raw = self.apply_snapshot(self.store.snapshot(conversation_id))
+        return TypeAdapter(ConversationSnapshot).validate_python(raw).model_dump(mode="json")
+
+    @staticmethod
+    def _event_dto(event) -> dict:
+        return {
+            "version": "1",
+            "run_id": event.run_id,
+            "conversation_id": event.conversation_id,
+            "operation_id": event.operation_id,
+            "seq": event.seq,
+            "type": event.type,
+            "payload": event.payload,
+        }
+
+    def _reset_event(self, run, latest_seq: int, reason: str) -> dict:
+        return {
+            "version": "1",
+            "run_id": run.id,
+            "conversation_id": run.conversation_id,
+            "operation_id": run.operation_id,
+            "seq": latest_seq,
+            "type": "run.reset",
+            "payload": {
+                "reason": reason,
+                "latest_seq": latest_seq,
+                "snapshot": self.public_snapshot(run.conversation_id),
+            },
+        }
+
     async def events(self, run_id: str, after: int) -> AsyncIterator[dict]:
-        run = self.store.get_run(run_id)
+        """durable、buffer 与 live 共用一个游标；缺口用 run.reset 重新对齐。"""
+        self.store.get_run(run_id)
         queue: asyncio.Queue = asyncio.Queue(maxsize=256)
         self.subscribers[run_id].add(queue)
+        cursor = after
         try:
-            last_sent = after
-            buffered = [event for event in self.buffers[run_id] if event["seq"] > after]
-            earliest = self.buffers[run_id][0]["seq"] if self.buffers[run_id] else run.seq + 1
-            if after and after + 1 < earliest:
-                for event in self.store.durable_events(run_id, after):
-                    if event.seq <= last_sent:
-                        continue
-                    yield {
-                        "version": "1",
-                        "run_id": event.run_id,
-                        "conversation_id": event.conversation_id,
-                        "operation_id": event.operation_id,
-                        "seq": event.seq,
-                        "type": event.type,
-                        "payload": event.payload,
-                    }
-                    last_sent = event.seq
-            for event in buffered:
-                if event["seq"] <= last_sent:
-                    continue
-                yield event
-                last_sent = event["seq"]
             while True:
-                event = await queue.get()
-                if event["seq"] <= last_sent:
+                run = self.store.get_run(run_id)
+                available: dict[int, dict] = {}
+                for event in self.store.durable_events(run_id, cursor):
+                    if event.seq > cursor:
+                        available[event.seq] = self._event_dto(event)
+                for event in self.buffers[run_id]:
+                    if event["seq"] > cursor:
+                        available[event["seq"]] = event
+                next_seq = min(available) if available else None
+                latest_seq = run.seq
+
+                if latest_seq > cursor and (next_seq is None or next_seq > cursor + 1):
+                    reset = self._reset_event(run, latest_seq, "delta_gap")
+                    cursor = latest_seq
+                    yield reset
                     continue
-                yield event
-                last_sent = event["seq"]
-                if event["type"] in {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}:
-                    break
+
+                if next_seq is not None:
+                    event = available[next_seq]
+                    cursor = next_seq
+                    yield event
+                    if event["type"] in TERMINAL_EVENT_TYPES:
+                        return
+                    continue
+
+                if run.status in TERMINAL_STATUSES:
+                    return
+
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=self.heartbeat_seconds)
+                except TimeoutError:
+                    yield {"type": "heartbeat"}
+                    continue
+                if event is SUBSCRIBER_CLOSED:
+                    return
         finally:
             self.subscribers[run_id].discard(queue)
 

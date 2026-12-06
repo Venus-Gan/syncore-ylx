@@ -102,6 +102,8 @@ def upgrade() -> None:
             "FROM agent_profiles"
         )
     )
+    # 表重建期间子表仍引用旧名；延迟到重命名后再做 FK 校验。
+    bind.execute(sa.text("PRAGMA defer_foreign_keys=ON"))
     op.drop_table("agent_profiles")
     op.rename_table("agent_profiles_new", "agent_profiles")
     op.create_index("ix_agent_profiles_workspace_id", "agent_profiles", ["workspace_id"])
@@ -134,6 +136,7 @@ def downgrade() -> None:
             "FROM agent_profiles p JOIN workspaces w ON w.id = p.workspace_id"
         )
     )
+    bind.execute(sa.text("PRAGMA defer_foreign_keys=ON"))
     op.drop_table("agent_profiles")
     op.rename_table("agent_profiles_old", "agent_profiles")
     op.drop_table("workspaces")

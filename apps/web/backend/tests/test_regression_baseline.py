@@ -179,7 +179,6 @@ def test_workspace_delete_cleans_runtime_conversations(settings):
         assert runtime.deleted_conversations == [conversation["id"]]
 
 
-@pytest.mark.xfail(strict=True, reason="G3-1: SSE 终态 buffered 回放后仍等待 live queue")
 @pytest.mark.asyncio
 async def test_terminal_run_event_replay_stops_after_terminal(tmp_path):
     store, coordinator = make_store(tmp_path)
@@ -198,7 +197,6 @@ async def test_terminal_run_event_replay_stops_after_terminal(tmp_path):
         await coordinator.close()
 
 
-@pytest.mark.xfail(strict=True, reason="G3-1: 慢订阅者 QueueFull 会冒泡到 Run 执行")
 @pytest.mark.asyncio
 async def test_slow_subscriber_does_not_fail_the_run(tmp_path):
     store, coordinator = make_store(tmp_path)

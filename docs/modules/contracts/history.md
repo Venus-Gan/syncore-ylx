@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — RunEvent 增加 reset 快照恢复
+
+- **类型**：契约变更
+- **状态或版本**：P0；向后兼容新增事件类型
+- **背景与原因**：有界 live delta 出现缺口时，旧 Schema 无法要求服务端发送完整恢复快照。
+- **变更内容**：RunEvent 新增 run.reset，payload 必须具备 reason、latest_seq 和包含 conversation/runs/last_seq/draft/approval 的 Host 快照；同步 TypeScript 生成物。
+- **影响模块**：agent-workbench 后端生产、Web 后续消费、packages/typescript。
+- **兼容性**：既有事件和 envelope 不变；旧消费者无法恢复缺口时必须升级，不得把 reset 当普通增量。
+- **验证**：公共契约 23 项、生成一致性和 TS 类型检查通过；后端 gap/终态/慢订阅者测试见工作台历史。
+- **关联链接**：[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-03 — 增加工作台 P0 契约与生成链
 
 - **类型**：功能 / 契约变更

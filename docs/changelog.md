@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — G3a 事件可靠性与审批持久化
+
+- 工作台 EventJournal 改为序号/Run.seq/持久事件单事务，SSE 支持终态即停、heartbeat、慢订阅者断开和 run.reset 快照恢复。
+- 0007 新增 Approval 持久化与一次性领取；RunEvent Schema/TypeScript 同步，公共契约 23 项通过。
+- 完整后端 75 passed、2 skipped、1 xfailed；100k delta 保持有界 buffer。详见[工作台历史](modules/agent-workbench/history.md)与[契约历史](modules/contracts/history.md)。
+
 ## 2026-12-06 — 替代本地工作台关键架构决策
 
 - 新增 ADR-0016 至 ADR-0023，明确 app 产品根、Workspace → Conversation → Run、Provider Host SQLite、条件化 A2UI 与混合事件、桌面 Python sidecar、本地 JSONL/Langfuse/可选 OTel 和仓库边界；旧 ADR 保留并双向链接。

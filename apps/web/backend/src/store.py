@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine, desc, select
+from sqlalchemy import create_engine, desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
     AgentProfileRecord,
+    ApprovalRecord,
     ArtifactRecord,
     Base,
     ConversationRecord,
@@ -22,6 +25,7 @@ from db_models import (
     new_id,
 )
 from errors import WorkbenchError
+from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
 ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
 TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
@@ -33,8 +37,8 @@ DEFAULT_PROFILE_PROMPT = (
 
 class WorkbenchStore:
     def __init__(self, database_url: str, data_dir: Path | None = None):
-        connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-        self.engine = create_engine(database_url, connect_args=connect_args)
+        self.engine = create_engine(database_url, connect_args=sqlite_connect_args(database_url))
+        install_sqlite_pragmas(self.engine)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
 
@@ -389,27 +393,31 @@ class WorkbenchStore:
             run.updated_at = iso_now()
             return run
 
-    def next_seq(self, run_id: str) -> int:
+    def append_event(self, run_id: str, event_type: str, payload: dict, durable: bool = True) -> tuple[int, str, str]:
+        """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
-            run = session.get(RunRecord, run_id)
-            if run is None:
+            row = session.execute(
+                update(RunRecord)
+                .where(RunRecord.id == run_id)
+                .values(seq=RunRecord.seq + 1, updated_at=iso_now())
+                .returning(RunRecord.seq, RunRecord.conversation_id, RunRecord.operation_id)
+            ).one_or_none()
+            if row is None:
                 raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            run.seq += 1
-            run.updated_at = iso_now()
-            return run.seq
-
-    def add_event(self, run: RunRecord, seq: int, event_type: str, payload: dict) -> None:
-        with self.sessions.begin() as session:
-            session.add(
-                RunEventRecord(
-                    run_id=run.id,
-                    seq=seq,
-                    conversation_id=run.conversation_id,
-                    operation_id=run.operation_id,
-                    type=event_type,
-                    payload=payload,
+            seq, conversation_id, operation_id = row
+            if durable:
+                session.add(
+                    RunEventRecord(
+                        run_id=run_id,
+                        seq=seq,
+                        conversation_id=conversation_id,
+                        operation_id=operation_id,
+                        type=event_type,
+                        payload=payload,
+                    )
                 )
-            )
+                session.flush()
+            return seq, conversation_id, operation_id
 
     def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
         with self.sessions.begin() as session:
@@ -456,6 +464,138 @@ class WorkbenchStore:
             session.add(artifact)
             session.flush()
             return artifact
+
+    @staticmethod
+    def approval_action_hash(run_id: str, interrupt_id: str, action: str, config_hash: str) -> str:
+        payload = {
+            "run_id": run_id,
+            "interrupt_id": interrupt_id,
+            "action": action,
+            "config_hash": config_hash,
+        }
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def approval_payload(record: ApprovalRecord) -> dict:
+        return {
+            "approval_id": record.interrupt_id,
+            "title": record.title,
+            "description": record.description,
+            "action": record.action,
+        }
+
+    def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
+        """写入 pending Approval 并把 Run 原子地置为等待审批。"""
+        interrupt_id = str(event["approval_id"])
+        action = str(event.get("action") or "tool_call")
+        title = str(event.get("title") or "Agent 请求审批")
+        description = str(event.get("description") or "请审查后决定是否继续。")
+        action_hash = self.approval_action_hash(run.id, interrupt_id, action, run.config_hash)
+        now = iso_now()
+        with self.sessions.begin() as session:
+            current = session.get(RunRecord, run.id)
+            if current is None:
+                raise WorkbenchError("run_not_found", "Run 不存在", 404)
+            existing = session.scalar(
+                select(ApprovalRecord).where(
+                    ApprovalRecord.run_id == run.id,
+                    ApprovalRecord.interrupt_id == interrupt_id,
+                )
+            )
+            if existing is not None:
+                raise WorkbenchError("approval_already_exists", "该中断已有审批记录")
+            record = ApprovalRecord(
+                run_id=run.id,
+                conversation_id=run.conversation_id,
+                interrupt_id=interrupt_id,
+                status="pending",
+                title=title,
+                description=description,
+                action=action,
+                action_hash=action_hash,
+                allowed_decisions=["approve", "reject"],
+                config_hash=run.config_hash,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(record)
+            current.status = "waiting_for_approval"
+            current.updated_at = now
+            session.flush()
+            return self.approval_payload(record)
+
+    def pending_approval(self, run_id: str) -> ApprovalRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(ApprovalRecord)
+                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "pending")
+                .order_by(desc(ApprovalRecord.created_at))
+            )
+
+    def pending_approval_payload(self, run_id: str) -> dict | None:
+        record = self.pending_approval(run_id)
+        return self.approval_payload(record) if record is not None else None
+
+    def claim_approval(self, run_id: str, decision: str) -> str:
+        """一次性领取 pending Approval；重复、跨 Run 或配置不一致均冲突。"""
+        now = iso_now()
+        with self.sessions.begin() as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                raise WorkbenchError("run_not_found", "Run 不存在", 404)
+            record = session.scalar(
+                select(ApprovalRecord)
+                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "pending")
+                .order_by(desc(ApprovalRecord.created_at))
+            )
+            if run.status != "waiting_for_approval" or record is None:
+                raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
+            if record.config_hash != run.config_hash:
+                raise WorkbenchError("approval_config_changed", "Run 配置已变化，审批不能恢复")
+            if decision not in (record.allowed_decisions or []):
+                raise WorkbenchError("approval_decision_invalid", "审批决策不在允许范围内")
+            result = session.execute(
+                update(ApprovalRecord)
+                .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
+                .values(
+                    status="responding",
+                    response={"decision": decision, "claimed_at": now},
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if result.rowcount != 1:
+                raise WorkbenchError("approval_consumed", "审批已被领取")
+            return record.interrupt_id
+
+    def resolve_approval(self, run_id: str, success: bool) -> None:
+        now = iso_now()
+        with self.sessions.begin() as session:
+            session.execute(
+                update(ApprovalRecord)
+                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "responding")
+                .values(
+                    status="resolved" if success else "failed",
+                    resolved_at=now,
+                    updated_at=now,
+                    error_code=None if success else "run_failed",
+                )
+                .execution_options(synchronize_session=False)
+            )
+
+    def cancel_pending_approvals(self, run_id: str) -> None:
+        now = iso_now()
+        with self.sessions.begin() as session:
+            session.execute(
+                update(ApprovalRecord)
+                .where(
+                    ApprovalRecord.run_id == run_id,
+                    ApprovalRecord.status.in_(("pending", "responding")),
+                )
+                .values(status="cancelled", resolved_at=now, updated_at=now)
+                .execution_options(synchronize_session=False)
+            )
 
     def snapshot(self, conversation_id: str) -> dict:
         with self.sessions() as session:
@@ -506,12 +646,19 @@ class WorkbenchStore:
             }
 
     def interrupt_active_runs(self) -> int:
+        now = iso_now()
         with self.sessions.begin() as session:
             runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))
             for run in runs:
                 run.status = "interrupted"
                 run.error = "后端重启，运行已中断"
-                run.updated_at = iso_now()
+                run.updated_at = now
+            session.execute(
+                update(ApprovalRecord)
+                .where(ApprovalRecord.status.in_(("pending", "responding")))
+                .values(status="cancelled", resolved_at=now, updated_at=now)
+                .execution_options(synchronize_session=False)
+            )
             return len(runs)
 
     def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:

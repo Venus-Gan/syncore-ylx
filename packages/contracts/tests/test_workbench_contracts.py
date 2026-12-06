@@ -25,12 +25,35 @@ def event(event_type="run.started", payload=None):
     }
 
 
+def reset_payload():
+    return {
+        "reason": "delta_gap",
+        "latest_seq": 3,
+        "snapshot": {
+            "conversation": {"id": "conversation-1"},
+            "runs": [{"id": "run-1", "status": "running"}],
+            "last_seq": 3,
+            "draft": "partial",
+            "approval": None,
+        },
+    }
+
+
 def test_run_event_schema_accepts_first_slice_events():
     schema = load("workbench/run-event.schema.json")
     jsonschema.Draft202012Validator.check_schema(schema)
     validator = jsonschema.Draft202012Validator(schema)
     for event_type in schema["properties"]["type"]["enum"]:
-        validator.validate(event(event_type))
+        payload = reset_payload() if event_type == "run.reset" else {}
+        validator.validate(event(event_type, payload))
+
+
+def test_run_reset_requires_reason_latest_seq_and_snapshot():
+    schema = load("workbench/run-event.schema.json")
+    validator = jsonschema.Draft202012Validator(schema)
+    assert validator.is_valid(event("run.reset", reset_payload())) is True
+    assert validator.is_valid(event("run.reset", {"reason": "delta_gap"})) is False
+    assert validator.is_valid(event("run.reset", {**reset_payload(), "latest_seq": -1})) is False
 
 
 def test_run_event_schema_rejects_unknown_type_and_additional_fields():

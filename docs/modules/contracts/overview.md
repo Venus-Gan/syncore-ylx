@@ -16,7 +16,10 @@
 | 全链路上下文 | 已实现草案 | HTTP、IPC、Kafka 的公共关联字段 |
 | 日志 Envelope | 已实现草案 | 公共字段、UTC、级别、事件和敏感键限制 |
 | HTTP 错误 Envelope | 已实现草案 | 错误码、关联 ID、重试提示和安全 details |
-| OpenAPI 快照 | 规划 | 等待 FastAPI 工程 |
+| OpenAPI 快照 | 已实现 | FastAPI 导出工作台 HTTP 契约 |
+| Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件 |
+| A2UI 受信 Catalog | 已实现 | `a2ui/workbench-catalog.json` 只允许工作台表格扩展 |
+| TypeScript 生成物 | 已实现 | OpenAPI 与 JSON Schema 生成到 `packages/typescript` |
 | IPC 命令 Schema | 规划 | 等待具体桌面命令 |
 | Kafka 领域事件 | 规划 | 等待业务流程设计 |
 | 业务错误码目录 | 规划 | 等待业务模块设计 |
@@ -59,6 +62,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | CLI 与 CI | 执行契约校验 | pytest 命令 | 命令或依赖变化影响检查 |
 | 客户端、服务端、Worker | 实现技术 Envelope | JSON Schema 文件 | 字段和 ID 变化影响实现与兼容 |
+| Agent 工作台后端与 Web | 生产/消费 OpenAPI、SSE、A2UI | FastAPI、JSON Schema、生成的 TS 类型 | 契约漂移会阻断生成一致性与跨端测试 |
 
 ## 5. 对外接口
 
@@ -68,6 +72,9 @@ flowchart LR
 | 全链路上下文 | JSON Schema | draft | `correlation/context.schema.json` |
 | 日志 Envelope | JSON Schema | draft | `logging/log-event.schema.json` |
 | HTTP 错误 Envelope | JSON Schema | draft | `errors/error-response.schema.json` |
+| 工作台 OpenAPI | OpenAPI JSON | P0 | `openapi/workbench-openapi.json`；由 FastAPI 生成 |
+| 工作台 RunEvent | JSON Schema | P0 | `workbench/run-event.schema.json` |
+| 工作台 A2UI Catalog | JSON Schema | P0 | `a2ui/workbench-catalog.json` |
 
 字段定义只以这些文件为准。说明文档链接到 Schema，不复制完整字段。
 
@@ -88,7 +95,7 @@ flowchart LR
 
 ## 9. 验证与操作
 
-- 18 个测试覆盖 Schema 自身合法性、合法/非法实例、跨 Schema 引用和业务模型隔离。
+- 22 个测试覆盖技术 Envelope、合法/非法 RunEvent、未知事件、附加字段和受信 Catalog 关闭边界。
 - 执行：`cd packages/contracts && uv run --group dev pytest`。
 - 使用与评审流程见[公共契约文档](../../contracts/README.md)。
 - 后续增加真实 HTTP/IPC/Kafka 链路验证后，再评估草案转为正式采用。

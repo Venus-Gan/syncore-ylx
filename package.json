@@ -1,0 +1,21 @@
+{
+  "name": "syncore-ylx",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "26"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @syncore-ylx/web dev",
+    "build": "pnpm --filter @syncore-ylx/web build",
+    "test": "pnpm --filter @syncore-ylx/web test",
+    "test:e2e": "pnpm --filter @syncore-ylx/web test:e2e",
+    "typecheck": "pnpm --filter @syncore-ylx/web typecheck",
+    "generate:contracts": "node scripts/generate-contracts.mjs"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0",
+    "openapi-typescript": "7.13.0"
+  }
+}

@@ -1,0 +1,124 @@
+# Agent 工作台历史
+
+按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
+
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- **类型**：缺陷修复
+- **状态或版本**：开发中；CI 三平台矩阵通过
+- **背景与原因**：Windows CI 的 E2E 经常在 30–60 分钟上限处被取消，日志却显示 16 条测试已通过。定位发现测试本体约 1 分钟完成，随后 Playwright 关闭 webServer 时，前端脚本派生的 Vite 子进程和后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 等待 `close` 事件直到作业超时。多一层子进程是根因；提高作业上限只会延后取消。
+- **变更内容**：`run_frontend_for_e2e.mjs` 改为同进程调用 Vite `createServer`，不再 spawn 子进程；`playwright.config.ts` 将后端命令固定到 `apps/web/backend/.venv` 解释器，避免 PATH launcher；E2E 步骤设 10 分钟超时并保留 list/JSON 报告与 artifact，作业总上限恢复 30 分钟。
+- **影响模块**：`web` 浏览器 E2E 配置与本地启动脚本、CI、`docs`。
+- **兼容性**：无接口、契约或数据变化；本地仍可直接运行 `node scripts/run_frontend_for_e2e.mjs`。
+- **迁移与回滚**：无迁移；回滚本条提交即可恢复旧的子进程启动方式。
+- **验证**：Windows CI 的 16 条 E2E 通过，耗时 1.2 分钟；两条 webServer 均在约 90–130ms 内 `Terminated`；Linux/macOS/Windows 三平台矩阵全绿；后端、Web、契约与 CLI 检查通过。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — 修复 Windows 平台断言与后端排版
+
+- **类型**：缺陷修复
+- **状态或版本**：开发中；CI 三平台矩阵通过
+- **背景与原因**：M1 合并到 `main` 前，CI 的 `ruff format --check` 在三平台同时失败（17 个后端文件未按锁定的 ruff 0.17.6 排版），后续步骤全部被跳过，Windows 平台的 pytest 从未真正执行。修复排版后，Windows 暴露出 3 个平台相关失败：两处直接断言 POSIX 权限位（`0o600`/`0o700`），一处断言 `root_path` 以 `/workspace` 结尾。根因是测试假设了 POSIX 文件权限位与路径分隔符，而 Windows 的文件权限由 NTFS ACL 决定、路径分隔符为 `\`。排版修复后浏览器 E2E 首次在 Windows 上执行，又暴露两处 POSIX 假设并导致该步骤长时间挂起：E2E 用例硬编码 `/tmp` 工作区路径（Windows 无该路径），前端启动脚本以 `shell: false` 调用 `pnpm`（Windows 下 `pnpm` 是 `.cmd` 包装，无法直接 spawn）。首轮修复改用 `pnpm.cmd` 仍失败：Node 自 18.20.2 起出于安全原因拒绝以 `shell: false` 直接 spawn `.cmd`/`.bat`，抛 `EINVAL`，前端 webServer 无法启动，Playwright 随后长时间空等直至运行被取消。最终改为用当前 Node 解释器直接执行 `vite/bin/vite.js` 后，Windows 上 E2E 得以实际运行，暴露出最后一处问题：三处「等待运行终态」的断言沿用 Playwright 默认 5 秒超时，而运行完成依赖 `run.completed` 事件后异步刷新快照，Windows runner 上耗时超过 5 秒即判定失败。同仓库 `management.spec.ts` 早已使用 `timeout: 15000`，此处属遗漏，已统一补齐。
+- **变更内容**：后端 17 个文件按 ruff 0.17.6 归一排版（纯排版，AST 逐文件比对无变化）；权限位断言拆分为 POSIX 专用测试（`test_configure_logging_restricts_permissions_on_posix`、`test_provider_credential_file_is_owner_only_on_posix`）并在 Windows 显式跳过，内容类断言在全部平台保留；`root_path` 断言改用 `Path(...).parts[-1]` 跨平台比较；E2E 工作区路径改用 `os.tmpdir()` + `path.join()`；前端启动脚本不再经由 pnpm 或 `.cmd`，改为用当前 Node 解释器直接执行 `vite/bin/vite.js`，并保留 `error` 事件处理，使启动失败可立即报错而非静默挂起；`m1-workbench.spec.ts` 与 `workbench.spec.ts` 中等待运行终态和重新连接的断言统一补上 `timeout: 15000`，与仓库既有写法一致。
+- **影响模块**：`web` 后端测试、浏览器 E2E 用例与本地 E2E 脚本、`docs`。
+- **兼容性**：无接口、契约或数据变化；不降低 POSIX 平台的检查强度，Windows 上由跳过原因说明差异来源。
+- **迁移与回滚**：无迁移；回滚本条提交即可恢复原断言。
+- **验证**：Linux 本地 ruff check/format、后端 43 项、公共契约 22 项、TypeScript 与前端 42 项测试通过，16 条浏览器 E2E 通过；前端启动脚本已在 Windows 本机验证（vite 启动成功、首页返回 200）；Windows CI 上 E2E 已实际执行（修复前 15 通过 1 失败），完整三平台矩阵由 CI `windows-latest` 复验。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — M1 每日可用工作台前端
+
+- **类型**：功能 / 界面 / 可访问性
+- **状态或版本**：可用；fake runtime 与真实 Provider 单轮 Smoke 通过，浏览器 E2E 通过
+- **背景与原因**：M1 后端已提供会话级模型、上下文用量和目录 reveal，但前端仍有 Dialog 定位错误、固定三栏、旧 Profile 模型绑定、只读路径对话框和未重做的对话阅读区。
+- **变更内容**：Dialog 与 Provider 设置改为 body portal，新增共享焦点陷阱/滚动锁/Escape/焦点恢复；三栏支持拖拽、方向键、Home/End、双击复位、收起/展开和 localStorage；模型/思考改为 PATCH 当前 Conversation 并就地更新 snapshot；新增 context-usage 面板和 reveal 调用，失败回退到可复制路径；对话区改为用户右对齐、助手左对齐、同角色分组、时间/复制、Markdown/代码块和独立 reasoning 面板；A2UI 为空时不再显示加载占位；E2E 支持隔离端口启动 fake runtime。验收时移除新建工作区对 `deepseek-chat` 的硬编码提示，改为主对话输入区选择模型。
+- **影响模块**：`web` 前端、Playwright 配置与本地 E2E 脚本、`docs`。
+- **兼容性**：不新增 HTTP 契约，消费已落地的 M1 接口；模型空值仍回退默认专家，活动 Run 切换仍由后端 409 拒绝。新增 localStorage 键 `syncore-workbench-layout`；旧键和旧数据不需要迁移。E2E 端口环境变量默认值保持 8000/5173。
+- **迁移与回滚**：无数据库迁移；回滚前端代码即可恢复旧布局，Conversation 的模型覆盖字段由既有 0005 保留。
+- **验证**：Web 42 项、后端 41 项、公共契约 22 项测试和 16 条浏览器 E2E 通过；TypeScript、Vite 构建、1024/1200/1440 布局、弹窗居中、拖拽/键盘/复位/收起、会话模型隔离、context unknown、首 token 等待态、SSE 中断恢复、reveal 失败回退均验证；后端覆盖 Provider 401、超时、空响应和 SSE 断连后按 seq 续订。深浅截图见本地 `.archify/workbench-after/`。2026-12-04 另用临时会话对 `moss/deepseek-flash` 做真实 smoke：24.78s 完成，收到 98 个正文增量，context usage 19,971/524,288（reasoning_tokens 250，但上游未发 reasoning 增量）；临时会话已删除。
+- **关联链接**：[模块总览](overview.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — M1 后端基础：会话级模型、上下文与目录打开
+
+- **类型**：功能 / 契约 / 迁移
+- **状态或版本**：开发中；后端和契约测试通过，前端 M1 待完成
+- **背景与原因**：模型选择仍是 workspace 级默认专家，上下文用量不可见，工作区按钮只能复制路径。M1 需要把选择下沉到会话，并为前端提供真实上下文与本地目录能力。
+- **变更内容**：新增 0005 迁移（`conversations.provider_id/model/thinking`）；新增会话模型 PATCH、上下文用量 GET、Workspace reveal POST；coordinator 使用会话覆盖生成 detached profile；新增 context usage 和 reveal 测试。
+- **影响模块**：`web/backend`、`contracts`、`packages/typescript`、`docs`。
+- **兼容性**：会话字段为空时回退默认专家；旧会话不变。Reveal 仅接受 loopback 和数据库中的 Workspace 路径，拒绝任意路径和 shell。
+- **迁移与回滚**：0005 已验证降级到 0004 再升级。
+- **验证**：后端 37 项、公共契约 22 项；Ruff 通过。前端 M1 和 E2E 待完成。
+- **关联链接**：[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — 主对话直接选择模型与思考开关
+
+- **类型**：功能 / 界面 / 数据迁移
+- **状态或版本**：开发中；主对话模型选择、Provider 设置解耦和 thinking 开关已通过 fake/契约测试，真实模型调用待用户验收
+- **背景与原因**：模型选择被放在 Provider 设置里，主对话只能看顶部模型名；Provider 设置还显示隐藏的默认专家。用户需要像 DSH/Codex 一样在输入区直接切换全局模型。
+- **变更内容**：Bootstrap 返回全局 Provider/模型表；输入区增加模型选择器（Provider 分组、搜索、当前项）和思考开关（自动/开启/关闭）；选择模型通过隐藏的默认专家 Profile 持久化，不展示 Profile 身份；Provider 设置移除“当前专家绑定”、绑定按钮和专家名，只管理服务、密钥与模型目录；模型元数据新增 thinking 和默认 token 上限（512K/128K），0004 迁移和 Profile thinking 字段已接通；无 Provider 时界面显示“未选择模型”并禁用发送；octop reasoning 事件以 `message.reasoning` 流入前端思考面板，并记录首个增量耗时。
+- **影响模块**：`web`、`contracts`、`packages/typescript`、`docs`。
+- **兼容性**：Bootstrap 增加 `providers`；ProfileDTO/ProviderModelDTO 增加 `thinking`；旧 Provider 自动补 `thinking=null`。octop-harness 只提供布尔 thinking，没有 low/medium/high 分级，界面不伪造强度。
+- **迁移与回滚**：0004 增加 `agent_profiles.thinking`；已验证降级到 0003 再升级。
+- **验证**：后端 36 项、公共契约 22 项、Web 28 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过。真实上游 `z1rry.cyou` 的 `/v1/models` 只返回 ID，首个响应约 9.6s、推理增量约 22 个、最终文本仅 1 个增量，属于上游/模型行为。
+- **关联链接**：[ADR-0014](../../adr/0014-provider-model-configuration.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — 完成 Workspace/Conversation 管理与 Provider 配置
+
+- **类型**：功能 / 契约 / 界面
+- **状态或版本**：开发中；fake runtime 与本地假 Provider 验收通过，真实模型待验证
+- **背景与原因**：左栏只能分组和新建会话，无法创建、切换、重命名或删除 Workspace，也无法处理 Conversation 标题与删除；Provider 仍只依赖环境变量，用户无法在界面配置服务、密钥和模型。
+- **变更内容**：新增 Workspace/Conversation/Provider 应用服务与 0003 迁移；Workspace 创建自动播种默认专家，删除拒绝当前/唯一/活动 Run，级联应用读模型且永不删除用户目录；Conversation 手动标题不再被首次 Run 覆盖，删除级联消息/Run/A2UI/Artifact 元数据；Provider 支持预设、三协议、密钥只写、模型发现、手工元数据与专家绑定；左栏接入管理菜单、确认对话框、Provider 设置抽屉和“新的会话”空工作区恢复。
+- **影响模块**：`web`、`contracts`、`packages/typescript`、`docs`。
+- **兼容性**：Bootstrap/Provider/Profile/Conversation DTO 增加字段，前端已同步；`providers.yaml` 与 `credentials.json` 是新运行数据；删除 Workspace 不删除其目录，删除 Agent Home 需显式勾选。历史 Conversation `title_source` 回填为 `auto`。
+- **迁移与回滚**：0003 增加 `agent_profiles.provider_id` 与 `conversations.title_source`；已验证降级到 0002 再升级。旧 `0001_initial` 与真实 `.var/agent` 副本迁移仍通过。
+- **验证**：后端 36 项、公共契约 22 项、Web 28 项、CLI 15 项测试和 11 条浏览器 E2E 通过；Ruff、TypeScript、Vite 构建、UI/文档检查通过；Provider 深浅截图见本地 `.archify/workbench-after/provider-*.png`。真实 Provider 网络调用、系统凭据库、Linux CI 未验证。
+- **后续补充**：backend 应用日志改为 `logs/workbench.jsonl` 结构化 JSONL，HTTP 传播 request/trace ID，Run 关联 operation/conversation/run ID；octop-harness 以 `file_logging=False` 复用宿主 handler。
+- **关联链接**：[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)、[ADR-0014](../../adr/0014-provider-model-configuration.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-04 — 落地 Workspace 左栏与本地数据根
+
+- **类型**：功能 / 数据结构 / 迁移
+- **状态或版本**：开发中；fake runtime 与旧库迁移验收通过，真实模型待验证
+- **背景与原因**：P0 使用仓库内 `.var/agent`、单一默认 Profile 与扁平会话列表，无法表达每个 Workspace 的独立专家、记忆和目录归属。
+- **变更内容**：数据根改为 `~/.syncore-ylx`；新增 Workspace 表与默认专家 `workspace_id/kind/agent_home`；Bootstrap 返回 `workspaces` 和 `current_workspace_id`，Conversation 派生 `workspace_id`，创建会话支持显式或当前 Workspace；左栏改为 Workspace 手风琴、当前项、空状态、折叠记忆和只读本地运行信息块；新增 0002 迁移与显式旧数据迁移脚本。
+- **影响模块**：`web`、`contracts`、`packages/typescript`、`scripts`、`docs`。
+- **兼容性**：Profile 不再全局唯一名称，改为每个 Workspace 唯一默认专家；模型只在创建时播种，启动不覆盖数据库值；Bootstrap 与 Conversation DTO 增加必填字段，前端已同步。旧 `.var/agent` 不自动扫描，目标非空时迁移脚本拒绝覆盖。
+- **迁移与回滚**：0001 显式旧结构，0002 回填 Workspace 并重建 Profile 表；已验证新库、0001 旧库、真实 `.var/agent` 副本以及 0002 降级后再升级。运行数据与备份恢复仍以数据根和 Agent Home 为整体，不用 Git 回滚替代。
+- **验证**：后端 21 项、公共契约 22 项、Web 12 项测试，Ruff、TypeScript、Vite 构建、8 条浏览器 E2E、文档与 UI 检查通过；深浅主题截图见本地 `.archify/workbench-after/`。本轮不包含移动端适配。DeepSeek 真实模型、Linux CI 与其他操作系统未验证。
+- **关联链接**：[ADR-0012](../../adr/0012-local-data-root.md)、[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)、[使用手册](../../runbooks/agent-workbench.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-03 — 实现本地工作台 P0 垂直切片
+
+- **类型**：功能
+- **状态或版本**：开发中；fake runtime 验收通过，真实模型待验证
+- **背景与原因**：将既定工作台目标设计转为可安装、可运行、可恢复的真实应用。
+- **变更内容**：实现 FastAPI/SQLite Run 后端、octop/A2UI 适配器、HTTP/SSE 契约、双主题 React 工作台、受信表格、HITL、Artifact、快照恢复及 CLI 编排。
+- **影响模块**：`web`、`contracts`、`cli`、`packages/typescript`、CI 与 Runbook。
+- **兼容性**：新增 v1 HTTP/SSE 和 A2UI Catalog；无旧数据迁移。快照增加强类型 pending approval，解决重连恢复与草稿重复。
+- **迁移与回滚**：Alembic 初始迁移；运行数据位于 `.var/agent`，不使用 Git 回滚替代恢复。
+- **验证**：后端 16、公共契约 22、Web 6、CLI 15 项测试通过；Ruff、构建、5 条功能 E2E 与明暗/移动/HITL/A2UI 视觉证据通过。DeepSeek 真实模型与 Linux CI 待执行。
+- **关联链接**：`apps/web`、`packages/contracts/workbench`、`docs/runbooks/agent-workbench.md`。
+
+## 2026-12-03 — 明确 apps/web 联合交付边界
+
+- **类型**：重构
+- **状态或版本**：规划
+- **背景与原因**：本地后端需要与 Web 作为同一应用交付，初始 `services/api` 目录决策会混淆本地应用与未来平台服务的生命周期；现有 `apps/web` 骨架可直接改造，无需新增并列应用。
+- **变更内容**：后端改为 `apps/web/backend`，前端继续位于 `apps/web/src`；后端源码根为 `apps/web/backend/src`，以扁平模块为主，`api/` 作为职责明确的 HTTP/SSE 入口包，不再预设 `agent_workbench` 包。
+- **影响模块**：`web`、`contracts`、未来 `ylx CLI` 编排；`api` 不再属于当前工作台的依赖。
+- **兼容性**：尚无工作台代码或数据，无实现迁移；ADR-0009 由 ADR-0011 替代，其余 runtime 与 A2UI 原则保持不变。
+- **迁移与回滚**：仅调整目标路径，无数据迁移或回滚要求。
+- **验证**：路径与 ADR 双向链接通过 `python3 scripts/check_docs.py` 检查；工程安装、构建和联合启动尚未验证。
+- **关联链接**：[ADR-0011](../../adr/0011-apps-web-local-workbench.md)。
+
+## 2026-12-03 — 建立本地 Agent 工作台目标设计
+
+- **类型**：功能
+- **状态或版本**：规划
+- **背景与原因**：项目当前优先实现单本地用户的工作台，需要在不引入云端、用户体系和桌面发布复杂度的前提下，明确 runtime、Web、A2UI 与本地数据的整体结构。
+- **变更内容**：确定 FastAPI 进程内嵌 octop-harness、AgentProfile/Conversation/Run 模型、Run 状态机、HTTP + SSE、A2UI v1.0、应用读模型与 runtime 状态分离，以及首个隔离 workspace 垂直切片。
+- **影响模块**：`web`、`api`、`contracts`、未来 `ylx CLI` 编排；暂不改变其他模块的实现状态。
+- **兼容性**：新增目标设计，无既有工作台接口或数据需要迁移。
+- **迁移与回滚**：尚无实现和数据；后续首个真实 Schema 与 runtime 版本升级必须分别提供迁移与恢复说明。
+- **验证**：已审阅 octop-harness 与 A2UI 上游源码/文档；Python 3.13 核心依赖组合解析通过；`python3 scripts/check_docs.py` 通过。安装、构建、真实模型、A2UI 端到端与重启恢复尚未验证。
+- **关联链接**：[ADR-0009](../../adr/0009-local-workbench-octop-runtime.md)、[ADR-0010](../../adr/0010-a2ui-over-http-sse.md)、[工具链版本治理](../../architecture/toolchain-versioning.md)。

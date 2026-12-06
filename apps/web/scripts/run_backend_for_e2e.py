@@ -1,0 +1,29 @@
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+python_dir = BACKEND / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+project_python = python_dir / ("python.exe" if os.name == "nt" else "python")
+project_venv = BACKEND / ".venv"
+if project_python.exists() and Path(sys.prefix).resolve() != project_venv.resolve():
+    os.execv(str(project_python), [str(project_python), str(Path(__file__).resolve())])
+sys.path.insert(0, str(BACKEND / "src"))
+
+import uvicorn  # noqa: E402
+from config import Settings  # noqa: E402
+from main import create_app  # noqa: E402
+
+
+run_root = Path(tempfile.mkdtemp(prefix="syncore-e2e-"))
+os.environ["SYNCore_RUNTIME"] = "fake"
+os.environ["SYNCore_DATA_DIR"] = os.environ.get("SYNCore_E2E_DATA_DIR", str(run_root / "data"))
+os.environ["SYNCore_WORKSPACE_DIR"] = os.environ.get("SYNCore_E2E_WORKSPACE_DIR", str(run_root / "workspace"))
+os.environ["SYNCore_STREAM_DELAY"] = "0.03"
+settings = Settings()
+port = int(os.environ.get("SYNCore_E2E_BACKEND_PORT", "8000"))
+uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")

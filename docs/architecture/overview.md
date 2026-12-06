@@ -23,37 +23,52 @@
 
 ![syncore-ylx 目标总体架构](../assets/architecture-overview.svg)
 
-阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。桌面端另有 `frontend ↔ src-tauri ↔ SQLite` 的本地链路。
+阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `apps/web/src → apps/web/backend → 进程内 octop-harness` 的链路；桌面端另有 `frontend ↔ src-tauri ↔ SQLite` 的目标链路。
 
-图中所有运行能力均为规划状态。桌面前端通过服务端 API 使用云端能力，`src-tauri` 提供本地能力；两者独立开发，最终统一打包为桌面安装产物。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
+图中所有运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。桌面前端通过服务端 API 使用云端能力，`src-tauri` 提供本地能力；两者独立开发，最终统一打包为桌面安装产物。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
 
-## 4. 客户端架构
+## 4. 客户端与本地工作台架构
 
 ### 4.1 浏览器端
 
-`apps/web` 承载浏览器端 React + TypeScript 应用，通过服务端 HTTP API 使用业务功能。
+`apps/web` 承载浏览器端 React + TypeScript 应用。当前优先作为本地 Agent 工作台，通过本地 FastAPI 的 HTTP 命令与 SSE 事件使用 Agent 能力，并使用 A2UI React/Web Core 渲染受信 Catalog。
 
 ### 4.2 桌面客户端
 
-`apps/desktop` 保留前后端分离的开发结构：
+`apps/desktop` 保留前后端分离的目标开发结构：
 
 | 部分 | 职责 |
 | --- | --- |
-| `frontend` | 页面、交互、服务端 API 调用、前端日志及全链路 ID |
+| `frontend` | 宿主适配、加载 `apps/web` 构建产物、桌面平台差异；不复制第二套业务页面 |
 | `src-tauri` | IPC 命令、本地 SQLite、系统权限和桌面原生能力 |
 | `scripts` | 前后端联合构建及安装包打包 |
 
-前端与 `src-tauri` 之间的调用以 IPC 契约为边界。桌面客户端最终以一个安装产物交付，不要求将本地前后端部署为两个网络服务。
+前端与 `src-tauri` 之间的调用以 IPC 契约为边界。桌面客户端最终以一个安装产物交付，不要求将本地前后端部署为两个网络服务。**桌面打包与发布不属于当前本地工作台首个阶段。**
+
+目标桌面窗口约束为默认 `1200×800`、最小 `1024×640`：三栏布局在 `1024` 以下没有可用形态，不做移动端或窄窗折叠。该约束待 `apps/desktop/src-tauri` 的 Tauri 工程初始化后写入 `tauri.conf.json`，当前只有目录骨架，不提前生成虚假配置。
+
+### 4.3 本地 Agent 工作台
+
+当前运行形态为单本地用户、单 FastAPI 后端进程与浏览器 Web：
+
+```text
+apps/web/src → HTTP 命令 / SSE 事件 → apps/web/backend
+                                      └─ 进程内 HarnessAgentManager → octop-harness
+```
+
+`apps/web` 是联合交付的完整本地应用：前端位于 `src`，后端位于 `backend`。后端初期在 `backend/src` 使用扁平模块，不预设 `agent_workbench` 包；它拥有 AgentProfile、Conversation、Run、应用读模型和 A2UI 投影。每个 Conversation 同时最多一个活动 Run；HITL 通过 HTTP POST 返回并延续原 Run；ACP、AG-UI、A2A、云端用户体系和独立 runtime sidecar 当前不启用。
+
+应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。本地数据根固定为 `~/.syncore-ylx`，用户 Workspace、默认专家和 Agent Home 的关系见 [ADR-0012](../adr/0012-local-data-root.md) 与 [ADR-0013](../adr/0013-workspace-profile-agent-home.md)；模型服务配置见 [ADR-0014](../adr/0014-provider-model-configuration.md)。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0011](../adr/0011-apps-web-local-workbench.md)和[ADR-0010](../adr/0010-a2ui-over-http-sse.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
 
 ## 5. 服务端边界
 
 | 运行单元 | 当前职责 |
 | --- | --- |
-| `services/api` | FastAPI 主服务，承载用户体系及其他尚未拆分的业务域 |
-| `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
+| `services/api` | 未来平台层 FastAPI 主服务，承载用户体系及其他尚未拆分的业务域；不承载当前本地工作台 |
+| `services/marketplace` | 市场专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | Kafka 消费、异步任务及后台处理 |
 
-服务间优先通过明确的 API 或事件契约协作。目录边界不代表必须立即采用大量独立部署单元，实际部署拓扑另行决策。
+服务间优先通过明确的 API 或事件契约协作，禁止直接 import 另一个服务的实现。`apps` 只能通过 HTTP、IPC 或契约调用服务；`packages` 不反向依赖 `apps` 和 `services`。目录边界不代表必须立即采用大量独立部署单元，实际部署拓扑另行决策。完整规则见 [ADR-0015](../adr/0015-apps-services-boundaries.md)。
 
 ## 6. 市场/资产中心
 
@@ -61,7 +76,7 @@
 
 ```text
 marketplace
-├── experts       专家市场规则与资源
+├── experts       市场专家规则与资源
 ├── skills        技能市场规则与资源
 ├── connectors    连接器市场规则与资源
 └── assets        共享资产、版本、发布等领域能力
@@ -96,6 +111,8 @@ marketplace
 | Redis | 缓存、会话、限流或短期状态 |
 | Kafka | 异步事件与任务传递 |
 
+本地工作台的应用 SQLite 保存 Workspace、专家 AgentProfile、Conversation、Run 和 Web 读模型；octop-harness 自有 SQLite 与文件保存 checkpoint、memory 和 session JSONL。应用数据根为 `~/.syncore-ylx`，用户 Workspace 是外部目录，Agent Home 是应用管理的 runtime 私有目录。两类存储分别演进，token delta 不进入应用读模型，runtime checkpoint 不直接作为 Web 历史接口。
+
 客户端与云端资源的 ID 对应、同步方向、离线支持和 Schema 升级策略，在对应功能开发前形成明确约定。数据库结构演进遵循[ADR-0007](../adr/0007-database-schema-evolution.md)的版本化迁移与 Expand/Contract，执行步骤见[数据库迁移与恢复手册](../runbooks/database-migrations.md)。
 
 ## 9. 日志与调用链
@@ -114,13 +131,20 @@ marketplace
 
 ELK Stack 当前负责日志管理；指标、链路追踪和告警技术栈尚未选定，不与日志选型混为一项既定事实。
 
+日志所有权与运行时接入：
+
+- 每个运行单元只能有一个日志所有者。宿主负责日志级别、目标、轮转、权限和关联字段；第三方运行时或库不得另建独立日志文件，必须关闭自带文件日志或显式接入宿主 sink。
+- 接入第三方运行时、SDK 或库前，先确认其日志开关、默认输出、字段格式和敏感信息行为；日志所有权未确认时不得进入实现验收。
+- 本地或嵌入式宿主可以使用 JSONL 文件 sink，但字段、关联 ID、脱敏、轮转和权限规则与 ELK sink 相同；生产环境统一进入 ELK。
+- 新增功能或修改运行时，日志设计属于功能设计的一部分，必须与接口、数据模型和测试同一批完成，不能作为上线前补项。
+
 ## 10. 工程结构
 
 完整目录树、目录职责及落地状态见根目录 [README.md](../../README.md)，全部文档从[文档总地图](../README.md)进入。
 
-- `apps` 存放客户端应用及开发期 `ylx` CLI；CLI 不属于运行时服务依赖。
-- `services` 存放 Python 服务端运行单元。
-- `packages` 存放公共契约和确有复用意义的共享包。
+- `apps` 存放用户直接运行的交付入口及开发期 `ylx` CLI；`apps/web/backend` 是应用内本地后端，不是独立服务。
+- `services` 存放独立部署、独立数据和独立生命周期的 Python 服务端运行单元；服务之间不 import 实现。
+- `packages` 存放公共契约和确有至少两个消费者的共享包；当前不创建 `packages/ui`。
 - `infra` 存放本地依赖、ELK Stack 与部署配置。
 - `docs/modules` 保存模块地图，记录功能、数据、边界、状态、接口和直接依赖。
 - `docs/changelog.md` 记录跨模块变更、发布和全局兼容性变化。
@@ -139,6 +163,7 @@ ELK Stack 当前负责日志管理；指标、链路追踪和告警技术栈尚�
 4. 具体 API、IPC、Kafka 事件和日志 Schema。
 5. 指标、分布式链路追踪和告警技术栈。
 6. 资产文件及安装包的存储与分发方式。
+7. 本地工作台的发布形态：当前处于开发期，不实现打包；但后续发布产物应自带 Python 运行时与锁定依赖、内置已构建的 Web 静态资源，用户安装后无需自行安装 Python、uv 或 pnpm。数据根已由 [ADR-0012](../adr/0012-local-data-root.md) 固定为 `~/.syncore-ylx`，仍需决定安装器、静态资源注入和升级方式。
 
 每项决策落地时，应同步更新相关架构文档、公共契约和目录职责；重要取舍在 `docs/adr` 留下记录。
 

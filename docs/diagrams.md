@@ -10,7 +10,7 @@
 
 - 可编辑源：[architecture-overview.json](assets/architecture-overview.json)。
 - 阅读入口：[总体架构](architecture/overview.md)。
-- 图中所有运行能力均处于规划状态，当前只有目录和文档已经落地。
+- 图中展示的是目标架构，大部分运行能力仍处规划状态；本地工作台 P0 已可运行，当前实现状态以[根目录 README](../README.md)为准。
 
 ## 2. 每个模块需要的图
 

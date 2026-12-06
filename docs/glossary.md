@@ -9,8 +9,21 @@
 | 服务 Service | 具有明确职责和运行边界的后端单元 | 目录存在不代表已经独立部署 |
 | 模块 Module | 文档、代码和依赖管理使用的稳定边界 | 使用稳定模块 ID；可位于应用或服务内部 |
 | 领域模块 | 服务内部承载特定业务规则的模块 | 如 experts、skills、connectors，不等于独立微服务 |
-| 资产 Asset | 市场/资产中心管理的可版本化资源 | 专家、技能和连接器的共同抽象；具体模型待契约定义 |
-| 专家 Expert | 专家市场中的领域资源 | 详细业务定义待专家领域设计补充 |
+| Agent 工作台 Agent Workbench | 面向本地 Agent 配置、会话执行、人工介入和富内容展示的产品模块 | 当前不等于云端平台或桌面安装形态 |
+| AgentProfile | 本地工作台中一个专家的配置与隔离单元 | 包含人格、模型、工具、Workspace 与 Agent Home 归属；不表示用户、租户、运行形态或一次会话 |
+| 专家 Expert | 本地工作台中可由用户创建、选择和对话的 Agent 身份 | 产品统一使用“专家”；市场中的资源称“市场专家” |
+| 市场专家 Marketplace Expert | 专家市场中的领域资源 | 与本地专家分开建模；详细业务定义待市场领域设计补充 |
+| Workspace | 用户选择的本地目录及其对话作用域 | 不等于 Agent Home，也不等于仓库或应用数据根 |
+| Conversation | 某个专家下的一段连续对话 | 一个专家可以有多条；不等于其中某一次执行 |
+| Run | Conversation 中一次从发起到终态的 Agent 执行 | 可包含同一执行过程中的 HITL 中断与恢复 |
+| Artifact | Agent 执行产生并可由工作台管理的文件成果 | 不等于普通对话消息或 runtime checkpoint |
+| Agent Home | 某个专家的 runtime 私有状态目录 | 保存 checkpoint、memory、session 与应用产物；不等于用户 Workspace |
+| Surface | A2UI 中由 Agent 创建和更新的一块独立 UI 区域 | 不等于整个 Web 页面或 Conversation |
+| 资产 Asset | 市场/资产中心管理的可版本化资源 | 市场专家、技能和连接器的共同抽象；具体模型待契约定义 |
+| Provider | 模型服务连接配置 | 包含协议、Base URL、认证方式和模型目录；不保存明文密钥 |
+| 模型 Model | Provider 提供的一个可调用模型 | 包含上下文窗口、最大输出、输入模态和可选推理等级 |
+| ModelBinding | 专家选择 Provider 和模型的绑定 | 不是 Provider 配置本身，也不保存密钥 |
+| SandboxPolicy | 文件工具可访问范围的策略 | 默认 workspace_only；不等于 Workspace 路径 |
 | 技能 Skill | 技能市场中的领域资源 | 详细业务定义待技能领域设计补充 |
 | 连接器 Connector | 连接器市场中的领域资源 | 详细业务定义待连接器领域设计补充 |
 | ylx CLI | 项目统一的开发、调试和运维命令行入口 | 位于 `apps/cli`，只编排工具，不承载业务逻辑 |

@@ -1,0 +1,96 @@
+import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {ModelPicker} from './ModelPicker';
+import type {Provider} from '../../api/types';
+
+const provider: Provider = {
+  id: 'moss',
+  name: 'moss',
+  protocol: 'anthropic-messages',
+  base_url: 'https://example.test',
+  models_path: null,
+  default_headers: {},
+  enabled: true,
+  has_credential: true,
+  credential_preview: '…1234',
+  models: [
+    {
+      id: 'deepseek-flash',
+      display_name: 'DeepSeek Flash',
+      context_window: 0,
+      max_output_tokens: 0,
+      input_modalities: ['text'],
+      thinking: null,
+      metadata_source: 'discovered',
+      fetched_at: null,
+    },
+    {
+      id: 'kimi-k3.1-pro',
+      display_name: 'Kimi K3.1 Pro',
+      context_window: 0,
+      max_output_tokens: 0,
+      input_modalities: ['text'],
+      thinking: true,
+      metadata_source: 'manual',
+      fetched_at: null,
+    },
+  ],
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+afterEach(cleanup);
+
+function renderPicker(overrides: Partial<Parameters<typeof ModelPicker>[0]> = {}) {
+  const onSelect = vi.fn(async () => undefined);
+  const onThinking = vi.fn(async () => undefined);
+  const onOpenSettings = vi.fn();
+  render(
+    <ModelPicker
+      providers={[provider]}
+      providerId="moss"
+      model="deepseek-flash"
+      thinking={null}
+      busy={false}
+      onSelect={onSelect}
+      onThinking={onThinking}
+      onOpenSettings={onOpenSettings}
+      {...overrides}
+    />,
+  );
+  return {onSelect, onThinking, onOpenSettings};
+}
+
+describe('ModelPicker', () => {
+  it('lists global provider models and selects one', async () => {
+    const {onSelect} = renderPicker();
+    fireEvent.click(screen.getByRole('button', {name: /moss/}));
+    expect(screen.getByText('DeepSeek Flash')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /Kimi K3.1 Pro/}));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('moss', 'kimi-k3.1-pro'));
+  });
+
+  it('switches thinking between auto, on and off', async () => {
+    const {onThinking} = renderPicker();
+    fireEvent.click(screen.getByRole('button', {name: /moss/}));
+    fireEvent.click(screen.getByRole('button', {name: '开启'}));
+    await waitFor(() => expect(onThinking).toHaveBeenCalledWith(true));
+    fireEvent.click(screen.getByRole('button', {name: '关闭'}));
+    await waitFor(() => expect(onThinking).toHaveBeenCalledWith(false));
+  });
+
+  it('opens provider settings when no model is configured', () => {
+    const {onOpenSettings} = renderPicker({providers: [], providerId: null, model: ''});
+    fireEvent.click(screen.getByRole('button', {name: '未选择模型'}));
+    fireEvent.click(screen.getByRole('button', {name: '配置模型服务'}));
+    expect(onOpenSettings).toHaveBeenCalled();
+  });
+
+  it('supports Escape to close the panel', () => {
+    renderPicker();
+    fireEvent.click(screen.getByRole('button', {name: /moss/}));
+    expect(screen.getByRole('dialog', {name: '选择模型'})).toBeInTheDocument();
+    fireEvent.keyDown(document, {key: 'Escape'});
+    expect(screen.queryByRole('dialog', {name: '选择模型'})).not.toBeInTheDocument();
+  });
+});

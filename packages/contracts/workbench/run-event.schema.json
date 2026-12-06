@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syncore.local/contracts/workbench/run-event-v1.json",
+  "title": "Syncore Workbench Run Event",
+  "type": "object",
+  "required": ["version", "run_id", "conversation_id", "operation_id", "seq", "type", "payload"],
+  "properties": {
+    "version": {"const": "1"},
+    "run_id": {"type": "string", "minLength": 1},
+    "conversation_id": {"type": "string", "minLength": 1},
+    "operation_id": {"type": "string", "minLength": 8},
+    "seq": {"type": "integer", "minimum": 1},
+    "type": {
+      "enum": [
+        "run.started", "run.completed", "run.failed", "run.cancelled", "run.interrupted",
+        "message.delta", "message.reasoning", "message.completed", "tool.started", "tool.completed", "tool.failed",
+        "approval.required", "a2ui.message", "a2ui.error", "artifact.available"
+      ]
+    },
+    "payload": {"type": "object"}
+  },
+  "additionalProperties": false
+}

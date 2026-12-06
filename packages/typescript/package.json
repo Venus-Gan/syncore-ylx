@@ -1,0 +1,7 @@
+{
+  "name": "@syncore-ylx/contracts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "types": "./types/index.ts"
+}

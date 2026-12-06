@@ -2,6 +2,76 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- Windows 上 E2E 测试本体约 1 分钟完成，但 Playwright 关闭 webServer 时，前端 Vite 子进程与后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 一直等到作业超时；此前把上限提高到 45/60 分钟只是延后取消。
+- 前端 E2E 启动脚本改为同进程启动 Vite；后端 webServer 固定使用 `apps/web/backend/.venv` 解释器；E2E 步骤增加 10 分钟超时与 list/JSON 报告 artifact，作业总上限恢复到 30 分钟。
+- Windows 16 条 E2E 通过，耗时 1.2 分钟；三平台矩阵全绿。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-04 — 修复 Windows 平台断言与后端排版
+
+- 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。
+- 修复三处只适用于 POSIX 的后端测试断言：权限位检查拆为 POSIX 专用测试并在 Windows 显式跳过，内容类断言在全部平台保留；工作区根路径断言改为跨平台比较。
+- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。
+- 统一浏览器 E2E 中等待运行终态的断言超时（15 秒），此前沿用 5 秒默认值，在较慢的 Windows runner 上会误判失败。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-04 — M1 每日可用工作台前端
+
+- Dialog 与 Provider 设置改挂 body portal，补焦点陷阱、滚动锁、Escape 和焦点恢复；三栏支持拖拽、键盘调整、双击复位、收起/展开和本地持久化。
+- 模型与 thinking 改为保存到当前 Conversation；新增上下文用量面板和系统目录 reveal，未知 token 不伪造，打开失败保留复制路径。
+- 对话区改为角色对齐与分组，补时间、复制、Markdown/代码块和独立 reasoning；1024/1200/1440 布局与 fake runtime E2E 通过。
+- Web 42、后端 41、契约 22 项测试和 16 条 E2E 通过；覆盖 Provider 401/超时/空响应、SSE 中断与 seq 续订；TypeScript、Vite 构建与视觉矩阵通过。
+- 真实 smoke（临时会话，`moss/deepseek-flash`）24.78s 完成、98 个正文增量，context usage 19,971/524,288；临时会话已删除。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-04 — M1 后端基础：会话模型、上下文与目录打开
+
+- 会话可覆盖 provider/model/thinking，空值回退默认专家；新增 0005 迁移和会话模型 API。
+- 新增 context usage API 和本地 Workspace reveal API；reveal 仅允许 loopback 与数据库内目录，不用 shell。
+- 后端 37 项、契约 22 项测试与 Ruff 通过；前端 M1 待完成。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-04 — 主对话模型选择与思考开关
+
+- 主对话输入区新增全局模型选择器和思考开关；Provider 设置不再展示或绑定默认专家，只管理服务、密钥和模型目录。
+- 新增模型 thinking 元数据与 Profile thinking 持久化（0004 迁移）；上游缺少 token 元数据时默认 512K/128K；无 Provider 时显示“未选择模型”并禁用发送；octop reasoning 增量流入前端思考面板；octop-harness 当前仅支持布尔 thinking，未伪造 low/medium/high 强度。
+- 上游 `z1rry.cyou` 的 `/v1/models` 不返回 token/推理元数据；实测首个响应约 9.6s，最终文本可能只有 1 个增量。
+- Bootstrap 现在返回全局 Provider/模型表；后端 36、契约 22、Web 28 项测试和 11 条 E2E 通过。
+
+## 2026-12-04 — 完成工作区、会话与模型配置管理
+
+- 新增 Workspace 创建/切换/重命名/删除和 Conversation 行内重命名/删除；删除保护覆盖当前、唯一、活动 Run，用户 Workspace 目录永不被删除，Agent Home 可选保留。
+- 新增 Provider 配置抽屉、三协议预设、密钥只写、模型发现、手工模型元数据与当前专家绑定；配置与凭据分别落到 `providers.yaml` 和 `0600` 的 `credentials.json`。
+- 新增 0003 迁移（`provider_id`、`title_source`）；手动标题不再被首次 Run 覆盖，空工作区通过“新的会话”恢复。
+- 后端 36、契约 22、Web 28、CLI 15 项测试和 11 条 E2E 通过；真实模型网络调用与系统凭据库仍待验证。
+- 应用日志改为数据根下的结构化 JSONL，统一 request/trace/operation/run/conversation 关联字段；octop-harness 复用宿主日志 handler，不再单独建日志目录。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-04 — 落地 Workspace 左栏与本地数据根
+
+- 将工作台数据根从仓库 `.var/agent` 迁移到 `~/.syncore-ylx`，分离用户 Workspace、Agent Home 与 runtime 状态；新增显式旧数据迁移脚本，不自动扫描或覆盖。
+- 新增 Workspace 表、每 Workspace 唯一默认专家和 Conversation 的派生归属；Bootstrap、创建会话与 OpenAPI/TypeScript 生成物同步更新。
+- 左侧栏改为 Workspace 手风琴，补齐新建对话、当前项、空状态、折叠记忆和只读本地运行信息块；主对话区、HITL、A2UI 与运行检查器未改动。
+- 后端 21、契约 22、Web 12 项测试，8 条 E2E，Ruff、构建、文档与 UI 检查通过；真实模型与 Linux CI 仍待验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-03 — 统一 mise 跨平台工具链治理
+
+- 使用 `mise.toml` 中的精确版本 固定 Python、Node、uv、pnpm 及 Windows/Linux/macOS 下载信息，标准入口改为 `mise install` 与 `mise exec`。
+- 移除临时工具目录、个人 shim 和机器绝对路径；项目依赖仍分别由 uv、pnpm 及其锁文件管理，缓存不属于事实源。
+- 规范全局切换禁止、镜像与 hash、沙箱缓存、密钥、测试临时目录和进程清理规则；新增可执行工具链一致性检查。
+- CI 的 Python/Node 作业改用 `jdx/mise-action@v5`，工作台验收扩展为 Linux/Windows/macOS 矩阵，避免只验证个人电脑。
+
+## 2026-12-03 — 实现 Agent 工作台 P0 垂直切片
+
+- 落地 React/FastAPI 工程、SQLite/Alembic、RunCoordinator、octop/A2UI 适配器、HTTP/SSE 与生成类型；应用读模型和 runtime 状态保持分离。
+- 实现流式文本、取消、HITL、受信表格、Artifact、刷新与 SSE 恢复、重启中断，以及跨会话并行和 operation_id 幂等。
+- Web 提供完整明暗主题、Lucide 图标、响应式与 reduced-motion；接入严格 A2UI 校验和可见降级。
+- `ylx setup/dev/generate contracts/test` 已注册并调用真实命令；CI 增加工作台后端、Web、生成物与浏览器检查。
+- 后端 16、契约 22、Web 6、CLI 15 项测试及 5 条功能 E2E 通过；真实 DeepSeek 与 Linux CI 待验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-03 — 确定本地 Agent 工作台目标设计
+
+- 新增 ADR-0009、ADR-0010、ADR-0011，分别确定进程内嵌 octop-harness、A2UI 经 HTTP/SSE 传输以及 `apps/web` 联合交付边界；ADR-0009 由 ADR-0011 替代，历史文件保留并完成双向链接与索引迁移。
+- 更新总体架构、模块地图、术语表、路线图与工具链版本治理，明确当前链路为 `apps/web/src → apps/web/backend → 进程内 octop-harness`，`services/api` 只留给未来平台层。
+- 新增 Agent 工作台模块总览与历史，登记初始开发版本基线；工程初始化、安装、构建和端到端运行验证尚未完成。
+
 ## 2026-12-03 — 工程与文档骨架初始化
 
 - 创建客户端、服务端、公共包、基础设施和文档目录骨架。

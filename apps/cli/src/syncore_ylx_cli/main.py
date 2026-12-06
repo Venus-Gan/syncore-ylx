@@ -6,12 +6,19 @@ from typing import Annotated
 import typer
 
 from syncore_ylx_cli.commands.doctor import doctor
+from syncore_ylx_cli.commands.workbench import dev, generate_contracts, setup, test
 
 app = typer.Typer(
     help="syncore-ylx 项目开发、调试和运维命令。",
     no_args_is_help=True,
 )
 app.command()(doctor)
+app.command()(setup)
+app.command()(dev)
+app.command()(test)
+generate_app = typer.Typer(help="从事实源生成项目产物。")
+app.add_typer(generate_app, name="generate")
+generate_app.command("contracts")(generate_contracts)
 
 
 def _version_callback(show_version: bool) -> None:

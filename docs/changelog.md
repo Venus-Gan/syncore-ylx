@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 沉淀换设备验收与架构参考
+
+- 新增换设备验收手册与同类实现参考，并补充 Octop 升级专项约束。
+- 路线图更新为三协议、真实恢复、macOS/Linux Keychain 和 Langfuse 四项后续验收；桌面、安装器和平台能力继续后置。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — 全链路实施与最终集成验收
 
 - 既定非后置实施序列全部完成：Runtime/事件/HITL/Artifact/取消删除、本地 API 安全、前端恢复与交互、app 迁移、Eval/备份/边界、Provider SQLite/SecretStore 和 Langfuse。

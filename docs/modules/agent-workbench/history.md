@@ -2,6 +2,16 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G4 确定性本地 Eval 基线
+
+- **类型**：测试 / 评测 / 数据集版本
+- **状态或版本**：独立本地 Eval 已验收；未接 Langfuse 或真实 LLM judge
+- **变更内容**：新增 JSONL dataset header/case 校验、FakeEvalExecutor、11 个确定性 scorer、阈值 gate、规范化报告与 bad case 晋升；核心数据集覆盖模型切换、双 Workspace、审批/拒绝、取消、重连、Artifact、长上下文和提示注入。
+- **兼容性**：重复执行报告字节一致，已有报告拒绝覆盖，bad case 生成新 dataset version 而不修改旧证据；不调用模型或网络。
+- **验证**：11 项测试通过，核心 10/10，成本 0.0101、延迟 74ms、network_calls=0；socket 禁用时仍完成；Ruff 通过。
+- **未验证项**：真实模型多次样本与 Langfuse Experiments 属后续观测接入，不以本 Fake 结果替代。
+- **关联链接**：[Eval 实现](../../../app/backend/src/evaluations.py)、[核心数据集](../../../app/backend/tests/evals/core.jsonl)、[测试](../../../app/backend/tests/test_evaluations.py)。
+
 ## 2026-12-06 — 独占迁移到 app 产品根
 
 - **类型**：目录与构建迁移；无功能行为变化

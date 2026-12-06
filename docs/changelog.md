@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 本地确定性 Eval 基线
+
+- 新增独立 JSONL Eval runner、11 个 scorer、阈值门禁和 bad case 版本晋升；核心 10 个安全/恢复/Artifact/长上下文/注入案例全部通过。
+- 11 项测试通过，报告可重复且禁止覆盖旧证据，network_calls=0；未接 Langfuse 或真实 LLM judge。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — 完成 app 产品根迁移
 
 - 125 个 tracked 文件从 apps/web 独立迁移到 app/frontend、app/backend、app/scripts；pnpm、CLI、CI、生成链、静态资源和正式文档同步。

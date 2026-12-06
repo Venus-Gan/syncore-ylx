@@ -90,7 +90,7 @@ def test_conversation_rename_is_manual_and_delete_removes_history(client):
     assert client.get(f"/api/workbench/conversations/{created['id']}/snapshot").status_code == 404
 
 
-def test_discovered_model_limits_fall_back_to_512k_and_128k(client):
+def test_missing_model_limits_stay_unknown_instead_of_fake_defaults(client):
     created = client.post(
         "/api/workbench/providers",
         json={
@@ -103,8 +103,10 @@ def test_discovered_model_limits_fall_back_to_512k_and_128k(client):
     )
     assert created.status_code == 201, created.text
     model = created.json()["models"][0]
-    assert model["context_window"] == 512 * 1024
-    assert model["max_output_tokens"] == 128 * 1024
+    assert model["context_window"] == 0
+    assert model["max_output_tokens"] == 0
+    assert model["thinking"] is None
+    assert model["input_modalities"] == []
 
 
 def test_profile_thinking_can_be_set_and_cleared(client):
@@ -250,19 +252,19 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     )
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["has_credential"] is True
+    assert body["secret_configured"] is True
     assert body["models"][0]["thinking"] is True
     assert "credential" not in body
     assert "sk-test-secret-value" not in json.dumps(body)
-    providers_yaml = (tmp_path / "agent" / "providers.yaml").read_text(encoding="utf-8")
-    credentials_file = tmp_path / "agent" / "credentials.json"
-    assert "sk-test-secret-value" not in providers_yaml
-    assert "sk-test-secret-value" in credentials_file.read_text(encoding="utf-8")
+    database = (tmp_path / "agent" / "workbench.db").read_bytes()
+    assert b"sk-test-secret-value" not in database
+    assert not (tmp_path / "agent" / "providers.yaml").exists()
+    assert not (tmp_path / "agent" / "credentials.json").exists()
 
     listed = client.get("/api/workbench/providers")
     assert listed.status_code == 200
     assert "sk-test-secret-value" not in listed.text
-    assert listed.json()[0]["credential_preview"].endswith("alue")
+    assert listed.json()[0]["secret_configured"] is True
 
     profile = bootstrap(client)["snapshot"]["profile"]
     bound = client.patch(
@@ -290,14 +292,14 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
 
     credential = client.delete("/api/workbench/providers/local-deepseek/credential")
     assert credential.status_code == 200
-    assert credential.json()["has_credential"] is False
+    assert credential.json()["secret_configured"] is False
 
     removed = client.delete("/api/workbench/providers/local-deepseek")
     assert removed.status_code == 204
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows 不支持 POSIX 权限位，文件权限由 NTFS ACL 决定")
-def test_provider_credential_file_is_owner_only_on_posix(client, tmp_path):
+def test_secret_store_file_is_owner_only_on_posix(client, tmp_path):
     created = client.post(
         "/api/workbench/providers",
         json={
@@ -309,8 +311,8 @@ def test_provider_credential_file_is_owner_only_on_posix(client, tmp_path):
         },
     )
     assert created.status_code == 201, created.text
-    credentials_file = tmp_path / "agent" / "credentials.json"
-    assert oct(credentials_file.stat().st_mode & 0o777) == "0o600"
+    secret_file = tmp_path / "agent" / "secrets.json"
+    assert oct(secret_file.stat().st_mode & 0o777) == "0o600"
 
 
 def test_provider_model_discovery_uses_one_time_key_without_saving(client, monkeypatch):

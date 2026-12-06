@@ -119,7 +119,7 @@ def test_failed_migration_rolls_back_version_and_rerun_succeeds(tmp_path):
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert version == "0011_g3b_deletion_retention"
+    assert version == "0012_g4_provider_sqlite_secrets"
     assert "approvals" in tables
 
 

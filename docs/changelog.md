@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — Provider SQLite 与独立 SecretStore
+
+- 0012 将 Provider/模型权威配置迁入 Host SQLite，一次性导入旧 YAML 并校验引用；密钥与敏感 header 由 OS Keychain、受限文件回退或 Env 管理，DB 只保存 secret_ref。
+- 未知模型能力不再伪造 512K/128K，DTO 只显示 secret_configured；OpenAPI/TypeScript 同步。
+- 后端 184 项、前端 82 项、contracts 26 项和完整浏览器 22 项通过；Windows 原生钥匙串与真实 LLM smoke 通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — Runtime 最小拆分与 AST 边界
 
 - Runtime 拆出 Port/Fake/Event projection 并保留兼容 re-export；新增 architecture-policy.yaml 和 AST 检查，接入 ylx test 与 CI。

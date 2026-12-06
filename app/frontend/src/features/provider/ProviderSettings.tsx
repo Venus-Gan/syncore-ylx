@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ApiError, workbenchApi} from '../../api/client';
-import type {Provider, ProviderModel, ProviderPreset} from '../../api/types';
+import type {Provider, ProviderModel, ProviderPreset, SecretStoreStatus} from '../../api/types';
 import {ProviderForm, type ProviderFormApi} from './ProviderForm';
 import {useModalA11y} from '../../components/useModalA11y';
 
@@ -20,6 +20,7 @@ type View =
 export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsProps) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
+  const [secretStore, setSecretStore] = useState<SecretStoreStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<View>({kind: 'list'});
@@ -31,12 +32,14 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
     setLoading(true);
     setLoadError('');
     try {
-      const [providerList, presetList] = await Promise.all([
+      const [providerList, presetList, secretStoreStatus] = await Promise.all([
         workbenchApi.listProviders(),
         workbenchApi.providerPresets(),
+        workbenchApi.secretStoreStatus(),
       ]);
       setProviders(providerList);
       setPresets(presetList);
+      setSecretStore(secretStoreStatus);
     } catch (cause) {
       setLoadError(cause instanceof ApiError ? cause.message : '无法读取 Provider 列表');
     } finally {
@@ -87,10 +90,10 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
       }
       if (payload.credential) {
         await workbenchApi.setProviderCredential(saved.id, payload.credential);
-        saved = {...saved, has_credential: true};
+        saved = {...saved, secret_configured: true};
       } else if (payload.clearCredential) {
         await workbenchApi.deleteProviderCredential(saved.id);
-        saved = {...saved, has_credential: false, credential_preview: null};
+        saved = {...saved, secret_configured: false};
       }
       await load();
       return saved;
@@ -115,6 +118,9 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
         </header>
 
         <div className="settings-body">
+          {secretStore?.warning && (
+            <p className="dialog-warning" role="note">{secretStore.warning}</p>
+          )}
           {view.kind === 'list' ? (
             <section className="provider-list" aria-label="Provider 列表">
               <div className="provider-list-head">
@@ -136,7 +142,7 @@ export function ProviderSettings({open, onClose, onChanged}: ProviderSettingsPro
                       <strong>{provider.name}</strong>
                       <small>{provider.protocol} · {provider.base_url}</small>
                       <span className="provider-card-meta">
-                        {provider.has_credential ? '已保存密钥 ' + (provider.credential_preview ?? '') : '未保存密钥'} · {provider.models?.length ?? 0} 个模型
+                        {provider.secret_configured ? '已保存密钥' : '未保存密钥'} · {provider.models?.length ?? 0} 个模型
                       </span>
                     </div>
                     <div className="provider-card-actions">

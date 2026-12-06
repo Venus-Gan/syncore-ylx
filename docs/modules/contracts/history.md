@@ -2,6 +2,14 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — Provider SQLite 与 SecretStore 状态契约
+
+- **类型**：契约 / 数据迁移 / 安全
+- **变更内容**：Provider DTO 统一 secret_configured 并移除末四位 preview；新增 SecretStore 状态读取路径；模型未知元数据不再伪填默认上限；OpenAPI/TS 同步。
+- **兼容性**：secret_ref 仅作不透明引用，敏感 header 与密钥不进 DTO/SQLite/导出；旧 Provider/Conversation/Run 引用经 0012 校验迁移。
+- **验证**：contracts 26 项、四种状态 HTTP 回归、Provider 设置页和完整浏览器通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-06 — Conversation Run 状态投影契约
 
 - **类型**：契约变更

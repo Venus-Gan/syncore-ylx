@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G4 Provider SQLite 与独立 SecretStore
+
+- **类型**：数据迁移 / 安全 / 凭据管理 / 契约
+- **状态或版本**：Provider 权威配置已进入 Host SQLite；keyring 25.7.0 已锁定
+- **背景与原因**：providers.yaml 缺少事务与外键，credentials.json 为明文回退，敏感 header 可泄露，未知模型元数据曾被伪造为 512K/128K。
+- **变更内容**：0012 新增 provider_accounts/provider_models/provider_config_imports；启动导入校验、去重、备份 YAML、迁移 credentials 并验证 Profile/Conversation/Run 引用后写成功标记；新增 OS Keychain/原生后端、显式受限文件回退和开发 Env，敏感 header 只存引用；DTO 统一 secret_configured；未知 context/max_output/thinking/input 保持 0/null/[]，应用安全预算独立。
+- **影响模块**：Provider 后端/设置页、Runtime、OpenAPI/TS 和 SecretStore；不改变三协议模型选择语义。
+- **兼容性**：YAML/JSON 仅显式导入导出，失败保留原文件并阻止启动；不再使用 DB/YAML 双权威。SecretStore 文件回退具备 0600、进程锁、原子替换和备份，损坏/权限错误直接失败。
+- **验证**：15 项 G4 专项及四种 SecretStore 状态 HTTP 回归通过；后端 184 项、前端 82 项、contracts 26 项、完整浏览器 22 项通过；Windows 原生钥匙串 set/get/delete 成功；真实 LLM smoke 通过；敏感扫描无明文密钥。
+- **未验证项**：macOS/Linux 原生钥匙串仅 mock 探测；未在对应实机验证。
+- **关联链接**：[0012 迁移](../../../app/backend/migrations/versions/0012_g4_provider_sqlite_secrets.py)、[SecretStore](../../../app/backend/src/secret_store.py)、[Provider 仓储](../../../app/backend/src/providers.py)、[Runbook](../../runbooks/agent-workbench.md)。
+
 ## 2026-12-06 — G4 Runtime 最小拆分与 AST 边界
 
 - **类型**：重构 / 工程门禁 / 依赖治理

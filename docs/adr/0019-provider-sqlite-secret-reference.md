@@ -31,11 +31,11 @@ ADR-0014 建立了三协议、模型发现与手工覆盖机制，但以 provide
 
 - 需要数据库迁移、导入导出兼容、引用检查、脱敏与密钥回退测试。
 - 模型发现和连接测试必须限制超时、响应大小、重定向和错误内容。
-- 当前 providers.yaml 实现尚未迁移，本 ADR 不构成完成声明。
+- 0012 已完成 SQLite 权威迁移、一次性 YAML 导入和 SecretStore 分离；YAML/JSON 仅保留导入导出角色。
 
 ## 当前架构落点
 
-当前 providers.py、runtime_adapter.py 与 Provider 设置页仍基于 YAML；目标数据根见 ADR-0018，领域关系见 ADR-0017。
+当前 providers.py 使用 Host SQLite 权威表，secret_store.py 提供 OS Keychain、显式受限文件回退与开发 Env；runtime_adapter.py 经 SecretStore 解析实际密钥。数据根见 ADR-0018，领域关系见 ADR-0017。
 
 ## 验证与复审
 

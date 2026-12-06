@@ -433,7 +433,36 @@ class WorkbenchStore:
                     select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id)
                 )
             )
+            profile_ids.update(
+                session.scalars(
+                    select(ConversationRecord.profile_id)
+                    .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+                    .where(RunRecord.provider_id == provider_id)
+                )
+            )
             return profile_ids
+
+    def provider_reference_ids(self, provider_id: str) -> set[str]:
+        """删除 Provider 前检查专家、会话与历史 Run 的所有引用。"""
+        with self.sessions() as session:
+            references: set[str] = set()
+            references.update(
+                f"profile:{value}"
+                for value in session.scalars(
+                    select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id)
+                )
+            )
+            references.update(
+                f"conversation:{value}"
+                for value in session.scalars(
+                    select(ConversationRecord.id).where(ConversationRecord.provider_id == provider_id)
+                )
+            )
+            references.update(
+                f"run:{value}"
+                for value in session.scalars(select(RunRecord.id).where(RunRecord.provider_id == provider_id))
+            )
+            return references
 
     def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
         with self.sessions() as session:
@@ -465,6 +494,9 @@ class WorkbenchStore:
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         expected_statuses = {expected} if isinstance(expected, str) else set(expected)
+        allowed_sources = {
+            status for status in expected_statuses if target in RUN_TRANSITIONS.get(status, frozenset())
+        }
         with self.sessions.begin() as session:
             run = session.get(RunRecord, run_id)
             if run is None:
@@ -472,15 +504,23 @@ class WorkbenchStore:
             if run.status == target:
                 # 重复取消/重复终态回调是幂等 no-op，不制造第二个终态事件。
                 return run
-            if run.status not in expected_statuses or target not in RUN_TRANSITIONS[run.status]:
-                raise ConflictError(
-                    "run_status_conflict",
-                    f"Run 状态不能从 {run.status} 迁移到 {target}",
-                )
-            run.status = target
-            run.error = error
-            run.updated_at = iso_now()
-            return run
+            updated = session.execute(
+                update(RunRecord)
+                .where(RunRecord.id == run_id, RunRecord.status.in_(allowed_sources))
+                .values(status=target, error=error, updated_at=iso_now())
+                .execution_options(synchronize_session=False)
+            )
+            if updated.rowcount == 1:
+                session.refresh(run)
+                return run
+            session.refresh(run)
+            if run.status == target:
+                return run
+            current = run.status
+            raise ConflictError(
+                "run_status_conflict",
+                f"Run 状态不能从 {current} 迁移到 {target}",
+            )
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""

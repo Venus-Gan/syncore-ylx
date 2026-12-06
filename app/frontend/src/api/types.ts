@@ -25,3 +25,4 @@ export type ProviderProtocol = Provider['protocol'];
 export type CredentialStatus = components['schemas']['CredentialStatus'];
 export type DiscoverModelsRequest = components['schemas']['DiscoverModelsRequest'];
 export type DiscoverModelsResponse = components['schemas']['DiscoverModelsResponse'];
+export type SecretStoreStatus = components['schemas']['SecretStoreStatusDTO'];

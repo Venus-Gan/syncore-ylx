@@ -12,6 +12,7 @@ import type {
   ApprovalRequest,
   Run,
   RunEvent,
+  SecretStoreStatus,
   Snapshot,
   Workspace,
 } from './types';
@@ -185,6 +186,7 @@ export const workbenchApi = {
     }),
   listProviders: () => request<Provider[]>('/providers'),
   providerPresets: () => request<ProviderPreset[]>('/providers/presets'),
+  secretStoreStatus: () => request<SecretStoreStatus>('/providers/secret-store'),
   createProvider: (body: {
     id?: string;
     name: string;

@@ -12,6 +12,14 @@ export interface ModelDraft extends ProviderModel {
 export interface DiscoveredItem {
   id: string;
   display_name: string;
+  context_window?: number;
+  max_output_tokens?: number;
+  application_context_window?: number;
+  application_max_output_tokens?: number;
+  input_modalities?: readonly string[];
+  thinking?: boolean | null;
+  metadata_source?: ProviderModel['metadata_source'];
+  fetched_at?: string | null;
 }
 
 const MODALITIES = ['text', 'image', 'audio', 'video'];
@@ -22,12 +30,29 @@ export function newModelDraft(id: string, displayName = id, source: ProviderMode
     display_name: displayName,
     context_window: 0,
     max_output_tokens: 0,
-    input_modalities: ['text'],
+    application_context_window: 0,
+    application_max_output_tokens: 0,
+    input_modalities: source === 'manual' ? ['text'] : [],
     thinking: null,
     metadata_source: source,
     fetched_at: null,
     manualFields: [],
     selected: true,
+  };
+}
+
+/** 把发现结果带入草稿；手工字段由调用方保留。 */
+export function fromDiscovered(item: DiscoveredItem): ModelDraft {
+  return {
+    ...newModelDraft(item.id, item.display_name, 'discovered'),
+    context_window: item.context_window ?? 0,
+    max_output_tokens: item.max_output_tokens ?? 0,
+    application_context_window: item.application_context_window ?? 0,
+    application_max_output_tokens: item.application_max_output_tokens ?? 0,
+    input_modalities: [...(item.input_modalities ?? [])],
+    thinking: item.thinking ?? null,
+    metadata_source: item.metadata_source ?? 'discovered',
+    fetched_at: item.fetched_at ?? null,
   };
 }
 
@@ -38,7 +63,9 @@ export function normalizeDraft(value: Partial<ModelDraft> & {id: string}): Model
     display_name: value.display_name ?? value.id,
     context_window: value.context_window ?? 0,
     max_output_tokens: value.max_output_tokens ?? 0,
-    input_modalities: value.input_modalities ?? ['text'],
+    application_context_window: value.application_context_window ?? 0,
+    application_max_output_tokens: value.application_max_output_tokens ?? 0,
+    input_modalities: value.input_modalities ?? [],
     thinking: value.thinking ?? null,
     metadata_source: value.metadata_source ?? 'manual',
     fetched_at: value.fetched_at ?? null,
@@ -53,6 +80,8 @@ export function toProviderModel(draft: ModelDraft): ProviderModel {
     display_name: draft.display_name,
     context_window: draft.context_window,
     max_output_tokens: draft.max_output_tokens,
+    application_context_window: draft.application_context_window,
+    application_max_output_tokens: draft.application_max_output_tokens,
     input_modalities: draft.input_modalities,
     thinking: draft.thinking ?? null,
     metadata_source: draft.manualFields.length > 0 ? 'manual' : draft.metadata_source,
@@ -97,7 +126,11 @@ function ModelRow({draft, onChange}: ModelRowProps) {
         ) : (
           <span className="model-tag">{draft.metadata_source === 'discovered' ? '已获取' : draft.metadata_source === 'preset' ? '预设' : '手动'}</span>
         )}
-        {draft.manualFields.length > 0 && <span className="model-tag is-manual">已改 {draft.manualFields.length} 项</span>}
+        {draft.manualFields.length > 0 && draft.metadata_source !== 'manual' && (
+          <span className="model-tag is-manual">已改 {draft.manualFields.length} 项</span>
+        )}
+        {(draft.context_window === 0 || draft.max_output_tokens === 0) && <span className="model-tag">上限未知</span>}
+        {(draft.input_modalities ?? []).length === 0 && <span className="model-tag">输入能力未知</span>}
         <button
           type="button"
           className="model-row-remove"
@@ -122,7 +155,8 @@ function ModelRow({draft, onChange}: ModelRowProps) {
             <input
               type="number"
               min={0}
-              value={draft.context_window}
+              value={draft.context_window === 0 ? '' : draft.context_window}
+              placeholder="未知"
               aria-label={'模型「' + draft.id + '」上下文窗口'}
               onChange={event => patchManual('context_window', {context_window: Math.max(0, Number(event.target.value) || 0)})}
             />
@@ -132,7 +166,8 @@ function ModelRow({draft, onChange}: ModelRowProps) {
             <input
               type="number"
               min={0}
-              value={draft.max_output_tokens}
+              value={draft.max_output_tokens === 0 ? '' : draft.max_output_tokens}
+              placeholder="未知"
               aria-label={'模型「' + draft.id + '」最大输出'}
               onChange={event => patchManual('max_output_tokens', {max_output_tokens: Math.max(0, Number(event.target.value) || 0)})}
             />
@@ -146,7 +181,7 @@ function ModelRow({draft, onChange}: ModelRowProps) {
                 thinking: event.target.value === 'auto' ? null : event.target.value === 'true',
               })}
             >
-              <option value="auto">跟随服务</option>
+              <option value="auto">未知（跟随服务）</option>
               <option value="true">开启</option>
               <option value="false">关闭</option>
             </select>
@@ -191,7 +226,7 @@ export function ModelCatalog({drafts, discovered, onChange, onAddManual}: ModelC
   const toggleDiscovered = (id: string, displayName: string) => {
     const existing = drafts.find(draft => draft.id === id);
     if (existing) update({...existing, selected: !existing.selected});
-    else onChange([...drafts, {...newModelDraft(id, displayName, 'discovered'), selected: true}]);
+    else onChange([...drafts, {...fromDiscovered({id, display_name: displayName}), selected: true}]);
   };
   return (
     <div className="model-catalog">

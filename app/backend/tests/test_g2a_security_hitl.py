@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from conftest import make_provider_service
 from sqlalchemy import select
 
 from approval_actions import (
@@ -22,7 +23,7 @@ from coordinator import RunCoordinator
 from db_models import ApprovalRecord
 from errors import WorkbenchError
 from migrations_runner import downgrade_migrations, run_migrations
-from providers import CredentialStore, ProviderModel, ProviderRecord, ProviderService
+from providers import ProviderModel, ProviderRecord
 from runtime_adapter import OctopRuntime
 from store import WorkbenchStore
 
@@ -284,7 +285,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
         row = connection.execute(
             "SELECT decision_kind,runtime_revision,action_payload,risk FROM approvals WHERE id='a1'"
         ).fetchone()
-    assert version == "0011_g3b_deletion_retention"
+    assert version == "0012_g4_provider_sqlite_secrets"
     assert row[:2] == ("approval", 1)
     assert row[2] is None and row[3] is None
     downgrade_migrations(url, "0007_approvals")
@@ -341,7 +342,7 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
         row = connection.execute(
             "SELECT action_payload,risk,status,error_code,resolved_at FROM approvals WHERE id='a-raw'"
         ).fetchone()
-    assert version == "0011_g3b_deletion_retention"
+    assert version == "0012_g4_provider_sqlite_secrets"
     assert row[0] is None and row[1] is None
     assert row[2] == "cancelled"
     assert row[3] == "approval_payload_redacted"
@@ -459,7 +460,7 @@ class MockOpenAI:
 
 async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content: str = "approved body"):
     server = MockOpenAI(content)
-    service = ProviderService(tmp_path / "providers", CredentialStore(tmp_path / "providers"))
+    service = make_provider_service(tmp_path)
     service.create(
         ProviderRecord(
             id="local",

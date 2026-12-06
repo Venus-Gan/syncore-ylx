@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -44,7 +45,19 @@ class OctopRuntime:
 
     def __init__(self, settings: Settings, providers: ProviderService | None = None):
         self.settings = settings
-        self.providers = providers or ProviderService(settings.data_dir)
+        if providers is None:
+            from migrations_runner import run_migrations
+            from secret_store import SecretStore
+            from store import WorkbenchStore
+
+            settings.ensure_data_dir()
+            run_migrations(settings.resolved_database_url)
+            store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
+            providers = ProviderService(
+                store,
+                SecretStore(settings.data_dir, mode=settings.secret_store, environment=settings.environment),
+            )
+        self.providers = providers
         self.projector = A2UIStreamProjector()
         self._manager = None
         self.entries: dict[str, _RuntimeEntry] = {}
@@ -77,12 +90,12 @@ class OctopRuntime:
         selected_model = str(getattr(profile, "model", "") or "")
 
         if selected_provider:
-            record = next((item for item in self.providers.list() if item.id == selected_provider), None)
-            if record is None:
-                raise RuntimeError(f"Provider {selected_provider} 不存在")
-            api_key = self.providers.credentials.get(record.id)
+            record = self.providers.get(selected_provider)
+            bundle = self.providers.secret_bundle(record.id)
+            api_key = bundle.get("api_key")
             if not api_key:
                 raise RuntimeError(f"Provider {record.name} 未保存 API Key")
+            headers = self.providers.resolved_headers(record.id)
             thinking = getattr(profile, "thinking", None)
             models = [self._model_config(meta, record.protocol, thinking) for meta in record.models]
             if not models:
@@ -94,7 +107,7 @@ class OctopRuntime:
                 base_url=record.base_url,
                 api_key=api_key,
                 protocol=protocol,
-                headers=dict(record.default_headers),
+                headers=headers,
                 models=models,
             )
             if provider.get_model(selected_model) is None:
@@ -105,7 +118,9 @@ class OctopRuntime:
                     "name": provider.name,
                     "base_url": provider.base_url,
                     "protocol": provider.protocol,
-                    "headers": provider.headers,
+                    "headers": hashlib.sha256(
+                        json.dumps(provider.headers, sort_keys=True, ensure_ascii=False).encode("utf-8")
+                    ).hexdigest(),
                     "api_key": hashlib.sha256(api_key.encode("utf-8")).hexdigest(),
                     "models": [model.to_dict() for model in provider.models],
                 }
@@ -151,7 +166,8 @@ class OctopRuntime:
         return ModelConfig(
             id=meta.id,
             name=meta.display_name,
-            input=list(meta.input_modalities),
+            # 未知输入能力在存储与 UI 中保持 unknown；运行时协议必须提供至少一种模态。
+            input=list(meta.input_modalities) or ["text"],
             thinking=thinking if thinking is not None else meta.thinking,
             context_window=meta.context_window,
             max_output_tokens=meta.max_output_tokens,

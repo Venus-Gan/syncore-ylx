@@ -38,7 +38,7 @@ export function ModelPicker({
   const root = useRef<HTMLDivElement>(null);
   const availableProviders: readonly Provider[] = Array.isArray(providers) ? providers : [];
   const currentProvider = availableProviders.find(provider => provider.id === providerId) ?? null;
-  const usableProvider = currentProvider && currentProvider.enabled && currentProvider.has_credential
+  const usableProvider = currentProvider && currentProvider.enabled && currentProvider.secret_configured
     ? currentProvider
     : null;
   const triggerLabel = usableProvider
@@ -50,7 +50,7 @@ export function ModelPicker({
   const models = useMemo(
     () =>
       availableProviders
-        .filter(provider => provider.enabled && provider.has_credential)
+        .filter(provider => provider.enabled && provider.secret_configured)
         .map(provider => ({
           provider,
           models: (provider.models ?? []).filter(item => {

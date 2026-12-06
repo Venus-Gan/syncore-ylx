@@ -358,7 +358,7 @@ export function App() {
   const effectiveModel = snapshot?.conversation.model ?? currentProfile?.model ?? null;
   const effectiveThinking = snapshot?.conversation.thinking ?? currentProfile?.thinking ?? null;
   const selectedProvider = bootstrap?.providers?.find(
-    provider => provider.id === effectiveProviderId && provider.enabled && provider.has_credential,
+    provider => provider.id === effectiveProviderId && provider.enabled && provider.secret_configured,
   ) ?? null;
   const selectedModel = selectedProvider?.models?.find(model => model.id === effectiveModel) ?? null;
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';

@@ -223,8 +223,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | 逻辑模型 | 权威来源 | 存储位置 | Schema/迁移 | 保留与敏感级别 |
 | --- | --- | --- | --- | --- |
 | Workspace | 工作台 | 应用 SQLite | 0002 迁移新增；`root_path` 唯一 | 用户本地目录与对话作用域；不含 runtime 状态 |
-| Provider 配置 | 工作台 | `~/.syncore-ylx/providers.yaml` | 版本化 YAML；不含明文密钥 | 预设、协议、端点与模型元数据 |
-| Provider 凭据 | 工作台 | `~/.syncore-ylx/credentials.json` | 权限 `0600`；仅 Provider ID → secret | 不进入 API 响应、SQLite 或日志 |
+| Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
+| Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
 | AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
 | Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 会话覆盖；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |

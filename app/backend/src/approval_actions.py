@@ -75,6 +75,12 @@ SENSITIVE_PATH_PATTERNS: tuple[str, ...] = (
     "/**/*.pem",
     "/**/*.key",
     "/**/credentials.json",
+    "/**/providers.yaml",
+    "/**/providers.yml",
+    "/**/secrets.json",
+    "/**/secrets.json.bak",
+    "/**/providers.yaml.import-*.bak",
+    "/**/providers.yml.import-*.bak",
 )
 
 _SECRET_KEY = re.compile(

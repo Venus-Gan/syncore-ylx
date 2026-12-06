@@ -62,6 +62,7 @@ SECRET_FILENAMES: Final = frozenset(
         "providers.yaml",
         "providers.yml",
         "secrets.json",
+        "secrets.json.bak",
     }
 )
 SECRET_SUFFIXES: Final = (".key", ".p12", ".pem", ".pfx", ".secret", ".token")
@@ -105,7 +106,11 @@ def _fail(code: str, message: str) -> None:
 
 def _is_secret_name(name: str) -> bool:
     normalized = name.lower()
-    return normalized in SECRET_FILENAMES or normalized.endswith(SECRET_SUFFIXES)
+    return (
+        normalized in SECRET_FILENAMES
+        or normalized.endswith(SECRET_SUFFIXES)
+        or normalized.startswith(("providers.yaml.import-", "providers.yml.import-"))
+    )
 
 
 def _assert_not_secret_name(name: str) -> None:

@@ -4,6 +4,7 @@ import ipaddress
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +24,8 @@ class Settings(BaseSettings):
     rate_limit_requests: int = Field(default=240, gt=0)
     rate_limit_window_seconds: float = Field(default=60.0, gt=0)
     event_buffer_size: int = 2048
+    environment: Literal["development", "production"] = "production"
+    secret_store: Literal["auto", "keychain", "file", "env"] = "auto"
     stream_delay: float = 0.025
     log_level: str = "INFO"
 

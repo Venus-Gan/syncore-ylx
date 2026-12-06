@@ -42,6 +42,7 @@ def settings(tmp_path) -> Settings:
         runtime="fake",
         stream_delay=0.001,
         event_buffer_size=256,
+        secret_store="file",
     )
 
 
@@ -50,6 +51,23 @@ def client(settings):
     app = create_app(settings)
     with authorized_client(app) as test_client:
         yield test_client
+
+
+def make_provider_service(tmp_path, name: str | None = None):
+    """为隔离测试创建已迁移的 SQLite Provider 服务；每个调用使用独立数据目录。"""
+    import uuid
+
+    from migrations_runner import run_migrations
+    from providers import ProviderService
+    from secret_store import SecretStore
+    from store import WorkbenchStore
+
+    data_dir = tmp_path / (name or f"providers-{uuid.uuid4().hex}")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
+    run_migrations(url)
+    store = WorkbenchStore(url, data_dir)
+    return ProviderService(store, SecretStore(data_dir, mode="file"))
 
 
 def operation_id(name: str = "operation") -> str:

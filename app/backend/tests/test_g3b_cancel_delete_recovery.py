@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import authorized_client
+from conftest import authorized_client, make_provider_service
 from sqlalchemy import select
 
 from config import Settings
@@ -17,7 +17,7 @@ from db_models import ApprovalRecord, RunRecord, WorkspaceRecord, WorkspaceReten
 from errors import WorkbenchError
 from main import create_app
 from migrations_runner import run_migrations
-from providers import CredentialStore, ProviderModel, ProviderRecord, ProviderService
+from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
 from runtime_request import RuntimeRequest
 from store import RUN_STATUSES, RUN_TRANSITIONS, WorkbenchStore
@@ -90,7 +90,7 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
-    assert version == "0011_g3b_deletion_retention"
+    assert version == "0012_g4_provider_sqlite_secrets"
     assert "ix_workspace_retention_records_workspace_id" in indexes
 
 
@@ -376,7 +376,7 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         runtime="octop",
         stream_delay=0,
     )
-    service = ProviderService(tmp_path / "providers", CredentialStore(tmp_path / "providers"))
+    service = make_provider_service(tmp_path)
     service.create(
         ProviderRecord(
             id="local-checkpoint",

@@ -9,14 +9,21 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, authorized_client, operation_id
+from conftest import (
+    LOCAL_BASE_URL,
+    LOCAL_CLIENT,
+    authorize_async_client,
+    authorized_client,
+    make_provider_service,
+    operation_id,
+)
 
 from config import Settings
 from coordinator import RunCoordinator
 from db_models import AgentProfileRecord, ConversationRecord
 from main import create_app
 from migrations_runner import run_migrations
-from providers import CredentialStore, ProviderModel, ProviderRecord, ProviderService
+from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime
 from runtime_request import RuntimeRequest
 from store import WorkbenchStore
@@ -100,7 +107,7 @@ class RecordingManager:
 
 @pytest.fixture
 def provider_service(tmp_path):
-    service = ProviderService(tmp_path / "providers", CredentialStore(tmp_path / "providers"))
+    service = make_provider_service(tmp_path)
     for suffix, secret in (("a", "secret-key-a"), ("b", "secret-key-b")):
         service.create(
             ProviderRecord(
@@ -761,7 +768,7 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         OPENAI_MODEL_NAME="env-model",
         stream_delay=0,
     )
-    runtime = OctopRuntime(settings, ProviderService(settings.data_dir))
+    runtime = OctopRuntime(settings)
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'env.db').as_posix()}", settings.data_dir)
     store.create_all()
     profile, conversation = store.ensure_default("env-model", settings.workspace_dir)

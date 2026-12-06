@@ -115,10 +115,12 @@ ModelMetadataSource = Literal["preset", "discovered", "manual"]
 
 class ProviderModelDTO(BaseModel):
     id: str
-    display_name: str
+    display_name: str = ""
     context_window: int = 0
     max_output_tokens: int = 0
-    input_modalities: list[str] = Field(default_factory=lambda: ["text"])
+    application_context_window: int = 0
+    application_max_output_tokens: int = 0
+    input_modalities: list[str] = Field(default_factory=list)
     thinking: bool | None = None
     metadata_source: ModelMetadataSource = "manual"
     fetched_at: str | None = None
@@ -132,8 +134,8 @@ class ProviderDTO(BaseModel):
     models_path: str | None = None
     default_headers: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
-    has_credential: bool = False
-    credential_preview: str | None = None
+    secret_ref: str | None = None
+    secret_configured: bool = False
     models: list[ProviderModelDTO] = Field(default_factory=list)
     created_at: str
     updated_at: str
@@ -174,8 +176,7 @@ class CredentialUpdate(BaseModel):
 
 
 class CredentialStatus(BaseModel):
-    has_credential: bool
-    preview: str | None = None
+    secret_configured: bool
 
 
 class DiscoverModelsRequest(BaseModel):
@@ -187,13 +188,18 @@ class DiscoverModelsRequest(BaseModel):
     api_key: str | None = Field(default=None, min_length=1, max_length=8192)
 
 
-class DiscoveredModel(BaseModel):
-    id: str
-    display_name: str
-
-
 class DiscoverModelsResponse(BaseModel):
-    models: list[DiscoveredModel]
+    models: list[ProviderModelDTO]
+    warning: str | None = None
+
+
+class SecretStoreStatusDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    backend: Literal["keychain", "file", "env", "unavailable"]
+    secure: bool
+    platform: str
+    fallback: bool
     warning: str | None = None
 
 

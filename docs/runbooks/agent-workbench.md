@@ -53,7 +53,7 @@ OPENAI_API_KEY=
 
 `SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
 
-也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，默认上下文 512K、最大输出 128K。Provider 配置写入 `~/.syncore-ylx/providers.yaml`；密钥写入权限 `0600` 的 `~/.syncore-ylx/credentials.json`，界面只显示末四位或“已保存”。当前没有系统凭据库集成，因此该文件是受文件权限保护的本机明文回退，不能把数据根同步到不可信位置。
+也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，上下文、最大输出、thinking 和输入能力保持未知；应用安全预算独立，不伪装成模型真实上限。Provider 权威配置位于 Host SQLite 的 `provider_accounts/provider_models`，0012 启动迁移会校验、去重并备份旧 `providers.yaml`，验证所有引用后写成功标记，YAML/JSON 仅作导入导出。密钥由独立 SecretStore 管理：优先 OS Keychain，显式选择时使用 `0600`、加锁、原子替换和备份的受限文件回退，开发期可用 Env；SQLite 只保存 `secret_ref`，界面只显示 `secret_configured`，不回显密钥或末四位。敏感 header 同样只保存引用。
 
 ## 4. 启动与构建
 

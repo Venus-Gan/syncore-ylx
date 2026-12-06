@@ -13,8 +13,8 @@ function provider(overrides: Partial<Provider> = {}): Provider {
     models_path: null,
     default_headers: {},
     enabled: true,
-    has_credential: false,
-    credential_preview: null,
+    secret_ref: 'provider/local-fake/api_key',
+    secret_configured: false,
     models: [],
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -57,6 +57,12 @@ function router(handlers: Array<(call: Call) => Response | Promise<Response>>) {
     if (String(input).endsWith('/api/workbench/local-token')) {
       return Promise.resolve(jsonResponse({token: 'test-local-token'}));
     }
+    if (String(input).endsWith('/api/workbench/providers/secret-store')) {
+      return Promise.resolve(jsonResponse({
+        backend: 'file', secure: false, platform: 'linux', fallback: true,
+        warning: '未检测到系统钥匙串；已回退到受限文件 SecretStore',
+      }));
+    }
     return fetchMock(input, init);
   }));
   return calls;
@@ -83,12 +89,12 @@ function openDrawer() {
 
 describe('ProviderSettings', () => {
   it('creates a provider from a custom service and never shows the secret back', async () => {
-    const saved = provider({has_credential: true, credential_preview: 'sk-…9f2a'});
+    const saved = provider({secret_configured: true});
     const calls = router([
       () => jsonResponse([]),
       () => jsonResponse([preset]),
       () => jsonResponse(saved, 201),
-      () => jsonResponse({has_credential: true, preview: 'sk-…9f2a'}),
+      () => jsonResponse({secret_configured: true}),
       () => jsonResponse([saved]),
       () => jsonResponse([preset]),
     ]);
@@ -115,22 +121,23 @@ describe('ProviderSettings', () => {
     });
     expect(await within(drawer).findByText(/已保存密钥/)).toBeInTheDocument();
 
-    // 保存后只能看到脱敏预览，密钥不回显、不可复制。
+    // 保存后只显示“已保存”，密钥不回显、不可复制。
     fireEvent.click(within(drawer).getByRole('button', {name: '编辑'}));
     expect(within(drawer).getByText('使用已保存密钥')).toBeInTheDocument();
-    expect(within(drawer).getByText('sk-…9f2a')).toBeInTheDocument();
+    expect(within(drawer).getByText(/界面不回显/)).toBeInTheDocument();
     expect((within(drawer).getByLabelText('API Key') as HTMLInputElement).value).toBe('');
     expect((within(drawer).getByLabelText('API Key') as HTMLInputElement).type).toBe('password');
     expect(drawer.textContent).not.toContain('sk-secret-value');
+    expect(drawer.textContent).not.toMatch(/sk-…/);
   });
 
   it('keeps the API key write-only and deletes the credential only when cleared', async () => {
-    const saved = provider({has_credential: true, credential_preview: 'sk-…1111'});
+    const saved = provider({secret_configured: true});
     const calls = router([
       () => jsonResponse([saved]),
       () => jsonResponse([preset]),
       () => jsonResponse(saved),
-      () => jsonResponse({has_credential: false, preview: null}),
+      () => jsonResponse({secret_configured: false}),
       () => jsonResponse([provider()]),
       () => jsonResponse([preset]),
     ]);
@@ -140,7 +147,6 @@ describe('ProviderSettings', () => {
     const keyInput = within(drawer).getByLabelText('API Key') as HTMLInputElement;
     expect(keyInput.type).toBe('password');
     expect(keyInput.value).toBe('');
-    expect(within(drawer).getByText('sk-…1111')).toBeInTheDocument();
 
     fireEvent.click(within(drawer).getByRole('button', {name: '清空并保存 = 删除凭据'}));
     expect(within(drawer).getByRole('status')).toHaveTextContent('保存后将删除已保存的密钥');
@@ -162,7 +168,9 @@ describe('ProviderSettings', () => {
           display_name: 'Model A',
           context_window: 0,
           max_output_tokens: 0,
-          input_modalities: ['text'],
+          application_context_window: 0,
+          application_max_output_tokens: 0,
+          input_modalities: [],
           metadata_source: 'discovered',
           fetched_at: null,
         },
@@ -202,7 +210,7 @@ describe('ProviderSettings', () => {
       () => jsonResponse([]),
       () => jsonResponse([preset]),
       () => jsonResponse({models: [], warning: '该服务不支持模型列表，请手动添加模型'}),
-      () => jsonResponse(provider({models: [{id: 'manual-model', display_name: 'manual-model', context_window: 0, max_output_tokens: 0, input_modalities: ['text'], metadata_source: 'manual', fetched_at: null}]}), 201),
+      () => jsonResponse(provider({models: [{id: 'manual-model', display_name: 'manual-model', context_window: 0, max_output_tokens: 0, application_context_window: 0, application_max_output_tokens: 0, input_modalities: ['text'], metadata_source: 'manual', fetched_at: null}]}), 201),
       () => jsonResponse([provider()]),
       () => jsonResponse([preset]),
     ]);
@@ -223,6 +231,36 @@ describe('ProviderSettings', () => {
     fireEvent.click(within(drawer).getByRole('button', {name: '保存'}));
     await waitFor(() => expect(calls.length).toBe(6));
     expect((calls[3].body as {models: Array<{id: string}>}).models[0].id).toBe('manual-model');
+  });
+
+  it('renders missing model limits and capability as unknown', async () => {
+    const unknown = provider({
+      models: [{
+        id: 'unknown-model',
+        display_name: 'Unknown Model',
+        context_window: 0,
+        max_output_tokens: 0,
+        application_context_window: 0,
+        application_max_output_tokens: 0,
+        input_modalities: [],
+        thinking: null,
+        metadata_source: 'discovered',
+        fetched_at: null,
+      }],
+    });
+    router([
+      () => jsonResponse([unknown]),
+      () => jsonResponse([preset]),
+    ]);
+    const drawer = await openDrawer();
+    fireEvent.click(await within(drawer).findByRole('button', {name: '编辑'}));
+    fireEvent.click(within(drawer).getByRole('button', {name: '展开「unknown-model」的参数'}));
+
+    expect(within(drawer).getByText('上限未知')).toBeInTheDocument();
+    expect(within(drawer).getByText('输入能力未知')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('模型「unknown-model」上下文窗口')).toHaveAttribute('placeholder', '未知');
+    expect(within(drawer).getByLabelText('模型「unknown-model」最大输出')).toHaveAttribute('placeholder', '未知');
+    expect(within(drawer).getByRole('option', {name: '未知（跟随服务）'})).toBeInTheDocument();
   });
 
   it('keeps a 409 delete failure visible', async () => {

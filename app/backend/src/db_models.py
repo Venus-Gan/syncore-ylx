@@ -51,6 +51,68 @@ class WorkspaceRetentionRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
 
+class ProviderAccountRecord(Base):
+    """Provider 的权威配置；密钥只保留 secret_ref，不保存明文。"""
+
+    __tablename__ = "provider_accounts"
+    __table_args__ = (UniqueConstraint("secret_ref", name="uq_provider_accounts_secret_ref"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    protocol: Mapped[str] = mapped_column(String(32))
+    base_url: Mapped[str] = mapped_column(Text)
+    models_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    default_headers: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    secret_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    models: Mapped[list[ProviderModelRecord]] = relationship(
+        back_populates="provider",
+        cascade="all, delete-orphan",
+        order_by="ProviderModelRecord.position",
+    )
+
+
+class ProviderModelRecord(Base):
+    """模型元数据；0/null/空列表表示上游未提供，不使用伪造默认值。"""
+
+    __tablename__ = "provider_models"
+    __table_args__ = (Index("ix_provider_models_provider_id", "provider_id"),)
+
+    provider_id: Mapped[str] = mapped_column(
+        ForeignKey("provider_accounts.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    position: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    context_window: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    max_output_tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    application_context_window: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    application_max_output_tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    input_modalities: Mapped[list] = mapped_column(JSON, default=list)
+    thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    metadata_source: Mapped[str] = mapped_column(String(24), default="manual", server_default="manual")
+    fetched_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+    provider: Mapped[ProviderAccountRecord] = relationship(back_populates="models")
+
+
+class ProviderConfigImportRecord(Base):
+    """旧 YAML 一次性导入标记；成功后才停止读取旧文件。"""
+
+    __tablename__ = "provider_config_imports"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    source_path: Mapped[str] = mapped_column(Text)
+    source_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    backup_path: Mapped[str] = mapped_column(Text)
+    provider_count: Mapped[int] = mapped_column(default=0)
+    imported_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
 class AgentProfileRecord(Base):
     __tablename__ = "agent_profiles"
     __table_args__ = (

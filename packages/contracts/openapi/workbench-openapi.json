@@ -621,6 +621,128 @@
         }
       }
     },
+    "/api/workbench/providers/secret-store": {
+      "get": {
+        "summary": "Secret Store Status",
+        "operationId": "secret_store_status_api_workbench_providers_secret_store_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/secret-store/status": {
+      "get": {
+        "summary": "Secret Store Status",
+        "operationId": "secret_store_status_api_workbench_secret_store_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/providers/export": {
+      "get": {
+        "summary": "Export Providers",
+        "operationId": "export_providers_api_workbench_providers_export_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "yaml"
+              ],
+              "type": "string",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/providers/import": {
+      "post": {
+        "summary": "Import Providers",
+        "operationId": "import_providers_api_workbench_providers_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderDTO"
+                  },
+                  "type": "array",
+                  "title": "Response Import Providers Api Workbench Providers Import Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/providers": {
       "get": {
         "summary": "List Providers",
@@ -1930,25 +2052,14 @@
       },
       "CredentialStatus": {
         "properties": {
-          "has_credential": {
+          "secret_configured": {
             "type": "boolean",
-            "title": "Has Credential"
-          },
-          "preview": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview"
+            "title": "Secret Configured"
           }
         },
         "type": "object",
         "required": [
-          "has_credential"
+          "secret_configured"
         ],
         "title": "CredentialStatus"
       },
@@ -2039,7 +2150,7 @@
         "properties": {
           "models": {
             "items": {
-              "$ref": "#/components/schemas/DiscoveredModel"
+              "$ref": "#/components/schemas/ProviderModelDTO"
             },
             "type": "array",
             "title": "Models"
@@ -2061,24 +2172,6 @@
           "models"
         ],
         "title": "DiscoverModelsResponse"
-      },
-      "DiscoveredModel": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "display_name"
-        ],
-        "title": "DiscoveredModel"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2439,12 +2532,7 @@
             "title": "Enabled",
             "default": true
           },
-          "has_credential": {
-            "type": "boolean",
-            "title": "Has Credential",
-            "default": false
-          },
-          "credential_preview": {
+          "secret_ref": {
             "anyOf": [
               {
                 "type": "string"
@@ -2453,7 +2541,12 @@
                 "type": "null"
               }
             ],
-            "title": "Credential Preview"
+            "title": "Secret Ref"
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured",
+            "default": false
           },
           "models": {
             "items": {
@@ -2490,7 +2583,8 @@
           },
           "display_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Display Name",
+            "default": ""
           },
           "context_window": {
             "type": "integer",
@@ -2500,6 +2594,16 @@
           "max_output_tokens": {
             "type": "integer",
             "title": "Max Output Tokens",
+            "default": 0
+          },
+          "application_context_window": {
+            "type": "integer",
+            "title": "Application Context Window",
+            "default": 0
+          },
+          "application_max_output_tokens": {
+            "type": "integer",
+            "title": "Application Max Output Tokens",
             "default": 0
           },
           "input_modalities": {
@@ -2544,8 +2648,7 @@
         },
         "type": "object",
         "required": [
-          "id",
-          "display_name"
+          "id"
         ],
         "title": "ProviderModelDTO"
       },
@@ -2816,6 +2919,51 @@
           "updated_at"
         ],
         "title": "RunDTO"
+      },
+      "SecretStoreStatusDTO": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "keychain",
+              "file",
+              "env",
+              "unavailable"
+            ],
+            "title": "Backend"
+          },
+          "secure": {
+            "type": "boolean",
+            "title": "Secure"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend",
+          "secure",
+          "platform",
+          "fallback"
+        ],
+        "title": "SecretStoreStatusDTO"
       },
       "UsageDTO": {
         "properties": {

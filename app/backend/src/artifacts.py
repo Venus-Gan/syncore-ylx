@@ -19,11 +19,16 @@ _SENSITIVE_NAMES = (
     ".pypirc",
     "auth.json",
     "credentials.json",
+    "providers.yaml",
+    "providers.yml",
+    "secrets.json",
+    "secrets.json.bak",
     "id_rsa",
     "id_ed25519",
 )
 _SENSITIVE_DIRS = (".aws", ".git", ".gnupg", ".octop", ".ssh")
 _SENSITIVE_SUFFIXES = (".key", ".pem", ".p12", ".pfx")
+_SENSITIVE_PREFIXES = ("providers.yaml.import-", "providers.yml.import-")
 
 
 def _relative_parts(raw: str) -> tuple[str, ...]:
@@ -41,7 +46,11 @@ def _is_sensitive(parts: tuple[str, ...]) -> bool:
     if any(part.lower() in _SENSITIVE_DIRS for part in parts):
         return True
     name = parts[-1].lower()
-    return name in _SENSITIVE_NAMES or name.startswith(".env.") or name.endswith(_SENSITIVE_SUFFIXES)
+    return (
+        name in _SENSITIVE_NAMES
+        or name.startswith((".env.", *_SENSITIVE_PREFIXES))
+        or name.endswith(_SENSITIVE_SUFFIXES)
+    )
 
 
 def _classify(raw: str, workspace: Path, agent_home: Path) -> tuple[str, tuple[str, ...]] | None:

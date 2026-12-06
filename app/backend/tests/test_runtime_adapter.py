@@ -3,9 +3,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from conftest import make_provider_service
 
 from config import Settings
-from providers import CredentialStore, ProviderModel, ProviderRecord, ProviderService
+from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime
 
 
@@ -30,8 +31,7 @@ async def test_fake_runtime_never_writes_before_approval(tmp_path):
 
 
 def test_provider_binding_maps_protocols_and_reads_secret_reference(tmp_path):
-    credentials = CredentialStore(tmp_path)
-    service = ProviderService(tmp_path, credentials)
+    service = make_provider_service(tmp_path)
     service.create(
         ProviderRecord(
             id="custom",

@@ -6,12 +6,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import make_provider_service
 
 from artifacts import build_artifact_events, resolve_artifact_path
 from config import Settings
 from coordinator import RunCoordinator
 from migrations_runner import run_migrations
-from providers import CredentialStore, ProviderModel, ProviderRecord, ProviderService
+from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, ToolEventProjector, UsageEventProjector, _RuntimeEntry
 from store import WorkbenchStore
 
@@ -35,7 +36,7 @@ def make_store(tmp_path: Path) -> WorkbenchStore:
 
 
 def make_runtime(tmp_path: Path) -> OctopRuntime:
-    service = ProviderService(tmp_path / "providers", CredentialStore(tmp_path / "providers"))
+    service = make_provider_service(tmp_path)
     service.create(
         ProviderRecord(
             id="local",
@@ -274,7 +275,7 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
         workspace = connection.execute("SELECT a2ui_enabled FROM workspaces WHERE id='w1'").fetchone()
         run = connection.execute("SELECT usage,a2ui_enabled FROM runs WHERE id='r1'").fetchone()
         artifact = connection.execute("SELECT root_kind,content_hash FROM artifacts WHERE id='a1'").fetchone()
-    assert version == "0011_g3b_deletion_retention"
+    assert version == "0012_g4_provider_sqlite_secrets"
     assert workspace == (1,)
     assert run == (None, 1)
     assert artifact == ("agent_home", None)

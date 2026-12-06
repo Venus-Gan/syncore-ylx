@@ -26,8 +26,9 @@ from local_security import (
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
 from migrations_runner import run_migrations
-from providers import CredentialStore, ProviderService
+from providers import ProviderService
 from runtime_adapter import create_runtime
+from secret_store import SecretStore
 from store import WorkbenchStore
 from workspaces import WorkspaceService
 
@@ -68,11 +69,32 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         settings.secure_database_file()
         store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
-        credentials = CredentialStore(settings.data_dir)
-        providers = ProviderService(settings.data_dir, credentials)
+        secrets = SecretStore(
+            settings.data_dir,
+            mode=settings.secret_store,
+            environment=settings.environment,
+        )
+        if secrets.status.warning:
+            logger.warning(
+                "secret store diagnostic",
+                extra={"event": "secret_store.diagnostic", "context": {"warning": secrets.status.warning}},
+            )
+        providers = ProviderService(store, secrets)
+        try:
+            providers.import_legacy_config()
+        except WorkbenchError as exc:
+            logger.error(
+                "provider legacy import failed",
+                extra={
+                    "event": "provider_import.failed",
+                    "context": {"code": exc.code, "message": exc.message},
+                },
+            )
+            raise
         app.state.workspaces = WorkspaceService(store.sessions, settings.data_dir, settings.openai_model)
         app.state.conversations = ConversationService(store.sessions)
         app.state.providers = providers
+        app.state.secret_store = secrets
         interrupted = store.interrupt_active_runs()
         if interrupted:
             logger.info("recovered_interrupted_runs count=%s", interrupted)

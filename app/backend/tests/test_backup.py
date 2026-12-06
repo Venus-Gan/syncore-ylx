@@ -77,7 +77,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
 
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
-        assert manifest["database"]["schema"]["alembic_version"] == "0011_g3b_deletion_retention"
+        assert manifest["database"]["schema"]["alembic_version"] == "0012_g4_provider_sqlite_secrets"
         assert manifest["checkpoint"]["journal_mode"] == "wal"
         assert manifest["coverage"]["host_database"] is True
         assert manifest["coverage"]["octop_memory"] is False
@@ -188,7 +188,16 @@ def test_manifest_path_escape_is_rejected_cross_platform(tmp_path, bad_name):
 def test_sidecar_secret_files_never_enter_backup_or_report(tmp_path):
     database, store, _ = _host_database(tmp_path)
     secret_text = "SYNCORE_TEST_SECRET_DO_NOT_COPY_7f4d"
-    secret_names = (".env", "credentials.json", "providers.yaml", "local-api-token", "private.key")
+    secret_names = (
+        ".env",
+        "credentials.json",
+        "providers.yaml",
+        "providers.yaml.import-20260101T000000000000Z.bak",
+        "secrets.json",
+        "secrets.json.bak",
+        "local-api-token",
+        "private.key",
+    )
     secret_directory = tmp_path / "secrets"
     secret_directory.mkdir()
     for name in secret_names:
@@ -204,11 +213,17 @@ def test_sidecar_secret_files_never_enter_backup_or_report(tmp_path):
                 assert str(secret_directory).encode("utf-8") not in content
         assert verify_backup(result.backup_dir)["coverage"]["octop_memory"] is False
 
-        planted = result.backup_dir / "credentials.json"
-        planted.write_text(secret_text, encoding="utf-8")
-        with pytest.raises(BackupError) as error:
-            verify_backup(result.backup_dir)
-        assert error.value.code == "secret_artifact_found"
+        for planted_name in (
+            "credentials.json",
+            "secrets.json",
+            "providers.yaml.import-20260101T000000000000Z.bak",
+        ):
+            planted = result.backup_dir / planted_name
+            planted.write_text(secret_text, encoding="utf-8")
+            with pytest.raises(BackupError) as error:
+                verify_backup(result.backup_dir)
+            assert error.value.code == "secret_artifact_found"
+            planted.unlink()
     finally:
         store.engine.dispose()
 

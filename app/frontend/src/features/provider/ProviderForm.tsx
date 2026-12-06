@@ -72,8 +72,8 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
     (initial?.models ?? []).map(model => normalizeDraft({
       ...model,
       selected: true,
-      manualFields: model.metadata_source === 'manual' && (model.context_window > 0 || model.thinking != null)
-        ? [model.context_window > 0 ? 'context_window' : '', model.thinking != null ? 'thinking' : ''].filter(Boolean)
+      manualFields: model.metadata_source === 'manual'
+        ? ['display_name', 'context_window', 'max_output_tokens', 'input_modalities', 'thinking']
         : [],
     })),
   );
@@ -88,8 +88,7 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
-  const hasSavedCredential = Boolean(initial?.has_credential);
-  const credentialPreview = initial?.credential_preview ?? '';
+  const hasSavedCredential = Boolean(initial?.secret_configured);
 
   const discover = async () => {
     setDiscovering(true);
@@ -108,8 +107,18 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
       // 重新获取不覆盖手工改过的字段：已存在的模型只补充未手工修改的显示名。
       setModels(previous => previous.map(model => {
         const found = result.models.find(item => item.id === model.id);
-        if (!found || model.manualFields.includes('display_name')) return model;
-        return {...model, display_name: found.display_name || model.display_name};
+        if (!found) return model;
+        const manual = new Set(model.manualFields);
+        return {
+          ...model,
+          display_name: manual.has('display_name') ? model.display_name : (found.display_name || model.display_name),
+          context_window: manual.has('context_window') ? model.context_window : (found.context_window ?? 0),
+          max_output_tokens: manual.has('max_output_tokens') ? model.max_output_tokens : (found.max_output_tokens ?? 0),
+          input_modalities: manual.has('input_modalities') ? model.input_modalities : [...(found.input_modalities ?? [])],
+          thinking: manual.has('thinking') ? model.thinking : (found.thinking ?? null),
+          metadata_source: model.manualFields.length > 0 ? 'manual' : 'discovered',
+          fetched_at: found.fetched_at ?? model.fetched_at,
+        };
       }));
     } catch (cause) {
       setDiscovered([]);
@@ -238,8 +247,7 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
         {hasSavedCredential && !clearCredential && (
           <p className="credential-preview">
             <span>使用已保存密钥</span>
-            <code>{credentialPreview || '已保存'}</code>
-            <small>只显示脱敏预览，无法复制或回显。</small>
+            <small>密钥保存在系统钥匙串或受限 SecretStore，界面不回显。</small>
           </p>
         )}
         {hasSavedCredential && clearCredential && (

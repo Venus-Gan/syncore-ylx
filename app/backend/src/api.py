@@ -4,7 +4,9 @@ import json
 import logging
 import re
 from pathlib import Path
+from typing import Literal
 
+import yaml
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import TypeAdapter
@@ -26,7 +28,6 @@ from schemas import (
     ConversationUpdate,
     CredentialStatus,
     CredentialUpdate,
-    DiscoveredModel,
     DiscoverModelsRequest,
     DiscoverModelsResponse,
     LocalTokenResponse,
@@ -40,6 +41,7 @@ from schemas import (
     RunCreate,
     RunCreateResult,
     RunDTO,
+    SecretStoreStatusDTO,
     WorkspaceCreate,
     WorkspaceDTO,
     WorkspaceUpdate,
@@ -60,18 +62,13 @@ def snapshot_response(request: Request, conversation_id: str) -> ConversationSna
     return as_dto(ConversationSnapshot, raw)
 
 
-def _mask_headers(headers: dict[str, str]) -> dict[str, str]:
-    sensitive = ("authorization", "api-key", "apikey", "token", "secret", "cookie")
-    return {key: ("***" if any(word in key.lower() for word in sensitive) else value) for key, value in headers.items()}
-
-
 def provider_dto(service: ProviderService, record: ProviderRecord) -> dict:
     payload = record.to_dict()
-    payload["default_headers"] = _mask_headers(record.default_headers)
+    payload["default_headers"] = service.public_headers(record)
+    bundle = service.secret_bundle(record.id)
     return {
         **payload,
-        "has_credential": service.credentials.has(record.id),
-        "credential_preview": service.credentials.preview(record.id),
+        "secret_configured": bool(bundle.get("api_key")),
     }
 
 
@@ -324,6 +321,30 @@ def provider_presets(request: Request):
     return request.app.state.providers.presets()
 
 
+@router.get("/workbench/secret-store/status", response_model=SecretStoreStatusDTO)
+@router.get("/workbench/providers/secret-store", response_model=SecretStoreStatusDTO)
+def secret_store_status(request: Request):
+    return as_dto(SecretStoreStatusDTO, request.app.state.secret_store.status)
+
+
+@router.get("/workbench/providers/export")
+def export_providers(request: Request, format: Literal["json", "yaml"] = "json"):
+    payload = request.app.state.providers.export_config()
+    if format == "yaml":
+        return Response(
+            yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+            media_type="application/yaml",
+        )
+    return payload
+
+
+@router.post("/workbench/providers/import", response_model=list[ProviderDTO], status_code=201)
+def import_providers(body: dict, request: Request):
+    service = request.app.state.providers
+    records = service.import_config(body)
+    return [provider_dto(service, record) for record in records]
+
+
 @router.get("/workbench/providers", response_model=list[ProviderDTO])
 def list_providers(request: Request):
     service = request.app.state.providers
@@ -378,9 +399,9 @@ async def update_provider(provider_id: str, body: ProviderUpdate, request: Reque
 @router.delete("/workbench/providers/{provider_id}", status_code=204)
 async def delete_provider(provider_id: str, request: Request):
     store = request.app.state.store
-    profile_ids = store.profile_ids_for_provider(provider_id)
-    if profile_ids:
-        raise WorkbenchError("provider_in_use", "Provider 仍被专家或会话使用，不能删除")
+    references = store.provider_reference_ids(provider_id)
+    if references:
+        raise WorkbenchError("provider_in_use", "Provider 仍被专家、会话或历史 Run 使用，不能删除")
     request.app.state.providers.delete(provider_id)
     return Response(status_code=204)
 
@@ -395,14 +416,11 @@ async def set_provider_credential(provider_id: str, body: CredentialUpdate, requ
     async with coordinator.locked_profiles(profile_ids):
         if store.active_profile_ids(profile_ids):
             raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更凭据")
-        service.credentials.set(provider_id, body.secret)
+        service.set_credential(provider_id, body.secret)
         if profile_ids:
             store.bump_runtime_revisions(profile_ids)
             await coordinator.runtime.invalidate_profiles(profile_ids)
-    return CredentialStatus(
-        has_credential=True,
-        preview=service.credentials.preview(provider_id),
-    )
+    return CredentialStatus(secret_configured=True)
 
 
 @router.delete("/workbench/providers/{provider_id}/credential", response_model=CredentialStatus)
@@ -415,11 +433,11 @@ async def delete_provider_credential(provider_id: str, request: Request):
     async with coordinator.locked_profiles(profile_ids):
         if store.active_profile_ids(profile_ids):
             raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更凭据")
-        service.credentials.delete(provider_id)
+        service.delete_credential(provider_id)
         if profile_ids:
             store.bump_runtime_revisions(profile_ids)
             await coordinator.runtime.invalidate_profiles(profile_ids)
-    return CredentialStatus(has_credential=False, preview=None)
+    return CredentialStatus(secret_configured=False)
 
 
 @router.post("/workbench/providers/discover-models", response_model=DiscoverModelsResponse)
@@ -433,7 +451,7 @@ async def discover_models(body: DiscoverModelsRequest, request: Request):
         api_key=body.api_key,
     )
     return DiscoverModelsResponse(
-        models=[DiscoveredModel(id=item["id"], display_name=item["display_name"]) for item in models],
+        models=[ProviderModelDTO.model_validate(item) for item in models],
         warning=warning,
     )
 

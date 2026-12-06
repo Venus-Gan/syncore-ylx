@@ -302,7 +302,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
-G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归；完整后端套件退出码 0。Provider 全局 reset、Workspace 删除未清理 runtime、SSE 终态重放和慢订阅者四项缺陷分别有 Before 红色证据，当前以 strict xfail 登记，不能解读为生产行为已修复。
+G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归。G1 已完成 Profile/Workspace Runtime 隔离、请求级模型、局部 Provider 生命周期和 0006 Run 执行快照；模型切换不重建 Agent，thinking 因 Octop 1.0.14 的 ModelConfig 语义而局部重建。环境 OpenAI-compatible 的真实 Octop 流式 smoke 已通过；真实工具/HITL、其他协议和删除恢复仍未验收。Provider 全局 reset 回归已转为普通通过；Workspace 删除、SSE 终态重放和慢订阅者仍为 G3 strict xfail。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 

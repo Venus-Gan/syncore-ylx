@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from config import Settings
 from coordinator import RunCoordinator
 from main import create_app
-from runtime_adapter import FakeRuntime, OctopRuntime
+from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
+from runtime_request import RuntimeRequest
 from store import WorkbenchStore
 
 FIXTURE = Path(__file__).parent / "fixtures" / "octop" / "events.jsonl"
@@ -45,7 +46,8 @@ class SpyRuntime(FakeRuntime):
     async def reset(self) -> None:
         self.reset_calls += 1
 
-    async def delete_conversation(self, conversation_id: str) -> None:
+    async def delete_conversation(self, profile, conversation_id: str) -> None:
+        del profile
         self.deleted_conversations.append(conversation_id)
 
 
@@ -92,14 +94,46 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
     records = fixture_records()
     fixture_events = [record["event"] for record in records if record["kind"] == "event"]
     runtime = OctopRuntime(settings)
-    runtime.manager = FixtureManager(
+    runtime._manager = FixtureManager(
         [
             *fixture_events,
             {"type": "vendor.unknown_future_event", "payload": {"safe": True}},
         ]
     )
-    runtime.agent_id = "fixture-agent"
-    profile = SimpleNamespace(id="fixture-profile", name="fixture", workspace=str(settings.workspace_dir))
+    profile = SimpleNamespace(
+        id="fixture-profile",
+        name="fixture",
+        workspace=str(settings.workspace_dir),
+        agent_home=str(settings.workspace_dir / "agent-home"),
+        workspace_id="fixture-workspace",
+        prompt="fixture prompt",
+        model="fixture-model",
+        provider_id=None,
+        thinking=None,
+    )
+    request = RuntimeRequest(
+        runtime_id="fixture-profile",
+        workspace_id="fixture-workspace",
+        workspace_dir=str(settings.workspace_dir),
+        agent_home=str(settings.workspace_dir / "agent-home"),
+        system_prompt="fixture prompt",
+        provider_id=None,
+        model="fixture-model",
+        thinking=None,
+        runtime_revision=1,
+        config_hash="0" * 64,
+    )
+    runtime._build_request = lambda _profile: (request, [], {})
+
+    async def ensure_agent(_request, _providers, _fingerprints):
+        return _RuntimeEntry(
+            agent_id="fixture-agent",
+            config_hash=_request.config_hash,
+            runtime_revision=1,
+            provider_fingerprints={},
+        )
+
+    runtime._ensure_agent = ensure_agent
 
     projected = []
     async for event in runtime.stream(profile, "fixture-conversation", "fixture-run", "fixture", None):
@@ -109,7 +143,6 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
     assert all(event["type"] != "vendor.unknown_future_event" for event in projected)
 
 
-@pytest.mark.xfail(strict=True, reason="G1-3: Provider 变更仍调用全局 runtime.reset")
 def test_provider_change_does_not_reset_unrelated_runtime(settings):
     runtime = SpyRuntime(settings)
     with TestClient(create_app(settings, runtime=runtime)) as client:

@@ -7,6 +7,7 @@ import re
 import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from logging_setup import log_context
 from profile_view import effective_profile
@@ -38,7 +39,35 @@ class RunCoordinator:
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.drafts: dict[str, str] = defaultdict(str)
         self.approvals: dict[str, dict] = {}
+        self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.closing = False
+
+    @asynccontextmanager
+    async def locked_profiles(self, profile_ids):
+        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
+        ordered = [self.profile_locks[profile_id] for profile_id in sorted(set(profile_ids))]
+        for lock in ordered:
+            await lock.acquire()
+        try:
+            yield
+        finally:
+            for lock in reversed(ordered):
+                lock.release()
+
+    async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
+        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        conversation = self.store.get_conversation(conversation_id)
+        profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        async with self.locked_profiles({profile.id}):
+            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+                return self.store.create_run(conversation_id, operation_id, message)
+            runtime_request = await self.runtime.prepare_request(profile)
+            return self.store.create_run(
+                conversation_id,
+                operation_id,
+                message,
+                runtime_request=runtime_request,
+            )
 
     def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
         if run_id in self.tasks and not self.tasks[run_id].done():
@@ -48,16 +77,16 @@ class RunCoordinator:
 
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         run = self.store.get_run(run_id)
-        conversation = self.store.get_conversation(run.conversation_id)
-        profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        profile = self.store.get_profile(run.runtime_id)
+        runtime_request = self.runtime.request_from_run(run, profile)
         with log_context(
             run_id=run.id,
             conversation_id=run.conversation_id,
             operation_id=run.operation_id,
         ):
-            await self._execute_run(run, profile, message, resume_decision)
+            await self._execute_run(run, runtime_request, message, resume_decision)
 
-    async def _execute_run(self, run, profile, message: str | None, resume_decision: str | None) -> None:
+    async def _execute_run(self, run, runtime_request, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
         started = time.perf_counter()
         first_delta_logged = False
@@ -71,7 +100,9 @@ class RunCoordinator:
                 await self.emit(run, "run.started", {"status": "running"})
             else:
                 self.approvals.pop(run.id, None)
-            async for event in self.runtime.stream(profile, run.conversation_id, run.id, message, resume_decision):
+            async for event in self.runtime.stream(
+                runtime_request, run.conversation_id, run.id, message, resume_decision
+            ):
                 event_type = event.get("type")
                 if event_type == "reasoning":
                     text = str(event.get("content", ""))
@@ -133,7 +164,7 @@ class RunCoordinator:
                 elif event_type == "artifact":
                     saved = self.store.save_artifact(
                         run,
-                        profile.id,
+                        runtime_request.runtime_id,
                         event["name"],
                         event["relative_path"],
                         event["content_type"],
@@ -199,7 +230,9 @@ class RunCoordinator:
                 "operation_id": run.operation_id,
             },
         )
-        self.runtime.cancel(run.conversation_id)
+        conversation = self.store.get_conversation(run.conversation_id)
+        profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        self.runtime.cancel(profile, run.conversation_id)
         task = self.tasks.get(run_id)
         if task and not task.done():
             task.cancel()

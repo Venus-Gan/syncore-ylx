@@ -16,4 +16,5 @@ def effective_profile(profile, conversation):
         prompt=profile.prompt,
         workspace=profile.workspace,
         agent_home=profile.agent_home,
+        runtime_revision=getattr(profile, "runtime_revision", 1),
     )

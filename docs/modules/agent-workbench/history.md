@@ -2,6 +2,19 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — G1 Runtime 隔离、执行快照与真实装配
+
+- **类型**：功能 / 缺陷修复 / 数据迁移 / 运行时验收
+- **状态或版本**：G1 已验收；环境 OpenAI-compatible 真实 smoke 通过，其余协议与真实工具副作用待后续阶段
+- **背景与原因**：原 Runtime 使用全局 agent_id，模型覆盖未可靠进入执行，Provider 变更全局 reset；初版快照又只落库而未驱动执行。真实 smoke 进一步发现环境 Provider ID 误查询仓储、Agent Home 内容与 Workspace backend root 冲突、UUID namespace 直接拼接 SQLite 表名三类装配缺陷。
+- **变更内容**：单一 HarnessAgentManager 按 Profile 懒加载隔离 entries；ChatRequest 使用 provider/model 请求级覆盖；thinking 按 Octop 真实 ModelConfig 装配，变化时仅局部重建；Run 准入与配置变更使用同 profile 锁，Provider 活动引用返回 409；0006 持久化 workspace/runtime/provider/model/thinking/revision/config_hash；执行和 HITL resume 均从持久化快照重建 RuntimeRequest；新增 Host Workspace backend，私有 Skills 扫描为空，仅允许 Agent Home 指定上下文文件只读中转；Memory namespace 使用稳定带前缀哈希。
+- **影响模块**：agent-workbench 后端、迁移与测试；公共 HTTP/SSE 契约未改变。
+- **兼容性**：旧 0005 数据升级并回填 legacy 配置摘要；同 operation_id replay 不再准备当前 Provider；环境 Provider 与仓储 Provider 明确区分。
+- **迁移与回滚**：0006 提供 downgrade，但回滚只应在保留旧字段兼容的版本内进行；旧 Run 摘要是回填证据，不伪造当时真实 hash。
+- **验证**：完整后端 57 项基线以上全部通过（2 个平台跳过、3 个 G3 strict xfail）；G1 13 项、backend 私有路径与 namespace 回归通过；Ruff check/format 通过。真实 live smoke 使用本地 .env、临时数据目录和 deepseek-v4.1-flash，返回 1 个正文事件、2 个字符，快照 hash 64 位；未输出密钥或正文。
+- **未验证项**：其他 Provider 协议、真实工具审批/副作用、checkpoint 删除与恢复仍在 G2/G3b；live smoke 不证明这些能力。
+- **关联链接**：[Runtime 请求](../../../apps/web/backend/src/runtime_request.py)、[0006 迁移](../../../apps/web/backend/migrations/versions/0006_run_runtime_snapshot.py)、[live smoke](../../../apps/web/backend/tests/live_smoke.py)、[模块总览](overview.md)。
+
 ## 2026-12-06 — 建立 G0 真实协议 fixture 与回归基线
 
 - **类型**：测试 / 缺陷回归基线

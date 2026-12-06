@@ -204,6 +204,15 @@ class WorkbenchStore:
                 raise WorkbenchError("run_not_found", "Run 不存在", 404)
             return run
 
+    def find_run_by_operation(self, conversation_id: str, operation_id: str) -> RunRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(RunRecord).where(
+                    RunRecord.conversation_id == conversation_id,
+                    RunRecord.operation_id == operation_id,
+                )
+            )
+
     def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
         profile = self.default_profile_for_workspace(workspace_id)
         with self.sessions.begin() as session:
@@ -237,10 +246,15 @@ class WorkbenchStore:
             )
             if active:
                 raise WorkbenchError("profile_busy", "Agent 仍有活动 Run，不能更新配置")
-            if name is not None:
+            material_change = False
+            if name is not None and profile.name != name:
                 profile.name = name
-            if prompt is not None:
+                material_change = True
+            if prompt is not None and profile.prompt != prompt:
                 profile.prompt = prompt
+                material_change = True
+            if material_change:
+                profile.runtime_revision = (profile.runtime_revision or 1) + 1
             if provider_id_set:
                 profile.provider_id = provider_id
             if model is not None:
@@ -250,8 +264,30 @@ class WorkbenchStore:
             profile.updated_at = iso_now()
             return profile
 
-    def create_run(self, conversation_id: str, operation_id: str, message: str) -> tuple[RunRecord, bool]:
-        self.get_conversation(conversation_id)
+    def create_run(
+        self,
+        conversation_id: str,
+        operation_id: str,
+        message: str,
+        runtime_request=None,
+    ) -> tuple[RunRecord, bool]:
+        conversation = self.get_conversation(conversation_id)
+        profile = self.get_profile(conversation.profile_id)
+        snapshot = (
+            runtime_request.run_snapshot()
+            if runtime_request is not None
+            else {
+                "workspace_id": conversation.workspace_id,
+                "runtime_id": conversation.profile_id,
+                "provider_id": conversation.provider_id
+                if conversation.provider_id is not None
+                else profile.provider_id,
+                "model": conversation.model or profile.model,
+                "thinking": conversation.thinking if conversation.thinking is not None else profile.thinking,
+                "runtime_revision": profile.runtime_revision or 1,
+                "config_hash": "",
+            }
+        )
         try:
             with self.sessions.begin() as session:
                 existing = session.scalar(
@@ -278,7 +314,12 @@ class WorkbenchStore:
                 )
                 if active:
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
-                run = RunRecord(conversation_id=conversation_id, operation_id=operation_id, status="pending")
+                run = RunRecord(
+                    conversation_id=conversation_id,
+                    operation_id=operation_id,
+                    status="pending",
+                    **snapshot,
+                )
                 session.add(run)
                 session.flush()
                 session.add(
@@ -306,6 +347,37 @@ class WorkbenchStore:
                 if existing:
                     return existing, True
             raise WorkbenchError("run_already_active", "当前会话已有活动 Run") from exc
+
+    def profile_ids_for_provider(self, provider_id: str) -> set[str]:
+        with self.sessions() as session:
+            profile_ids = set(
+                session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id))
+            )
+            profile_ids.update(
+                session.scalars(
+                    select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id)
+                )
+            )
+            return profile_ids
+
+    def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
+        with self.sessions() as session:
+            query = (
+                select(ConversationRecord.profile_id)
+                .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+                .where(RunRecord.status.in_(ACTIVE_STATUSES))
+            )
+            if profile_ids is not None:
+                query = query.where(ConversationRecord.profile_id.in_(profile_ids))
+            return set(session.scalars(query))
+
+    def bump_runtime_revisions(self, profile_ids: set[str]) -> None:
+        if not profile_ids:
+            return
+        with self.sessions.begin() as session:
+            profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.id.in_(profile_ids))))
+            for profile in profiles:
+                profile.runtime_revision = (profile.runtime_revision or 1) + 1
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         with self.sessions.begin() as session:

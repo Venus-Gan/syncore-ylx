@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import TypeAdapter
 
-from errors import WorkbenchError
+from errors import ConflictError, WorkbenchError
 from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
 from schemas import (
@@ -123,25 +123,29 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
     provider_id = body.provider_id
     model = body.model
     thinking_set = "thinking" in fields
-    if provider_set:
-        if provider_id is None:
-            model = model or request.app.state.settings.openai_model
-        request.app.state.providers.validate_binding(provider_id, model)
-    elif model is not None:
-        current = request.app.state.store.get_profile(profile_id)
-        request.app.state.providers.validate_binding(current.provider_id, model)
-    profile = request.app.state.store.update_profile(
-        profile_id,
-        body.name,
-        body.prompt,
-        provider_id,
-        model,
-        provider_set,
-        body.thinking,
-        thinking_set,
-    )
-    await request.app.state.coordinator.runtime.reconfigure(profile)
-    return profile
+    coordinator = request.app.state.coordinator
+    async with coordinator.locked_profiles({profile_id}):
+        if provider_set:
+            if provider_id is None:
+                model = model or request.app.state.settings.openai_model
+            request.app.state.providers.validate_binding(provider_id, model)
+        elif model is not None:
+            current = request.app.state.store.get_profile(profile_id)
+            request.app.state.providers.validate_binding(current.provider_id, model)
+        profile = request.app.state.store.update_profile(
+            profile_id,
+            body.name,
+            body.prompt,
+            provider_id,
+            model,
+            provider_set,
+            body.thinking,
+            thinking_set,
+        )
+        # 模型/thinking 选择是请求级覆盖；只有名称与提示词会改变 Runtime 配置。
+        if body.name is not None or body.prompt is not None:
+            await coordinator.runtime.reconfigure(profile)
+        return profile
 
 
 @router.get("/workbench/conversations", response_model=list[ConversationDTO])
@@ -222,24 +226,33 @@ async def conversation_context_usage(conversation_id: str, request: Request):
 
 
 @router.patch("/workbench/conversations/{conversation_id}/model", response_model=ConversationDTO)
-def update_conversation_model(conversation_id: str, body: ConversationModelUpdate, request: Request):
+async def update_conversation_model(conversation_id: str, body: ConversationModelUpdate, request: Request):
     if body.provider_id is None or body.model is None:
         raise WorkbenchError("model_selection_required", "必须同时选择 Provider 和模型", 422)
-    request.app.state.providers.validate_binding(body.provider_id, body.model)
-    return request.app.state.conversations.update_model(
-        conversation_id,
-        body.provider_id,
-        body.model,
-        body.thinking,
-    )
+    store = request.app.state.store
+    conversation = store.get_conversation(conversation_id)
+    profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
+    async with request.app.state.coordinator.locked_profiles({profile.id}):
+        request.app.state.providers.validate_binding(body.provider_id, body.model)
+        return request.app.state.conversations.update_model(
+            conversation_id,
+            body.provider_id,
+            body.model,
+            body.thinking,
+        )
 
 
 @router.delete("/workbench/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: str, request: Request):
     service = request.app.state.conversations
-    service.ensure_deletable(conversation_id)
-    await request.app.state.coordinator.runtime.delete_conversation(conversation_id)
-    service.delete(conversation_id)
+    store = request.app.state.store
+    coordinator = request.app.state.coordinator
+    conversation = store.get_conversation(conversation_id)
+    profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
+    async with coordinator.locked_profiles({profile.id}):
+        service.ensure_deletable(conversation_id)
+        await coordinator.runtime.delete_conversation(profile, conversation_id)
+        service.delete(conversation_id)
     return Response(status_code=204)
 
 
@@ -277,36 +290,52 @@ async def create_provider(body: ProviderCreate, request: Request):
         models=provider_models(body.models),
     )
     service.create(record, body.credential)
-    await request.app.state.coordinator.runtime.reset()
     return provider_dto(service, record)
 
 
 @router.patch("/workbench/providers/{provider_id}", response_model=ProviderDTO)
 async def update_provider(provider_id: str, body: ProviderUpdate, request: Request):
     service = request.app.state.providers
-    patch = body.model_dump(exclude_unset=True)
-    if "models" in patch:
-        patch["models"] = [item.to_dict() for item in provider_models(body.models or [])]
-    record = service.update(provider_id, patch)
-    await request.app.state.coordinator.runtime.reset()
+    store = request.app.state.store
+    coordinator = request.app.state.coordinator
+    profile_ids = store.profile_ids_for_provider(provider_id)
+    async with coordinator.locked_profiles(profile_ids):
+        if store.active_profile_ids(profile_ids):
+            raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
+        patch = body.model_dump(exclude_unset=True)
+        if "models" in patch:
+            patch["models"] = [item.to_dict() for item in provider_models(body.models or [])]
+        record = service.update(provider_id, patch)
+        if profile_ids:
+            store.bump_runtime_revisions(profile_ids)
+            await coordinator.runtime.invalidate_profiles(profile_ids)
     return provider_dto(service, record)
 
 
 @router.delete("/workbench/providers/{provider_id}", status_code=204)
 async def delete_provider(provider_id: str, request: Request):
-    if any(profile.provider_id == provider_id for profile in request.app.state.store.list_profiles()):
-        raise WorkbenchError("provider_in_use", "Provider 仍被专家使用，不能删除")
+    store = request.app.state.store
+    profile_ids = store.profile_ids_for_provider(provider_id)
+    if profile_ids:
+        raise WorkbenchError("provider_in_use", "Provider 仍被专家或会话使用，不能删除")
     request.app.state.providers.delete(provider_id)
-    await request.app.state.coordinator.runtime.reset()
     return Response(status_code=204)
 
 
 @router.put("/workbench/providers/{provider_id}/credential", response_model=CredentialStatus)
 async def set_provider_credential(provider_id: str, body: CredentialUpdate, request: Request):
     service = request.app.state.providers
+    store = request.app.state.store
+    coordinator = request.app.state.coordinator
     service.get(provider_id)
-    service.credentials.set(provider_id, body.secret)
-    await request.app.state.coordinator.runtime.reset()
+    profile_ids = store.profile_ids_for_provider(provider_id)
+    async with coordinator.locked_profiles(profile_ids):
+        if store.active_profile_ids(profile_ids):
+            raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更凭据")
+        service.credentials.set(provider_id, body.secret)
+        if profile_ids:
+            store.bump_runtime_revisions(profile_ids)
+            await coordinator.runtime.invalidate_profiles(profile_ids)
     return CredentialStatus(
         has_credential=True,
         preview=service.credentials.preview(provider_id),
@@ -316,9 +345,17 @@ async def set_provider_credential(provider_id: str, body: CredentialUpdate, requ
 @router.delete("/workbench/providers/{provider_id}/credential", response_model=CredentialStatus)
 async def delete_provider_credential(provider_id: str, request: Request):
     service = request.app.state.providers
+    store = request.app.state.store
+    coordinator = request.app.state.coordinator
     service.get(provider_id)
-    service.credentials.delete(provider_id)
-    await request.app.state.coordinator.runtime.reset()
+    profile_ids = store.profile_ids_for_provider(provider_id)
+    async with coordinator.locked_profiles(profile_ids):
+        if store.active_profile_ids(profile_ids):
+            raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更凭据")
+        service.credentials.delete(provider_id)
+        if profile_ids:
+            store.bump_runtime_revisions(profile_ids)
+            await coordinator.runtime.invalidate_profiles(profile_ids)
     return CredentialStatus(has_credential=False, preview=None)
 
 
@@ -350,7 +387,7 @@ def snapshot(conversation_id: str, request: Request):
 
 @router.post("/workbench/conversations/{conversation_id}/runs", response_model=RunCreateResult, status_code=202)
 async def create_run(conversation_id: str, body: RunCreate, request: Request):
-    run, replay = request.app.state.store.create_run(conversation_id, body.operation_id, body.message)
+    run, replay = await request.app.state.coordinator.admit_run(conversation_id, body.operation_id, body.message)
     if not replay:
         request.app.state.coordinator.start_run(run.id, body.message)
     return {"run": run, "idempotent_replay": replay}
@@ -392,7 +429,7 @@ async def approval(run_id: str, body: ApprovalRequest, request: Request):
 @router.post("/workbench/conversations/{conversation_id}/actions", response_model=RunCreateResult, status_code=202)
 async def action(conversation_id: str, body: ActionRequest, request: Request):
     message = "请处理这个 A2UI action：" + json.dumps(body.action, ensure_ascii=False)
-    run, replay = request.app.state.store.create_run(conversation_id, body.operation_id, message)
+    run, replay = await request.app.state.coordinator.admit_run(conversation_id, body.operation_id, message)
     if not replay:
         request.app.state.coordinator.start_run(run.id, message)
     return {"run": run, "idempotent_replay": replay}

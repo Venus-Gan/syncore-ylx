@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class RuntimeRequest:
+    """一次 Run 使用的不可变运行时与模型选择快照。"""
+
+    runtime_id: str
+    workspace_id: str
+    workspace_dir: str
+    agent_home: str
+    system_prompt: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    runtime_revision: int
+    config_hash: str
+
+    @property
+    def model_ref(self) -> str | None:
+        if not self.provider_id:
+            return None
+        return f"{self.provider_id}/{self.model}"
+
+    def run_snapshot(self) -> dict[str, str | int | bool | None]:
+        """返回可直接写入 RunRecord 的字段，调用方不得据此重新推导运行时选择。"""
+        return {
+            "workspace_id": self.workspace_id,
+            "runtime_id": self.runtime_id,
+            "provider_id": self.provider_id,
+            "model": self.model,
+            "thinking": self.thinking,
+            "runtime_revision": self.runtime_revision,
+            "config_hash": self.config_hash,
+        }
+
+    @classmethod
+    def from_run(cls, run, profile, system_prompt: str) -> RuntimeRequest:
+        """用 Run 中持久化的选择重建执行快照；路径与 prompt 只作受控辅助信息。"""
+        return cls(
+            runtime_id=run.runtime_id or profile.id,
+            workspace_id=run.workspace_id or profile.workspace_id,
+            workspace_dir=str(Path(profile.workspace).resolve()),
+            agent_home=str(Path(profile.agent_home).resolve()),
+            system_prompt=system_prompt,
+            provider_id=run.provider_id,
+            model=run.model or profile.model,
+            thinking=run.thinking,
+            runtime_revision=run.runtime_revision or 1,
+            config_hash=run.config_hash or "",
+        )
+
+
+def config_hash(payload: dict) -> str:
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def runtime_memory_namespace(runtime_id: str) -> str:
+    """把任意 Host runtime id 映射为安全的 SQLite/内存命名空间。"""
+    digest = hashlib.sha256(runtime_id.encode("utf-8")).hexdigest()[:24]
+    return f"syncore_{digest}"

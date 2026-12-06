@@ -5,6 +5,8 @@ import {
   KeyRound,
   LoaderCircle,
   Plus,
+  Search,
+  X,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
 import type {Conversation, Profile, Workspace} from '../api/types';
@@ -25,18 +27,37 @@ import {
 
 const cx = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
-const COLLAPSED_STORAGE_KEY = 'syncore-nav-collapsed-workspaces';
+const COLLAPSED_STORAGE_KEY = 'syncore-nav-collapsed-workspaces-v1';
+const LEGACY_COLLAPSED_STORAGE_KEY = 'syncore-nav-collapsed-workspaces';
 const UNASSIGNED_GROUP_ID = '__unassigned__';
 
-function loadCollapsed(): string[] {
+/** 旧键或损坏数据只丢弃非法项，不让导航因 localStorage 崩溃。 */
+function parseCollapsed(raw: string | null): string[] | null {
+  if (raw === null) return null;
   try {
-    const raw = localStorage.getItem(COLLAPSED_STORAGE_KEY);
-    if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Set(
+      parsed.filter((item): item is string => typeof item === 'string' && item.length > 0),
+    )).slice(0, 200);
   } catch {
     return [];
   }
+}
+
+function loadCollapsed(): string[] {
+  try {
+    const current = parseCollapsed(localStorage.getItem(COLLAPSED_STORAGE_KEY));
+    if (current !== null) return current;
+    const legacy = parseCollapsed(localStorage.getItem(LEGACY_COLLAPSED_STORAGE_KEY));
+    if (legacy !== null) {
+      saveCollapsed(legacy);
+      return legacy;
+    }
+  } catch {
+    // 隐私模式等场景下 localStorage 不可读，使用全展开的安全默认值
+  }
+  return [];
 }
 
 function saveCollapsed(ids: string[]) {
@@ -45,6 +66,10 @@ function saveCollapsed(ids: string[]) {
   } catch {
     // 本地存储不可用时只保留本次会话内的折叠状态
   }
+}
+
+function lower(value: string) {
+  return value.toLocaleLowerCase('zh-CN');
 }
 
 function shortenTail(value: string, max = 30) {
@@ -97,6 +122,7 @@ export function Sidebar({
   actions,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
+  const [query, setQuery] = useState('');
   const [creating, setCreating] = useState<string | null>(null);
   const [createError, setCreateError] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -137,8 +163,21 @@ export function Sidebar({
         unassigned: true,
       });
     }
-    return result;
-  }, [workspaces, conversations]);
+    const needle = lower(query.trim());
+    if (!needle) return result;
+    return result.flatMap<WorkspaceGroupModel>(group => {
+      const workspaceMatches = lower(group.name).includes(needle)
+        || Boolean(group.rootPath && lower(group.rootPath).includes(needle));
+      const matchedConversations = group.conversations.filter(
+        conversation => workspaceMatches || lower(conversation.title).includes(needle),
+      );
+      if (!workspaceMatches && matchedConversations.length === 0) return [];
+      return [{...group, conversations: workspaceMatches ? group.conversations : matchedConversations}];
+    });
+  }, [workspaces, conversations, query]);
+
+  const searchActive = query.trim().length > 0;
+  const matchCount = groups.reduce((total, group) => total + group.conversations.length, 0);
 
   const activeWorkspace = workspaces.find(workspace => workspace.id === currentWorkspaceId) ?? null;
   const activeProfile = profiles.find(
@@ -289,17 +328,59 @@ export function Sidebar({
         <p className="nav-error" role="alert">{createError || activateError}</p>
       )}
 
+      <div className="nav-search" role="search">
+        <Search size={15} aria-hidden="true" />
+        <label className="sr-only" htmlFor="nav-workspace-search">搜索工作区或会话</label>
+        <input
+          id="nav-workspace-search"
+          type="search"
+          value={query}
+          placeholder="搜索工作区或会话"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Escape') setQuery('');
+          }}
+        />
+        {searchActive && (
+          <button
+            type="button"
+            className="nav-search-clear"
+            aria-label="清除搜索"
+            onClick={() => setQuery('')}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {searchActive && (
+        <p className="nav-search-summary" role="status" aria-live="polite">
+          {matchCount > 0 ? '找到 ' + matchCount + ' 条会话' : '没有匹配结果'}
+        </p>
+      )}
+
       <nav className="navigation-scroll" aria-label="工作区分组">
-        {groups.map(group => {
+        {groups.length === 0 ? (
+          searchActive ? (
+            <div className="nav-search-empty">
+              <p>没有匹配的工作区或会话</p>
+              <button type="button" onClick={() => setQuery('')}>清除搜索</button>
+            </div>
+          ) : (
+            <p className="workspace-empty-note">还没有工作区，请先新建工作区。</p>
+          )
+        ) : groups.map(group => {
           const holdsActive = group.conversations.some(item => item.id === activeConversationId);
           const isCurrent = !group.unassigned && group.id === currentWorkspaceId;
-          const expanded = holdsActive || isCurrent || !collapsed.includes(group.id);
+          const expanded = searchActive || holdsActive || isCurrent || !collapsed.includes(group.id);
           return (
             <WorkspaceGroup
               key={group.id}
               group={group}
               expanded={expanded}
               isCurrent={isCurrent}
+              toggleDisabled={searchActive}
               menuOpen={workspaceMenu === group.id}
               menu={
                 workspaceMenu === group.id ? (

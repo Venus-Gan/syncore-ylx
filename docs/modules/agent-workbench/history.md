@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 前端 F0/F1a/F2a 基线、可读性与 Workspace 导航
+
+- **类型**：功能 / 界面 / 可访问性 / 测试证据
+- **状态或版本**：F0、F1a、F2a 已验收；F3/F4 和整体品牌重做未实施
+- **背景与原因**：原左栏缺少真实搜索，8–10px 元数据和部分主题 token 对比度不足；旧视觉证据数据场景不一致，不能作为可靠 Before/After。
+- **变更内容**：新增 Workspace/Conversation 搜索、结果计数、Escape 清空、空状态和长标题两行省略；折叠状态迁移到 syncore-nav-collapsed-workspaces-v1，旧键与损坏数据安全回退；当前/活跃组保持展开，搜索时禁止折叠隐藏结果；提高明暗 token 对比度，统一可见元数据至少 11px，补焦点环、reduced-motion 和窄视口/200% zoom 等价布局。
+- **影响模块**：agent-workbench 前端组件、样式、Vitest/Playwright；未修改 App 的 Run/SSE/HITL 流、后端、公共契约或依赖。
+- **兼容性**：保留旧折叠键迁移；不支持的能力没有新增入口。
+- **验证**：TypeScript、Vitest 9 文件 48 项、Vite build 通过；相关 Playwright 8/8、隔离视觉证据 1/1，无 unexpected/flaky；1024/1200/1440 无横向溢出，最小可见文字 11px，token 对比度最低 4.52:1。
+- **视觉证据限制**：本次仅采用可信 After；旧 Before 与早期 After 数据不一致，已明确标为不可采用，不声称严格跨版本 Before/After。
+- **关联链接**：[Sidebar](../../../apps/web/src/app/Sidebar.tsx)、[视觉证据测试](../../../apps/web/tests/e2e/visual-baseline.spec.ts)、[模块总览](overview.md)。
+
 ## 2026-12-06 — G1 Runtime 隔离、执行快照与真实装配
 
 - **类型**：功能 / 缺陷修复 / 数据迁移 / 运行时验收

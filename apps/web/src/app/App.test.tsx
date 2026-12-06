@@ -226,7 +226,7 @@ describe('App', () => {
     fireEvent.click(otherToggle);
     expect(within(sidebar).getByRole('button', {name: '展开「另一个工作区」'})).toHaveAttribute('aria-expanded', 'false');
     expect(within(sidebar).queryByText('在「另一个工作区」中新建对话')).toBeNull();
-    expect(localStorage.getItem('syncore-nav-collapsed-workspaces')).toBe(JSON.stringify([other.id]));
+    expect(localStorage.getItem('syncore-nav-collapsed-workspaces-v1')).toBe(JSON.stringify([other.id]));
   });
 
   it('shows read-only local information without fake controls', async () => {

@@ -28,6 +28,7 @@ interface WorkspaceGroupProps {
   group: WorkspaceGroupModel;
   expanded: boolean;
   isCurrent: boolean;
+  toggleDisabled?: boolean;
   menuOpen: boolean;
   menu?: ReactNode;
   onToggle: (groupId: string) => void;
@@ -44,6 +45,7 @@ export function WorkspaceGroup({
   group,
   expanded,
   isCurrent,
+  toggleDisabled = false,
   menuOpen,
   menu,
   onToggle,
@@ -64,6 +66,8 @@ export function WorkspaceGroup({
             aria-label={(expanded ? '折叠' : '展开') + '「' + group.name + '」'}
             aria-expanded={expanded}
             aria-controls={listId}
+            disabled={toggleDisabled}
+            title={toggleDisabled ? '搜索时自动展开匹配结果' : undefined}
             onClick={() => onToggle(group.id)}
           >
             <ChevronRight

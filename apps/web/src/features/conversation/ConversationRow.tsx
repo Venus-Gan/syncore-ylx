@@ -33,7 +33,7 @@ export function ConversationRow({
         onClick={() => onSelect(conversation.id)}
       >
         <span className="conversation-copy">
-          <strong>{conversation.title}</strong>
+          <strong title={conversation.title}>{conversation.title}</strong>
           <small>{formatTime(conversation.updated_at)}</small>
         </span>
         <ChevronRight size={15} aria-hidden="true" />

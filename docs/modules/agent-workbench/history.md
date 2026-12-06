@@ -2,6 +2,16 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-06 — 全链路实施与最终集成验收
+
+- **类型**：集成验证 / 文档 / 敏感数据审计
+- **状态或版本**：既定非后置实施序列全部完成
+- **变更内容**：完成 G0/G1/G3a/G2/G3b、本地 API 安全、前端 F0–F4、app 产品根迁移、Eval、在线备份、Runtime/AST 边界、Provider SQLite/SecretStore 和默认关闭的 Langfuse；统一后端 Ruff 格式。
+- **验证**：后端完整套件通过（3 个既有平台跳过）；CLI 21 项、contracts 26 项、前端 82 项、默认 Vite proxy Playwright 22 项通过；AST 边界、生成一致性、文档检查通过；新路径真实 deepseek-v4.1-flash smoke 返回正文与 usage，Run 快照 hash 64 位。
+- **敏感审计**：真实 API key 精确匹配未进入 Git；扫描仅发现测试占位密钥。真实 .env 被忽略，保留在本机 app/backend。
+- **未验证项**：macOS/Linux 原生 Keychain、真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃与多进程竞争未验证；这些不写成通过承诺。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)、[ADR 索引](../../adr/README.md)。
+
 ## 2026-12-06 — G4 默认关闭的 Langfuse 观测
 
 - **类型**：可观测性 / 可选依赖 / 故障隔离

@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-06 — 全链路实施与最终集成验收
+
+- 既定非后置实施序列全部完成：Runtime/事件/HITL/Artifact/取消删除、本地 API 安全、前端恢复与交互、app 迁移、Eval/备份/边界、Provider SQLite/SecretStore 和 Langfuse。
+- CLI 21 项、contracts 26 项、前端 82 项、默认 proxy Playwright 22 项、后端完整套件及真实 LLM smoke 通过；AST、生成物和文档检查通过。
+- 真实 API key 未进入 Git；macOS/Linux Keychain、真实上报、外部工具副作用和真实崩溃/多进程竞争未验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — 默认关闭的 Langfuse 观测接入
 
 - 复用 Octop Langfuse callback，补 Run/session/metadata 对齐及成功/异常/取消/close flush；本地 JSONL 审计独立，故障不改变 Run 终态。

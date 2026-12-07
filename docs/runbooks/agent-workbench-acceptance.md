@@ -3,8 +3,8 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：verified
-> 最后验证：2026-12-06，Windows
-> 对应版本或提交：d1ed2b8
+> 最后验证：2026-12-07，Linux；2026-12-06，Windows
+> 对应版本或提交：4d2358f（后续文档校正不改变运行代码）
 
 ## 1. 目标与完成标准
 
@@ -52,7 +52,7 @@ mise exec -- uv run --directory apps/cli --extra dev pytest
 mise exec -- uv run --directory apps/cli --extra dev python ../../scripts/check_boundaries.py
 ```
 
-预期结果：后端完整套件通过（3 个既有平台跳过）、CLI 21 项、contracts 26 项、AST 边界检查通过。
+预期结果：后端完整套件通过（平台专属用例按平台跳过；Linux 195 项通过）、CLI 21 项、contracts 26 项、AST 边界检查通过。
 
 ### 4.3 前端、生成物与文档
 

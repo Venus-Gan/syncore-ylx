@@ -21,6 +21,8 @@ from main import create_app  # noqa: E402
 
 run_root = Path(tempfile.mkdtemp(prefix="syncore-e2e-"))
 os.environ["SYNCore_RUNTIME"] = "fake"
+# 测试只使用临时目录内的文件 SecretStore，不触碰开发者真实系统钥匙串。
+os.environ["SYNCore_SECRET_STORE"] = "file"
 os.environ["SYNCore_DATA_DIR"] = os.environ.get("SYNCore_E2E_DATA_DIR", str(run_root / "data"))
 os.environ["SYNCore_WORKSPACE_DIR"] = os.environ.get("SYNCore_E2E_WORKSPACE_DIR", str(run_root / "workspace"))
 os.environ["SYNCore_STREAM_DELAY"] = "0.03"

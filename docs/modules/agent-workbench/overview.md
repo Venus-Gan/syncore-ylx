@@ -2,9 +2,9 @@
 
 > 模块 ID：`agent-workbench`
 > 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
-> 状态：开发中；M1“每日可用工作台”前端已实现，真实模型执行与专家管理待完成
+> 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-06
+> 最后核对：2026-12-07
 > 目标决策：产品根 `app/`，领域模型 Workspace → Conversation → Run；已完成目录迁移，Profile 为过渡内部模型
 
 ## 1. 功能与目标
@@ -300,9 +300,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 ## 10. 验证与操作
 
-工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
+工作台 M1 已通过 fake runtime、本地 mock Octop 和 Linux/Windows 浏览器验收；真实外部 Provider、外部工具副作用和平台观测能力按[项目路线图](../../roadmap.md)继续验收，已通过与未验证项见[模块历史](history.md)。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
-G0 已建立 octop-harness 1.0.14 的本地合成 LangGraph 协议 fixture（31 条记录）与确定性并发回归。G1 已完成 Profile/Workspace Runtime 隔离、请求级模型、局部 Provider 生命周期和 0006 Run 执行快照；模型切换不重建 Agent，thinking 因 Octop 1.0.14 的 ModelConfig 语义而局部重建。环境 OpenAI-compatible 的真实 Octop 流式 smoke 已通过；真实工具/HITL、其他协议和删除恢复仍未验收。Provider 全局 reset、SSE 终态重放和慢订阅者回归已转为普通通过；Workspace 删除仍为 G3b strict xfail。G3a 已实现事件单事务、run.reset、heartbeat、Approval 0007 持久化与一次性领取。G2a 已用真实 Octop + 本地 mock Provider 验收工具安全、approve/reject/respond、审批过期与参数/配置绑定；0008/0009 保存脱敏动作快照并清理历史潜在原值。G2b 已验收真实 tool/usage 投影、Workspace Artifact hash/下载和 Workspace 条件化 A2UI；0010 保持旧 Run/Artifact 兼容。前端设置、reset/HITL 接入和真实外部工具调用不在该结论内。F3a 已完成按 Conversation 的状态隔离、迟到快照/SSE 防护和 A2UI 错误隔离；完整 Playwright 17 项通过、1 项跳过。G3b 已完成条件状态机、有界取消和 Conversation/Workspace checkpoint 删除；0011 记录保留 Agent Home，全部 G0 strict xfail 已消除。后端本地 API 已启用 loopback/Host/Origin/token、请求大小、速率与超时防护。前端 F3b/F4/F2b 已完成 run.reset 原子恢复、A2UI 重建、真实 HITL/respond、授权 Blob Artifact、Workspace A2UI 开关和真实 Run badge；默认 Vite proxy 浏览器全量通过，下一步仅做独立目录迁移。
+G0–G4 的本地实施与集成验收已完成：Runtime 隔离/执行快照、真实 Octop + 本地 mock Provider 的 HITL/tool/usage/Artifact、事件单事务/SSE reset、条件状态机/取消/删除、Provider SQLite/SecretStore、Eval/备份/AST 边界和默认关闭的 Langfuse 均已落地。真实外部行为、平台差异和未验证项以[模块历史](history.md)与[项目路线图](../../roadmap.md)为准。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 
@@ -332,9 +332,9 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 41 项、公共契约 22 项、Web 42 项测试，Ruff、TypeScript、Vite 构建、16 条浏览器 E2E；M1 弹窗/三栏/对话/模型/上下文/reveal 回归与 1024-1440 布局通过。旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前已用 moss/openai-responses 完成单轮真实 Smoke；其余协议真实调用、系统凭据库、Linux CI、其他操作系统行为未验证；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。真实 OpenAI Chat 单轮 smoke 与 Linux Secret Service Keychain 往返已通过；OpenAI Responses、Anthropic Messages、真实外部工具副作用、真实进程崩溃/多进程竞争、macOS Keychain 与 Langfuse 上报仍未验证。
 
-本轮验收：M1 的弹窗、三栏、会话级模型/思考、上下文用量、对话阅读与 reveal 均可用，且 Workspace/Conversation 管理、Provider 配置、HITL、A2UI、取消和主题不回归；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；专家级模型子集与 SandboxPolicy 边界；系统凭据库或等价安全存储。
+本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的四项真实验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
 
 ## 11. 历史
 

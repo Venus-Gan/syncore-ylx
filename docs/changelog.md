@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
+
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。
+- Linux Secret Service Keychain set/get/delete 往返通过；E2E 固定使用文件 SecretStore，避免测试污染系统钥匙串。
+- 当前验收范围收敛到 Linux/Windows：移除 macOS Keychain 验收要求，工作台 CI 矩阵移除 macOS，macOS 实现代码保留但不作支持承诺。详见[工作台历史](modules/agent-workbench/history.md)和[路线图](roadmap.md)。
+
 ## 2026-12-06 — 沉淀换设备验收与架构参考
 
 - 新增换设备验收手册与同类实现参考，并补充 Octop 升级专项约束。

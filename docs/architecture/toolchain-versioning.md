@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：本地工作台核心组合与 Windows 真实模型 smoke 已验证；macOS/Linux Keychain、真实外部工具与上报仍待验收。
+> 当前状态：本地工作台核心组合、Windows/Linux 与三协议真实矩阵已验证；Linux Secret Service 已通过；真实外部工具与 Langfuse 上报仍待验收。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色
@@ -26,7 +26,7 @@
 | 数据与中间件 | SQLite、PostgreSQL、Redis、Kafka、ELK Stack | 当前使用本地 SQLite；服务与镜像版本未定 | 工程配置、Compose/部署配置及兼容测试 |
 | 构建与生成器 | OpenAPI/Schema 生成工具 | 未选型 | 生成配置与锁文件 |
 | CI 工具 | Actions、扫描器、测试运行器 | 只在 CI 声明实际使用版本 | `.github/workflows` |
-| 操作系统与架构 | Linux、macOS、Windows、x86_64、ARM | 支持矩阵未定 | 发布配置与平台 Smoke |
+| 操作系统与架构 | Linux、Windows、x86_64 | 支持矩阵未定 | 发布配置与平台 Smoke |
 
 ## 3. 本地工作台初始开发基线
 

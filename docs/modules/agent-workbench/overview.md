@@ -291,7 +291,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
-- 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux/macOS 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
+- 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
 - octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
 - 本地观测为 JSONL + 默认关闭的 Langfuse + 可选 OTel，见 ADR-0022；Langfuse 已复用 Octop callback 实现 Run metadata、flush 和故障隔离，默认零上报，OTel 与指标/告警不提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。
@@ -332,9 +332,9 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。真实 OpenAI Chat 单轮 smoke 与 Linux Secret Service Keychain 往返已通过；OpenAI Responses、Anthropic Messages、真实外部工具副作用、真实进程崩溃/多进程竞争、macOS Keychain 与 Langfuse 上报仍未验证。
+最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵均返回正文与 usage，Linux Secret Service Keychain 往返已通过；真实外部工具副作用、真实进程崩溃/多进程竞争与 Langfuse 上报仍未验证。
 
-本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的四项真实验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
+本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的真实外部行为验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
 
 ## 11. 历史
 

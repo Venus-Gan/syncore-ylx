@@ -3,12 +3,12 @@
 > 所属模块：`agent-workbench`  
 > 适用环境：local  
 > 状态：verified
-> 最后验证：2026-12-06，Windows 后端/前端/浏览器与真实模型 smoke
-> 对应版本或提交：d1ed2b8
+> 最后验证：2026-12-07，Linux 三协议与 Keychain；2026-12-06，Windows 后端/前端/浏览器
+> 对应版本或提交：当前 feature 分支（代码基线 4d2358f）
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。真实三协议、macOS/Linux Keychain、真实外部工具副作用、真实上报、云端、多用户、ACP、安装器和 Tauri 不在当前已验收范围。
+本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。OpenAI Chat、OpenAI Responses、Anthropic Messages 与 Linux Secret Service 已验收；真实外部工具副作用、真实进程崩溃/多进程竞争、Langfuse 真实上报、云端、多用户、ACP、安装器和 Tauri 仍未验收或不在当前范围。
 
 ## 2. 工具链与依赖
 

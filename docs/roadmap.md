@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：既定非后置实施和 Windows 集成验收已完成；下一步验证真实外部行为与跨平台能力。
+> 当前阶段：既定非后置实施、Linux/Windows 集成验收与三协议真实矩阵已完成；下一步验证真实外部行为与 Langfuse。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，换设备执行见[验收手册](runbooks/agent-workbench-acceptance.md)。
 
 ## 当前基线
@@ -11,26 +11,17 @@
 - 前端 Workspace 导航、恢复、HITL、Artifact、A2UI 和 Run 状态已接入；默认 Vite proxy 浏览器测试通过。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实调用矩阵已通过；Linux Secret Service Keychain 已完成实机往返。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段
 
-### 1. 三协议与 thinking 真实矩阵
-
-- OpenAI Chat、OpenAI Responses、Anthropic Messages 分别执行 mock 集成与真实 smoke。
-- 验证模型切换、布尔 thinking、usage、错误和未知元数据，不把单一 OpenAI-compatible 结果扩展为三协议承诺。
-
-### 2. 真实工具、崩溃与多进程恢复
+### 1. 真实工具、崩溃与多进程恢复
 
 - 执行真实外部工具 approve/reject/respond 和一次性副作用检查。
 - 注入真实进程崩溃、HITL 重启、多进程删除竞争与工具结果未知场景，确认无自动非幂等重放。
 
-### 3. macOS/Linux 原生 Keychain
-
-- 在 macOS Keychain 与 Linux Secret Service 实机验证存取、锁定/解锁和显式文件回退。
-- 后续形成打包应用时再验证可执行身份变化，不提前承诺打包行为。
-
-### 4. Langfuse 开启验收
+### 2. Langfuse 开启验收
 
 - 使用独立测试环境执行真实上报，验证 session/trace/run metadata、flush、脱敏和故障隔离。
 - 默认关闭仍保持零上报，外部服务不可用不得改变本地 Run 终态。

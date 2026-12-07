@@ -67,14 +67,14 @@ mise exec -- python scripts/check_docs.py
 
 预期结果：前端 82 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
 
-### 4.4 浏览器与真实模型
+### 4.4 浏览器、真实三协议与 Keychain
 
 ```bash
 mise exec -- pnpm --filter @syncore-ylx/web test:e2e
-PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync python tests/live_smoke.py
+mise exec -- uv run --directory app/backend --no-sync python tests/live_protocol_matrix.py
 ```
 
-预期结果：Playwright 22 项通过、1 项按设计跳过。真实 smoke 返回正文和 usage，快照 hash 为 64 位；输出不包含密钥或完整敏感正文。
+矩阵默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 22 项通过、1 项按设计跳过；OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议均返回正文与 usage，输出不包含密钥或完整敏感正文。Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。
 
 ## 5. 人工验证
 
@@ -99,7 +99,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
 1. **环境问题**：缺工具、依赖缓存/ACL、端口占用、浏览器缺失或临时目录不可写。记录实际错误，不改业务断言。
 2. **迁移问题**：目录、生成路径、锁文件或旧数据不兼容。停止后续阶段，先修迁移与恢复。
 3. **产品缺陷**：保留失败测试、日志和最小复现，先写稳定回归再修复。
-4. **尚未覆盖能力**：macOS/Linux Keychain、真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争不得标成通过。
+4. **尚未覆盖能力**：真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争不得标成通过。
 
 不要通过删除测试、批量接受快照、放宽断言或反复重跑直到成功来验收。真实 .env 泄漏到对话或日志后应轮换对应密钥。
 

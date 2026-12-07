@@ -53,4 +53,4 @@ Octop 的 _file_capture/_workspace 属于锁定版本的内部实现，升级时
 
 ## 6. 当前证据边界
 
-当前通过的是 Windows 本机后端/前端/浏览器、真实本地 Octop 集成和一个 OpenAI-compatible 真实 smoke。macOS/Linux Keychain、真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争仍需独立验收。
+当前通过的是 Windows/Linux 本机后端、前端、浏览器、三协议真实矩阵和 Linux Secret Service Keychain。真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争仍需独立验收。

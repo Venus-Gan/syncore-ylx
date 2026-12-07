@@ -2,14 +2,14 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
-## 2026-12-07 — Linux 换设备复验与 Secret Service 实机通过
+## 2026-12-07 — Linux 复验、三协议真实矩阵与 Secret Service 通过
 
-- **类型**：验收 / 测试隔离 / 文档校正
-- **状态或版本**：Linux 基础套件通过；Linux Secret Service Keychain set/get/delete 往返通过
-- **变更内容**：在 `app/` 产品根上重建 Linux 环境并复验核心套件；E2E 启动器固定使用临时文件 SecretStore，避免测试把 fake Provider key 写入开发者系统钥匙串；同步模块状态、验收基线和测试数字。
-- **验证**：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性检查和 AST 边界检查通过；Keychain 往返后删除成功且无残留。
-- **未验证项**：OpenAI Responses 与 Anthropic Messages 真实调用、真实外部工具副作用、真实进程崩溃与多进程竞争、macOS Keychain、Langfuse 真实上报。
-- **关联链接**：[SecretStore](../../../app/backend/src/secret_store.py)、[E2E 启动器](../../../app/scripts/run_backend_for_e2e.py)、[验收手册](../../runbooks/agent-workbench-acceptance.md)、[路线图](../../roadmap.md)。
+- **类型**：验收 / 测试隔离 / 范围收敛 / 文档校正
+- **状态或版本**：Linux 基础套件、三协议真实调用和 Linux Secret Service Keychain 往返通过
+- **变更内容**：在 `app/` 产品根上重建 Linux 环境并复验核心套件；新增可复现的 `live_protocol_matrix.py`，用同一网关分别验证 OpenAI Chat、OpenAI Responses 与 Anthropic Messages；E2E 启动器固定使用临时文件 SecretStore，避免测试把 fake Provider key 写入开发者系统钥匙串；按当前范围移除 macOS 验收要求，CI 工作台矩阵收敛到 Linux/Windows，macOS 实现分支保留但不再承诺。
+- **验证**：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性检查和 AST 边界检查通过。三协议真实矩阵均返回正文与 usage；Keychain 往返后删除成功且无残留。
+- **未验证项**：真实外部工具副作用、真实进程崩溃与多进程竞争、Langfuse 真实上报。
+- **关联链接**：[SecretStore](../../../app/backend/src/secret_store.py)、[三协议脚本](../../../app/backend/tests/live_protocol_matrix.py)、[E2E 启动器](../../../app/scripts/run_backend_for_e2e.py)、[验收手册](../../runbooks/agent-workbench-acceptance.md)、[路线图](../../roadmap.md)。
 
 ## 2026-12-06 — 沉淀换设备验收与同类实现参考
 

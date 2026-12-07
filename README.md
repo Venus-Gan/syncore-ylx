@@ -6,7 +6,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台，目标领域模型为 Workspace → Conversation → Run，支持取消、HITL 和本地恢复；不引入当前必需的 AgentProfile。
+- 实现单本地用户的 Agent 工作台，领域模型为 Workspace → AgentProfile（默认每个 Workspace 一个）→ Conversation → Run，支持取消、HITL 和本地恢复；AgentProfile 是 Host 的执行身份，不是第二个用户可见的 Workspace。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
@@ -33,7 +33,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 ![syncore-ylx 目标总体架构](docs/assets/architecture-overview.svg)
 
-图中展示的是目标架构，所有运行能力均处于规划状态。当前优先实现 `app/frontend/src → app/backend → 进程内 octop-harness` 的本地工作台链路；浏览器端和桌面前端后续通过统一 API 接入层访问服务端，桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
+图中平台层是目标架构，仍处于规划状态；当前本地工作台链路 `app/frontend/src → app/backend → 进程内 octop-harness` 已实现。浏览器端和桌面前端后续通过统一 API 接入层访问服务端，桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
 
 阅读说明和可编辑图源见[架构与模块图示规范](docs/diagrams.md)。
 

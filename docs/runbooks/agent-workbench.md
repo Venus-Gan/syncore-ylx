@@ -4,11 +4,11 @@
 > 适用环境：local  
 > 状态：verified
 > 最后验证：2026-12-07，Linux Provider/Runtime 三协议与 Keychain；2026-12-06，Windows 后端/前端/浏览器
-> 对应版本或提交：当前 feature 分支（代码基线 4d2358f）
+> 对应版本或提交：当前 feature 分支（合并基线 e9b1f9f，2026-12-07）
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。OpenAI Chat、OpenAI Responses、Anthropic Messages 已通过 Provider/Runtime 层和 HTTP/SSE 全链路真实矩阵；Linux Secret Service 已通过实机往返；本地 Docker Langfuse 成功 Run 的 trace/session/metadata 已验证，但失败/取消/HITL 上报仍未完成，见[本地 Langfuse 手册](langfuse-local.md)。真实文件工具 HITL、OS 进程崩溃恢复和多进程删除竞争已验证；真实外部网络/浏览器工具、云端、多用户、ACP、安装器和 Tauri 仍未验收或不在当前范围。
+本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。OpenAI Chat、OpenAI Responses、Anthropic Messages 已通过 Provider/Runtime 层和 HTTP/SSE 全链路真实矩阵；Linux Secret Service 已通过实机往返；本地 Docker Langfuse 成功 Run、HITL、失败 Run 与不可用隔离已验证，取消上报仍未完成，见[本地 Langfuse 手册](langfuse-local.md)。真实文件工具 HITL、OS 进程崩溃恢复和多进程删除竞争已验证；真实外部网络/浏览器工具、云端、多用户、ACP、安装器和 Tauri 仍未验收或不在当前范围。
 
 ## 2. 工具链与依赖
 

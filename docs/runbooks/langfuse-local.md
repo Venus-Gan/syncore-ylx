@@ -4,7 +4,7 @@
 > 适用环境：local
 > 状态：verified
 > 最后验证：2026-12-07，Linux
-> 对应版本或提交：Langfuse 4.94.0，compose 当前提交
+> 对应版本或提交：Langfuse 4.94.0，compose 基线 e9b1f9f
 
 ## 1. 目标与完成标准
 

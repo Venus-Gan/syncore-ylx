@@ -2,6 +2,21 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-07 — 工作台前端重做：侧栏、检查器四页签、审批卡接管输入区、铃铛与明亮主题
+
+- **类型**：功能 / 契约 / 界面重构
+- **状态或版本**：前端改造落地于 `feat/agent-workbench-app-migration`，未提交
+- **变更内容**：
+  - 后端 `ConversationDTO` 新增 `pending_approval_kind`（`approval` / `question` / null），只在 `active_run_status=waiting_for_approval` 时由最新 pending 审批的 `kind` 推导；OpenAPI 快照与 `packages/typescript` 类型同步重生成。该字段是可选增量，旧客户端可忽略。
+  - 侧栏重做：工作区范围下拉（当前工作区 / 全部工作区）、7 个状态 chips、搜索、时间/工作区/状态/不分组与最近更新/标题排序；行内只保留状态圆点、标题和时间；底部保留「本地运行信息 / 模型与密钥」。
+  - 检查器改为运行状态卡常驻 + 产物 / 文件 / 运行 / 计划四页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」如实显示后端暂无计划数据。
+  - 待确认 / 待回答时审批卡在 `composer-dock` 内接管输入框位置，不能用 Esc 跳过，也不提供「始终允许」；顶栏铃铛只做待处理提醒浮层，不做通知中心、不自动弹出。
+  - 主题默认改为明亮（主色 `#4176E6`、近黑主按钮），深色改为 `data-theme="dark"` 覆盖并仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃，dock 保持 `position: sticky; bottom: 0`。
+  - `App.tsx` 拆出 `Topbar`、`ComposerDock`，与 `Sidebar`、`InspectorPanel`、`PendingBell` 并列；样式表裁掉已无引用的旧侧栏与会话状态规则。
+- **验证**：`pnpm --dir app/frontend typecheck` 与 `build`（tsc + Vite）通过；vitest 12 个文件 111 项通过（主题用例按新的明亮默认更新，未删除任何用例）；后端全量 pytest 套件通过（196 项，EXIT=0）；`pnpm generate:contracts` 重跑后产物无新增差异。
+- **未验证项**：浏览器 E2E 未重跑；样式改动未经人工视觉验收；「文件」页签不包含工具事件里的路径（后端事件是否携带路径未证实）。
+- **关联链接**：[模块总览](overview.md)、[侧栏视图逻辑](../../../app/frontend/src/app/sidebarView.ts)、[检查器](../../../app/frontend/src/features/conversation/InspectorPanel.tsx)、[审批卡](../../../app/frontend/src/features/conversation/ApprovalCard.tsx)、[铃铛](../../../app/frontend/src/app/PendingBell.tsx)、[样式表](../../../app/frontend/src/styles.css)。
+
 ## 2026-12-07 — Linux 复验、Provider/Runtime 三协议矩阵与 Secret Service 通过
 
 - **类型**：验收 / 测试隔离 / 范围收敛 / 文档校正

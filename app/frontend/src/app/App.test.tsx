@@ -247,6 +247,11 @@ function stubFetch(handler: FetchHandler) {
   }));
 }
 
+/** 新侧栏默认只显示当前工作区；需要跨工作区结构时先切到「全部工作区」。 */
+function showAllWorkspaces(sidebar: HTMLElement) {
+  fireEvent.change(within(sidebar).getByLabelText('工作区范围'), {target: {value: '__all__'}});
+}
+
 afterEach(() => {
   cleanup();
   clearLocalToken();
@@ -264,22 +269,26 @@ describe('App', () => {
     expect(screen.getByPlaceholderText(/描述一个任务/)).toHaveValue('展示本次运行指标表格');
   });
 
-  it('switches between complete dark and light themes', async () => {
+  it('defaults to the light theme and switches between light and dark', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
-    const toggle = await screen.findByRole('button', {name: '切换到明亮主题'});
+    // 没有本地保存的偏好时默认明亮主题。
+    const toggle = await screen.findByRole('button', {name: '切换到深色主题'});
+    expect(document.documentElement.dataset.theme).toBe('light');
     fireEvent.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('syncore-theme')).toBe('dark');
+    fireEvent.click(screen.getByRole('button', {name: '切换到明亮主题'}));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem('syncore-theme')).toBe('light');
-    fireEvent.click(screen.getByRole('button', {name: '切换到深色主题'}));
-    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
   it('groups conversations by workspace and marks the active one', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
-    expect(within(sidebar).getByText('默认工作区')).toBeInTheDocument();
+    showAllWorkspaces(sidebar);
+    expect(within(sidebar).getByRole('region', {name: '默认工作区'})).toBeInTheDocument();
     expect(sidebar.querySelector('.workspace-path')).toHaveTextContent('/tmp/workspace');
     expect(sidebar.querySelector('.conversation-item')).toHaveAttribute('aria-current', 'true');
   });
@@ -311,8 +320,9 @@ describe('App', () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({conversations: [active, orphan]}))));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    showAllWorkspaces(sidebar);
     expect(within(sidebar).getByText('未归属')).toBeInTheDocument();
-    expect(sidebar.querySelector('.workspace-group[aria-label="未归属"] .conversation-item')).toHaveTextContent('孤儿会话');
+    expect(sidebar.querySelector('.nav-group[aria-label="未归属"] .conversation-item')).toHaveTextContent('孤儿会话');
   });
 
   it('keeps the active group expanded and lets other groups collapse', async () => {
@@ -324,17 +334,18 @@ describe('App', () => {
     }))));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    showAllWorkspaces(sidebar);
 
     // 组头名称区域只负责切换当前工作区，chevron 单独负责折叠，两者互不兼做。
     expect(within(sidebar).getByRole('button', {name: '默认工作区'})).toHaveAttribute('aria-pressed', 'true');
     expect(within(sidebar).getByRole('button', {name: '另一个工作区'})).toHaveAttribute('aria-pressed', 'false');
-    expect(within(sidebar).getByText('这个工作区还没有对话')).toBeInTheDocument();
+    expect(within(sidebar).getByText('这个工作区还没有会话')).toBeInTheDocument();
 
     const otherToggle = within(sidebar).getByRole('button', {name: '折叠「另一个工作区」'});
     expect(otherToggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(otherToggle);
     expect(within(sidebar).getByRole('button', {name: '展开「另一个工作区」'})).toHaveAttribute('aria-expanded', 'false');
-    expect(within(sidebar).queryByText('在「另一个工作区」中新建对话')).toBeNull();
+    expect(within(sidebar).queryByText('/tmp/other')).toBeNull();
     expect(localStorage.getItem('syncore-nav-collapsed-workspaces-v1')).toBe(JSON.stringify([other.id]));
   });
 
@@ -566,6 +577,7 @@ describe('App', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({name: 'new-project', root_path: '/tmp/new-project'});
 
     const sidebar = screen.getByRole('complementary', {name: '工作区与会话'});
+    showAllWorkspaces(sidebar);
     await waitFor(() =>
       expect(within(sidebar).getByRole('button', {name: 'new-project'})).toHaveAttribute('aria-pressed', 'true'),
     );
@@ -610,6 +622,7 @@ describe('App', () => {
     stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    showAllWorkspaces(sidebar);
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '另一个工作区'}));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
@@ -646,8 +659,9 @@ describe('App', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-1');
     expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({name: '改名后的工作区'});
-    expect(await within(sidebar).findByRole('button', {name: '改名后的工作区'})).toBeInTheDocument();
-    expect(within(sidebar).queryByRole('button', {name: '默认工作区'})).toBeNull();
+    expect(await within(sidebar).findByRole('button', {name: '「改名后的工作区」更多操作'})).toBeInTheDocument();
+    expect(within(sidebar).getByRole('option', {name: '改名后的工作区'})).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('option', {name: '默认工作区'})).toBeNull();
   });
 
   it('blocks deleting the only or the current workspace and names the reason', async () => {
@@ -691,6 +705,7 @@ describe('App', () => {
     stubFetch(fetchMock);
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+    showAllWorkspaces(sidebar);
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「另一个工作区」更多操作'}));
     fireEvent.click(within(sidebar).getByRole('menuitem', {name: /删除工作区/}));
@@ -1170,4 +1185,121 @@ describe('App', () => {
     expect(fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/bootstrap'))).toHaveLength(1);
   });
 
+  it('replaces the composer with the approval card and never skips it on Escape', async () => {
+    const stream = controlledEventStream();
+    const run = {...runFor(), status: 'waiting_for_approval' as const};
+    const approval = {
+      approval_id: 'hitl-3',
+      title: '允许写入？',
+      description: '检查参数',
+      action: 'write_file',
+      allowed_decisions: ['approve', 'reject'],
+      risk: {level: 'high', reasons: ['workspace_write']},
+      action_hash: 'c'.repeat(64),
+    };
+    const waiting = {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, approval};
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) return Promise.resolve(jsonResponse(bootstrapWith({snapshot: waiting})));
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    expect(await screen.findByText('允许写入？')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/描述一个任务/)).toBeNull();
+    expect(screen.getByRole('button', {name: '批准继续'})).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: /始终允许/})).toBeNull();
+    fireEvent.keyDown(document, {key: 'Escape'});
+    expect(screen.getByText('允许写入？')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/描述一个任务/)).toBeNull();
+    stream.close();
+  });
+
+  it('switches inspector tabs and lists files from artifacts and the pending approval', async () => {
+    const stream = controlledEventStream();
+    const run = {...runFor(), status: 'waiting_for_approval' as const};
+    const approval = {
+      approval_id: 'hitl-4',
+      title: '允许写入？',
+      description: '检查参数',
+      action: 'write_file',
+      allowed_decisions: ['approve', 'reject'],
+      paths: ['/workspace/pending.md'],
+      risk: {level: 'high', reasons: []},
+      action_hash: 'd'.repeat(64),
+    };
+    const artifact = {
+      id: 'artifact-1',
+      profile_id: profile.id,
+      run_id: run.id,
+      name: 'report.md',
+      root_kind: 'workspace',
+      relative_path: 'reports/report.md',
+      content_type: 'text/markdown',
+      size: 12,
+      content_hash: 'e'.repeat(64),
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const waiting = {...snapshot, runs: [run], active_run_id: run.id, last_seq: 10, approval, artifacts: [artifact]};
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) return Promise.resolve(jsonResponse(bootstrapWith({snapshot: waiting})));
+      if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    const tablist = await screen.findByRole('tablist', {name: '检查器页签'});
+    expect(within(tablist).getByRole('tab', {name: /运行/})).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('事件轨迹')).toBeInTheDocument();
+
+    fireEvent.click(within(tablist).getByRole('tab', {name: /文件/}));
+    const files = screen.getByRole('tabpanel');
+    expect(within(files).getByText('reports/report.md')).toBeInTheDocument();
+    expect(within(files).getByText('/workspace/pending.md')).toBeInTheDocument();
+    expect(within(files).getAllByText('待审批')).toHaveLength(1);
+    expect(within(files).getAllByText('产物')).toHaveLength(1);
+
+    fireEvent.click(within(tablist).getByRole('tab', {name: /计划/}));
+    expect(within(screen.getByRole('tabpanel')).getByText(/后端快照里没有计划数据/)).toBeInTheDocument();
+
+    fireEvent.keyDown(tablist, {key: 'ArrowRight'});
+    expect(within(tablist).getByRole('tab', {name: /产物/})).toHaveAttribute('aria-selected', 'true');
+    expect(within(screen.getByRole('tabpanel')).getByRole('button', {name: /report\.md/})).toBeInTheDocument();
+    stream.close();
+  });
+
+  it('lists pending conversations in the topbar bell and jumps to the selected one', async () => {
+    const pending = conversation({
+      id: 'conversation-2',
+      title: '等待回答的会话',
+      active_run_status: 'waiting_for_approval',
+      latest_run_status: 'waiting_for_approval',
+      pending_approval_kind: 'question',
+    });
+    const target = snapshotFor(pending);
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/bootstrap')) return Promise.resolve(jsonResponse(bootstrapWith({conversations: [active, pending]})));
+      if (url.endsWith('/conversations/conversation-2/snapshot')) return Promise.resolve(jsonResponse(target));
+      return Promise.reject(new Error('unexpected request ' + url));
+    });
+    stubFetch(fetchMock);
+    render(<App />);
+
+    const bell = await screen.findByRole('button', {name: '待处理提醒 1 条'});
+    fireEvent.click(bell);
+    const dialog = screen.getByRole('dialog', {name: '待处理提醒'});
+    expect(within(dialog).getByText('等待回答的会话')).toBeInTheDocument();
+    expect(within(dialog).getByText(/待回答 · 默认工作区/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', {name: /等待回答的会话/}));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(call =>
+      String(call[0]).endsWith('/conversations/conversation-2/snapshot'),
+    )).toBe(true));
+    expect(screen.queryByRole('dialog', {name: '待处理提醒'})).toBeNull();
+  });
 });

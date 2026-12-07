@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-07 — 工作台前端重做与审批种类契约增量
+
+- 工作台前端按新设计重做：侧栏（工作区范围、状态 chips、分组/排序）、检查器四页签、审批卡接管输入区、顶栏待处理铃铛、明亮主题与玻璃分层，并拆分 `App.tsx`。
+- 后端 `ConversationDTO` 新增可选字段 `pending_approval_kind`（`approval` / `question` / null），用于区分待确认与待回答；OpenAPI 快照与 TypeScript 类型已同步重生成，向后兼容。
+- 验证：前端 typecheck、Vite 构建与 vitest 111 项通过，后端全量套件通过；浏览器 E2E 与人工视觉验收未执行。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
 
 - Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。该矩阵不覆盖 HTTP/SSE/UI 全链路。

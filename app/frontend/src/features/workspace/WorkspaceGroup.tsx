@@ -2,18 +2,13 @@ import {ChevronRight, MoreHorizontal, TriangleAlert} from 'lucide-react';
 import type {ReactNode} from 'react';
 import type {Conversation} from '../../api/types';
 
+export {byUpdatedDesc} from '../../app/sidebarView';
+
 const cx = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 /** 路径保留尾部，便于确认目录归属；完整值放在 title 中。 */
 export function shortenTail(value: string, max = 30) {
   return value.length <= max ? value : '…' + value.slice(-(max - 1));
-}
-
-export function byUpdatedDesc(left: Conversation, right: Conversation) {
-  const leftTime = Date.parse(left.updated_at);
-  const rightTime = Date.parse(right.updated_at);
-  if (Number.isNaN(leftTime) || Number.isNaN(rightTime)) return 0;
-  return rightTime - leftTime;
 }
 
 export interface WorkspaceGroupModel {

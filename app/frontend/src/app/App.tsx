@@ -1,31 +1,4 @@
-import {
-  Activity,
-  ArrowUp,
-  ArrowUpRight,
-  Braces,
-  Check,
-  CheckCircle2,
-  CircleStop,
-  Clock3,
-  Cpu,
-  Download,
-  FileText,
-  Layers3,
-  LoaderCircle,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
-  MessageSquare,
-  Moon,
-  Orbit,
-  ShieldCheck,
-  Sun,
-  Gauge,
-  RefreshCw,
-  X,
-  Zap,
-} from 'lucide-react';
+import {ArrowUpRight, Braces, Orbit, ShieldCheck, Zap} from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {
   type CSSProperties,
@@ -39,14 +12,16 @@ import {
 } from 'react';
 import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
 import {Sidebar, type SidebarActions} from './Sidebar';
+import {Topbar} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
+import {ComposerDock} from '../features/conversation/ComposerDock';
 import {ConversationStream} from '../features/conversation/ConversationStream';
+import {InspectorPanel} from '../features/conversation/InspectorPanel';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
 import {ModelPicker} from '../features/provider/ModelPicker';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
 import {isTerminalEvent, useConversationStore} from './conversationStore';
 import type {
-  ApprovalPayload,
   Artifact,
   Bootstrap,
   Conversation,
@@ -62,16 +37,6 @@ const A2uiMessages = lazy(() =>
 
 const cx = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 const terminalStatuses: RunStatus[] = ['succeeded', 'failed', 'cancelled', 'interrupted'];
-const statusLabels: Record<RunStatus, string> = {
-  pending: '等待调度',
-  running: '正在运行',
-  waiting_for_approval: '等待审批',
-  cancelling: '正在取消',
-  succeeded: '运行完成',
-  failed: '运行失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-};
 
 function resetSnapshotFor(
   event: RunEvent,
@@ -98,28 +63,11 @@ function resetSnapshotFor(
   return snapshot;
 }
 
-function approvalAction(decision: 'approve' | 'reject' | 'respond'): string {
-  if (decision === 'approve') return '批准继续';
-  if (decision === 'reject') return '拒绝';
-  return '提交回答';
-}
-
-function riskLabel(approval: ApprovalPayload): string {
-  const level = approval.risk?.level;
-  return typeof level === 'string' ? level : '未标注';
-}
-
-function formatTokens(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return '0';
-  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1).replace('.0', '') + 'M';
-  if (value >= 1000) return (value / 1000).toFixed(1).replace('.0', '') + 'K';
-  return String(Math.round(value));
-}
-
 function initialTheme(): 'dark' | 'light' {
   const saved = localStorage.getItem('syncore-theme');
   if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  // 明亮主题是产品默认；用户切换后以本地保存的选择为准。
+  return 'light';
 }
 
 export function App() {
@@ -158,7 +106,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('syncore-theme', theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#090b10' : '#eeefe9');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0d12' : '#f3f4f7');
   }, [theme]);
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
@@ -368,12 +316,10 @@ export function App() {
     workspace => workspace.id === bootstrap.current_workspace_id,
   ) ?? null;
   const a2uiEnabled = currentWorkspace?.a2ui_enabled !== false;
-  const allowedApprovalDecisions = approval?.allowed_decisions?.length
-    ? approval.allowed_decisions
-    : ['approve', 'reject'];
-  const riskReasons = Array.isArray(approval?.risk?.reasons)
-    ? approval.risk.reasons.filter((item): item is string => typeof item === 'string')
-    : [];
+  const workspaceNames = useMemo(
+    () => new Map((bootstrap?.workspaces ?? []).map(workspace => [workspace.id, workspace.name])),
+    [bootstrap?.workspaces],
+  );
 
   const activeRun = useMemo(
     () => snapshot?.runs.find(run => run.id === snapshot.active_run_id && !terminalStatuses.includes(run.status)) ?? null,
@@ -728,9 +674,6 @@ export function App() {
     };
   }, []);
 
-  const usagePercent = contextUsage?.available && contextUsage.max_tokens > 0
-    ? Math.min(100, Math.max(0, (contextUsage.used_tokens / contextUsage.max_tokens) * 100))
-    : 0;
 
   const workbenchStyle = {
     '--left-width': layout.leftCollapsed ? '0px' : layout.left + 'px',
@@ -760,61 +703,20 @@ export function App() {
         <div className="ambient-word">SYNCORE</div>
       </div>
 
-      <header className="topbar">
-        <div className="brand-lockup">
-          <div className="brand-mark"><Layers3 size={19} /></div>
-          <div>
-            <strong>syncore</strong>
-            <span>local agent operating canvas</span>
-          </div>
-        </div>
-        <div className="topbar-center">
-          <span className={cx('live-dot', connected && 'is-live')} />
-          <span>{connected ? 'EVENT STREAM CONNECTED' : 'LOCAL RUNTIME READY'}</span>
-          <span className="topbar-coordinate">127.0.0.1 / {bootstrap.runtime.toUpperCase()}</span>
-        </div>
-        <div className="topbar-actions">
-          <div className="panel-toggles" role="group" aria-label="面板显示">
-            <button
-              type="button"
-              className="icon-button small"
-              onClick={toggleLeft}
-              aria-pressed={!layout.leftCollapsed}
-              aria-label={layout.leftCollapsed ? '展开左栏' : '收起左栏'}
-              title={layout.leftCollapsed ? '展开左栏' : '收起左栏'}
-            >
-              {layout.leftCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            </button>
-            <button
-              type="button"
-              className="icon-button small"
-              onClick={toggleRight}
-              aria-pressed={!layout.rightCollapsed}
-              aria-label={layout.rightCollapsed ? '展开右栏' : '收起右栏'}
-              title={layout.rightCollapsed ? '展开右栏' : '收起右栏'}
-            >
-              {layout.rightCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
-            </button>
-          </div>
-          <div className="model-chip"><Cpu size={14} /><span>{modelLabel}</span></div>
-          <button
-            className="icon-button theme-toggle"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label={theme === 'dark' ? '切换到明亮主题' : '切换到深色主题'}
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.span
-                key={theme}
-                initial={{rotate: -35, opacity: 0}}
-                animate={{rotate: 0, opacity: 1}}
-                exit={{rotate: 35, opacity: 0}}
-              >
-                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-              </motion.span>
-            </AnimatePresence>
-          </button>
-        </div>
-      </header>
+      <Topbar
+        runtime={bootstrap.runtime}
+        connected={connected}
+        leftCollapsed={layout.leftCollapsed}
+        rightCollapsed={layout.rightCollapsed}
+        onToggleLeft={toggleLeft}
+        onToggleRight={toggleRight}
+        conversations={bootstrap.conversations}
+        workspaceNames={workspaceNames}
+        onSelectConversation={conversationId => void selectConversation(conversationId)}
+        modelLabel={modelLabel}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      />
 
       <div
         className={cx(
@@ -935,278 +837,52 @@ export function App() {
               <p className="empty-note a2ui-disabled-note">当前 Workspace 已关闭 A2UI，历史界面不会渲染。</p>
             )}
           </section>
-          <div className="composer-dock">
-            {error && <div className="error-banner" role="alert">{error}<button onClick={clearError} aria-label="关闭错误"><X size={15} /></button></div>}
-            <form className={cx('composer', busy && 'is-busy')} onSubmit={send}>
-              <div className="composer-topline">
-                <span><MessageSquare size={14} /> NEW OPERATION</span>
-                <span>ENTER TO SEND / SHIFT + ENTER FOR NEW LINE</span>
-              </div>
-              <textarea
-                id="composer-input"
-                value={input}
-                onChange={event => setInput(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-                placeholder="描述一个任务，或输入“展示运行指标表格”…"
-                rows={3}
-                disabled={!activeRun && sending}
-              />
-              <div className="composer-actions">
-                <div className="composer-context">
-                  <ModelPicker
-                    providers={bootstrap.providers ?? []}
-                    providerId={effectiveProviderId}
-                    model={effectiveModel ?? ''}
-                    thinking={effectiveThinking}
-                    busy={sending || Boolean(activeRun)}
-                    allowModelWithoutProvider={bootstrap.runtime === 'fake'}
-                    onSelect={selectModel}
-                    onThinking={selectThinking}
-                    onOpenSettings={() => setProviderSettingsOpen(true)}
-                  />
-                  <span className="composer-isolation"><ShieldCheck size={14} />隔离 workspace · 本地执行</span>
-                </div>
-                {activeRun ? (
-                  <button type="button" className="send-button stop-button" onClick={() => void cancel()}>
-                    <CircleStop size={18} /><span>停止运行</span>
-                  </button>
-                ) : (
-                  <button type="submit" className="send-button" disabled={!input.trim() || sending || !modelReady} title={modelReady ? undefined : '先选择模型'}>
-                    {sending ? <LoaderCircle className="spin" size={18} /> : <ArrowUp size={18} />}
-                    <span>发起运行</span>
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
+          <ComposerDock
+            error={error}
+            onDismissError={clearError}
+            approval={approval}
+            activeRun={Boolean(activeRun)}
+            answer={approvalAnswer}
+            submitting={approvalSubmitting}
+            onAnswerChange={setApprovalAnswer}
+            onDecide={decision => void decide(decision)}
+            busy={busy}
+            input={input}
+            onInputChange={setInput}
+            onSend={send}
+            sending={sending}
+            providers={bootstrap.providers ?? []}
+            providerId={effectiveProviderId}
+            model={effectiveModel ?? ''}
+            thinking={effectiveThinking}
+            allowModelWithoutProvider={bootstrap.runtime === 'fake'}
+            onSelectModel={selectModel}
+            onThinking={selectThinking}
+            onOpenSettings={() => setProviderSettingsOpen(true)}
+            onCancel={() => void cancel()}
+            modelReady={modelReady}
+          />
         </main>
         )}
 
-        <aside className="inspector-panel" id="workbench-inspector">
-          <div className="panel-kicker"><span>RUN INSPECTOR</span><Activity size={15} /></div>
-          {!snapshot ? (
-            <p className="empty-note">新建对话后，这里会显示运行状态、事件轨迹与产物。</p>
-          ) : (
-          <>
-          <section className="run-visual">
-            <div className={cx('run-orbit', activeRun && 'is-running')}>
-              <div className="run-orbit-ring" />
-              <div className="run-orbit-core"><Orbit size={30} /></div>
-            </div>
-            <div className="run-status-copy">
-              <span>CURRENT STATE</span>
-              <strong>{focusRun ? statusLabels[focusRun.status] : '等待首次运行'}</strong>
-              <small>{focusRun ? 'RUN / ' + focusRun.id.slice(0, 12).toUpperCase() : 'NO ACTIVE PROCESS'}</small>
-            </div>
-          </section>
-
-          <section className="inspector-section context-usage-section">
-            <div className="section-heading">
-              <span><Gauge size={14} aria-hidden="true" /> 上下文用量</span>
-              <button
-                type="button"
-                className="section-icon-button"
-                onClick={() => void refreshContextUsage()}
-                aria-label="刷新上下文用量"
-                title="刷新上下文用量"
-                disabled={contextLoading}
-              >
-                <RefreshCw className={cx('section-icon', contextLoading && 'spin')} size={13} />
-              </button>
-            </div>
-            {contextUsage?.available ? (
-              <>
-                <div className="usage-figure">
-                  <strong>{formatTokens(contextUsage.used_tokens)}</strong>
-                  <span>/ {formatTokens(contextUsage.max_tokens)} tokens</span>
-                </div>
-                <div
-                  className="usage-meter"
-                  role="progressbar"
-                  aria-label="上下文窗口占用"
-                  aria-valuemin={0}
-                  aria-valuemax={contextUsage.max_tokens}
-                  aria-valuenow={contextUsage.used_tokens}
-                >
-                  <span style={{width: usagePercent + '%'}} />
-                </div>
-                <dl className="usage-breakdown">
-                  <div><dt>输入</dt><dd>{formatTokens(contextUsage.input_tokens)}</dd></div>
-                  <div><dt>输出</dt><dd>{formatTokens(contextUsage.output_tokens)}</dd></div>
-                  <div><dt>推理</dt><dd>{formatTokens(contextUsage.reasoning_tokens)}</dd></div>
-                </dl>
-                <p className="usage-source">source / {contextUsage.source}</p>
-              </>
-            ) : (
-              <div className="usage-unknown" role="status">
-                <strong>未知</strong>
-                <span>{contextError || 'runtime 尚未返回可用的上下文用量，不能用 0% 代替。'}</span>
-              </div>
-            )}
-          </section>
-
-          {focusRun?.usage && (
-            <section className="inspector-section run-usage-section">
-              <div className="section-heading"><span>运行用量</span><span>{focusRun.usage.calls} calls</span></div>
-              <dl className="usage-breakdown">
-                <div><dt>输入</dt><dd>{formatTokens(focusRun.usage.input_tokens ?? 0)}</dd></div>
-                <div><dt>输出</dt><dd>{formatTokens(focusRun.usage.output_tokens ?? 0)}</dd></div>
-                <div><dt>缓存读</dt><dd>{formatTokens(focusRun.usage.cache_read_tokens ?? 0)}</dd></div>
-              </dl>
-              <p className="usage-source">total / {formatTokens(focusRun.usage.total_tokens ?? 0)} tokens</p>
-            </section>
-          )}
-
-          <AnimatePresence>
-            {approval && activeRun && (
-              <motion.section
-                className="approval-card"
-                initial={{opacity: 0, scale: 0.96, y: 12}}
-                animate={{opacity: 1, scale: 1, y: 0}}
-                exit={{opacity: 0, scale: 0.96}}
-              >
-                <div className="approval-icon"><ShieldCheck size={20} /></div>
-                <span className="eyebrow">HUMAN IN THE LOOP</span>
-                <h3>{approval.title}</h3>
-                <p>{approval.description}</p>
-                <dl className="approval-meta">
-                  <div><dt>动作</dt><dd>{approval.tool_name || approval.action}</dd></div>
-                  <div><dt>风险</dt><dd className={'risk-' + riskLabel(approval)}>{riskLabel(approval)}</dd></div>
-                  {approval.expires_at && <div><dt>过期</dt><dd>{approval.expires_at}</dd></div>}
-                </dl>
-                {riskReasons.length > 0 && (
-                  <ul className="approval-risk-reasons">
-                    {riskReasons.map(reason => <li key={reason}>{reason}</li>)}
-                  </ul>
-                )}
-                {approval.paths && approval.paths.length > 0 && (
-                  <div className="approval-block">
-                    <span>路径</span>
-                    <ul className="approval-paths">
-                      {approval.paths.map(path => <li key={path}><code>{path}</code></li>)}
-                    </ul>
-                  </div>
-                )}
-                {approval.parameters && Object.keys(approval.parameters).length > 0 && (
-                  <div className="approval-block">
-                    <span>脱敏参数</span>
-                    <pre className="approval-json">{JSON.stringify(approval.parameters, null, 2)}</pre>
-                  </div>
-                )}
-                {approval.content_summary && (
-                  <p className="approval-summary">正文摘要：{approval.content_summary.chars} 字符</p>
-                )}
-                {allowedApprovalDecisions.includes('respond') && (
-                  <label className="approval-answer">
-                    <span>回答</span>
-                    <textarea
-                      value={approvalAnswer}
-                      onChange={event => setApprovalAnswer(event.target.value)}
-                      placeholder="输入非空回答后提交"
-                      maxLength={4000}
-                      rows={3}
-                      disabled={approvalSubmitting}
-                    />
-                  </label>
-                )}
-                <div className={'approval-actions decisions-' + allowedApprovalDecisions.length}>
-                  {allowedApprovalDecisions.includes('approve') && (
-                    <button type="button" className="approve" onClick={() => void decide('approve')} disabled={approvalSubmitting}>
-                      <Check size={16} />{approvalSubmitting ? '提交中…' : approvalAction('approve')}
-                    </button>
-                  )}
-                  {allowedApprovalDecisions.includes('reject') && (
-                    <button type="button" className="reject" onClick={() => void decide('reject')} disabled={approvalSubmitting}>
-                      <X size={16} />{approvalAction('reject')}
-                    </button>
-                  )}
-                  {allowedApprovalDecisions.includes('respond') && (
-                    <button
-                      type="button"
-                      className="approve"
-                      onClick={() => void decide('respond')}
-                      disabled={approvalSubmitting || !approvalAnswer.trim()}
-                    >
-                      <Check size={16} />{approvalSubmitting ? '提交中…' : approvalAction('respond')}
-                    </button>
-                  )}
-                </div>
-              </motion.section>
-            )}
-          </AnimatePresence>
-
-          <section className="inspector-section">
-            <div className="section-heading"><span>事件轨迹</span><span>{String(events.length).padStart(2, '0')}</span></div>
-            <div className="event-timeline">
-              {events.length === 0 && <p className="empty-note">发起运行后，事件将按序在这里出现。</p>}
-              {events.slice(-7).reverse().map(event => (
-                <div className="event-row" key={event.seq}>
-                  <span className="event-seq">{String(event.seq).padStart(2, '0')}</span>
-                  <span className="event-line" />
-                  <div><strong>{event.type}</strong><small>operation / {event.operation_id.slice(0, 8)}</small></div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="inspector-section workspace-a2ui-section">
-            <div className="section-heading">
-              <span><Braces size={14} aria-hidden="true" /> Workspace A2UI</span>
-              <span>{a2uiEnabled ? 'ON' : 'OFF'}</span>
-            </div>
-            <div className="workspace-a2ui-row">
-              <div>
-                <strong>受信界面渲染</strong>
-                <small>关闭后不加载 renderer，也不发送 A2UI action。</small>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                className={cx('workspace-a2ui-switch', a2uiEnabled && 'is-on')}
-                aria-label="启用 A2UI 界面"
-                aria-checked={a2uiEnabled}
-                onClick={() => void toggleWorkspaceA2UI()}
-                disabled={workspaceSaving || !currentWorkspace}
-              >
-                <span />
-              </button>
-            </div>
-          </section>
-
-          <section className="inspector-section artifact-section">
-            <div className="section-heading"><span>本地产物</span><FileText size={15} /></div>
-            {snapshot.artifacts.length === 0 && <p className="empty-note">经过审批生成的文件会出现在这里。</p>}
-            {snapshot.artifacts.map(artifact => (
-              <button
-                type="button"
-                className="artifact-card"
-                key={artifact.id}
-                onClick={() => void downloadArtifact(artifact)}
-                disabled={artifactDownloadId === artifact.id}
-                title={'下载 ' + artifact.name}
-              >
-                <FileText size={17} />
-                <div>
-                  <strong>{artifact.name}</strong>
-                  <small>{artifact.root_kind ?? 'unknown'} · {artifact.relative_path}</small>
-                  <small>{artifact.size} bytes · {artifact.content_type}{artifact.content_hash ? ' · ' + artifact.content_hash.slice(0, 12) : ''}</small>
-                </div>
-                <Download size={15} />
-              </button>
-            ))}
-          </section>
-
-          <div className="inspector-foot">
-            <Clock3 size={14} /><span>快照恢复已启用</span><CheckCircle2 size={14} />
-          </div>
-          </>
-          )}
-        </aside>
+        <InspectorPanel
+          id="workbench-inspector"
+          snapshot={snapshot}
+          activeRun={activeRun}
+          focusRun={focusRun}
+          events={events}
+          approval={approval}
+          contextUsage={contextUsage}
+          contextError={contextError}
+          contextLoading={contextLoading}
+          onRefreshContext={() => void refreshContextUsage()}
+          a2uiEnabled={a2uiEnabled}
+          a2uiSaving={workspaceSaving}
+          canToggleA2ui={Boolean(currentWorkspace)}
+          onToggleA2ui={() => void toggleWorkspaceA2UI()}
+          artifactDownloadId={artifactDownloadId}
+          onDownloadArtifact={artifact => void downloadArtifact(artifact)}
+        />
       </div>
 
       <ProviderSettings

@@ -5,10 +5,10 @@
 ## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse 基础验收
 
 - **类型**：验收 / 可观测性 / 基础设施 / 缺陷发现
-- **状态或版本**：HTTP/SSE 三协议通过；Langfuse 4.94.0 本地栈与基础 trace 上报通过；真实文件工具路径契约未通过
-- **变更内容**：新增 `live_api_protocol_matrix.py` 覆盖 Provider API、Profile 绑定、Conversation/Run API、SSE、RunCoordinator 与 SQLite；新增 `live_langfuse_smoke.py` 和本地 Docker Langfuse compose/Runbook；记录真实模型文件工具 HITL 的路径异常。
-- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到。真实文件工具 approve 能生成副作用，但实际文件落在 `workspace/.../data/agents/<id>/` 嵌套路径，未满足 `workspace/approved.txt` 契约，因此该项不通过。
-- **未验证项**：Langfuse root observation 的 session 与业务 metadata 为空，成功/失败/取消/HITL 的真实上报矩阵未完成；真实文件工具路径修复、真实外部工具副作用、进程崩溃与多进程竞争仍未完成。
+- **状态或版本**：HTTP/SSE 三协议通过；Langfuse 4.94.0 本地栈与基础 trace 上报通过；真实文件工具 HITL 通过
+- **变更内容**：新增 `live_api_protocol_matrix.py` 覆盖 Provider API、Profile 绑定、Conversation/Run API、SSE、RunCoordinator 与 SQLite；新增 `live_langfuse_smoke.py` 和本地 Docker Langfuse compose/Runbook；修复 `RuntimeWorkspaceBackend` 未暴露虚拟根导致真实模型把文件写入嵌套 Agent Home 路径的问题，并补回归测试。
+- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到。真实文件工具 approve 后 `workspace/approved.txt` 内容为 `APPROVED`，reject 不创建文件。
+- **未验证项**：Langfuse root observation 的 session 与业务 metadata 为空，成功/失败/取消/HITL 的真实上报矩阵未完成；真实外部工具副作用、真实进程崩溃与多进程竞争仍未完成。
 - **关联链接**：[API 矩阵](../../../app/backend/tests/live_api_protocol_matrix.py)、[Langfuse smoke](../../../app/backend/tests/live_langfuse_smoke.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[工具 HITL 诊断](../../../app/backend/tests/live_tool_hitl_smoke.py)、[路线图](../../roadmap.md)。
 
 ## 2026-12-07 — Linux 复验、Provider/Runtime 三协议矩阵与 Secret Service 通过

@@ -19,12 +19,12 @@
 
 ### 1. 真实工具、崩溃与多进程恢复
 
-- 执行真实外部工具 approve/reject/respond 和一次性副作用检查。
+- 真实文件工具 approve/reject 已通过；真实外部网络/浏览器工具默认禁用，需单独授权和隔离目标。
 - 注入真实进程崩溃、HITL 重启、多进程删除竞争与工具结果未知场景，确认无自动非幂等重放。
 
 ### 2. Langfuse 开启验收
 
-- 使用独立测试环境执行真实上报，验证 session/trace/run metadata、flush、脱敏和故障隔离。
+- 本地 Docker Langfuse 已能接收基础 trace；补齐 session/trace/run metadata、失败/取消/HITL、flush、脱敏和故障隔离。
 - 默认关闭仍保持零上报，外部服务不可用不得改变本地 Run 终态。
 
 ## 后续阶段

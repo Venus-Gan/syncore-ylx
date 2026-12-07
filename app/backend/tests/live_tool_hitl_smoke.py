@@ -3,9 +3,8 @@
 通过 HTTP/SSE 让真实模型调用 write_file，验证 approve 只写一次、reject
 不写，并检查 Run 终态。文件只写入临时 Workspace。
 
-当前诊断结果：真实模型通过审批后，文件落在 workspace 下嵌套的
-Agent Home 路径，而不是 workspace/<filename>；本脚本因此返回非零退出码。
-这是待修复的工具路径契约问题，不是脚本通过证据。
+回归保护：RuntimeWorkspaceBackend 暴露虚拟根 `/`，真实模型只看到 Workspace
+相对路径；approve 后文件应落在 workspace/<filename>，reject 不应创建文件。
 """
 
 from __future__ import annotations

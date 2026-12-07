@@ -6,7 +6,7 @@
 
 - 新增 HTTP/SSE 三协议真实矩阵，覆盖 Provider API、Run API、SSE、RunCoordinator 和 SQLite；三协议均返回正文与 usage。
 - 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 基础 trace 已入库，但 session/run metadata 仍未对齐，完整上报验收未完成。
-- 真实文件工具 HITL 发现 Agent Home 嵌套路径问题，未标记通过。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
+- 修复 `RuntimeWorkspaceBackend` 虚拟根缺失导致的真实文件工具嵌套路径问题；approve 只写一次、reject 不写，并补回归测试。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
 
 ## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
 

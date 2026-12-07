@@ -5,7 +5,7 @@
 ## 2026-12-07 — 工作台前端重做：侧栏、检查器四页签、审批卡接管输入区、铃铛与明亮主题
 
 - **类型**：功能 / 契约 / 界面重构
-- **状态或版本**：前端改造落地于 `feat/agent-workbench-app-migration`，未提交
+- **状态或版本**：前端改造已本地提交（`399e882`、`4531069`）
 - **变更内容**：
   - 后端 `ConversationDTO` 新增 `pending_approval_kind`（`approval` / `question` / null），只在 `active_run_status=waiting_for_approval` 时由最新 pending 审批的 `kind` 推导；OpenAPI 快照与 `packages/typescript` 类型同步重生成。该字段是可选增量，旧客户端可忽略。
   - 侧栏重做：工作区范围下拉（当前工作区 / 全部工作区）、7 个状态 chips、搜索、时间/工作区/状态/不分组与最近更新/标题排序；行内只保留状态圆点、标题和时间；底部保留「本地运行信息 / 模型与密钥」。
@@ -13,9 +13,18 @@
   - 待确认 / 待回答时审批卡在 `composer-dock` 内接管输入框位置，不能用 Esc 跳过，也不提供「始终允许」；顶栏铃铛只做待处理提醒浮层，不做通知中心、不自动弹出。
   - 主题默认改为明亮（主色 `#4176E6`、近黑主按钮），深色改为 `data-theme="dark"` 覆盖并仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃，dock 保持 `position: sticky; bottom: 0`。
   - `App.tsx` 拆出 `Topbar`、`ComposerDock`，与 `Sidebar`、`InspectorPanel`、`PendingBell` 并列；样式表裁掉已无引用的旧侧栏与会话状态规则。
-- **验证**：`pnpm --dir app/frontend typecheck` 与 `build`（tsc + Vite）通过；vitest 12 个文件 111 项通过（主题用例按新的明亮默认更新，未删除任何用例）；后端全量 pytest 套件通过（196 项，EXIT=0）；`pnpm generate:contracts` 重跑后产物无新增差异。
-- **未验证项**：浏览器 E2E 未重跑；样式改动未经人工视觉验收；「文件」页签不包含工具事件里的路径（后端事件是否携带路径未证实）。
+- **验证**：`pnpm --dir app/frontend typecheck` 与 `build`（tsc + Vite）通过；vitest 12 个文件 111 项通过（主题用例按新的明亮默认更新，未删除任何用例）；后端全量 pytest 套件通过（合并前 196 项；合并验收分支后 200 项）；浏览器 E2E 22 项通过、1 项按设计跳过；`pnpm generate:contracts` 重跑后产物无新增差异。
+- **未验证项**：样式改动未经人工视觉验收；「文件」页签不包含工具事件里的路径（后端事件是否携带路径未证实）。
 - **关联链接**：[模块总览](overview.md)、[侧栏视图逻辑](../../../app/frontend/src/app/sidebarView.ts)、[检查器](../../../app/frontend/src/features/conversation/InspectorPanel.tsx)、[审批卡](../../../app/frontend/src/features/conversation/ApprovalCard.tsx)、[铃铛](../../../app/frontend/src/app/PendingBell.tsx)、[样式表](../../../app/frontend/src/styles.css)。
+
+## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse 验收
+
+- **类型**：验收 / 可观测性 / 基础设施 / 缺陷发现
+- **状态或版本**：HTTP/SSE 三协议通过；真实文件工具 HITL 通过；真实 OS 进程崩溃与多进程删除竞争通过；Langfuse 4.94.0 本地栈、session 与成功 Run metadata 通过
+- **变更内容**：新增 `live_api_protocol_matrix.py` 覆盖 Provider API、Profile 绑定、Conversation/Run API、SSE、RunCoordinator 与 SQLite；新增 `live_langfuse_smoke.py` 和本地 Docker Langfuse compose/Runbook；修复 `RuntimeWorkspaceBackend` 未暴露虚拟根导致真实模型把文件写入嵌套 Agent Home 路径的问题；新增真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试。
+- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到，session 与 run/operation/conversation metadata 已在 ClickHouse `events_full` 确认。真实文件工具 approve 后 `workspace/approved.txt` 内容为 `APPROVED`，reject 不创建文件；approve/reject 的 Langfuse trace 和 session 均能查到；Langfuse host 不可达时本地 Run 仍成功，Provider 不可达时 Run 失败。子进程 `os._exit` 后启动恢复把 running/waiting_for_approval Run 标为 interrupted 并取消 pending Approval；两个 OS 进程同时删除同一 Workspace 保持幂等且最终不存在。
+- **未验证项**：Langfuse 的取消真实上报矩阵未完成；真实外部网络/浏览器工具未在默认安全策略下授权验证。
+- **关联链接**：[API 矩阵](../../../app/backend/tests/live_api_protocol_matrix.py)、[Langfuse smoke](../../../app/backend/tests/live_langfuse_smoke.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[工具 HITL 诊断](../../../app/backend/tests/live_tool_hitl_smoke.py)、[路线图](../../roadmap.md)。
 
 ## 2026-12-07 — Linux 复验、Provider/Runtime 三协议矩阵与 Secret Service 通过
 

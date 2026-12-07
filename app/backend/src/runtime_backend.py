@@ -13,6 +13,10 @@ _CONTEXT_FILES = frozenset({"AGENTS.md", "SOUL.md", "MEMORY.md", "USER.md"})
 class RuntimeWorkspaceBackend(FilesystemBackend):
     """私有 Skills 不扫描；仅指定 Agent Home 上下文文件由 Host 只读提供。"""
 
+    # 文件工具运行在虚拟根；不要让模型看到宿主 Agent Home 绝对路径，
+    # 否则绝对路径会被 virtual root 重新拼进用户 Workspace。
+    sandbox_workspace_dir = "/"
+
     def __init__(self, *, agent_home: str | Path, **kwargs) -> None:
         super().__init__(**kwargs)
         self.agent_home = Path(agent_home).resolve()

@@ -11,19 +11,15 @@
 - 前端 Workspace 导航、恢复、HITL、Artifact、A2UI 和 Run 状态已接入；默认 Vite proxy 浏览器测试通过。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
-- Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵已通过；HTTP/SSE/UI 全链路三协议验收仍未完成。Linux Secret Service Keychain 已完成实机往返。
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE 全链路通过真实矩阵；浏览器 UI 三协议和完整交互仍未覆盖。Linux Secret Service Keychain 已完成实机往返。
+- 真实文件工具 HITL、OS 进程崩溃恢复与多进程删除竞争已通过；本地 Docker Langfuse 4.94.0 可启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未通过，不能标记为完整 Langfuse 验收。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段
 
-### 1. 真实工具、崩溃与多进程恢复
+### 1. Langfuse 开启验收
 
-- 执行真实外部工具 approve/reject/respond 和一次性副作用检查。
-- 注入真实进程崩溃、HITL 重启、多进程删除竞争与工具结果未知场景，确认无自动非幂等重放。
-
-### 2. Langfuse 开启验收
-
-- 使用独立测试环境执行真实上报，验证 session/trace/run metadata、flush、脱敏和故障隔离。
+- 本地 Docker Langfuse 已能接收成功 Run 的 trace/session/run metadata；补齐取消、flush 和脱敏。
 - 默认关闭仍保持零上报，外部服务不可用不得改变本地 Run 终态。
 
 ## 后续阶段

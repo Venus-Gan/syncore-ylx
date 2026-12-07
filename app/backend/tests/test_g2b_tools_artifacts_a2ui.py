@@ -14,6 +14,7 @@ from coordinator import RunCoordinator
 from migrations_runner import run_migrations
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, ToolEventProjector, UsageEventProjector, _RuntimeEntry
+from runtime_backend import RuntimeWorkspaceBackend
 from store import WorkbenchStore
 
 FIXTURE = Path(__file__).parent / "fixtures" / "octop" / "events.jsonl"
@@ -63,6 +64,18 @@ def profile(tmp_path: Path, *, a2ui_enabled: bool = True) -> SimpleNamespace:
         runtime_revision=1,
         a2ui_enabled=a2ui_enabled,
     )
+
+
+def test_runtime_workspace_backend_uses_virtual_root(tmp_path):
+    """文件工具必须看到虚拟根，不能把宿主 Agent Home 绝对路径带给模型。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    backend = RuntimeWorkspaceBackend(
+        root_dir=workspace,
+        virtual_mode=True,
+        agent_home=tmp_path / "agent-home",
+    )
+    assert backend.sandbox_workspace_dir == "/"
 
 
 def test_real_tool_chunks_aggregate_parallel_fragments_and_errors_without_secrets():

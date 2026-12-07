@@ -38,6 +38,7 @@ test('continues the same run after HITL approval and exposes an artifact', async
   await expect(page.getByText('write_file', {exact: true})).toBeVisible();
   await page.getByRole('button', {name: '批准继续'}).click();
   await expect(page.getByText(/审批已通过/)).toBeVisible({timeout: 15000});
+  await page.getByRole('tab', {name: '产物'}).click();
   const artifact = page.getByRole('button', {name: /run-.*md/}).last();
   await expect(artifact).toBeVisible();
   await expect(artifact).toContainText('workspace');
@@ -59,7 +60,7 @@ test('shows real active and terminal run status in the sidebar', async ({page}) 
   await page.getByRole('button', {name: '发起运行'}).click();
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
   const activeRow = sidebar.locator('.conversation-item[aria-current="true"]');
-  await expect(activeRow.getByLabel('运行状态：等待审批')).toBeVisible({timeout: 30000});
+  await expect(activeRow.getByLabel('运行状态：待确认')).toBeVisible({timeout: 30000});
   await page.getByRole('button', {name: '批准继续'}).click();
   await expect(activeRow.getByLabel('运行状态：已完成')).toBeVisible({timeout: 30000});
 });

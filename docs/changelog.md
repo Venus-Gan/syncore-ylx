@@ -6,7 +6,14 @@
 
 - 工作台前端按新设计重做：侧栏（工作区范围、状态 chips、分组/排序）、检查器四页签、审批卡接管输入区、顶栏待处理铃铛、明亮主题与玻璃分层，并拆分 `App.tsx`。
 - 后端 `ConversationDTO` 新增可选字段 `pending_approval_kind`（`approval` / `question` / null），用于区分待确认与待回答；OpenAPI 快照与 TypeScript 类型已同步重生成，向后兼容。
-- 验证：前端 typecheck、Vite 构建与 vitest 111 项通过，后端全量套件通过；浏览器 E2E 与人工视觉验收未执行。详见[工作台历史](modules/agent-workbench/history.md)。
+- 验证：前端 typecheck、Vite 构建与 vitest 111 项通过，后端全量套件 200 项通过；浏览器 E2E 22 项通过、1 项按设计跳过；人工视觉验收未执行。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse
+
+- 新增 HTTP/SSE 三协议真实矩阵，覆盖 Provider API、Run API、SSE、RunCoordinator 和 SQLite；三协议均返回正文与 usage。
+- 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 成功 Run 的 trace、session 与 run metadata 已入库；成功 Run 与 HITL approve/reject trace、失败 Run 和不可用隔离已验证；取消上报仍未完成。
+- 修复 `RuntimeWorkspaceBackend` 虚拟根缺失导致的真实文件工具嵌套路径问题；approve 只写一次、reject 不写。
+- 增加真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试；合并后后端 200 项通过。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
 
 ## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
 

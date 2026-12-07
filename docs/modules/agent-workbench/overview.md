@@ -56,7 +56,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 | 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
-| HITL | 部分实现 | fake runtime 已验证审批后延续同一个 Run；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；真实工具审批与完整参数的验收仍按路线图 |
+| HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
 | Artifact | 部分实现 | 元数据与下载已接通，fake runtime 已验收；真实 runtime 的产物投影与路径归属待完成 |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
@@ -336,9 +336,9 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵均返回正文与 usage，Linux Secret Service Keychain 往返已通过；这些结果不替代 HTTP/SSE/UI 全链路验收。真实外部工具副作用、真实进程崩溃/多进程竞争与 Langfuse 上报仍未验证。
+最近验证（2026-12-07，Linux）：后端 200 项、CLI 21 项、公共契约 26 项、前端 111 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE API 全链路通过真实矩阵，均返回正文与 usage；Linux Secret Service Keychain 往返已通过。真实文件工具 HITL 已修复虚拟根路径问题，approve 只写一次、reject 不写；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未验证；失败 Run 与 Langfuse 不可用隔离已验证。浏览器 UI 三协议和真实外部网络工具仍未验证。
 
-前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 未重跑，样式改动未经人工视觉验收。
+前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
 
 本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的真实外部行为验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
 

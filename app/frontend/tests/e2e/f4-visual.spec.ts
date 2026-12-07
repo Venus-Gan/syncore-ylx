@@ -32,6 +32,7 @@ test('captures Blob artifact after a real approval', async ({page}) => {
   await expect(page.getByRole('heading', {name: '允许写入运行报告？'})).toBeVisible({timeout: 30000});
   await page.getByRole('button', {name: '批准继续'}).click();
   await expect(page.getByText(/审批已通过/)).toBeVisible({timeout: 30000});
+  await page.getByRole('tab', {name: '产物'}).click();
   const artifact = page.getByRole('button', {name: /run-.*md/}).last();
   await expect(artifact).toBeVisible({timeout: 30000});
   await expect(artifact).toContainText('workspace');

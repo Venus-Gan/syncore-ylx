@@ -23,7 +23,9 @@ test('groups the sidebar by workspace and keeps the active item marked', async (
 
   await page.reload();
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
-  await expect(sidebar.getByText(workspaces[0].name)).toBeVisible();
+  const scope = sidebar.getByLabel('工作区范围');
+  await scope.selectOption('__all__');
+  await expect(scope.locator('option:checked')).toHaveText('全部工作区');
   const item = sidebar.locator('.conversation-item', {hasText: title});
   await item.click();
   await expect(item).toHaveAttribute('aria-current', 'true');
@@ -51,7 +53,8 @@ test('creates a conversation in the active workspace and follows the renamed tit
   await page.getByRole('button', {name: '新建对话'}).first().click();
   const created = page
     .getByRole('complementary', {name: '工作区与会话'})
-    .locator('.conversation-item', {hasText: '未命名探索'});
+    .locator('.conversation-item', {hasText: '未命名探索'})
+    .first();
   await expect(created).toHaveAttribute('aria-current', 'true');
   const after = await (await request.get('/api/workbench/conversations')).json();
   const fresh = after.find((item: {id: string}) => !before.some((old: {id: string}) => old.id === item.id));

@@ -31,6 +31,8 @@ test('searches across real workspaces without mixing groups and restores collaps
   await page.addInitScript(() => localStorage.setItem('syncore-theme', 'dark'));
   await page.goto('/');
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
+  const scope = sidebar.getByLabel('工作区范围');
+  await scope.selectOption('__all__');
   const search = sidebar.getByRole('searchbox', {name: '搜索工作区或会话'});
   await expect(search).toBeVisible();
 
@@ -58,13 +60,16 @@ test('searches across real workspaces without mixing groups and restores collaps
 
   await page.reload();
   const restored = page.getByRole('complementary', {name: '工作区与会话'});
+  await restored.getByLabel('工作区范围').selectOption('__all__');
   const restoredGroup = restored.getByRole('region', {name: workspaceName});
   await expect(restoredGroup.getByRole('button', {name: '展开「' + workspaceName + '」'})).toHaveAttribute('aria-expanded', 'false');
   await expect(restoredGroup.getByText(secondTitle)).toHaveCount(0);
 
   await page.evaluate(key => localStorage.setItem(key, '{broken json'), STORAGE_KEY);
   await page.reload();
-  const safeGroup = page.getByRole('complementary', {name: '工作区与会话'}).getByRole('region', {name: workspaceName});
+  const safeSidebar = page.getByRole('complementary', {name: '工作区与会话'});
+  await safeSidebar.getByLabel('工作区范围').selectOption('__all__');
+  const safeGroup = safeSidebar.getByRole('region', {name: workspaceName});
   await expect(safeGroup.getByRole('button', {name: '折叠「' + workspaceName + '」'})).toHaveAttribute('aria-expanded', 'true');
   await expect(safeGroup.getByText(secondTitle)).toBeVisible();
 

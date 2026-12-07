@@ -25,8 +25,8 @@ test('creates, renames, switches and deletes a workspace without deleting its di
   await dialog.getByLabel(/名称/).fill(name);
   await dialog.getByRole('button', {name: '创建'}).click();
 
-  await expect(sidebar.getByText(name)).toBeVisible();
-  await expect(sidebar.getByRole('button', {name, exact: true})).toHaveAttribute('aria-pressed', 'true');
+  const scope = sidebar.getByLabel('工作区范围');
+  await expect(scope.locator('option:checked')).toHaveText(name);
   await expect(page.getByText('这个工作区还没有对话')).toHaveCount(0);
   await expect(page.getByText('新的会话')).toBeVisible();
 
@@ -36,21 +36,23 @@ test('creates, renames, switches and deletes a workspace without deleting its di
   const renamed = name + ' 已改';
   await rename.getByLabel('名称').fill(renamed);
   await rename.getByRole('button', {name: '保存'}).click();
-  await expect(sidebar.getByText(renamed)).toBeVisible();
+  await expect(scope.locator('option:checked')).toHaveText(renamed);
 
   await sidebar.getByRole('button', {name: '「' + renamed + '」更多操作'}).click();
   await expect(page.getByRole('menuitem', {name: /删除工作区/})).toBeDisabled();
   await page.keyboard.press('Escape');
 
-  await sidebar.getByRole('button', {name: initialName, exact: true}).click();
-  await expect(sidebar.getByRole('button', {name: initialName, exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await scope.selectOption(initial.workspaces[0].id);
+  await expect(scope.locator('option:checked')).toHaveText(initialName);
 
+  // 切到全部工作区后，非当前工作区才有独立的更多操作入口。
+  await scope.selectOption('__all__');
   await sidebar.getByRole('button', {name: '「' + renamed + '」更多操作'}).click();
   await page.getByRole('menuitem', {name: '删除工作区…'}).click();
   const remove = page.getByRole('dialog', {name: '删除工作区'});
   await remove.getByLabel('输入「' + renamed + '」以确认').fill(renamed);
   await remove.getByRole('button', {name: '删除工作区'}).click();
-  await expect(sidebar.getByText(renamed)).toHaveCount(0);
+  await expect(scope.locator('option', {hasText: renamed})).toHaveCount(0);
 
   await rm(path, {recursive: true, force: true});
 });
@@ -64,7 +66,7 @@ test('renames a conversation, keeps the manual title after the first run, and de
   await sidebar.getByRole('button', {name: '「未命名探索」更多操作'}).first().click();
   await page.getByRole('menuitem', {name: '重命名', exact: true}).click();
   const title = '手动标题 ' + Date.now();
-  const editor = page.getByLabel('会话标题');
+  const editor = page.getByLabel(/重命名「未命名探索」/).first();
   await editor.fill(title);
   await page.getByRole('button', {name: '保存'}).click();
   await expect(sidebar.getByText(title)).toBeVisible();

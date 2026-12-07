@@ -4,7 +4,7 @@
 
 ## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
 
-- OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。
+- Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。该矩阵不覆盖 HTTP/SSE/UI 全链路。
 - Linux Secret Service Keychain set/get/delete 往返通过；E2E 固定使用文件 SecretStore，避免测试污染系统钥匙串。
 - 当前验收范围收敛到 Linux/Windows：移除 macOS Keychain 验收要求，工作台 CI 矩阵移除 macOS，macOS 实现代码保留但不作支持承诺。详见[工作台历史](modules/agent-workbench/history.md)和[路线图](roadmap.md)。
 

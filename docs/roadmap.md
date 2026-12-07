@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：既定非后置实施、Linux/Windows 集成验收与三协议真实矩阵已完成；下一步验证真实外部行为与 Langfuse。
+> 当前阶段：既定非后置实施、Linux/Windows 集成验收与 Provider/Runtime 层三协议真实矩阵已完成；下一步验证真实外部行为与 Langfuse。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，换设备执行见[验收手册](runbooks/agent-workbench-acceptance.md)。
 
 ## 当前基线
@@ -11,7 +11,7 @@
 - 前端 Workspace 导航、恢复、HITL、Artifact、A2UI 和 Run 状态已接入；默认 Vite proxy 浏览器测试通过。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
-- OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实调用矩阵已通过；Linux Secret Service Keychain 已完成实机往返。
+- Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵已通过；HTTP/SSE/UI 全链路三协议验收仍未完成。Linux Secret Service Keychain 已完成实机往返。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段

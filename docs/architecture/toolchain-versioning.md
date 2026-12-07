@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：本地工作台核心组合、Windows/Linux 与三协议真实矩阵已验证；Linux Secret Service 已通过；真实外部工具与 Langfuse 上报仍待验收。
+> 当前状态：本地工作台核心组合、Windows/Linux 与 Provider/Runtime 层三协议真实矩阵已验证；Linux Secret Service 已通过；真实外部工具与 Langfuse 上报仍待验收。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色

@@ -1,8 +1,9 @@
-"""使用本地 .env 执行三协议真实矩阵；默认不被 pytest 收集。
+"""使用本地 .env 执行 Provider/Runtime 层三协议真实矩阵；默认不被 pytest 收集。
 
 当前网关使用同一 API Key 提供 OpenAI Chat、OpenAI Responses 和 Anthropic
 Messages。脚本在临时数据根中创建三个 Provider，不写入开发者工作区、数据库或
 系统钥匙串；任何协议没有正文、usage 或抛出异常都会以非零退出码结束。
+本脚本直接调用 Runtime，不覆盖 HTTP/SSE、RunCoordinator 和前端链路。
 """
 
 from __future__ import annotations

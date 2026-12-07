@@ -52,7 +52,7 @@ mise exec -- uv run --directory apps/cli --extra dev pytest
 mise exec -- uv run --directory apps/cli --extra dev python ../../scripts/check_boundaries.py
 ```
 
-预期结果：后端完整套件通过（平台专属用例按平台跳过；Linux 195 项通过）、CLI 21 项、contracts 26 项、AST 边界检查通过。
+预期结果：后端完整套件通过（平台专属用例按平台跳过；Linux 199 项通过）、CLI 21 项、contracts 26 项、AST 边界检查通过。
 
 ### 4.3 前端、生成物与文档
 

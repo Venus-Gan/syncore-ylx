@@ -1,0 +1,149 @@
+"""真实 OS 进程崩溃、HITL 重启和多进程删除竞争。"""
+
+from __future__ import annotations
+
+import multiprocessing
+import os
+from pathlib import Path
+
+from conftest import authorized_client
+from sqlalchemy import select
+
+from config import Settings
+from db_models import RunRecord, WorkspaceRecord
+from main import create_app
+from migrations_runner import run_migrations
+from store import WorkbenchStore
+from workspaces import WorkspaceService
+
+CTX = multiprocessing.get_context("fork")
+
+
+def _crash_with_running_run(database_url: str, conversation_id: str) -> None:
+    store = WorkbenchStore(database_url)
+    run, _ = store.create_run(conversation_id, "os-crash-running-12345678", "crash")
+    store.transition(run.id, "pending", "running")
+    os._exit(17)
+
+
+def _crash_with_pending_approval(database_url: str, conversation_id: str) -> None:
+    store = WorkbenchStore(database_url)
+    run, _ = store.create_run(conversation_id, "os-crash-hitl-12345678", "approve")
+    store.create_pending_approval(
+        run,
+        {
+            "type": "hitl_required",
+            "approval_id": "hitl-process-crash",
+            "request": {
+                "id": "hitl-process-crash",
+                "action_requests": [{"name": "write_file", "args": {"file_path": "approved.txt", "content": "x"}}],
+            },
+        },
+    )
+    os._exit(18)
+
+
+def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue) -> None:
+    try:
+        store = WorkbenchStore(database_url)
+        service = WorkspaceService(store.sessions, Path(data_dir), "model-a")
+        service.delete_host(workspace_id, retain_agent_homes=True)
+        queue.put("ok")
+    except Exception as exc:  # noqa: BLE001 - child reports only a code
+        queue.put(getattr(exc, "code", type(exc).__name__))
+
+
+def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
+    run_migrations(url)
+    store = WorkbenchStore(url)
+    store.ensure_default("model-a", workspace)
+    return store
+
+
+def _join(process, timeout: float = 10.0) -> int:
+    process.join(timeout)
+    assert not process.is_alive(), "child process did not exit"
+    return int(process.exitcode or 0)
+
+
+def test_os_process_crash_leaves_running_run_and_startup_interrupts(tmp_path):
+    workspace = tmp_path / "workspace"
+    url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
+    store = _database(tmp_path, url, workspace)
+    conversation = store.list_conversations()[0]
+    store.engine.dispose()
+
+    child = CTX.Process(target=_crash_with_running_run, args=(url, conversation.id))
+    child.start()
+    assert _join(child) == 17
+
+    store = WorkbenchStore(url)
+    with store.sessions() as session:
+        crashed = session.scalar(select(RunRecord).where(RunRecord.status == "running"))
+    assert crashed is not None
+    run_id = crashed.id
+    store.engine.dispose()
+
+    settings = Settings(
+        data_dir=tmp_path,
+        workspace_dir=workspace,
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0,
+    )
+    with authorized_client(create_app(settings)) as client:
+        recovered = client.get(f"/api/workbench/runs/{run_id}")
+        assert recovered.status_code == 200
+        assert recovered.json()["status"] == "interrupted"
+        assert "重启" in (recovered.json().get("error") or "")
+
+
+def test_os_process_crash_cancels_pending_approval_on_restart(tmp_path):
+    workspace = tmp_path / "workspace"
+    url = f"sqlite:///{(tmp_path / 'hitl.db').as_posix()}"
+    store = _database(tmp_path, url, workspace)
+    conversation = store.list_conversations()[0]
+    store.engine.dispose()
+
+    child = CTX.Process(target=_crash_with_pending_approval, args=(url, conversation.id))
+    child.start()
+    assert _join(child) == 18
+
+    settings = Settings(
+        data_dir=tmp_path,
+        workspace_dir=workspace,
+        database_url=url,
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0,
+    )
+    app = create_app(settings)
+    with authorized_client(app) as client:
+        runs = client.get(f"/api/workbench/conversations/{conversation.id}/snapshot").json()["runs"]
+        assert runs and runs[0]["status"] == "interrupted"
+        assert app.state.store.pending_approval_payload(runs[0]["id"]) is None
+
+
+def test_two_os_processes_delete_same_workspace_is_idempotent(tmp_path):
+    workspace = tmp_path / "workspace"
+    url = f"sqlite:///{(tmp_path / 'delete.db').as_posix()}"
+    store = _database(tmp_path, url, workspace)
+    service = WorkspaceService(store.sessions, tmp_path, "model-a")
+    current_id = service.current_id()
+    target_dir = tmp_path.with_name(tmp_path.name + "-target-workspace")
+    target_dir.mkdir(exist_ok=True)
+    target = service.create(str(target_dir), "target")
+    service.activate(current_id)
+
+    queue = CTX.Queue()
+    children = [CTX.Process(target=_delete_workspace, args=(url, str(tmp_path), target.id, queue)) for _ in range(2)]
+    for child in children:
+        child.start()
+    for child in children:
+        _join(child)
+    outcomes = [queue.get(timeout=2) for _ in children]
+    assert outcomes.count("ok") >= 1, outcomes
+    assert set(outcomes) <= {"ok", "workspace_not_found"}, outcomes
+    with store.sessions() as session:
+        assert session.get(WorkspaceRecord, target.id) is None
+    store.engine.dispose()

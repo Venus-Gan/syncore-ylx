@@ -16,7 +16,7 @@
 - 默认关闭时零上报；Langfuse 不可达不改变本地 Run 终态。
 - 不把真实 secret、生产 trace 或 `.env` 提交到 Git。
 
-当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace；但当前 SDK/Handler 生成的 root observation 的 `session_id` 和业务 metadata 为空，完整 session/run 对齐仍需修复，因此不能把本手册当作完整 Langfuse 验收通过。
+当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace 和 session。root observation 的 run metadata 存在于 ClickHouse 的 `events_full`，但 v2 observations API 不返回 metadata；完整失败/取消/HITL 上报矩阵仍未完成。
 
 这是一套开发/验收栈，不是生产部署方案；没有 TLS、HA、备份和公网访问配置。
 
@@ -134,7 +134,16 @@ mise exec -- uv run --directory app/backend --no-sync \
 - run metadata 含 operation/run/conversation/workspace；
 - 日志和 API key 不出现在 trace 输入输出中。
 
-Langfuse v4 默认是 `events_only` 模式，旧的 `GET /api/public/traces`、`/sessions`、`/observations` 已返回 404。查询用 `GET /api/public/v2/observations`；当前 smoke 通过 `isRootObservation` 定位本次 trace。
+Langfuse v4 默认是 `events_only` 模式，旧的 `GET /api/public/traces`、`/sessions`、`/observations` 已返回 404。查询用 `GET /api/public/v2/observations`；当前 smoke 通过 `isRootObservation` 定位本次 trace。v2 observations 只返回 session，不返回 root metadata；metadata 用 ClickHouse 查询确认：
+
+```bash
+cd infra/compose/langfuse
+PASS=$(grep '^CLICKHOUSE_PASSWORD=' .env | cut -d= -f2-)
+docker compose --env-file .env exec -T clickhouse \
+  clickhouse-client --user clickhouse --password "$PASS" \
+  --query "SELECT trace_id, session_id, metadata_names, metadata_values \
+  FROM events_full WHERE is_app_root=1 ORDER BY start_time DESC LIMIT 1 FORMAT JSONEachRow"
+```
 
 ## 6. 故障与恢复
 
@@ -145,7 +154,7 @@ Langfuse v4 默认是 `events_only` 模式，旧的 `GET /api/public/traces`、`
 | 镜像拉取超时 | 使用镜像加速或本地 `.env` 的 `*_IMAGE` 覆盖，保持版本不变 |
 | 页面能开但无 trace | 检查 `LANGFUSE_ENABLED`、host、public/secret key 和 worker 日志 |
 | 查询 `/api/public/traces` 返回 404 | v4 events_only 正常行为，改用 `/api/public/v2/observations` |
-| trace 有但 session/metadata 为空 | 当前 SDK/Handler 的 metadata 对齐缺口，不能据此判定完整验收通过 |
+| v2 observations 的 metadata 为 null | v2 API 不返回 root metadata；用上面的 ClickHouse 查询或 UI 确认 |
 | ClickHouse 启动慢 | 等待 healthcheck，不要立即反复重启；检查磁盘权限 |
 | 想清空本地数据 | `docker compose down -v` 会删除所有本地 trace 和账号，执行前确认 |
 

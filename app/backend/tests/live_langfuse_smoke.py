@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -113,8 +114,17 @@ async def main() -> None:
                 workspace=str(workspace),
                 agent_home=str(agent_home),
             )
+            prepared = await runtime.prepare_request(profile)
+            request = replace(
+                prepared,
+                run_context={
+                    "operation_id": "operation-langfuse-live",
+                    "run_id": "run-langfuse-live",
+                    "conversation_id": conversation_id,
+                },
+            )
             async for event in runtime.stream(
-                profile,
+                request,
                 conversation_id,
                 "run-langfuse-live",
                 "只回复 OK",
@@ -141,11 +151,14 @@ async def main() -> None:
             response.raise_for_status()
             payload = response.json()
             observations = payload.get("data", [])
-            for item in observations:
-                if item.get("isRootObservation") and item.get("name") == "profile-langfuse-live":
-                    trace = item
-                    break
-            if trace:
+            roots = [
+                item
+                for item in observations
+                if item.get("isRootObservation") and item.get("name") == "profile-langfuse-live"
+            ]
+            if roots:
+                # 同名 root 可能来自上一次 smoke；取最新一条，避免复用旧 trace。
+                trace = max(roots, key=lambda item: str(item.get("startTime") or ""))
                 break
             await asyncio.sleep(1.5)
 

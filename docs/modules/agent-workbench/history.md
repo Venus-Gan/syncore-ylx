@@ -7,8 +7,8 @@
 - **类型**：验收 / 可观测性 / 基础设施 / 缺陷发现
 - **状态或版本**：HTTP/SSE 三协议通过；真实文件工具 HITL 通过；真实 OS 进程崩溃与多进程删除竞争通过；Langfuse 4.94.0 本地栈、session 与成功 Run metadata 通过
 - **变更内容**：新增 `live_api_protocol_matrix.py` 覆盖 Provider API、Profile 绑定、Conversation/Run API、SSE、RunCoordinator 与 SQLite；新增 `live_langfuse_smoke.py` 和本地 Docker Langfuse compose/Runbook；修复 `RuntimeWorkspaceBackend` 未暴露虚拟根导致真实模型把文件写入嵌套 Agent Home 路径的问题；新增真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试。
-- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到，session 与 run/operation/conversation metadata 已在 ClickHouse `events_full` 确认。真实文件工具 approve 后 `workspace/approved.txt` 内容为 `APPROVED`，reject 不创建文件；approve/reject 的 Langfuse trace 和 session 均能查到。子进程 `os._exit` 后启动恢复把 running/waiting_for_approval Run 标为 interrupted 并取消 pending Approval；两个 OS 进程同时删除同一 Workspace 保持幂等且最终不存在。
-- **未验证项**：Langfuse 的失败/取消真实上报矩阵和外部服务不可用隔离未完成；真实外部网络/浏览器工具未在默认安全策略下授权验证。
+- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到，session 与 run/operation/conversation metadata 已在 ClickHouse `events_full` 确认。真实文件工具 approve 后 `workspace/approved.txt` 内容为 `APPROVED`，reject 不创建文件；approve/reject 的 Langfuse trace 和 session 均能查到；Langfuse host 不可达时本地 Run 仍成功，Provider 不可达时 Run 失败。子进程 `os._exit` 后启动恢复把 running/waiting_for_approval Run 标为 interrupted 并取消 pending Approval；两个 OS 进程同时删除同一 Workspace 保持幂等且最终不存在。
+- **未验证项**：Langfuse 的取消真实上报矩阵未完成；真实外部网络/浏览器工具未在默认安全策略下授权验证。
 - **关联链接**：[API 矩阵](../../../app/backend/tests/live_api_protocol_matrix.py)、[Langfuse smoke](../../../app/backend/tests/live_langfuse_smoke.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[工具 HITL 诊断](../../../app/backend/tests/live_tool_hitl_smoke.py)、[路线图](../../roadmap.md)。
 
 ## 2026-12-07 — Linux 复验、Provider/Runtime 三协议矩阵与 Secret Service 通过

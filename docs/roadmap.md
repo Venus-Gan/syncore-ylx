@@ -12,14 +12,14 @@
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
 - OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE 全链路通过真实矩阵；浏览器 UI 三协议和完整交互仍未覆盖。Linux Secret Service Keychain 已完成实机往返。
-- 真实文件工具 HITL、OS 进程崩溃恢复与多进程删除竞争已通过；本地 Docker Langfuse 4.94.0 可启动并收到成功 Run 的 trace、session 与 run metadata；失败/取消上报仍未通过，不能标记为完整 Langfuse 验收。
+- 真实文件工具 HITL、OS 进程崩溃恢复与多进程删除竞争已通过；本地 Docker Langfuse 4.94.0 可启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未通过，不能标记为完整 Langfuse 验收。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段
 
 ### 1. Langfuse 开启验收
 
-- 本地 Docker Langfuse 已能接收成功 Run 的 trace/session/run metadata；补齐失败/取消、flush、脱敏和外部服务不可用隔离。
+- 本地 Docker Langfuse 已能接收成功 Run 的 trace/session/run metadata；补齐取消、flush、脱敏和外部服务不可用隔离。
 - 默认关闭仍保持零上报，外部服务不可用不得改变本地 Run 终态。
 
 ## 后续阶段

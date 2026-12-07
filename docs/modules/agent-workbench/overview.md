@@ -332,7 +332,7 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE API 全链路通过真实矩阵，均返回正文与 usage；Linux Secret Service Keychain 往返已通过。真实文件工具 HITL 已修复虚拟根路径问题，approve 只写一次、reject 不写；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已启动并收到成功 Run 的 trace、session 与 run metadata；失败/取消上报仍未验证。浏览器 UI 三协议和真实外部网络工具仍未验证。
+最近验证（2026-12-07，Linux）：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE API 全链路通过真实矩阵，均返回正文与 usage；Linux Secret Service Keychain 往返已通过。真实文件工具 HITL 已修复虚拟根路径问题，approve 只写一次、reject 不写；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未验证；失败 Run 与 Langfuse 不可用隔离已验证。浏览器 UI 三协议和真实外部网络工具仍未验证。
 
 本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的真实外部行为验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
 

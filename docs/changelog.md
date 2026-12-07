@@ -5,7 +5,7 @@
 ## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse
 
 - 新增 HTTP/SSE 三协议真实矩阵，覆盖 Provider API、Run API、SSE、RunCoordinator 和 SQLite；三协议均返回正文与 usage。
-- 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 成功 Run 的 trace、session 与 run metadata 已入库；成功 Run 与 HITL approve/reject trace 已验证；失败/取消上报仍未完成。
+- 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 成功 Run 的 trace、session 与 run metadata 已入库；成功 Run 与 HITL approve/reject trace、失败 Run 和不可用隔离已验证；取消上报仍未完成。
 - 修复 `RuntimeWorkspaceBackend` 虚拟根缺失导致的真实文件工具嵌套路径问题；approve 只写一次、reject 不写。
 - 增加真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试；后端 199 项通过。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
 

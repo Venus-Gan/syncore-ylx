@@ -16,7 +16,7 @@
 - 默认关闭时零上报；Langfuse 不可达不改变本地 Run 终态。
 - 不把真实 secret、生产 trace 或 `.env` 提交到 Git。
 
-当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace 和 session。root observation 的 run metadata 存在于 ClickHouse 的 `events_full`，但 v2 observations API 不返回 metadata；成功 Run 和真实文件工具 HITL approve/reject 的 trace/session 已验证；失败/取消和服务不可用隔离仍未完成。
+当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace 和 session。root observation 的 run metadata 存在于 ClickHouse 的 `events_full`，但 v2 observations API 不返回 metadata；成功 Run、HITL approve/reject 的 trace/session、真实失败 Run 和 Langfuse 不可用隔离已验证；取消场景仍未完成。
 
 这是一套开发/验收栈，不是生产部署方案；没有 TLS、HA、备份和公网访问配置。
 
@@ -137,7 +137,20 @@ mise exec -- uv run --directory app/backend --no-sync \
   python tests/live_tool_hitl_smoke.py
 ```
 
-预期 approve/reject 都输出 `trace_found: true`，且 `trace_session` 等于对应 conversation id。测试结束后在 Langfuse 项目里确认：
+预期 approve/reject 都输出 `trace_found: true`，且 `trace_session` 等于对应 conversation id。
+
+Langfuse 不可用与 Provider 失败隔离：
+
+```bash
+LANGFUSE_ENV_FILE=infra/compose/langfuse/.env \
+LIVE_ENV_FILE=app/backend/.env \
+mise exec -- uv run --directory app/backend --no-sync \
+  python tests/live_langfuse_resilience.py
+```
+
+预期：Langfuse host 不可达时本地 Run 仍 `succeeded`；Provider 不可达时本地 Run 为 `failed`。SDK 可能向 stderr 打印短暂的 OTLP 重试日志，这是观测降级，不是 Run 失败。
+
+测试结束后在 Langfuse 项目里确认：
 
 - trace 的 session 与本次 conversation 一致；
 - run metadata 含 operation/run/conversation/workspace；

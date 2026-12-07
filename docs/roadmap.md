@@ -11,7 +11,8 @@
 - 前端 Workspace 导航、恢复、HITL、Artifact、A2UI 和 Run 状态已接入；默认 Vite proxy 浏览器测试通过。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
-- Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵已通过；HTTP/SSE/UI 全链路三协议验收仍未完成。Linux Secret Service Keychain 已完成实机往返。
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE 全链路通过真实矩阵；浏览器 UI 三协议和完整交互仍未覆盖。Linux Secret Service Keychain 已完成实机往返。
+- 本地 Docker Langfuse 4.94.0 可启动并收到基础 trace；session/run metadata、失败/取消/HITL 上报仍未通过，不能标记为完整 Langfuse 验收。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段

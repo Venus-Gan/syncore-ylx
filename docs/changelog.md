@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse
+
+- 新增 HTTP/SSE 三协议真实矩阵，覆盖 Provider API、Run API、SSE、RunCoordinator 和 SQLite；三协议均返回正文与 usage。
+- 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 基础 trace 已入库，但 session/run metadata 仍未对齐，完整上报验收未完成。
+- 真实文件工具 HITL 发现 Agent Home 嵌套路径问题，未标记通过。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
+
 ## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
 
 - Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。该矩阵不覆盖 HTTP/SSE/UI 全链路。

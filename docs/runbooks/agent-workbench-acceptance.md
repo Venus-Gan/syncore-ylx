@@ -72,9 +72,10 @@ mise exec -- python scripts/check_docs.py
 ```bash
 mise exec -- pnpm --filter @syncore-ylx/web test:e2e
 mise exec -- uv run --directory app/backend --no-sync python tests/live_protocol_matrix.py
+mise exec -- uv run --directory app/backend --no-sync python tests/live_api_protocol_matrix.py
 ```
 
-矩阵默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 22 项通过、1 项按设计跳过；OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议在 Provider/Runtime 层均返回正文与 usage，输出不包含密钥或完整敏感正文。该矩阵不覆盖 HTTP/SSE/UI 全链路；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。
+矩阵默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 22 项通过、1 项按设计跳过；Provider/Runtime 层和 HTTP/SSE 全链路的三协议矩阵均返回正文与 usage，输出不包含密钥或完整敏感正文。HTTP/SSE 矩阵仍不覆盖浏览器 UI；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。Langfuse 本地栈和已知 metadata 缺口见[本地 Langfuse 手册](langfuse-local.md)。
 
 ## 5. 人工验证
 

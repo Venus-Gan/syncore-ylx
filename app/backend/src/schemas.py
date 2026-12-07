@@ -80,6 +80,10 @@ class ConversationDTO(BaseModel):
         default=None,
         description="最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。",
     )
+    pending_approval_kind: Literal["approval", "question"] | None = Field(
+        default=None,
+        description="活动 Run 处于 waiting_for_approval 时最新待处理审批的类型：approval 表示待确认操作，question 表示待回答提问；其余情况为 null。",
+    )
     created_at: str
     updated_at: str
 

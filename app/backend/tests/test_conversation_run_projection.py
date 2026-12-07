@@ -111,3 +111,58 @@ def test_bootstrap_list_and_snapshot_share_the_same_projection(client):
     assert statuses(snapshot["conversation"]) == expected
     assert snapshot["active_run_id"] == active.id
     assert next(run for run in snapshot["runs"] if run["id"] == active.id)["status"] == "waiting_for_approval"
+
+
+def hitl_event(tool: str, action_id: str) -> dict:
+    return {
+        "type": "hitl_required",
+        "approval_id": action_id,
+        "action": tool,
+        "internal": {
+            "type": "hitl_required",
+            "request": {
+                "id": action_id,
+                "action_requests": [{"name": tool, "args": {"file_path": "/notes.txt", "content": "body"}}],
+            },
+        },
+    }
+
+
+def test_pending_approval_kind_separates_confirmations_from_questions(client):
+    """待确认与待回答都停在 waiting_for_approval，只有 pending_approval_kind 能区分。"""
+    store = client.app.state.store
+    current_workspace = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
+
+    confirmation = create_conversation(client, "待确认", current_workspace)
+    confirmation_run = create_run(store, confirmation["id"], "confirm-run", ("running",))
+    store.create_pending_approval(confirmation_run, hitl_event("write_file", "hitl-confirm"))
+
+    question = create_conversation(client, "待回答", current_workspace)
+    question_run = create_run(store, question["id"], "question-run", ("running",))
+    store.create_pending_approval(question_run, hitl_event("ask_user_question", "hitl-question"))
+
+    idle = create_conversation(client, "无审批", current_workspace)
+    create_run(store, idle["id"], "idle-run", ("running", "succeeded"))
+
+    statements: list[str] = []
+
+    def record_select(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    event.listen(store.engine, "before_cursor_execute", record_select)
+    try:
+        response = client.get("/api/workbench/conversations")
+    finally:
+        event.remove(store.engine, "before_cursor_execute", record_select)
+
+    assert response.status_code == 200, response.text
+    assert len(statements) <= 2, statements
+    items = {item["id"]: item for item in response.json()}
+    assert items[confirmation["id"]]["pending_approval_kind"] == "approval"
+    assert items[question["id"]]["pending_approval_kind"] == "question"
+    assert items[idle["id"]]["pending_approval_kind"] is None
+
+    snapshot = client.get(f"/api/workbench/conversations/{question['id']}/snapshot").json()
+    assert snapshot["conversation"]["pending_approval_kind"] == "question"
+    assert snapshot["approval"]["kind"] == "question"

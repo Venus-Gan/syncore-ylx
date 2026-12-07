@@ -719,6 +719,11 @@ export type components = {
              * @description 最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。
              */
             readonly latest_run_status?: ("pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted") | null;
+            /**
+             * Pending Approval Kind
+             * @description 活动 Run 处于 waiting_for_approval 时最新待处理审批的类型：approval 表示待确认操作，question 表示待回答提问；其余情况为 null。
+             */
+            readonly pending_approval_kind?: ("approval" | "question") | null;
             /** Created At */
             readonly created_at: string;
             /** Updated At */

@@ -175,6 +175,10 @@ class ConversationRecord(Base):
     def latest_run_status(self) -> str | None:
         return getattr(self, "_latest_run_status", None)
 
+    @property
+    def pending_approval_kind(self) -> str | None:
+        return getattr(self, "_pending_approval_kind", None)
+
 
 class RunRecord(Base):
     __tablename__ = "runs"

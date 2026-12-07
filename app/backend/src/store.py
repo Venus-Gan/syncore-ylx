@@ -213,12 +213,23 @@ class WorkbenchStore:
         session,
         conversations: list[ConversationRecord],
     ) -> list[ConversationRecord]:
-        """一次批量查询为整页 Conversation 附加真实 Run 投影，避免逐条查询。"""
+        """一次批量查询为整页 Conversation 附加真实 Run 投影与待处理审批类型，避免逐条查询。"""
         if not conversations:
             return conversations
         conversation_ids = [conversation.id for conversation in conversations]
+        # 相关子查询与 Run 状态同属一条语句，保持列表接口的批量查询预算不变。
+        pending_kind = (
+            select(ApprovalRecord.kind)
+            .where(
+                ApprovalRecord.conversation_id == RunRecord.conversation_id,
+                ApprovalRecord.status == "pending",
+            )
+            .order_by(desc(ApprovalRecord.created_at))
+            .limit(1)
+            .scalar_subquery()
+        )
         rows = session.execute(
-            select(RunRecord.conversation_id, RunRecord.status)
+            select(RunRecord.conversation_id, RunRecord.status, pending_kind.label("pending_approval_kind"))
             .where(RunRecord.conversation_id.in_(conversation_ids))
             .order_by(
                 RunRecord.conversation_id,
@@ -227,12 +238,19 @@ class WorkbenchStore:
             )
         )
         grouped: dict[str, list[str]] = {conversation_id: [] for conversation_id in conversation_ids}
-        for conversation_id, status in rows:
+        kinds: dict[str, str] = {}
+        for conversation_id, status, kind in rows:
             grouped[conversation_id].append(status)
+            if kind is not None:
+                kinds.setdefault(conversation_id, kind)
         for conversation in conversations:
             projection = project_conversation_run_status(grouped[conversation.id])
             conversation._active_run_status = projection.active_run_status
             conversation._latest_run_status = projection.latest_run_status
+            # 只有真正停在等待审批时才暴露类型，避免残留 pending 记录误导调用方。
+            conversation._pending_approval_kind = (
+                kinds.get(conversation.id) if projection.active_run_status == "waiting_for_approval" else None
+            )
         return conversations
 
     def list_conversations(self, profile_id: str | None = None) -> list[ConversationRecord]:
@@ -888,6 +906,17 @@ class WorkbenchStore:
             projection = project_conversation_run_status(run.status for run in runs)
             conversation._active_run_status = projection.active_run_status
             conversation._latest_run_status = projection.latest_run_status
+            conversation._pending_approval_kind = None
+            if projection.active_run_status == "waiting_for_approval":
+                conversation._pending_approval_kind = session.scalar(
+                    select(ApprovalRecord.kind)
+                    .where(
+                        ApprovalRecord.conversation_id == conversation_id,
+                        ApprovalRecord.status == "pending",
+                    )
+                    .order_by(desc(ApprovalRecord.created_at))
+                    .limit(1)
+                )
             return {
                 "profile": profile,
                 "conversation": conversation,

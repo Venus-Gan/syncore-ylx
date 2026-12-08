@@ -2,6 +2,16 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — Responses/Anthropic 真实 UI 与目录选择器验收
+
+- **类型**：真实浏览器验收 / 文档
+- **状态或版本**：三种协议的真实 UI 主链路已覆盖；Linux 原生目录选择器已由用户实机确认
+- **背景与原因**：此前 OpenAI Responses 与 Anthropic Messages 只完成 Provider/Runtime 和 HTTP/SSE 矩阵，没有真实 UI 证据；原生目录选择器仅有自动化装配测试。用户确认网关同时支持三种协议，并已在 Linux 实机完成目录选择器交互。
+- **变更内容**：在同一隔离真实环境中，通过设置页分别新增 OpenAI Responses 和 Anthropic Messages Provider，使用同一网关完成模型发现、选择、保存、真实对话和刷新恢复。两种协议均返回 `OK`，页面显示运行完成；保存引导和错误配置跳转沿用上一轮修复，无协议特定改动。
+- **验证**：OpenAI Responses 与 Anthropic Messages 的 UI 配置、模型发现、模型选择、真实对话和刷新恢复均通过；此前 OpenAI Chat 已通过，因此三种协议的真实 UI 主链路全部覆盖。Linux 原生目录选择器由用户实机验证通过；macOS/Windows 分支仍需对应平台验证。
+- **未验证项**：真实外部网络/浏览器工具的安全授权与副作用、macOS/Windows 原生目录选择器、Reasoning 上游能力仍未覆盖。
+- **关联链接**：[验收手册](../../runbooks/agent-workbench-acceptance.md)、[项目路线图](../../roadmap.md)。
+
 ## 2026-12-08 — 真实用户 UX 验收与失败反馈修复
 
 - **类型**：缺陷修复 / 用户体验 / 浏览器验收

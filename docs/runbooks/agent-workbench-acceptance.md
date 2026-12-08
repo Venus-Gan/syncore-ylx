@@ -88,7 +88,7 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 4. 发起长输出并取消，确认 `cancelled`；刷新后历史和终态仍正确恢复。
 5. 要求真实 `write_file` 创建文件，批准后确认文件和产物存在；归档会话后可在归档视图恢复。
 
-当前实测以上路径均通过。Responses/Anthropic 的 UI 协议、真实外部网络/浏览器工具和原生目录选择器实机交互仍属未覆盖项。fake-runtime 的“模拟 Provider 401”只用于快速、确定性的错误展示回归，不替代真实错误密钥验证。
+当前实测以上路径均通过；随后又在同一真实 UI 中分别完成 OpenAI Responses 和 Anthropic Messages 的配置、模型发现、选择、对话与刷新恢复，三种协议主链路全部覆盖。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待验证；真实外部网络/浏览器工具的授权与副作用仍属未覆盖项。fake-runtime 的“模拟 Provider 401”只用于快速、确定性的错误展示回归，不替代真实错误密钥验证。
 
 ## 5. 人工验证
 
@@ -113,7 +113,7 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 1. **环境问题**：缺工具、依赖缓存/ACL、端口占用、浏览器缺失或临时目录不可写。记录实际错误，不改业务断言。
 2. **迁移问题**：目录、生成路径、锁文件或旧数据不兼容。停止后续阶段，先修迁移与恢复。
 3. **产品缺陷**：保留失败测试、日志和最小复现，先写稳定回归再修复。
-4. **尚未覆盖能力**：浏览器 UI 三协议、真实外部网络/浏览器工具和原生目录选择器实机交互不得标成通过；真实 Langfuse、真实文件工具、进程崩溃与多进程竞争证据以模块 history 为准。
+4. **尚未覆盖能力**：真实外部网络/浏览器工具、macOS/Windows 原生目录选择器和 Reasoning 上游能力不得标成通过；真实 Langfuse、三协议 UI、真实文件工具、进程崩溃与多进程竞争证据以模块 history 为准。
 
 不要通过删除测试、批量接受快照、放宽断言或反复重跑直到成功来验收。真实 .env 泄漏到对话或日志后应轮换对应密钥。
 

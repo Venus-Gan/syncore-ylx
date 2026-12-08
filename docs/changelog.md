@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 三协议真实 UI 与目录选择器验收
+
+- OpenAI Responses 与 Anthropic Messages 已通过设置页完成模型发现、选择、保存、真实对话和刷新恢复；结合此前 OpenAI Chat，三种协议的真实 UI 主链路全部覆盖。
+- Linux 原生目录选择器已由用户实机确认；macOS/Windows 分支仍待对应平台验证。真实外部网络/浏览器工具的授权与副作用继续单独评审。详见[工作台历史](modules/agent-workbench/history.md)与[验收手册](runbooks/agent-workbench-acceptance.md)。
+
 ## 2026-12-08 — 真实用户 UX 验收与失败反馈
 
 - 完成真实 UI 配置 Provider、模型选择、成功/失败对话、取消恢复、HITL 和归档验收；补齐此前仅脚本/fake-runtime 覆盖不足的用户路径证据。

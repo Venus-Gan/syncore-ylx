@@ -11,7 +11,7 @@
 - 前端 Workspace 导航、归档生命周期、恢复、HITL、Artifact、A2UI、Run 状态与运行轨迹已接入；浏览器回归覆盖当前归档语义。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；未知模型能力保持 unknown。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
-- OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE 全链路通过真实矩阵；浏览器 UI 三协议和完整交互仍未覆盖。Linux Secret Service Keychain 已完成实机往返。
+- OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证；Linux Secret Service Keychain 已完成实机往返。
 - 真实文件工具 HITL、OS 进程崩溃恢复与多进程删除竞争已通过；本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace、session 与 run metadata，以及不可用隔离。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
@@ -19,8 +19,8 @@
 
 ### 1. 真实外部行为与宿主交互
 
-- 浏览器 UI 三协议和真实外部网络/浏览器工具仍未覆盖；默认安全策略继续禁用未授权工具。
-- 宿主目录选择器已覆盖命令装配与接口逻辑，Zenity 实机交互和 macOS/Windows 原生分支仍需对应平台人工确认。
+- 真实外部网络/浏览器工具仍未覆盖；默认安全策略继续禁用未授权工具，需要单独评审授权与副作用。
+- 宿主目录选择器已覆盖命令装配、接口逻辑和 Linux 实机交互（用户确认）；macOS/Windows 原生分支仍需对应平台人工确认。
 
 ### 2. Reasoning 上游 gate
 

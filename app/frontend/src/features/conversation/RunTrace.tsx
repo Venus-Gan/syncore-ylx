@@ -8,6 +8,7 @@ interface RunTraceProps {
   draft: string;
   approval: ApprovalPayload | null;
   historical?: HistoricalTrace | null;
+  onOpenSettings?: () => void;
 }
 
 type MutableTraceStep = {-readonly [K in keyof RunTraceStep]: RunTraceStep[K]};
@@ -112,7 +113,7 @@ function stepIcon(status: RunTraceStep['status']) {
 }
 
 /** 运行中状态贴底；终态/开始答复后汇总到顶部，过程默认折叠。 */
-export function RunTrace({run, events, reasoning, draft, approval, historical}: RunTraceProps) {
+export function RunTrace({run, events, reasoning, draft, approval, historical, onOpenSettings}: RunTraceProps) {
   if (!run) return null;
   const terminal = terminalStatuses.has(run.status);
   const answering = !terminal && Boolean(draft.trim());
@@ -157,12 +158,24 @@ export function RunTrace({run, events, reasoning, draft, approval, historical}: 
     </ol>
   );
 
+  const errorNotice = terminal && run.error ? (
+    <section className="run-error-notice" role="alert">
+      <strong>运行错误详情</strong>
+      <p>{run.error}</p>
+      <p>请根据错误信息检查配置或运行环境，然后重新发起运行。</p>
+      <button type="button" className="run-error-action" onClick={onOpenSettings}>检查模型服务配置</button>
+    </section>
+  ) : null;
+
   if (terminal || answering) {
     return (
-      <details className="run-trace is-settled" open={false}>
-        <summary>{summary}</summary>
-        {stepList}
-      </details>
+      <>
+        <details className="run-trace is-settled" open={false}>
+          <summary>{summary}</summary>
+          {stepList}
+        </details>
+        {errorNotice}
+      </>
     );
   }
 

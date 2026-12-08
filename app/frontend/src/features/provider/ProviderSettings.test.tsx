@@ -150,8 +150,11 @@ describe('ProviderSettings', () => {
       body: {secret: 'sk-secret-value'},
     });
     expect(await within(drawer).findByText(/已保存密钥/)).toBeInTheDocument();
+    expect(await within(drawer).findByRole('status')).toHaveTextContent('已保存 本地假服务，可返回对话并选择模型');
+    expect(within(drawer).getByRole('button', {name: '返回对话并选择模型'})).toBeInTheDocument();
 
     // 保存后只显示“已保存”，密钥不回显、不可复制。
+    fireEvent.click(within(drawer).getByRole('button', {name: '返回列表'}));
     fireEvent.click(within(drawer).getByRole('button', {name: '编辑'}));
     expect(within(drawer).getByText('使用已保存密钥')).toBeInTheDocument();
     expect(within(drawer).getByText(/界面不回显/)).toBeInTheDocument();

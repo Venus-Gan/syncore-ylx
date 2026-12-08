@@ -1,5 +1,5 @@
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {ConversationStream} from './ConversationStream';
 import type {Message} from '../../api/types';
 
@@ -66,5 +66,33 @@ describe('ConversationStream', () => {
     render(<ConversationStream messages={[]} draft="正在输出" reasoning="" />);
     expect(screen.getByRole('region', {name: '助手正在生成'})).toBeInTheDocument();
     expect(screen.getByText('正在输出')).toBeInTheDocument();
+  });
+
+  it('shows the persisted run error and a provider settings action after failure', () => {
+    const openSettings = vi.fn();
+    render(
+      <ConversationStream
+        messages={[]}
+        draft=""
+        reasoning=""
+        onOpenSettings={openSettings}
+        run={{
+          id: 'run-failed',
+          conversation_id: 'conversation-1',
+          operation_id: 'operation-1',
+          status: 'failed',
+          seq: 2,
+          error: 'Error code: 401 - Invalid API key',
+          a2ui_enabled: true,
+          usage: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:01Z',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Error code: 401 - Invalid API key');
+    fireEvent.click(screen.getByRole('button', {name: '检查模型服务配置'}));
+    expect(openSettings).toHaveBeenCalledTimes(1);
   });
 });

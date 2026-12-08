@@ -925,6 +925,7 @@ export function App() {
               events={events}
               approval={approval}
               historicalTrace={historicalTrace}
+              onOpenSettings={() => openSettings('providers')}
             />
             {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
               <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>

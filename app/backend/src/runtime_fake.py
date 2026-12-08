@@ -81,6 +81,8 @@ class FakeRuntime:
             return
 
         prompt = message or ""
+        if "模拟 Provider 401" in prompt:
+            raise RuntimeError("Error code: 401 - Invalid API key")
         if "审批" in prompt or "写入" in prompt:
             self.pending[conversation_id] = prompt
             yield {"type": "text", "content": "我准备在隔离工作区写入一份运行报告。"}

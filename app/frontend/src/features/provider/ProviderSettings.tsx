@@ -28,6 +28,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<View>({kind: 'list'});
+  const [savedNotice, setSavedNotice] = useState<Provider | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [presetOpen, setPresetOpen] = useState(inline);
   const panelRef = useRef<HTMLElement>(null);
@@ -51,9 +52,14 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
     }
   }, []);
 
+  const changeView = (next: View) => {
+    setSavedNotice(null);
+    setView(next);
+  };
+
   useEffect(() => {
     if (!open) return;
-    setView({kind: 'list'});
+    changeView({kind: 'list'});
     setDeleteError('');
     void load();
   }, [open, load]);
@@ -112,7 +118,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
     <section className="provider-list" aria-label="Provider 列表">
       <div className="provider-list-head">
         <h3>Provider</h3>
-        <button type="button" className="dialog-button is-primary" onClick={() => setView({kind: 'create', preset: null})}>
+        <button type="button" className="dialog-button is-primary" onClick={() => changeView({kind: 'create', preset: null})}>
           添加自定义服务
         </button>
       </div>
@@ -138,7 +144,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
               </span>
             </div>
             <div className="provider-card-actions">
-              <button type="button" className="dialog-button" onClick={() => setView({kind: 'edit', provider})}>编辑</button>
+              <button type="button" className="dialog-button" onClick={() => changeView({kind: 'edit', provider})}>编辑</button>
               <button type="button" className="dialog-button is-danger" onClick={() => void remove(provider)}>删除</button>
             </div>
           </li>
@@ -154,7 +160,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
               const icon = providerIcon(preset.icon);
               return (
                 <li key={preset.id}>
-                  <button type="button" onClick={() => setView({kind: 'create', preset})}>
+                  <button type="button" onClick={() => changeView({kind: 'create', preset})}>
                     <span className={'preset-icon' + (icon ? '' : ' is-letter')} aria-hidden="true">
                       {icon ? <img src={icon} alt="" /> : preset.name.slice(0, 1)}
                     </span>
@@ -180,16 +186,23 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
           <h3>{view.kind === 'edit' ? '编辑 ' + view.provider.name : view.preset ? '添加 ' + view.preset.name : '添加自定义服务'}</h3>
           <p>{view.kind === 'edit' ? '修改连接与模型能力；保存后立即影响后续运行。' : '服务预设会填好协议和端点，只需要补 Key 与模型能力。'}</p>
         </div>
-        <button type="button" className="dialog-button" onClick={() => setView({kind: 'list'})}>返回列表</button>
+        <button type="button" className="dialog-button" onClick={() => changeView({kind: 'list'})}>返回列表</button>
       </div>
+      {savedNotice && (
+        <div className="provider-save-success" role="status">
+          <span>已保存 {savedNotice.name}，可返回对话并选择模型。</span>
+          <button type="button" className="dialog-button is-primary" onClick={onClose}>返回对话并选择模型</button>
+        </div>
+      )}
       <ProviderForm
         key={view.kind === 'edit' ? 'edit:' + view.provider.id : 'create:' + (view.preset?.id ?? 'custom')}
         initial={view.kind === 'edit' ? view.provider : null}
         preset={view.kind === 'create' ? view.preset ?? null : null}
         api={formApi}
-        onCancel={() => setView({kind: 'list'})}
-        onDone={() => {
-          setView({kind: 'list'});
+        onCancel={() => changeView({kind: 'list'})}
+        onDone={saved => {
+          setSavedNotice(saved);
+          setView({kind: 'edit', provider: saved});
           void onChanged();
         }}
       />

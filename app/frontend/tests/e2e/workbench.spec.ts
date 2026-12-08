@@ -107,3 +107,16 @@ test('cancels an active run without deleting its history', async ({page}) => {
   await expect(page.locator('#workbench-inspector').getByText('已取消')).toBeVisible({timeout: 15000});
   await expect(page.getByRole('region', {name: '会话消息'}).getByText('请持续执行一段较长的流式响应')).toBeVisible();
 });
+
+test('shows the real provider failure and opens provider settings from the error action', async ({page}) => {
+  await page.getByPlaceholder(/描述一个任务/).fill('模拟 Provider 401');
+  await page.getByRole('button', {name: '发起运行'}).click();
+
+  const notice = page.locator('.run-error-notice');
+  await expect(notice).toBeVisible({timeout: 15000});
+  await expect(notice).toContainText('运行错误详情');
+  await expect(notice).not.toHaveText('');
+  await notice.getByRole('button', {name: '检查模型服务配置'}).click();
+  await expect(page).toHaveURL(/#\/settings\/providers$/);
+  await expect(page.getByRole('heading', {name: '模型与供应商'})).toBeVisible();
+});

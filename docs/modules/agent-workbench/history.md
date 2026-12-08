@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — 真实用户 UX 验收与失败反馈修复
+
+- **类型**：缺陷修复 / 用户体验 / 浏览器验收
+- **状态或版本**：真实用户主路径与失败反馈已验证；Provider 保存引导、运行错误详情和配置跳转已落地
+- **背景与原因**：此前验收以脚本和 fake-runtime 浏览器为主，没有完整覆盖用户在 UI 配置 key、选择模型并发起真实对话的路径。真实错误密钥下后端已返回 `Error code: 401 - Invalid API key`，但前端只显示“失败”，没有渲染 `run.error`；Provider 保存后回到空详情且没有成功/下一步反馈。错误配置入口还需要由应用路由显式处理，保证真实点击能进入设置页。
+- **变更内容**：RunTrace 在失败/中断时展示持久化错误详情、排查建议和“检查模型服务配置”按钮，经 ConversationStream 接入 App 的设置路由。Provider 保存成功后保留当前服务详情，展示“已保存，可返回对话并选择模型”的状态和返回按钮。fake runtime 增加明确的“模拟 Provider 401”触发词，补确定性的失败展示 E2E；保存引导和错误入口同时增加组件测试。
+- **影响模块**：app/frontend、app/backend fake runtime、docs；无生产 API、数据库或密钥存储契约变化。
+- **兼容性**：成功运行、审批和归档行为不变；仅补充错误展示与保存反馈，不回显密钥。
+- **验证**：在隔离数据根和真实 Octop 上手动完成 UI 配置、模型发现/选择、成功对话、错误密钥 401、保存引导、长输出取消、刷新恢复、真实 write_file 审批和会话归档/恢复。错误页显示 401 原因并可进入 Provider 设置。后端 227 项、前端 118 项、浏览器 E2E 23 项通过（1 项按设计跳过），TypeScript、Vite 构建、Ruff 通过。
+- **未验证项**：浏览器 UI 的 OpenAI Responses/Anthropic Messages 协议、真实外部网络/浏览器工具、原生目录选择器实机交互和 Reasoning 上游能力仍未覆盖；fake-runtime 的“模拟 Provider 401”只用于确定性回归，不替代真实错误密钥验证。
+- **关联链接**：[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[ProviderSettings](../../../app/frontend/src/features/provider/ProviderSettings.tsx)、[失败展示 E2E](../../../app/frontend/tests/e2e/workbench.spec.ts)、[验收手册](../../runbooks/agent-workbench-acceptance.md)。
+
 ## 2026-12-08 — 环境 Provider 修复与真实观测、归档 E2E 验收
 
 - **类型**：缺陷修复 / 测试 / 文档

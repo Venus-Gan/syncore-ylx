@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 真实用户 UX 验收与失败反馈
+
+- 完成真实 UI 配置 Provider、模型选择、成功/失败对话、取消恢复、HITL 和归档验收；补齐此前仅脚本/fake-runtime 覆盖不足的用户路径证据。
+- 失败/中断 Run 现在展示 `run.error`、排查建议和 Provider 设置入口；Provider 保存后显示成功反馈与“返回对话并选择模型”按钮。
+- 新增确定性 Provider 401、保存引导和错误跳转回归；后端 227 项、前端 118 项、浏览器 E2E 23 项通过（1 项按设计跳过）。详见[工作台历史](modules/agent-workbench/history.md)与[验收手册](runbooks/agent-workbench-acceptance.md)。
+
 ## 2026-12-08 — 真实 Provider 与 Langfuse 全场景验收
 
 - 修复环境 Provider 根路径未补 `/v1` 导致的真实 `live_smoke.py` 无生成结果；保留已有 `/v1` 和自定义路径，并补直接运行导入路径。

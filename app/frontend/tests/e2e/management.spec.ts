@@ -117,8 +117,10 @@ test('configures a local provider with write-only credential and binds a model',
   await settings.getByRole('button', {name: '添加', exact: true}).click();
   await settings.getByRole('button', {name: '保存'}).click();
 
-  await expect(settings.getByText('E2E Local Provider')).toBeVisible();
-  await expect(settings.getByText(/已保存密钥/)).toBeVisible();
+  await expect(settings.locator('.provider-save-success')).toContainText('已保存 E2E Local Provider，可返回对话并选择模型');
+  await expect(settings.getByRole('button', {name: '返回对话并选择模型'})).toBeVisible();
+  await expect(settings.getByText('E2E Local Provider', {exact: true})).toBeVisible();
+  await expect(settings.locator('.provider-card-meta').filter({hasText: '已保存密钥'})).toBeVisible();
   await expect(settings.getByText('sk-e2e-secret')).toHaveCount(0);
 
   await page.screenshot({path: output + '/provider-dark.png', fullPage: true, animations: 'disabled'});
@@ -126,7 +128,7 @@ test('configures a local provider with write-only credential and binds a model',
   const providerList = await request.get('/api/workbench/providers').then(response => response.text());
   expect(providerList).not.toContain('sk-e2e-secret');
 
-  await page.getByRole('button', {name: '返回对话'}).click();
+  await page.getByRole('button', {name: '返回对话', exact: true}).click();
   await expect(settings).toBeHidden();
   await page.locator('.model-picker-trigger').click();
   const picker = page.getByRole('dialog', {name: '选择模型'});

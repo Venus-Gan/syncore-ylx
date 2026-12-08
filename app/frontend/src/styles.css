@@ -1305,3 +1305,48 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
 .nav-archive-actions button { padding: 4px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: transparent; color: var(--text-soft); font-size: 10px; cursor: pointer; }
 .nav-archive-actions button:hover:not(:disabled) { color: var(--text); border-color: var(--text-faint); }
 .nav-archive-actions button.is-danger { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
+
+.run-error-notice {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 38%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface-solid));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.run-error-notice strong { color: var(--danger); font-size: 13px; }
+.run-error-notice p { margin: 0; overflow-wrap: anywhere; }
+.run-error-notice p:last-of-type { color: var(--text-soft); font-size: 11px; }
+.run-error-action {
+  width: fit-content;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.run-error-action:hover { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+
+.provider-save-success {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--success) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .provider-save-success { align-items: flex-start; flex-direction: column; }
+}

@@ -38,6 +38,7 @@ interface ConversationStreamProps {
   events?: readonly RunEvent[];
   approval?: ApprovalPayload | null;
   historicalTrace?: HistoricalTrace | null;
+  onOpenSettings?: () => void;
 }
 
 /** 会话阅读区：同角色连续消息合组，用户右对齐、助手左对齐，reasoning 独立于正文。 */
@@ -50,6 +51,7 @@ export function ConversationStream({
   events = [],
   approval = null,
   historicalTrace = null,
+  onOpenSettings,
 }: ConversationStreamProps) {
   const groups = useMemo(() => groupMessages(messages), [messages]);
   const settled = Boolean(run && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(run.status));
@@ -75,6 +77,7 @@ export function ConversationStream({
               draft={draft}
               approval={approval}
               historical={historicalTrace}
+              onOpenSettings={onOpenSettings}
             />
           )}
           <section
@@ -108,6 +111,7 @@ export function ConversationStream({
           draft={draft}
           approval={approval}
           historical={historicalTrace}
+          onOpenSettings={onOpenSettings}
         />
       )}
 

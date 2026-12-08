@@ -65,7 +65,7 @@ git diff --exit-code -- packages/contracts packages/typescript
 mise exec -- python scripts/check_docs.py
 ```
 
-预期结果：前端 117 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
+预期结果：前端 118 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
 
 ### 4.4 浏览器、真实三协议与 Keychain
 
@@ -76,7 +76,19 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_api_prot
 mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hitl_smoke.py
 ```
 
-矩阵和 HITL 默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 22 项通过、1 项按设计跳过；Provider/Runtime 层和 HTTP/SSE 全链路的三协议矩阵均返回正文与 usage；真实文件工具 approve 只写一次、reject 不写。输出不包含密钥或完整敏感正文。HTTP/SSE 矩阵仍不覆盖浏览器 UI；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。Langfuse 本地栈和已知 metadata 缺口见[本地 Langfuse 手册](langfuse-local.md)。
+矩阵和 HITL 默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 23 项通过、1 项按设计跳过；Provider/Runtime 层和 HTTP/SSE 全链路的三协议矩阵均返回正文与 usage；真实文件工具 approve 只写一次、reject 不写。输出不包含密钥或完整敏感正文。HTTP/SSE 矩阵仍不覆盖浏览器 UI；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。Langfuse 本地栈和已知 metadata 缺口见[本地 Langfuse 手册](langfuse-local.md)。
+
+### 4.5 真实用户 UI 验收
+
+使用隔离数据根启动真实 Octop 前后端，在浏览器中完成以下路径，不能只以脚本或 fake-runtime 结果替代：
+
+1. 通过设置页填写真实 Base URL 和 API Key，获取模型、选择模型并保存；确认出现“已保存，可返回对话并选择模型”的状态和按钮。
+2. 返回对话选择模型并发送 `只回复 OK`，确认真实正文与完成状态。
+3. 用错误密钥再运行一次，确认页面显示实际 `run.error`（当前实测为 401）及“检查模型服务配置”入口，点击后进入 Provider 设置。
+4. 发起长输出并取消，确认 `cancelled`；刷新后历史和终态仍正确恢复。
+5. 要求真实 `write_file` 创建文件，批准后确认文件和产物存在；归档会话后可在归档视图恢复。
+
+当前实测以上路径均通过。Responses/Anthropic 的 UI 协议、真实外部网络/浏览器工具和原生目录选择器实机交互仍属未覆盖项。fake-runtime 的“模拟 Provider 401”只用于快速、确定性的错误展示回归，不替代真实错误密钥验证。
 
 ## 5. 人工验证
 

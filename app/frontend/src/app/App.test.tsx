@@ -257,6 +257,7 @@ afterEach(() => {
   clearLocalToken();
   vi.unstubAllGlobals();
   localStorage.clear();
+  window.location.hash = '';
 });
 
 describe('App', () => {
@@ -269,16 +270,17 @@ describe('App', () => {
     expect(screen.getByPlaceholderText(/描述一个任务/)).toHaveValue('展示本次运行指标表格');
   });
 
-  it('defaults to the light theme and switches between light and dark', async () => {
+  it('defaults to the light theme and switches in the appearance settings', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
-    // 没有本地保存的偏好时默认明亮主题。
-    const toggle = await screen.findByRole('button', {name: '切换到深色主题'});
+    // 没有本地保存的偏好时默认明亮主题；主题入口只在设置页。
     expect(document.documentElement.dataset.theme).toBe('light');
-    fireEvent.click(toggle);
+    fireEvent.click(await screen.findByRole('button', {name: '设置'}));
+    fireEvent.click(await screen.findByRole('button', {name: '外观'}));
+    fireEvent.click(await screen.findByRole('radio', {name: /深色/}));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('syncore-theme')).toBe('dark');
-    fireEvent.click(screen.getByRole('button', {name: '切换到明亮主题'}));
+    fireEvent.click(screen.getByRole('radio', {name: /明亮/}));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem('syncore-theme')).toBe('light');
   });
@@ -400,7 +402,7 @@ describe('App', () => {
       model: 'kimi-k3.1-pro',
       thinking: null,
     });
-    expect(screen.getByText('Kimi K3.1 Pro')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /moss \/ kimi-k3.1-pro/})).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/profiles/'))).toBe(false);
 
     fireEvent.click(screen.getByRole('button', {name: /moss \/ kimi-k3.1-pro/}));
@@ -932,8 +934,8 @@ describe('App', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/events'))).toBe(true));
 
     stream.push(eventFor('run.interrupted', {status: 'interrupted'}, 11));
-    expect(await screen.findByText('已中断')).toBeInTheDocument();
-    expect(screen.getByText('LOCAL RUNTIME READY')).toBeInTheDocument();
+    expect((await screen.findAllByText('已中断')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('LOCAL RUNTIME READY')).toBeNull();
     stream.close();
   });
 

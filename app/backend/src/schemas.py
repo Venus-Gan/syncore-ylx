@@ -82,7 +82,10 @@ class ConversationDTO(BaseModel):
     )
     pending_approval_kind: Literal["approval", "question"] | None = Field(
         default=None,
-        description="活动 Run 处于 waiting_for_approval 时最新待处理审批的类型：approval 表示待确认操作，question 表示待回答提问；其余情况为 null。",
+        description=(
+            "活动 Run 处于 waiting_for_approval 时最新待处理审批的类型："
+            "approval 表示待确认操作，question 表示待回答提问；其余情况为 null。"
+        ),
     )
     created_at: str
     updated_at: str
@@ -114,7 +117,7 @@ class WorkspaceUpdate(BaseModel):
 
 
 ProviderProtocol = Literal["openai-chat", "openai-responses", "anthropic-messages"]
-ModelMetadataSource = Literal["preset", "discovered", "manual"]
+ModelMetadataSource = Literal["preset", "discovered", "default", "manual"]
 
 
 class ProviderModelDTO(BaseModel):
@@ -126,7 +129,10 @@ class ProviderModelDTO(BaseModel):
     application_max_output_tokens: int = 0
     input_modalities: list[str] = Field(default_factory=list)
     thinking: bool | None = None
+    reasoning_levels: list[str] = Field(default_factory=list)
+    default_reasoning_level: str | None = None
     metadata_source: ModelMetadataSource = "manual"
+    metadata_sources: dict[str, ModelMetadataSource] = Field(default_factory=dict)
     fetched_at: str | None = None
 
 
@@ -151,6 +157,7 @@ class ProviderPresetDTO(BaseModel):
     protocol: ProviderProtocol
     base_url: str
     models_path: str | None = None
+    icon: str | None = None
 
 
 class ProviderCreate(BaseModel):
@@ -230,6 +237,26 @@ class RunDTO(BaseModel):
     usage: UsageDTO | None = None
     created_at: str
     updated_at: str
+
+
+class RunTraceStepDTO(BaseModel):
+    id: str
+    seq: int
+    kind: Literal["tool", "approval", "artifact"]
+    title: str
+    status: Literal["running", "done", "failed", "waiting"]
+    started_at: str
+    duration_ms: int | None = None
+    detail: str | None = None
+
+
+class RunTraceDTO(BaseModel):
+    run_id: str
+    status: RunStatus
+    usage: UsageDTO | None = None
+    started_at: str
+    ended_at: str | None = None
+    steps: list[RunTraceStepDTO] = Field(default_factory=list)
 
 
 class MessageDTO(BaseModel):

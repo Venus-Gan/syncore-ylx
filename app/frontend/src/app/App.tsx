@@ -11,15 +11,16 @@ import {
   useState,
 } from 'react';
 import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
+import {AppRail} from './AppRail';
+import {SettingsPage, type SettingsSection} from './SettingsPage';
 import {Sidebar, type SidebarActions} from './Sidebar';
-import {Topbar} from './Topbar';
+import {Topbar, type RunStatusTone} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
 import {ComposerDock} from '../features/conversation/ComposerDock';
 import {ConversationStream} from '../features/conversation/ConversationStream';
 import {InspectorPanel} from '../features/conversation/InspectorPanel';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
 import {ModelPicker} from '../features/provider/ModelPicker';
-import {ProviderSettings} from '../features/provider/ProviderSettings';
 import {isTerminalEvent, useConversationStore} from './conversationStore';
 import type {
   Artifact,
@@ -28,6 +29,7 @@ import type {
   ContextUsage,
   RunEvent,
   RunStatus,
+  RunTrace as HistoricalTrace,
   Snapshot,
 } from '../api/types';
 
@@ -37,6 +39,27 @@ const A2uiMessages = lazy(() =>
 
 const cx = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 const terminalStatuses: RunStatus[] = ['succeeded', 'failed', 'cancelled', 'interrupted'];
+
+type Route = {view: 'workbench'} | {view: 'settings'; section: SettingsSection};
+
+function parseRoute(): Route {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  if (hash === 'settings' || hash.startsWith('settings/')) {
+    return {view: 'settings', section: hash.includes('appearance') ? 'appearance' : 'providers'};
+  }
+  return {view: 'workbench'};
+}
+
+const runStatusMeta: Record<RunStatus, {label: string; tone: RunStatusTone}> = {
+  pending: {label: '排队中', tone: 'active'},
+  running: {label: '执行中', tone: 'active'},
+  waiting_for_approval: {label: '等待确认', tone: 'active'},
+  cancelling: {label: '正在取消', tone: 'active'},
+  succeeded: {label: '已完成', tone: 'done'},
+  failed: {label: '失败', tone: 'failed'},
+  cancelled: {label: '已取消', tone: 'failed'},
+  interrupted: {label: '已中断', tone: 'failed'},
+};
 
 function resetSnapshotFor(
   event: RunEvent,
@@ -72,12 +95,14 @@ function initialTheme(): 'dark' | 'light' {
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(initialTheme);
+  const [route, setRoute] = useState<Route>(parseRoute);
+  const [settingsNavCollapsed, setSettingsNavCollapsed] = useState(false);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [input, setInput] = useState('');
-  const [providerSettingsOpen, setProviderSettingsOpen] = useState(false);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
   const [contextLoading, setContextLoading] = useState(false);
+  const [historicalTrace, setHistoricalTrace] = useState<HistoricalTrace | null>(null);
   const [approvalAnswer, setApprovalAnswer] = useState('');
   const [approvalSubmitting, setApprovalSubmitting] = useState(false);
   const [artifactDownloadId, setArtifactDownloadId] = useState<string | null>(null);
@@ -90,14 +115,14 @@ export function App() {
     token: ReturnType<typeof conversationStore.beginReload>;
     request: Promise<Bootstrap>;
   } | null>(null);
-  const activeView = conversationStore.active;
-  const snapshot = activeView?.snapshot ?? null;
-  const events = activeView?.events ?? [];
-  const draft = activeView?.draft ?? '';
-  const reasoning = activeView?.reasoning ?? '';
-  const approval = activeView?.approval ?? null;
-  const sending = activeView?.sending ?? false;
-  const connected = activeView?.connected ?? false;
+  const conversationView = conversationStore.active;
+  const snapshot = conversationView?.snapshot ?? null;
+  const events = conversationView?.events ?? [];
+  const draft = conversationView?.draft ?? '';
+  const reasoning = conversationView?.reasoning ?? '';
+  const approval = conversationView?.approval ?? null;
+  const sending = conversationView?.sending ?? false;
+  const connected = conversationView?.connected ?? false;
   const error = conversationStore.error;
   const setError = (message: string) => conversationStore.setError(message);
   const clearError = () => conversationStore.clearError();
@@ -108,6 +133,30 @@ export function App() {
     localStorage.setItem('syncore-theme', theme);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0d12' : '#f3f4f7');
   }, [theme]);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setRoute(parseRoute());
+      setSettingsNavCollapsed(false);
+    };
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  const openSettings = (section: SettingsSection = 'providers') => {
+    window.location.hash = '#/settings/' + section;
+    setRoute({view: 'settings', section});
+    setSettingsNavCollapsed(false);
+  };
+
+  const closeSettings = () => {
+    window.location.hash = '#/';
+    setRoute({view: 'workbench'});
+  };
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
   const refreshSnapshot = async (conversationId?: string, resetTransient = false) => {
@@ -327,6 +376,20 @@ export function App() {
   );
   const focusRun = activeRun ?? snapshot?.runs[0] ?? null;
   const busy = sending || Boolean(activeRun);
+
+  useEffect(() => {
+    setHistoricalTrace(null);
+    if (!focusRun || !terminalStatuses.includes(focusRun.status)) return;
+    let alive = true;
+    workbenchApi.runTrace(focusRun.id)
+      .then(trace => {
+        if (alive) setHistoricalTrace(trace);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [focusRun?.id, focusRun?.status]);
 
   const applyConversation = (conversation: Conversation) => {
     conversationStore.updateConversation(conversation);
@@ -704,20 +767,40 @@ export function App() {
       </div>
 
       <Topbar
-        runtime={bootstrap.runtime}
         connected={connected}
-        leftCollapsed={layout.leftCollapsed}
+        leftCollapsed={route.view === 'settings' ? settingsNavCollapsed : layout.leftCollapsed}
         rightCollapsed={layout.rightCollapsed}
-        onToggleLeft={toggleLeft}
+        onToggleLeft={route.view === 'settings' ? () => setSettingsNavCollapsed(previous => !previous) : toggleLeft}
         onToggleRight={toggleRight}
         conversations={bootstrap.conversations}
         workspaceNames={workspaceNames}
-        onSelectConversation={conversationId => void selectConversation(conversationId)}
-        modelLabel={modelLabel}
-        theme={theme}
-        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onSelectConversation={conversationId => {
+          if (route.view === 'settings') closeSettings();
+          void selectConversation(conversationId);
+        }}
+        runStatus={focusRun ? runStatusMeta[focusRun.status] : null}
+        showInspectorToggle={route.view === 'workbench'}
       />
 
+      <div className="app-body">
+        <AppRail
+          view={route.view}
+          onNavigate={view => {
+            if (view === 'settings') openSettings();
+            else closeSettings();
+          }}
+        />
+        {route.view === 'settings' ? (
+          <SettingsPage
+            section={route.section}
+            theme={theme}
+            navCollapsed={settingsNavCollapsed}
+            onThemeChange={setTheme}
+            onSectionChange={section => openSettings(section)}
+            onBack={closeSettings}
+            onChanged={reloadBootstrap}
+          />
+        ) : (
       <div
         className={cx(
           'workbench-grid',
@@ -760,7 +843,7 @@ export function App() {
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}
           currentModel={modelLabel}
-          onOpenProviderSettings={() => setProviderSettingsOpen(true)}
+          onOpenProviderSettings={() => openSettings('providers')}
           actions={sidebarActions}
         />
 
@@ -821,14 +904,18 @@ export function App() {
               draft={draft}
               reasoning={reasoning}
               waiting={Boolean(activeRun) && !draft && !reasoning && !approval}
+              run={focusRun}
+              events={events}
+              approval={approval}
+              historicalTrace={historicalTrace}
             />
             {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
               <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
                 <A2uiMessages
-                  key={snapshot.conversation.id + ':' + activeView?.a2uiResetVersion}
+                  key={snapshot.conversation.id + ':' + conversationView?.a2uiResetVersion}
                   conversationId={snapshot.conversation.id}
                   messages={snapshot.a2ui_messages}
-                  resetKey={activeView?.a2uiResetVersion ?? 0}
+                  resetKey={conversationView?.a2uiResetVersion ?? 0}
                   onAction={action => void sendAction(action)}
                 />
               </Suspense>
@@ -858,7 +945,7 @@ export function App() {
             allowModelWithoutProvider={bootstrap.runtime === 'fake'}
             onSelectModel={selectModel}
             onThinking={selectThinking}
-            onOpenSettings={() => setProviderSettingsOpen(true)}
+            onOpenSettings={() => openSettings('providers')}
             onCancel={() => void cancel()}
             modelReady={modelReady}
           />
@@ -884,12 +971,8 @@ export function App() {
           onDownloadArtifact={artifact => void downloadArtifact(artifact)}
         />
       </div>
-
-      <ProviderSettings
-        open={providerSettingsOpen}
-        onClose={() => setProviderSettingsOpen(false)}
-        onChanged={reloadBootstrap}
-      />
+        )}
+      </div>
     </div>
   );
 }

@@ -30,7 +30,12 @@ if TYPE_CHECKING:
     from store import WorkbenchStore
 
 PROTOCOLS = ("openai-chat", "openai-responses", "anthropic-messages")
-METADATA_SOURCES = ("preset", "discovered", "manual")
+METADATA_SOURCES = ("preset", "discovered", "default", "manual")
+REASONING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+DEFAULT_REASONING_LEVELS = list(REASONING_LEVELS)
+DEFAULT_REASONING_LEVEL = "medium"
+DEFAULT_CONTEXT_WINDOW = 512_000
+DEFAULT_MAX_OUTPUT_TOKENS = 128_000
 MAX_DISCOVERY_BYTES = 2 * 1024 * 1024
 DISCOVERY_TIMEOUT = 10.0
 SENSITIVE_HEADER_WORDS = ("authorization", "api-key", "apikey", "x-api-key", "token", "secret", "cookie")
@@ -80,7 +85,10 @@ class ProviderModel:
     application_max_output_tokens: int = 0
     input_modalities: list[str] = field(default_factory=list)
     thinking: bool | None = None
+    reasoning_levels: list[str] = field(default_factory=list)
+    default_reasoning_level: str | None = None
     metadata_source: str = "manual"
+    metadata_sources: dict[str, str] = field(default_factory=dict)
     fetched_at: str | None = None
 
     def __post_init__(self) -> None:
@@ -97,6 +105,35 @@ class ProviderModel:
         )
         if self.metadata_source not in METADATA_SOURCES:
             raise ValidationError("provider_model_invalid", "模型元数据来源无效")
+        self.reasoning_levels = list(
+            dict.fromkeys(str(item).strip() for item in self.reasoning_levels if str(item).strip())
+        )
+        unknown_levels = [item for item in self.reasoning_levels if item not in REASONING_LEVELS]
+        if unknown_levels:
+            raise ValidationError("provider_model_invalid", f"不支持的 Reasoning 档位：{unknown_levels[0]}")
+        self.reasoning_levels.sort(key=REASONING_LEVELS.index)
+        if self.default_reasoning_level is not None:
+            self.default_reasoning_level = str(self.default_reasoning_level).strip() or None
+            if self.default_reasoning_level not in self.reasoning_levels:
+                raise ValidationError("provider_model_invalid", "默认 Reasoning 档位必须属于已选档位")
+        self.metadata_sources = {
+            str(key): str(value)
+            for key, value in self.metadata_sources.items()
+            if str(value) in METADATA_SOURCES
+        }
+        if self.metadata_source == "manual" and "manual" not in self.metadata_sources.values():
+            self.metadata_sources = {
+                key: "manual"
+                for key in (
+                    "display_name",
+                    "context_window",
+                    "max_output_tokens",
+                    "input_modalities",
+                    "thinking",
+                    "reasoning_levels",
+                    "default_reasoning_level",
+                )
+            }
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -112,7 +149,10 @@ class ProviderModel:
             application_max_output_tokens=_nonnegative_int(data.get("application_max_output_tokens")),
             input_modalities=[str(item) for item in data.get("input_modalities") or []],
             thinking=data.get("thinking") if isinstance(data.get("thinking"), bool) else None,
+            reasoning_levels=[str(item) for item in data.get("reasoning_levels") or []],
+            default_reasoning_level=data.get("default_reasoning_level"),
             metadata_source=str(data.get("metadata_source", "manual")),
+            metadata_sources={str(k): str(v) for k, v in (data.get("metadata_sources") or {}).items()},
             fetched_at=data.get("fetched_at"),
         )
 
@@ -176,27 +216,55 @@ PRESETS = [
         "protocol": "openai-chat",
         "base_url": "https://api.deepseek.com",
         "models_path": "/models",
+        "icon": "deepseek",
     },
     {
-        "id": "openai-chat",
-        "name": "OpenAI Chat Completions",
+        "id": "minimax",
+        "name": "MiniMax",
         "protocol": "openai-chat",
-        "base_url": "https://api.openai.com/v1",
+        "base_url": "https://api.minimaxi.com/v1",
         "models_path": "/models",
+        "icon": "minimax",
     },
     {
-        "id": "openai-responses",
-        "name": "OpenAI Responses",
-        "protocol": "openai-responses",
-        "base_url": "https://api.openai.com/v1",
+        "id": "kimi",
+        "name": "Kimi",
+        "protocol": "openai-chat",
+        "base_url": "https://api.moonshot.cn/v1",
         "models_path": "/models",
+        "icon": "kimi",
     },
     {
-        "id": "anthropic",
-        "name": "Anthropic Messages",
-        "protocol": "anthropic-messages",
-        "base_url": "https://api.anthropic.com",
-        "models_path": "/v1/models",
+        "id": "alibaba-bailian",
+        "name": "阿里云百炼",
+        "protocol": "openai-chat",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "models_path": "/models",
+        "icon": "alibaba-cloud",
+    },
+    {
+        "id": "zhipu",
+        "name": "智谱 GLM",
+        "protocol": "openai-chat",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "models_path": "/models",
+        "icon": "zhipu",
+    },
+    {
+        "id": "volcengine",
+        "name": "火山方舟",
+        "protocol": "openai-chat",
+        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+        "models_path": "/models",
+        "icon": "volcengine",
+    },
+    {
+        "id": "siliconflow",
+        "name": "硅基流动",
+        "protocol": "openai-chat",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "models_path": "/models",
+        "icon": "siliconflow",
     },
 ]
 
@@ -258,32 +326,80 @@ def _encode_bundle(bundle: dict[str, Any]) -> str:
 
 
 def merge_discovered_models(existing: list[ProviderModel], discovered: list[ProviderModel]) -> list[ProviderModel]:
-    """手工覆盖优先；发现结果只补充未手工锁定的字段。"""
+    """按字段合并：Manual 字段保留，其余字段接受新发现值。"""
     by_id = {model.id: model for model in existing}
     merged: list[ProviderModel] = []
     seen: set[str] = set()
+    fields = (
+        "display_name",
+        "context_window",
+        "max_output_tokens",
+        "input_modalities",
+        "thinking",
+        "reasoning_levels",
+        "default_reasoning_level",
+    )
     for found in discovered:
         previous = by_id.get(found.id)
         seen.add(found.id)
         if previous is None:
             merged.append(found)
-        elif previous.metadata_source == "manual":
+            continue
+        # 旧数据只有模型级 manual，没有逐字段来源：保留整行，避免升级后覆盖用户手工值。
+        if previous.metadata_source == "manual" and not previous.metadata_sources:
             merged.append(previous)
-        else:
-            merged.append(
-                ProviderModel(
-                    id=found.id,
-                    display_name=found.display_name or previous.display_name,
-                    context_window=found.context_window,
-                    max_output_tokens=found.max_output_tokens,
-                    application_context_window=previous.application_context_window,
-                    application_max_output_tokens=previous.application_max_output_tokens,
-                    input_modalities=found.input_modalities,
-                    thinking=found.thinking,
-                    metadata_source="discovered",
-                    fetched_at=found.fetched_at,
+            continue
+        sources = dict(previous.metadata_sources)
+        values = {
+            "display_name": previous.display_name,
+            "context_window": previous.context_window,
+            "max_output_tokens": previous.max_output_tokens,
+            "input_modalities": list(previous.input_modalities),
+            "thinking": previous.thinking,
+            "reasoning_levels": list(previous.reasoning_levels),
+            "default_reasoning_level": previous.default_reasoning_level,
+        }
+        for key in fields:
+            if sources.get(key) != "manual":
+                values[key] = getattr(found, key)
+                source = found.metadata_sources.get(key)
+                if source:
+                    sources[key] = source
+        if values["default_reasoning_level"] not in values["reasoning_levels"]:
+            if values["reasoning_levels"]:
+                fallback = (
+                    DEFAULT_REASONING_LEVEL
+                    if DEFAULT_REASONING_LEVEL in values["reasoning_levels"]
+                    else values["reasoning_levels"][0]
                 )
+                values["default_reasoning_level"] = fallback
+                sources["default_reasoning_level"] = "default"
+            else:
+                values["default_reasoning_level"] = None
+        source_values = set(sources.values())
+        metadata_source = (
+            "manual" if "manual" in source_values
+            else "discovered" if "discovered" in source_values
+            else "default" if "default" in source_values
+            else found.metadata_source
+        )
+        merged.append(
+            ProviderModel(
+                id=found.id,
+                display_name=str(values["display_name"] or found.display_name),
+                context_window=int(values["context_window"]),
+                max_output_tokens=int(values["max_output_tokens"]),
+                application_context_window=previous.application_context_window,
+                application_max_output_tokens=previous.application_max_output_tokens,
+                input_modalities=list(values["input_modalities"]),
+                thinking=values["thinking"] if isinstance(values["thinking"], bool) else None,
+                reasoning_levels=list(values["reasoning_levels"]),
+                default_reasoning_level=values["default_reasoning_level"],
+                metadata_source=metadata_source,
+                metadata_sources=sources,
+                fetched_at=found.fetched_at,
             )
+        )
     merged.extend(model for model in existing if model.id not in seen)
     return merged
 
@@ -319,7 +435,10 @@ class ProviderService:
                     application_max_output_tokens=model.application_max_output_tokens,
                     input_modalities=list(model.input_modalities or []),
                     thinking=model.thinking,
+                    reasoning_levels=list(model.reasoning_levels or []),
+                    default_reasoning_level=model.default_reasoning_level,
                     metadata_source=model.metadata_source,
+                    metadata_sources=dict(model.metadata_sources or {}),
                     fetched_at=model.fetched_at,
                 )
                 for model in row.models
@@ -357,7 +476,10 @@ class ProviderService:
                 "application_max_output_tokens": model.application_max_output_tokens,
                 "input_modalities": list(model.input_modalities),
                 "thinking": model.thinking,
+                "reasoning_levels": list(model.reasoning_levels),
+                "default_reasoning_level": model.default_reasoning_level,
                 "metadata_source": model.metadata_source,
+                "metadata_sources": dict(model.metadata_sources),
                 "fetched_at": model.fetched_at,
             }
             for index, model in enumerate(record.models)
@@ -567,6 +689,68 @@ class ProviderService:
                     return parsed
         return 0
 
+    @staticmethod
+    def _normalize_reasoning_level(value: Any) -> str | None:
+        if value is None or not str(value).strip():
+            return None
+        key = str(value).strip().lower().replace("_", "-").replace(" ", "-")
+        aliases = {
+            "none": "off",
+            "disabled": "off",
+            "minimum": "minimal",
+            "extra-high": "xhigh",
+            "x-high": "xhigh",
+            "extrahigh": "xhigh",
+            "maximum": "max",
+        }
+        key = aliases.get(key, key)
+        return key if key in REASONING_LEVELS else None
+
+    @classmethod
+    def _discovered_reasoning_levels(cls, item: dict) -> list[str] | None:
+        capabilities = item.get("capabilities")
+        candidates: list[Any] = []
+        found = False
+        for raw in (
+            item.get("reasoning_levels"),
+            item.get("reasoning_efforts"),
+            capabilities.get("reasoning_levels") if isinstance(capabilities, dict) else None,
+            capabilities.get("reasoning_efforts") if isinstance(capabilities, dict) else None,
+        ):
+            if raw is None:
+                continue
+            found = True
+            if isinstance(raw, dict):
+                candidates.extend(raw.keys())
+            elif isinstance(raw, list):
+                candidates.extend(raw)
+        thinking = item.get("thinking")
+        if isinstance(thinking, dict) and isinstance(thinking.get("levels"), list):
+            found = True
+            candidates.extend(thinking["levels"])
+        if not found:
+            return None
+        levels = [cls._normalize_reasoning_level(value) for value in candidates]
+        return sorted(dict.fromkeys(value for value in levels if value), key=REASONING_LEVELS.index)
+
+    @classmethod
+    def _discovered_default_level(cls, item: dict, levels: list[str]) -> tuple[str | None, bool]:
+        capabilities = item.get("capabilities")
+        values = [
+            item.get("default_reasoning_level"),
+            item.get("default_reasoning_effort"),
+            capabilities.get("default_reasoning_level") if isinstance(capabilities, dict) else None,
+            item.get("reasoning", {}).get("default") if isinstance(item.get("reasoning"), dict) else None,
+        ]
+        for value in values:
+            normalized = cls._normalize_reasoning_level(value)
+            if normalized and normalized in levels:
+                return normalized, True
+        if not levels:
+            return None, False
+        fallback = DEFAULT_REASONING_LEVEL if DEFAULT_REASONING_LEVEL in levels else levels[0]
+        return fallback, False
+
     @classmethod
     def _discovered_model(cls, item: dict) -> ProviderModel:
         model_id = str(item.get("id") or "").strip()
@@ -589,14 +773,52 @@ class ProviderService:
         thinking = item.get("thinking")
         if thinking is None and isinstance(item.get("capabilities"), dict):
             thinking = item["capabilities"].get("thinking")
+
+        sources: dict[str, str] = {"display_name": "discovered"}
+        if context:
+            sources["context_window"] = "discovered"
+        else:
+            context = DEFAULT_CONTEXT_WINDOW
+            sources["context_window"] = "default"
+        if output:
+            sources["max_output_tokens"] = "discovered"
+        else:
+            output = DEFAULT_MAX_OUTPUT_TOKENS
+            sources["max_output_tokens"] = "default"
+        if isinstance(modalities, list) and modalities:
+            input_modalities = [str(value) for value in modalities if str(value).strip()]
+            sources["input_modalities"] = "discovered"
+        else:
+            input_modalities = ["text"]
+            sources["input_modalities"] = "default"
+        if not input_modalities:
+            input_modalities = ["text"]
+            sources["input_modalities"] = "default"
+
+        discovered_levels = cls._discovered_reasoning_levels(item)
+        if discovered_levels is None:
+            levels = list(DEFAULT_REASONING_LEVELS)
+            sources["reasoning_levels"] = "default"
+        else:
+            levels = discovered_levels
+            sources["reasoning_levels"] = "discovered"
+        default_level, default_discovered = cls._discovered_default_level(item, levels)
+        if default_level is not None:
+            sources["default_reasoning_level"] = "discovered" if default_discovered else "default"
+        if isinstance(thinking, bool):
+            sources["thinking"] = "discovered"
+
         return ProviderModel(
             id=model_id,
             display_name=display_name,
             context_window=context,
             max_output_tokens=output,
-            input_modalities=[str(value) for value in modalities] if isinstance(modalities, list) else [],
+            input_modalities=input_modalities,
             thinking=thinking if isinstance(thinking, bool) else None,
-            metadata_source="discovered",
+            reasoning_levels=levels,
+            default_reasoning_level=default_level,
+            metadata_source="discovered" if any(source == "discovered" for source in sources.values()) else "default",
+            metadata_sources=sources,
             fetched_at=_now(),
         )
 

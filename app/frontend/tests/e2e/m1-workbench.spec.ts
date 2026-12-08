@@ -15,7 +15,7 @@ test.beforeEach(async ({page, request}) => {
   await expect(page.getByText('让想法')).toBeVisible();
 });
 
-test('renders dialogs through a centered body portal at required widths', async ({page}) => {
+test('renders workspace dialogs through a body portal and settings full-screen at required widths', async ({page}) => {
   await mkdir(output, {recursive: true});
   for (const width of [1024, 1200, 1440]) {
     await page.setViewportSize({width, height: 900});
@@ -35,17 +35,22 @@ test('renders dialogs through a centered body portal at required widths', async 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    await page.getByRole('button', {name: '模型与密钥'}).click();
-    const settings = page.getByRole('dialog', {name: '模型与密钥'});
-    await expect(settings).toBeVisible();
-    const settingsBox = await settings.boundingBox();
+    await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+    const settingsPage = page.locator('.settings-page');
+    await expect(settingsPage).toBeVisible();
+    await expect(page.getByRole('heading', {name: '模型与供应商'})).toBeVisible();
+    const settingsBox = await settingsPage.boundingBox();
     expect(settingsBox).not.toBeNull();
     if (settingsBox) {
-      expect(Math.abs(settingsBox.x + settingsBox.width / 2 - width / 2)).toBeLessThan(3);
+      expect(settingsBox.x).toBeLessThanOrEqual(60);
+      expect(settingsBox.width).toBeGreaterThanOrEqual(width - 60);
     }
-    expect(await settings.evaluate(element => element.closest('.navigation-panel') === null)).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(settings).toHaveCount(0);
+    expect(await settingsPage.evaluate(element => element.closest('.navigation-panel') === null)).toBe(true);
+    if (width === 1440) {
+      await page.screenshot({path: output + '/settings-dark.png', fullPage: true, animations: 'disabled'});
+    }
+    await page.getByRole('button', {name: '返回对话'}).click();
+    await expect(page.getByRole('heading', {name: '模型与供应商'})).toHaveCount(0);
   }
 });
 
@@ -109,7 +114,8 @@ test('keeps the three-pane reading surface usable at 1024, 1200 and 1440', async
     expect(sidebar).not.toBeNull();
     expect(inspector).not.toBeNull();
     if (stage && sidebar && inspector) {
-      expect(stage.width).toBeGreaterThanOrEqual(480);
+      // 一级导轨占 56px；1024 宽度下主阅读区仍保留 420px 以上可用宽度。
+      expect(stage.width).toBeGreaterThanOrEqual(420);
       expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(stage.x + 1);
       expect(stage.x + stage.width).toBeLessThanOrEqual(inspector.x + 1);
       expect(Math.round(inspector.x + inspector.width)).toBeLessThanOrEqual(width);

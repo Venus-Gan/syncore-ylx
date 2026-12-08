@@ -1,10 +1,10 @@
-import {AnimatePresence, motion} from 'motion/react';
-import {Cpu, Layers3, Moon, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Sun} from 'lucide-react';
 import type {Conversation} from '../api/types';
+import {PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen} from 'lucide-react';
 import {PendingBell} from './PendingBell';
 
+export type RunStatusTone = 'active' | 'done' | 'failed' | 'idle';
+
 export interface TopbarProps {
-  runtime: string;
   connected: boolean;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
@@ -13,14 +13,19 @@ export interface TopbarProps {
   conversations: readonly Conversation[];
   workspaceNames: ReadonlyMap<string, string>;
   onSelectConversation: (conversationId: string) => void;
-  modelLabel: string;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  runStatus: {label: string; tone: RunStatusTone} | null;
+  showInspectorToggle?: boolean;
 }
 
-/** 顶栏：品牌、连接状态、面板开关、待处理铃铛、模型标识、主题切换。 */
+const statusIcon: Record<RunStatusTone, string> = {
+  active: '◌',
+  done: '✓',
+  failed: '×',
+  idle: '·',
+};
+
+/** 顶栏：品牌、左/右栏开关、当前 Run 状态和待处理铃铛；模型与主题不在这里重复。 */
 export function Topbar({
-  runtime,
   connected,
   leftCollapsed,
   rightCollapsed,
@@ -29,23 +34,30 @@ export function Topbar({
   conversations,
   workspaceNames,
   onSelectConversation,
-  modelLabel,
-  theme,
-  onToggleTheme,
+  runStatus,
+  showInspectorToggle = true,
 }: TopbarProps) {
   return (
     <header className="topbar">
       <div className="brand-lockup">
-        <div className="brand-mark"><Layers3 size={19} /></div>
+        <div className="brand-mark"><span aria-hidden="true">灵</span></div>
         <div>
-          <strong>syncore</strong>
-          <span>local agent operating canvas</span>
+          <strong>云灵汐</strong>
+          <span>local agent workbench</span>
         </div>
       </div>
       <div className="topbar-center">
-        <span className={'live-dot' + (connected ? ' is-live' : '')} />
-        <span>{connected ? 'EVENT STREAM CONNECTED' : 'LOCAL RUNTIME READY'}</span>
-        <span className="topbar-coordinate">127.0.0.1 / {runtime.toUpperCase()}</span>
+        {runStatus ? (
+          <span className={'run-status-pill is-' + runStatus.tone} role="status" aria-live="polite">
+            <span className="run-status-icon" aria-hidden="true">{statusIcon[runStatus.tone]}</span>
+            <span>{runStatus.label}</span>
+          </span>
+        ) : (
+          <span className={'runtime-status' + (connected ? ' is-connected' : '')}>
+            <span className="live-dot" />
+            {connected ? '事件已连接' : '本地运行就绪'}
+          </span>
+        )}
       </div>
       <div className="topbar-actions">
         <div className="panel-toggles" role="group" aria-label="面板显示">
@@ -59,39 +71,24 @@ export function Topbar({
           >
             {leftCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
-          <button
-            type="button"
-            className="icon-button small"
-            onClick={onToggleRight}
-            aria-pressed={!rightCollapsed}
-            aria-label={rightCollapsed ? '展开右栏' : '收起右栏'}
-            title={rightCollapsed ? '展开右栏' : '收起右栏'}
-          >
-            {rightCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
-          </button>
+          {showInspectorToggle && (
+            <button
+              type="button"
+              className="icon-button small"
+              onClick={onToggleRight}
+              aria-pressed={!rightCollapsed}
+              aria-label={rightCollapsed ? '展开右栏' : '收起右栏'}
+              title={rightCollapsed ? '展开右栏' : '收起右栏'}
+            >
+              {rightCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
+            </button>
+          )}
         </div>
         <PendingBell
           conversations={conversations}
           workspaceNames={workspaceNames}
           onSelect={onSelectConversation}
         />
-        <div className="model-chip"><Cpu size={14} /><span>{modelLabel}</span></div>
-        <button
-          className="icon-button theme-toggle"
-          onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? '切换到明亮主题' : '切换到深色主题'}
-        >
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span
-              key={theme}
-              initial={{rotate: -35, opacity: 0}}
-              animate={{rotate: 0, opacity: 1}}
-              exit={{rotate: 35, opacity: 0}}
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </motion.span>
-          </AnimatePresence>
-        </button>
       </div>
     </header>
   );

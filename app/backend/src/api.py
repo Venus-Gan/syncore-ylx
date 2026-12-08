@@ -16,6 +16,7 @@ from db_models import ArtifactRecord
 from errors import ConflictError, WorkbenchError
 from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
+from run_trace import build_run_trace
 from schemas import (
     ActionRequest,
     ApprovalRequest,
@@ -41,6 +42,7 @@ from schemas import (
     RunCreate,
     RunCreateResult,
     RunDTO,
+    RunTraceDTO,
     SecretStoreStatusDTO,
     WorkspaceCreate,
     WorkspaceDTO,
@@ -70,6 +72,13 @@ def provider_dto(service: ProviderService, record: ProviderRecord) -> dict:
         **payload,
         "secret_configured": bool(bundle.get("api_key")),
     }
+
+
+@router.get("/workbench/runs/{run_id}/trace", response_model=RunTraceDTO)
+def run_trace(run_id: str, request: Request):
+    store = request.app.state.store
+    run = store.get_run(run_id)
+    return build_run_trace(run, list(store.durable_events(run_id, 0)))
 
 
 def provider_models(values: list[ProviderModelDTO]) -> list[ProviderModel]:

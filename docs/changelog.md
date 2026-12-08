@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 全屏设置、供应商能力字段与 RunTrace
+
+- 设置从 Provider 抽屉提升为全屏 `#/settings/*` 路由；顶栏移除模型/主题重复入口，只保留当前 Run 状态；外观收进设置页。
+- Provider 改为服务预设（含本地厂商图标），模型新增 8 档 Reasoning、默认档与逐字段来源；0013 迁移、发现默认值与 OpenAPI/TypeScript 已同步。
+- 新增 RunTrace 双态展示与 `GET /runs/{id}/trace`；费用无真实来源时不展示。
+- 验证：前端 typecheck、Vitest 111 项、Vite 构建、后端 209 项、浏览器 E2E 22 项（1 项按设计跳过）与 Ruff 通过；8 档运行时映射受 Octop 能力 gate。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-07 — 工作台前端重做与审批种类契约增量
 
 - 工作台前端按新设计重做：侧栏（工作区范围、状态 chips、分组/排序）、检查器四页签、审批卡接管输入区、顶栏待处理铃铛、明亮主题与玻璃分层，并拆分 `App.tsx`。

@@ -11,7 +11,7 @@
 
 Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先稳定类似 Codex/DSH 的 Workspace/Conversation/Run 主链路；专家、ACP、用户体系与平台能力后置。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
-M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、Provider 设置弹窗。桌面目标宽度为 1024/1200/1440；移动端仍不在本轮范围。左栏结构如下，只显示已经具备能力的入口：
+M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、全屏设置页。桌面目标宽度为 1024/1200/1440；移动端仍不在本轮范围。左栏结构如下，只显示已经具备能力的入口：
 
 ```text
 工作区范围：当前工作区 ▾ / 全部工作区
@@ -35,6 +35,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 - 专家创建/切换/独立 SandboxPolicy 仍待实现；当前每个 Workspace 只有默认专家。
 - Skills/MCP 管理与记忆编辑器尚未开始；不在 M1 范围。
 - 上下文用量依赖 runtime 返回；不可用时界面明确显示未知，不做 token 估算。
+- 设置页、供应商与运行轨迹的待实现规格见 [frontend-settings-provider-spec](frontend-settings-provider-spec.md)；专家/专家团不在本切片，但会话绑定必须保持可选。
 
 移动端适配不属于本轮范围：Web 左栏以桌面三栏布局为运行前提，不提供移动端或窄窗折叠适配。
 
@@ -42,16 +43,17 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 | --- | --- | --- |
 | 默认专家展示 | 已实现 | 左栏“本地运行信息”展示默认专家名称、模型、Workspace 与 Agent Home；模型仍来自环境变量 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
-| Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；上游缺少元数据时上下文/输出默认 512K/128K；主对话可直接选模型和思考开关，真实模型调用待验收 |
+| Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；服务预设、本地图标、Reasoning 档位、逐字段来源和发现默认值已落地；对话级 8 档选择仍受 Octop 运行时能力约束，未接入 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/删除、真实搜索、空态、长标题和折叠持久化已接入；新增工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；当前/唯一/活动 Run 保护由后端与界面共同提示 |
-| 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家 |
+| 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家；8 档 Reasoning 选择待运行时 gate |
+| 运行轨迹与顶栏状态 | 部分实现 | 顶栏只显示当前 Run 状态；RunTrace 运行中吸底、终态汇总上移；历史 trace 通过 `GET /runs/{id}/trace` 读取；reasoning 原文只保留当前页面会话 |
 | 上下文用量 | 已实现 | 读取 `GET /conversations/{id}/context-usage`，显示 used/max、输入/输出/推理 token 与 source；unknown 显示未知，不伪造 |
 | 三栏布局 | 已实现 | 左/右栏拖拽、方向键调整、双击复位、一键收起/展开和 localStorage 持久化；中心阅读区保留最小宽度 |
 | 检查器四页签 | 已实现 | 运行状态卡常驻，其下为产物 / 文件 / 运行 / 计划四个页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」如实显示后端暂无计划数据 |
 | 待处理提醒 | 已实现 | 顶栏铃铛汇总待确认/待回答会话并可一键跳转；只做提醒入口，不做通知中心，不自动弹出 |
 | 审批卡接管输入区 | 已实现 | 出现待确认/待回答时审批卡占据输入框位置，不能用 Esc 跳过，也不提供「始终允许」 |
 | 主题与玻璃分层 | 已实现 | 默认明亮主题（主色 `#4176E6`、近黑主按钮），深色仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃 |
-| 弹窗与设置层 | 已实现 | Dialog 与 Provider 设置挂载到 body portal，具备焦点陷阱、滚动锁、Escape 和焦点恢复 |
+| 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider 设置已提升为全屏 `#/settings/*` 路由，外观页已接入，旧抽屉组件保留兼容测试 |
 | 对话阅读 | 已实现 | 用户右对齐、助手左对齐；同角色消息分组；时间、复制、Markdown/代码块、reasoning 面板和未知/错误态 |
 | 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
@@ -336,7 +338,7 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-最近验证（2026-12-07，Linux）：后端 200 项、CLI 21 项、公共契约 26 项、前端 111 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE API 全链路通过真实矩阵，均返回正文与 usage；Linux Secret Service Keychain 往返已通过。真实文件工具 HITL 已修复虚拟根路径问题，approve 只写一次、reject 不写；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未验证；失败 Run 与 Langfuse 不可用隔离已验证。浏览器 UI 三协议和真实外部网络工具仍未验证。
+最近验证（2026-12-08，Linux）：后端 209 项、前端 111 项、浏览器 E2E 22 项通过（1 项按设计跳过）、生产构建通过；清空 `HTTP(S)_PROXY/ALL_PROXY` 后后端全量通过。真实网关补充验证：三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；`live_smoke.py` 仍在装配路径报无生成结果。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Ruff、TypeScript、Vite 构建、文档一致性和 AST 边界检查通过。Windows 已在 2026-12-06 完成同范围核心与浏览器验收。OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime 层和 HTTP/SSE API 全链路通过真实矩阵，均返回正文与 usage；Linux Secret Service Keychain 往返已通过。真实文件工具 HITL 已修复虚拟根路径问题，approve 只写一次、reject 不写；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已启动并收到成功 Run 的 trace、session 与 run metadata；取消上报仍未验证；失败 Run 与 Langfuse 不可用隔离已验证。浏览器 UI 三协议和真实外部网络工具仍未验证。
 
 前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
 

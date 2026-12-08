@@ -12,6 +12,7 @@ import type {
   ApprovalRequest,
   Run,
   RunEvent,
+  RunTrace,
   SecretStoreStatus,
   Snapshot,
   Workspace,
@@ -179,6 +180,7 @@ export const workbenchApi = {
       body: JSON.stringify({message, operation_id: operationId}),
     }),
   cancel: (runId: string) => request<Run>('/runs/' + runId + '/cancel', {method: 'POST'}),
+  runTrace: (runId: string) => request<RunTrace>('/runs/' + runId + '/trace'),
   approve: (runId: string, body: ApprovalRequest) =>
     request<Run>('/runs/' + runId + '/approval', {
       method: 'POST',

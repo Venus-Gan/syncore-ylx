@@ -2,6 +2,22 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — 全屏设置、供应商能力与双态 RunTrace
+
+- **类型**：功能 / 契约 / 数据迁移 / 界面重构
+- **状态或版本**：壳层、设置页、服务预设、模型能力元数据、RunTrace 已实现；对话级 8 档 Reasoning 仍受 Octop 运行时能力约束，未接入
+- **变更内容**：
+  - 新增 56px 一级导轨与全屏设置路由 `#/settings/providers`、`#/settings/appearance`；设置页只渲染模型与供应商、外观两个已实现入口。
+  - 顶栏移除模型 chip 和主题按钮，中央只显示当前 Run 状态；模型仍在输入区和设置页；外观入口收进设置页。
+  - Provider 预设从协议预设改为服务预设，新增 DeepSeek、MiniMax、Kimi、阿里云百炼、智谱 GLM、火山方舟、硅基流动及本地图标；预设锁定协议，自定义才显示协议选择。Provider 设置改为左侧服务列表、右侧详情/编辑器主从布局。
+  - 0013 迁移为 `provider_models` 增加 `reasoning_levels`、`default_reasoning_level`、`metadata_sources`；模型发现支持 Reasoning 别名、默认值、逐字段来源与逐字段合并。
+  - 新增 `GET /api/workbench/runs/{run_id}/trace`，从 `run_events` 聚合工具/审批/产物步骤；前端 RunTrace 运行中吸底、终态汇总上移到答复上方，历史 trace 可在刷新后读取。
+  - 费用拿不到时不再展示金额或“费用未知”占位；顶栏只显示运行状态。
+- **兼容性**：0013 只新增 nullable/带默认值的列，旧 `thinking:boolean` 保留；OpenAPI 与 TypeScript 已重生成。旧 Provider 抽屉组件保留但不再由 App 主路径使用。
+- **验证**：前端 `pnpm typecheck`、Vitest 12 文件 111 项、`pnpm build` 通过；后端清空代理环境后 `uv run pytest` 209 项通过、Ruff 通过；浏览器 E2E 22 项通过、1 项按设计跳过（测试服务限流单独放宽，产品默认 240 次/分钟不变）；本地临时前后端完成设置页/服务预设/模型能力/RunTrace 人工视觉检查。补充真实网关验证：`openai-chat`、`openai-responses`、`anthropic-messages` 在 Provider/Runtime 层和 HTTP/SSE 层均返回正文与 usage；真实 `write_file` HITL approve 只写入一次、reject 不写；`live_smoke.py` 在两个可用模型上仍报 `ValueError: No generations found in stream`，未通过。
+- **未验证项**：八档 Reasoning 的实机协议映射未通过 S0 gate；真实网关的 `live_smoke.py` 装配路径未通过；费用/计价字段仍未验证。
+- **关联链接**：[前端设置页](../../../app/frontend/src/app/SettingsPage.tsx)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[Provider 模型能力](../../../app/backend/src/providers.py)、[0013 迁移](../../../app/backend/migrations/versions/0013_provider_model_capabilities.py)、[spec](frontend-settings-provider-spec.md)。
+
 ## 2026-12-07 — 工作台前端重做：侧栏、检查器四页签、审批卡接管输入区、铃铛与明亮主题
 
 - **类型**：功能 / 契约 / 界面重构

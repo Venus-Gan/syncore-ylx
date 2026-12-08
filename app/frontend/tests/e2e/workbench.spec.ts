@@ -84,11 +84,19 @@ test('persists the Workspace A2UI switch and stops rendering when disabled', asy
 });
 
 test('switches themes', async ({page}) => {
-  const lightToggle = page.getByRole('button', {name: '切换到明亮主题'});
-  if (await lightToggle.count()) await lightToggle.click();
+  const rail = page.getByRole('navigation', {name: '一级导航'});
+  const settingsNav = page.getByRole('complementary', {name: '设置导航'});
+
+  await rail.getByRole('button', {name: '设置'}).click();
+  await settingsNav.getByRole('button', {name: '外观'}).click();
+  await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', {name: '返回对话'}).click();
   await expect(page.getByPlaceholder(/描述一个任务/)).toBeVisible();
-  await page.getByRole('button', {name: '切换到深色主题'}).click();
+
+  await rail.getByRole('button', {name: '设置'}).click();
+  await settingsNav.getByRole('button', {name: '外观'}).click();
+  await page.getByRole('radio', {name: /深色/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 

@@ -39,8 +39,12 @@ test('groups the sidebar by workspace and keeps the active item marked', async (
   await page.screenshot({path: output + '/desktop-dark.png', fullPage: true, animations: 'disabled'});
   await sidebar.screenshot({path: output + '/sidebar-dark.png', animations: 'disabled'});
 
-  await page.getByRole('button', {name: '切换到明亮主题'}).click();
+  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '外观'}).click();
+  await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', {name: '返回对话'}).click();
+  await expect(sidebar).toBeVisible();
   await page.screenshot({path: output + '/desktop-light.png', fullPage: true, animations: 'disabled'});
   await sidebar.screenshot({path: output + '/sidebar-light.png', animations: 'disabled'});
 });

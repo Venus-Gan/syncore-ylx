@@ -86,30 +86,32 @@ test('renames a conversation, keeps the manual title after the first run, and de
 
 test('configures a local provider with write-only credential and binds a model', async ({page, request}) => {
   await mkdir(output, {recursive: true});
-  const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
-  await sidebar.getByRole('button', {name: '模型与密钥'}).click();
-  const drawer = page.getByRole('dialog', {name: '模型与密钥'});
-  await expect(drawer).toBeVisible();
+  const beforeBind = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  const originalConversation = beforeBind.snapshot.conversation;
 
-  await drawer.getByRole('button', {name: '添加自定义服务'}).click();
-  await drawer.getByLabel('显示名').fill('E2E Local Provider');
-  await drawer.getByLabel('Base URL').fill('http://127.0.0.1:9/v1');
-  await drawer.getByLabel('API Key').fill('sk-e2e-secret');
-  await drawer.getByLabel('手动添加模型 ID').fill('e2e-model');
-  await drawer.getByRole('button', {name: '添加', exact: true}).click();
-  await drawer.getByRole('button', {name: '保存'}).click();
+  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  const settings = page.getByRole('region', {name: '模型与密钥'});
+  await expect(settings).toBeVisible();
 
-  await expect(drawer.getByText('E2E Local Provider')).toBeVisible();
-  await expect(drawer.getByText(/已保存密钥/)).toBeVisible();
-  await expect(drawer.getByText('sk-e2e-secret')).toHaveCount(0);
+  await settings.getByRole('button', {name: '添加自定义服务'}).click();
+  await settings.getByLabel('显示名').fill('E2E Local Provider');
+  await settings.getByLabel('Base URL').fill('http://127.0.0.1:9/v1');
+  await settings.getByLabel('API Key').fill('sk-e2e-secret');
+  await settings.getByLabel('手动添加模型 ID').fill('e2e-model');
+  await settings.getByRole('button', {name: '添加', exact: true}).click();
+  await settings.getByRole('button', {name: '保存'}).click();
+
+  await expect(settings.getByText('E2E Local Provider')).toBeVisible();
+  await expect(settings.getByText(/已保存密钥/)).toBeVisible();
+  await expect(settings.getByText('sk-e2e-secret')).toHaveCount(0);
 
   await page.screenshot({path: output + '/provider-dark.png', fullPage: true, animations: 'disabled'});
 
   const providerList = await request.get('/api/workbench/providers').then(response => response.text());
   expect(providerList).not.toContain('sk-e2e-secret');
 
-  await drawer.getByRole('button', {name: '关闭模型与密钥'}).click();
-  await expect(drawer).toBeHidden();
+  await page.getByRole('button', {name: '返回对话'}).click();
+  await expect(settings).toBeHidden();
   await page.locator('.model-picker-trigger').click();
   const picker = page.getByRole('dialog', {name: '选择模型'});
   await expect(picker).toBeVisible();
@@ -119,8 +121,20 @@ test('configures a local provider with write-only credential and binds a model',
   expect(bound.snapshot.conversation.model).toBe('e2e-model');
   expect(bound.snapshot.profile.model).toBe('deepseek-chat');
 
-  await page.getByRole('button', {name: '切换到明亮主题'}).click();
-  await sidebar.getByRole('button', {name: '模型与密钥'}).click();
-  await expect(page.getByRole('dialog', {name: '模型与密钥'})).toBeVisible();
+  // 这会话是后续用例共享的当前会话，绑完模型后必须恢复，避免审批用例误走本地假 Provider。
+  await request.patch('/api/workbench/conversations/' + originalConversation.id + '/model', {
+    data: {
+      provider_id: originalConversation.provider_id,
+      model: originalConversation.model,
+      thinking: originalConversation.thinking,
+    },
+  });
+
+  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '外观'}).click();
+  await page.getByRole('radio', {name: /明亮/}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
+  await expect(settings).toBeVisible();
   await page.screenshot({path: output + '/provider-light.png', fullPage: true, animations: 'disabled'});
 });

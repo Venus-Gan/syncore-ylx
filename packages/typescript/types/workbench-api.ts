@@ -4,6 +4,23 @@
  */
 
 export type paths = {
+    readonly "/api/workbench/runs/{run_id}/trace": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Run Trace */
+        readonly get: operations["run_trace_api_workbench_runs__run_id__trace_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/health": {
         readonly parameters: {
             readonly query?: never;
@@ -970,12 +987,20 @@ export type components = {
             readonly input_modalities?: readonly string[];
             /** Thinking */
             readonly thinking?: boolean | null;
+            /** Reasoning Levels */
+            readonly reasoning_levels?: readonly string[];
+            /** Default Reasoning Level */
+            readonly default_reasoning_level?: string | null;
             /**
              * Metadata Source
              * @default manual
              * @enum {string}
              */
-            readonly metadata_source: "preset" | "discovered" | "manual";
+            readonly metadata_source: "preset" | "discovered" | "default" | "manual";
+            /** Metadata Sources */
+            readonly metadata_sources?: {
+                readonly [key: string]: "preset" | "discovered" | "default" | "manual";
+            };
             /** Fetched At */
             readonly fetched_at?: string | null;
         };
@@ -994,6 +1019,8 @@ export type components = {
             readonly base_url: string;
             /** Models Path */
             readonly models_path?: string | null;
+            /** Icon */
+            readonly icon?: string | null;
         };
         /** ProviderUpdate */
         readonly ProviderUpdate: {
@@ -1054,6 +1081,48 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** RunTraceDTO */
+        readonly RunTraceDTO: {
+            /** Run Id */
+            readonly run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
+            /** Started At */
+            readonly started_at: string;
+            /** Ended At */
+            readonly ended_at?: string | null;
+            /** Steps */
+            readonly steps?: readonly components["schemas"]["RunTraceStepDTO"][];
+        };
+        /** RunTraceStepDTO */
+        readonly RunTraceStepDTO: {
+            /** Id */
+            readonly id: string;
+            /** Seq */
+            readonly seq: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "tool" | "approval" | "artifact";
+            /** Title */
+            readonly title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "running" | "done" | "failed" | "waiting";
+            /** Started At */
+            readonly started_at: string;
+            /** Duration Ms */
+            readonly duration_ms?: number | null;
+            /** Detail */
+            readonly detail?: string | null;
         };
         /** SecretStoreStatusDTO */
         readonly SecretStoreStatusDTO: {
@@ -1148,6 +1217,37 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
+    readonly run_trace_api_workbench_runs__run_id__trace_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunTraceDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly health_api_health_get: {
         readonly parameters: {
             readonly query?: never;

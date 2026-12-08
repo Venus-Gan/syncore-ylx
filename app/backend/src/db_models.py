@@ -94,7 +94,10 @@ class ProviderModelRecord(Base):
     application_max_output_tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     input_modalities: Mapped[list] = mapped_column(JSON, default=list)
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reasoning_levels: Mapped[list] = mapped_column(JSON, default=list, server_default=text("'[]'"))
+    default_reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
     metadata_source: Mapped[str] = mapped_column(String(24), default="manual", server_default="manual")
+    metadata_sources: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     fetched_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     provider: Mapped[ProviderAccountRecord] = relationship(back_populates="models")

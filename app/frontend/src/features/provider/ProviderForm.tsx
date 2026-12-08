@@ -73,7 +73,15 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
       ...model,
       selected: true,
       manualFields: model.metadata_source === 'manual'
-        ? ['display_name', 'context_window', 'max_output_tokens', 'input_modalities', 'thinking']
+        ? [
+            'display_name',
+            'context_window',
+            'max_output_tokens',
+            'input_modalities',
+            'thinking',
+            'reasoning_levels',
+            'default_reasoning_level',
+          ]
         : [],
     })),
   );
@@ -89,6 +97,7 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
   const [saved, setSaved] = useState(false);
 
   const hasSavedCredential = Boolean(initial?.secret_configured);
+  const presetLocked = Boolean(preset) && !initial;
 
   const discover = async () => {
     setDiscovering(true);
@@ -116,7 +125,12 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
           max_output_tokens: manual.has('max_output_tokens') ? model.max_output_tokens : (found.max_output_tokens ?? 0),
           input_modalities: manual.has('input_modalities') ? model.input_modalities : [...(found.input_modalities ?? [])],
           thinking: manual.has('thinking') ? model.thinking : (found.thinking ?? null),
+          reasoning_levels: manual.has('reasoning_levels') ? model.reasoning_levels : [...(found.reasoning_levels ?? [])],
+          default_reasoning_level: manual.has('default_reasoning_level')
+            ? model.default_reasoning_level
+            : (found.default_reasoning_level ?? null),
           metadata_source: model.manualFields.length > 0 ? 'manual' : 'discovered',
+          metadata_sources: {...(found.metadata_sources ?? {})},
           fetched_at: found.fetched_at ?? model.fetched_at,
         };
       }));
@@ -198,25 +212,35 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
         </label>
       </div>
 
-      <fieldset className="provider-protocols">
-        <legend>协议（请求格式）</legend>
-        {PROTOCOLS.map(option => (
-          <label key={option.value} className="provider-protocol">
-            <input
-              type="radio"
-              name="protocol"
-              value={option.value}
-              checked={draft.protocol === option.value}
-              aria-label={option.label}
-              onChange={() => setDraft({...draft, protocol: option.value})}
-              disabled={saving}
-            />
-            <span>{option.label}</span>
-            <small>{option.format}</small>
-          </label>
-        ))}
-        {fieldErrors.protocol && <em className="field-error">{fieldErrors.protocol}</em>}
-      </fieldset>
+      {presetLocked ? (
+        <div className="provider-preset-lock">
+          <span className="provider-preset-tag">PRESET</span>
+          <div>
+            <strong>协议与端点已由服务预设填写</strong>
+            <small>{PROTOCOLS.find(option => option.value === draft.protocol)?.label} · {draft.base_url}</small>
+          </div>
+        </div>
+      ) : (
+        <fieldset className="provider-protocols">
+          <legend>协议（请求格式）</legend>
+          {PROTOCOLS.map(option => (
+            <label key={option.value} className="provider-protocol">
+              <input
+                type="radio"
+                name="protocol"
+                value={option.value}
+                checked={draft.protocol === option.value}
+                aria-label={option.label}
+                onChange={() => setDraft({...draft, protocol: option.value})}
+                disabled={saving}
+              />
+              <span>{option.label}</span>
+              <small>{option.format}</small>
+            </label>
+          ))}
+          {fieldErrors.protocol && <em className="field-error">{fieldErrors.protocol}</em>}
+        </fieldset>
+      )}
 
       <div className="provider-form-grid">
         <label className="dialog-field">
@@ -286,14 +310,14 @@ export function ProviderForm({initial, preset, api, onDone, onCancel}: ProviderF
 
       <section className="provider-discover">
         <div className="provider-discover-head">
-          <h4>获取可用模型</h4>
+          <h4>获取模型与能力</h4>
           <button
             type="button"
             className="discover-button"
             onClick={() => void discover()}
             disabled={discovering || saving || !draft.base_url.trim()}
           >
-            {discovering ? '获取中…' : '获取可用模型'}
+            {discovering ? '获取中…' : '获取模型与能力'}
           </button>
         </div>
         {discoverError && <p className="dialog-error" role="alert">{discoverError}</p>}

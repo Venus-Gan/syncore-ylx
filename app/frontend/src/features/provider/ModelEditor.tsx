@@ -18,11 +18,16 @@ export interface DiscoveredItem {
   application_max_output_tokens?: number;
   input_modalities?: readonly string[];
   thinking?: boolean | null;
+  reasoning_levels?: readonly string[];
+  default_reasoning_level?: string | null;
   metadata_source?: ProviderModel['metadata_source'];
+  metadata_sources?: Record<string, ProviderModel['metadata_source']>;
   fetched_at?: string | null;
 }
 
 const MODALITIES = ['text', 'image', 'audio', 'video'];
+export const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+const DEFAULT_REASONING_LEVELS = [...REASONING_LEVELS];
 
 export function newModelDraft(id: string, displayName = id, source: ProviderModel['metadata_source'] = 'manual'): ModelDraft {
   return {
@@ -34,7 +39,10 @@ export function newModelDraft(id: string, displayName = id, source: ProviderMode
     application_max_output_tokens: 0,
     input_modalities: source === 'manual' ? ['text'] : [],
     thinking: null,
+    reasoning_levels: DEFAULT_REASONING_LEVELS,
+    default_reasoning_level: 'medium',
     metadata_source: source,
+    metadata_sources: {},
     fetched_at: null,
     manualFields: [],
     selected: true,
@@ -51,7 +59,10 @@ export function fromDiscovered(item: DiscoveredItem): ModelDraft {
     application_max_output_tokens: item.application_max_output_tokens ?? 0,
     input_modalities: [...(item.input_modalities ?? [])],
     thinking: item.thinking ?? null,
+    reasoning_levels: [...(item.reasoning_levels ?? [])],
+    default_reasoning_level: item.default_reasoning_level ?? null,
     metadata_source: item.metadata_source ?? 'discovered',
+    metadata_sources: {...(item.metadata_sources ?? {})},
     fetched_at: item.fetched_at ?? null,
   };
 }
@@ -67,7 +78,10 @@ export function normalizeDraft(value: Partial<ModelDraft> & {id: string}): Model
     application_max_output_tokens: value.application_max_output_tokens ?? 0,
     input_modalities: value.input_modalities ?? [],
     thinking: value.thinking ?? null,
+    reasoning_levels: [...(value.reasoning_levels ?? [])],
+    default_reasoning_level: value.default_reasoning_level ?? null,
     metadata_source: value.metadata_source ?? 'manual',
+    metadata_sources: {...(value.metadata_sources ?? {})},
     fetched_at: value.fetched_at ?? null,
     manualFields: value.manualFields ?? [],
     selected: value.selected ?? true,
@@ -84,7 +98,13 @@ export function toProviderModel(draft: ModelDraft): ProviderModel {
     application_max_output_tokens: draft.application_max_output_tokens,
     input_modalities: draft.input_modalities,
     thinking: draft.thinking ?? null,
+    reasoning_levels: draft.reasoning_levels,
+    default_reasoning_level: draft.default_reasoning_level,
     metadata_source: draft.manualFields.length > 0 ? 'manual' : draft.metadata_source,
+    metadata_sources: {
+      ...draft.metadata_sources,
+      ...Object.fromEntries(draft.manualFields.map(field => [field, 'manual' as const])),
+    },
     fetched_at: draft.fetched_at ?? null,
   };
 }
@@ -108,6 +128,29 @@ function ModelRow({draft, onChange}: ModelRowProps) {
     const next = current.includes(modality) ? current.filter(item => item !== modality) : [...current, modality];
     patchManual('input_modalities', {input_modalities: next});
   };
+  const patchReasoning = (fields: string[], next: Partial<ModelDraft>) => {
+    onChange({
+      ...draft,
+      ...next,
+      manualFields: [...new Set([...draft.manualFields, ...fields])],
+    });
+  };
+  const toggleReasoning = (level: string) => {
+    const current = draft.reasoning_levels ?? [];
+    const next = current.includes(level) ? current.filter(item => item !== level) : [...current, level];
+    const defaultLevel = next.includes(draft.default_reasoning_level ?? '')
+      ? draft.default_reasoning_level
+      : (next.includes('medium') ? 'medium' : next[0] ?? null);
+    patchReasoning(['reasoning_levels', 'default_reasoning_level'], {
+      reasoning_levels: next,
+      default_reasoning_level: defaultLevel,
+    });
+  };
+  const fieldSource = (field: string) => {
+    if (draft.manualFields.includes(field)) return 'Manual';
+    const source = draft.metadata_sources?.[field] ?? draft.metadata_source;
+    return source === 'discovered' ? 'Upstream' : source === 'default' ? 'Default' : source === 'preset' ? 'Preset' : 'Manual';
+  };
   return (
     <li className="model-row">
       <div className="model-row-head">
@@ -124,7 +167,7 @@ function ModelRow({draft, onChange}: ModelRowProps) {
         {draft.manualFields.length > 0 ? (
           <span className="model-tag is-manual">手动</span>
         ) : (
-          <span className="model-tag">{draft.metadata_source === 'discovered' ? '已获取' : draft.metadata_source === 'preset' ? '预设' : '手动'}</span>
+          <span className="model-tag">{draft.metadata_source === 'discovered' ? '已获取' : draft.metadata_source === 'preset' ? '预设' : draft.metadata_source === 'default' ? '默认' : '手动'}</span>
         )}
         {draft.manualFields.length > 0 && draft.metadata_source !== 'manual' && (
           <span className="model-tag is-manual">已改 {draft.manualFields.length} 项</span>
@@ -151,7 +194,7 @@ function ModelRow({draft, onChange}: ModelRowProps) {
             />
           </label>
           <label className="model-field">
-            <span>上下文窗口</span>
+            <span>上下文窗口 <em className="model-source">{fieldSource('context_window')}</em></span>
             <input
               type="number"
               min={0}
@@ -162,7 +205,7 @@ function ModelRow({draft, onChange}: ModelRowProps) {
             />
           </label>
           <label className="model-field">
-            <span>最大输出</span>
+            <span>最大输出 <em className="model-source">{fieldSource('max_output_tokens')}</em></span>
             <input
               type="number"
               min={0}
@@ -172,18 +215,33 @@ function ModelRow({draft, onChange}: ModelRowProps) {
               onChange={event => patchManual('max_output_tokens', {max_output_tokens: Math.max(0, Number(event.target.value) || 0)})}
             />
           </label>
+          <fieldset className="model-modalities model-reasoning">
+            <legend>Reasoning 档位 <em className="model-source">{fieldSource('reasoning_levels')}</em></legend>
+            {REASONING_LEVELS.map(level => (
+              <label key={level} className="model-modality">
+                <input
+                  type="checkbox"
+                  checked={(draft.reasoning_levels ?? []).includes(level)}
+                  aria-label={'模型「' + draft.id + '」Reasoning ' + level}
+                  onChange={() => toggleReasoning(level)}
+                />
+                <span>{level}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="model-capability-note">8 档当前保存为能力元数据；对话级下发待运行时支持启用。</p>
           <label className="model-field">
-            <span>思考</span>
+            <span>默认档 <em className="model-source">{fieldSource('default_reasoning_level')}</em></span>
             <select
-              value={draft.thinking === null || draft.thinking === undefined ? 'auto' : String(draft.thinking)}
-              aria-label={'模型「' + draft.id + '」思考'}
-              onChange={event => patchManual('thinking', {
-                thinking: event.target.value === 'auto' ? null : event.target.value === 'true',
+              value={draft.default_reasoning_level ?? ''}
+              aria-label={'模型「' + draft.id + '」默认 Reasoning 档位'}
+              disabled={(draft.reasoning_levels ?? []).length === 0}
+              onChange={event => patchReasoning(['default_reasoning_level'], {
+                default_reasoning_level: event.target.value || null,
               })}
             >
-              <option value="auto">未知（跟随服务）</option>
-              <option value="true">开启</option>
-              <option value="false">关闭</option>
+              {(draft.reasoning_levels ?? []).length === 0 && <option value="">不支持 Reasoning</option>}
+              {(draft.reasoning_levels ?? []).map(level => <option key={level} value={level}>{level}</option>)}
             </select>
           </label>
           <fieldset className="model-modalities">
@@ -235,7 +293,7 @@ export function ModelCatalog({drafts, discovered, onChange, onAddManual}: ModelC
         <span className="model-count">已配置 {configured.length} 个</span>
       </div>
       {configured.length === 0 ? (
-        <p className="model-empty">还没有模型。获取可用模型，或手动添加模型 ID。</p>
+        <p className="model-empty">还没有模型。获取模型与能力，或手动添加模型 ID。</p>
       ) : (
         <ul className="model-list">
           {configured.map(draft => (

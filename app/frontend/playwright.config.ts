@@ -14,6 +14,9 @@ const e2eEnv = {
   PATH: [backendVenvBin, process.env.PATH].filter(Boolean).join(delimiter),
   SYNCore_E2E_BACKEND_PORT: backendPort,
   SYNCore_E2E_FRONTEND_PORT: frontendPort,
+  // 单 worker 连续跑完整套件会超过产品默认的 240 次/分钟本机限流；
+  // 仅测试服务放宽，产品默认值不变，限流本身仍由后端安全测试覆盖。
+  SYNCore_RATE_LIMIT_REQUESTS: process.env.SYNCore_RATE_LIMIT_REQUESTS ?? '10000',
 };
 
 export default defineConfig({

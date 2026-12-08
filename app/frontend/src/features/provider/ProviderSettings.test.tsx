@@ -193,7 +193,7 @@ describe('ProviderSettings', () => {
     expect(within(drawer).getByText('手动')).toBeInTheDocument();
     expect(within(drawer).getByText('已改 1 项')).toBeInTheDocument();
 
-    fireEvent.click(within(drawer).getByRole('button', {name: '获取可用模型'}));
+    fireEvent.click(within(drawer).getByRole('button', {name: '获取模型与能力'}));
     await waitFor(() => expect(calls.length).toBe(3));
     expect(calls[2]).toMatchObject({url: '/api/workbench/providers/discover-models', method: 'POST'});
     expect(await within(drawer).findByLabelText('模型「model-a」上下文窗口')).toHaveValue(128000);
@@ -219,7 +219,7 @@ describe('ProviderSettings', () => {
     fireEvent.change(within(drawer).getByLabelText('显示名'), {target: {value: '本地假服务'}});
     fireEvent.change(within(drawer).getByLabelText('Base URL'), {target: {value: 'http://127.0.0.1:9/v1'}});
 
-    fireEvent.click(within(drawer).getByRole('button', {name: '获取可用模型'}));
+    fireEvent.click(within(drawer).getByRole('button', {name: '获取模型与能力'}));
     expect(await within(drawer).findByRole('status')).toHaveTextContent('该服务不支持模型列表，请手动添加模型');
     // 不伪造空列表：没有可勾选项，只能手动添加。
     expect(within(drawer).queryByLabelText('搜索获取到的模型')).toBeNull();
@@ -260,7 +260,8 @@ describe('ProviderSettings', () => {
     expect(within(drawer).getByText('输入能力未知')).toBeInTheDocument();
     expect(within(drawer).getByLabelText('模型「unknown-model」上下文窗口')).toHaveAttribute('placeholder', '未知');
     expect(within(drawer).getByLabelText('模型「unknown-model」最大输出')).toHaveAttribute('placeholder', '未知');
-    expect(within(drawer).getByRole('option', {name: '未知（跟随服务）'})).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('模型「unknown-model」Reasoning off')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('模型「unknown-model」默认 Reasoning 档位')).toBeDisabled();
   });
 
   it('keeps a 409 delete failure visible', async () => {

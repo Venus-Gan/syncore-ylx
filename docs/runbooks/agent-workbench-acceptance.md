@@ -65,7 +65,7 @@ git diff --exit-code -- packages/contracts packages/typescript
 mise exec -- python scripts/check_docs.py
 ```
 
-预期结果：前端 119 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
+预期结果：前端 121 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
 
 ### 4.4 浏览器、真实三协议与 Keychain
 
@@ -76,7 +76,7 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_api_prot
 mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hitl_smoke.py
 ```
 
-矩阵和 HITL 默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 23 项通过、1 项按设计跳过；Provider/Runtime 层和 HTTP/SSE 全链路的三协议矩阵均返回正文与 usage；真实文件工具 approve 只写一次、reject 不写。输出不包含密钥或完整敏感正文。HTTP/SSE 矩阵仍不覆盖浏览器 UI；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。Langfuse 本地栈和已知 metadata 缺口见[本地 Langfuse 手册](langfuse-local.md)。
+矩阵和 HITL 默认读取 `app/backend/.env`；也可用 `LIVE_ENV_FILE` 指向本机配置。预期结果：Playwright 25 项通过、1 项按设计跳过；Provider/Runtime 层和 HTTP/SSE 全链路的三协议矩阵均返回正文与 usage；真实文件工具 approve 只写一次、reject 不写。输出不包含密钥或完整敏感正文。HTTP/SSE 矩阵仍不覆盖浏览器 UI；Linux Keychain 的 set/get/delete 往返另行按 SecretStore 状态验证。Langfuse 本地栈和已知 metadata 缺口见[本地 Langfuse 手册](langfuse-local.md)。
 
 ### 4.5 真实用户 UI 验收
 
@@ -88,6 +88,8 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 4. 发起长输出并取消，确认 `cancelled`；刷新后历史和终态仍正确恢复。
 5. 要求真实 `write_file` 创建文件，批准后确认文件和产物存在；归档会话后可在归档视图恢复。
 6. 删除无活动 Run 的 Provider，确认当前绑定清除、被删服务消失且历史消息仍可读取；活动 Run 仍应返回 `provider_in_use`。
+7. 未选择专家时确认对话是普通 Harness 形态：用户轻量短气泡、助手无卡片正文；LIVE 呼吸底条和 SETTLED 过程默认折叠，展开后流式更新不重新收起，答复下用量来自真实 Run。
+8. 点击“添加 Provider”，确认自定义与全部预设在同一模板网格中；切换模板会重建对应草稿，密钥不回显，保存与模型选择路径不变。
 
 当前实测以上路径均通过；随后又在同一真实 UI 中分别完成 OpenAI Responses 和 Anthropic Messages 的配置、模型发现、选择、对话与刷新恢复，三种协议主链路全部覆盖。Reasoning 的 off/low/high 九例真实矩阵均返回正确答案 391，high 档三协议均完成真实 write_file 审批；真实 UI 选档后新 Run 返回 391 且 `reasoning_level=high`。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待验证；真实外部网络/浏览器工具的授权与副作用仍属未覆盖项。fake-runtime 的“模拟 Provider 401”只用于快速、确定性的错误展示回归，不替代真实错误密钥验证。
 

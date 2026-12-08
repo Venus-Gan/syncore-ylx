@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — 普通 Harness 对话、折叠运行状态与统一 Provider 入口
+
+- **类型**：用户体验 / 前端信息架构 / 浏览器验收
+- **状态或版本**：已实现；未选择专家时使用普通 Harness 对话，LIVE/SETTLED 过程默认折叠，预设与自定义同入口
+- **背景与原因**：真实 UI 与本地前端设计差距过大：用户和助手都被渲染成宽大卡片，Composer 只有模型单行，LIVE 强制展开且流式重渲染可能重置折叠，Provider 又把自定义与预设拆成两个入口。当前阶段没有专家管理，不能直接搬入设计稿中的专家名片和委派卡。
+- **变更内容**：用户改为轻量短气泡，助手使用无卡片正文和普通 Harness 身份；Composer 增加真实工作区/工作区可写环境与快捷键说明，不添加专家、附件等死按钮。RunTrace 的 LIVE 呼吸底条与 SETTLED 摘要默认折叠，展开状态不被流式重渲染重置；答复下展示真实输入/输出 token 和耗时。Provider 创建页以模板网格同时展示自定义和全部预设，选择后再编辑字段。
+- **影响模块**：app/frontend、docs；无 HTTP、数据库、Runtime 或密钥契约变化。
+- **兼容性**：消息、审批、模型选择、运行恢复和 Provider 保存行为不变；仅调整信息层级与创建入口，旧的“添加自定义服务”按钮统一为“添加 Provider”。
+- **验证**：前端 121 项单测、TypeScript、生产构建通过；新增 LIVE 默认折叠/展开后重渲染保持、SETTLED 用量和统一模板测试；完整 Playwright 25 项通过、1 项按设计跳过。真实 1280×800 页面复验普通对话与统一模板网格。
+- **关联链接**：[前端规格](frontend-settings-provider-spec.md)、[ConversationStream](../../../app/frontend/src/features/conversation/ConversationStream.tsx)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[ProviderSettings](../../../app/frontend/src/features/provider/ProviderSettings.tsx)。
+
 ## 2026-12-08 — Provider 删除改为活动保护与解绑清理
 
 - **类型**：缺陷修复 / 生命周期 / 用户体验

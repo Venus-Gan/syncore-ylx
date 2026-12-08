@@ -1,5 +1,5 @@
 import {AnimatePresence} from 'motion/react';
-import {ArrowUp, CircleStop, LoaderCircle, MessageSquare, ShieldCheck, X} from 'lucide-react';
+import {ArrowUp, CircleStop, FolderOpen, LoaderCircle, MessageSquare, ShieldCheck, X} from 'lucide-react';
 import type {FormEvent} from 'react';
 import type {ApprovalPayload, Provider} from '../../api/types';
 import {ModelPicker} from '../provider/ModelPicker';
@@ -31,12 +31,10 @@ export interface ComposerDockProps {
   onOpenSettings: () => void;
   onCancel: () => void;
   modelReady: boolean;
+  workspaceName?: string;
 }
 
-/**
- * 输入区 dock：出现待确认 / 待回答时由审批卡接管输入框位置，
- * 审批卡不能用 Esc 跳过，也不提供「始终允许」。
- */
+/** 普通 Harness 输入区：只呈现已实现的模型与本地工作区能力，不放专家/附件死按钮。 */
 export function ComposerDock({
   error,
   onDismissError,
@@ -63,6 +61,7 @@ export function ComposerDock({
   onOpenSettings,
   onCancel,
   modelReady,
+  workspaceName = '当前工作区',
 }: ComposerDockProps) {
   return (
     <div className="composer-dock">
@@ -83,59 +82,65 @@ export function ComposerDock({
           />
         </AnimatePresence>
       ) : (
-        <form className={'composer' + (busy ? ' is-busy' : '')} onSubmit={onSend}>
-          <div className="composer-topline">
-            <span><MessageSquare size={14} /> NEW OPERATION</span>
-            <span>ENTER TO SEND / SHIFT + ENTER FOR NEW LINE</span>
-          </div>
-          <textarea
-            id="composer-input"
-            value={input}
-            onChange={event => onInputChange(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                void onSend();
-              }
-            }}
-            placeholder="描述一个任务，或输入“展示运行指标表格”…"
-            rows={3}
-            disabled={!activeRun && sending}
-          />
-          <div className="composer-actions">
-            <div className="composer-context">
-              <ModelPicker
-                providers={providers}
-                providerId={providerId}
-                model={model}
-                thinking={thinking}
-                reasoningLevel={reasoningLevel}
-                busy={sending || activeRun}
-                allowModelWithoutProvider={allowModelWithoutProvider}
-                onSelect={onSelectModel}
-                onThinking={onThinking}
-                onReasoningLevel={onReasoningLevel}
-                onOpenSettings={onOpenSettings}
-              />
-              <span className="composer-isolation"><ShieldCheck size={14} />隔离 workspace · 本地执行</span>
+        <>
+          <form className={'composer' + (busy ? ' is-busy' : '')} onSubmit={onSend}>
+            <div className="composer-topline" aria-label="当前运行环境">
+              <span className="composer-context-chip"><FolderOpen size={14} />{workspaceName}</span>
+              <span className="composer-context-chip" title="当前版本固定为工作区隔离、本地执行"><ShieldCheck size={14} />工作区可写</span>
             </div>
-            {activeRun ? (
-              <button type="button" className="send-button stop-button" onClick={onCancel}>
-                <CircleStop size={18} /><span>停止运行</span>
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className="send-button"
-                disabled={!input.trim() || sending || !modelReady}
-                title={modelReady ? undefined : '先选择模型'}
-              >
-                {sending ? <LoaderCircle className="spin" size={18} /> : <ArrowUp size={18} />}
-                <span>发起运行</span>
-              </button>
-            )}
+            <textarea
+              id="composer-input"
+              value={input}
+              onChange={event => onInputChange(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  void onSend();
+                }
+              }}
+              placeholder="描述一个任务，或继续推进…"
+              rows={3}
+              disabled={!activeRun && sending}
+            />
+            <div className="composer-actions">
+              <div className="composer-context">
+                <span className="composer-harness"><MessageSquare size={14} />本地 Harness</span>
+                <ModelPicker
+                  providers={providers}
+                  providerId={providerId}
+                  model={model}
+                  thinking={thinking}
+                  reasoningLevel={reasoningLevel}
+                  busy={sending || activeRun}
+                  allowModelWithoutProvider={allowModelWithoutProvider}
+                  onSelect={onSelectModel}
+                  onThinking={onThinking}
+                  onReasoningLevel={onReasoningLevel}
+                  onOpenSettings={onOpenSettings}
+                />
+              </div>
+              {activeRun ? (
+                <button type="button" className="send-button stop-button" onClick={onCancel} aria-label="停止运行" title="停止运行">
+                  <CircleStop size={19} />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="send-button"
+                  disabled={!input.trim() || sending || !modelReady}
+                  title={modelReady ? '发起运行' : '先选择模型'}
+                  aria-label="发起运行"
+                >
+                  {sending ? <LoaderCircle className="spin" size={19} /> : <ArrowUp size={19} />}
+                </button>
+              )}
+            </div>
+          </form>
+          <div className="composer-footnote">
+            <span>Enter 发送 · Shift+Enter 换行</span>
+            <span>普通对话 · 本地执行</span>
           </div>
-        </form>
+        </>
       )}
     </div>
   );

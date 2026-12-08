@@ -35,7 +35,7 @@ describe('ConversationStream', () => {
     expect(document.querySelector('.message-group-user .message-user')).toBeInTheDocument();
     expect(document.querySelector('.message-group-assistant .message-assistant')).toBeInTheDocument();
     expect(document.querySelector('.message-body pre code')).toHaveTextContent('const answer = 42;');
-    expect(screen.getByRole('button', {name: '复制代码块'})).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', {name: '复制代码块'})).toBeInTheDocument());
     expect(screen.getAllByRole('button', {name: '复制消息'})).toHaveLength(2);
   });
 
@@ -49,9 +49,9 @@ describe('ConversationStream', () => {
     );
 
     const details = screen.getByText('思考过程').closest('details');
-    expect(details).toHaveAttribute('open');
-    fireEvent.click(screen.getByText('思考过程'));
     expect(details).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('思考过程'));
+    expect(details).toHaveAttribute('open');
     expect(screen.getByText('内部推理链')).toBeInTheDocument();
     expect(screen.getByText('最终答案').closest('.message-body')).toBeInTheDocument();
     expect(screen.getByText('内部推理链').closest('.message-body')).toBeNull();
@@ -66,6 +66,53 @@ describe('ConversationStream', () => {
     render(<ConversationStream messages={[]} draft="正在输出" reasoning="" />);
     expect(screen.getByRole('region', {name: '助手正在生成'})).toBeInTheDocument();
     expect(screen.getByText('正在输出')).toBeInTheDocument();
+  });
+
+  it('keeps a settled run collapsed above the answer and shows real usage below it', () => {
+    render(
+      <ConversationStream
+        messages={[message({content: '最终答案'})]}
+        draft=""
+        reasoning=""
+        run={{
+          id: 'run-done', conversation_id: 'conversation-1', operation_id: 'operation-1', status: 'succeeded', seq: 3,
+          error: null, a2ui_enabled: true,
+          usage: {input_tokens: 6800, output_tokens: 2400, reasoning_tokens: 0, total_tokens: 9200, calls: 1},
+          created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:04Z',
+        }}
+        historicalTrace={{run_id: 'run-done', status: 'succeeded', started_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-01T00:00:04Z', steps: [{id: 'tool-1', seq: 1, kind: 'tool', title: '读取文件', status: 'done', started_at: '2026-01-01T00:00:00Z'}]}}
+      />,
+    );
+    const trace = document.querySelector('details.run-trace.is-settled');
+    expect(trace).not.toHaveAttribute('open');
+    expect(trace).toHaveTextContent('1 个步骤 · 读取文件');
+    expect(screen.getByLabelText('本次运行用量')).toHaveTextContent('输入 6.8k');
+    expect(screen.getByLabelText('本次运行用量')).toHaveTextContent('输出 2.4k');
+  });
+
+  it('keeps live execution collapsed behind a breathing status bar and expands on demand', () => {
+    const view = (
+      <ConversationStream
+        messages={[]}
+        draft=""
+        reasoning=""
+        run={{
+          id: 'run-live', conversation_id: 'conversation-1', operation_id: 'operation-1', status: 'running', seq: 2,
+          error: null, a2ui_enabled: true, usage: null,
+          created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:01Z',
+        }}
+        historicalTrace={{run_id: 'run-live', status: 'running', started_at: '2026-01-01T00:00:00Z', steps: [{id: 'tool-live', seq: 1, kind: 'tool', title: '写入文件', status: 'running', started_at: '2026-01-01T00:00:00Z'}]}}
+      />
+    );
+    const {rerender} = render(view);
+    const trace = document.querySelector('details.run-trace.is-live');
+    expect(trace).not.toHaveAttribute('open');
+    expect(document.querySelector('.run-live-breath')).toBeInTheDocument();
+    expect(trace).toHaveTextContent('LIVE');
+    fireEvent.click(trace?.querySelector('summary') as HTMLElement);
+    expect(trace).toHaveAttribute('open');
+    rerender(view);
+    expect(trace).toHaveAttribute('open');
   });
 
   it('shows the persisted run error and a provider settings action after failure', () => {

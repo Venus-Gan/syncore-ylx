@@ -21,6 +21,18 @@ test('streams a real fake-runtime response and restores it after refresh', async
   await expect(page.getByText(/工作台已连接/)).toBeVisible({timeout: 15000});
 });
 
+test('keeps the settled process collapsed above the answer', async ({page}) => {
+  test.setTimeout(60000);
+  await page.getByPlaceholder(/描述一个任务/).fill('请求审批并写入报告');
+  await page.getByRole('button', {name: '发起运行'}).click();
+  await expect(page.getByRole('heading', {name: '允许写入运行报告？'})).toBeVisible({timeout: 15000});
+  await page.getByRole('button', {name: '批准继续'}).click();
+  const settled = page.locator('details.run-trace.is-settled');
+  await expect(settled).toBeVisible({timeout: 15000});
+  expect(await settled.getAttribute('open')).toBeNull();
+  await expect(page.getByLabel('本次运行用量')).toBeVisible();
+});
+
 test('renders a trusted A2UI table', async ({page}) => {
   await page.getByPlaceholder(/描述一个任务/).fill('展示运行指标表格');
   await page.getByRole('button', {name: '发起运行'}).click();

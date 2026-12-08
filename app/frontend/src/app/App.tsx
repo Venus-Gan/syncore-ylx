@@ -1003,6 +1003,7 @@ export function App() {
             onOpenSettings={() => openSettings('providers')}
             onCancel={() => void cancel()}
             modelReady={modelReady}
+            workspaceName={currentWorkspace?.name}
           />
         </main>
         )}

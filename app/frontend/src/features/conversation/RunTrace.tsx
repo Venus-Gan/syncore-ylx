@@ -131,6 +131,10 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
     durationLabel(run.created_at, terminal ? run.updated_at : null),
     typeof tokenValue === 'number' ? tokenValue.toLocaleString('zh-CN') + ' tokens' : '',
   ].filter(Boolean).join(' · ');
+  const lastStep = steps[steps.length - 1];
+  const processSummary = steps.length
+    ? steps.length + ' 个步骤' + (lastStep ? ' · ' + lastStep.title : '')
+    : '查看运行过程';
   const summary = (
     <div className="run-trace-summary">
       <span className={'run-trace-summary-icon is-' + (run.status === 'succeeded' ? 'done' : terminal ? 'failed' : 'active')} aria-hidden="true">
@@ -139,6 +143,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       <b>{statusCopy[run.status] || '运行中'}</b>
       {meta && <span className="run-trace-meta">{meta}</span>}
       <span className="run-trace-spacer" />
+      <span className="run-trace-process">{processSummary}</span>
       <span className="run-trace-toggle">过程</span>
       <ChevronDown size={12} aria-hidden="true" />
     </div>
@@ -170,7 +175,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
   if (terminal || answering) {
     return (
       <>
-        <details className="run-trace is-settled" open={false}>
+        <details className="run-trace is-settled">
           <summary>{summary}</summary>
           {stepList}
         </details>
@@ -180,14 +185,19 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
   }
 
   return (
-    <section className="run-trace is-live" aria-label="当前运行">
-      <div className="run-trace-head"><b>运行过程</b><span>LIVE</span></div>
+    <details className="run-trace is-live" aria-label="当前运行">
+      <summary>
+        <div className="run-trace-livebar" role="status" aria-live="polite">
+          <span className="run-live-breath" aria-hidden="true" />
+          <span className="run-live-label">LIVE</span>
+          <b>{statusCopy[run.status] || '执行中'}</b>
+          <span className="run-live-current">{current}</span>
+          <span className="run-trace-meta">{meta}</span>
+          <span className="run-trace-toggle">过程</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </div>
+      </summary>
       {stepList}
-      <div className="run-trace-livebar" role="status" aria-live="polite">
-        <LoaderCircle className="spin" size={13} aria-hidden="true" />
-        <b>{current}</b>
-        <span className="run-trace-meta">{meta}</span>
-      </div>
-    </section>
+    </details>
   );
 }

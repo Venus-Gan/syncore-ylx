@@ -109,7 +109,10 @@ test('configures a local provider with write-only credential and binds a model',
   const settings = page.getByRole('region', {name: '模型与密钥'});
   await expect(settings).toBeVisible();
 
-  await settings.getByRole('button', {name: '添加自定义服务'}).click();
+  await settings.getByRole('button', {name: '添加 Provider'}).click();
+  await expect(settings.getByLabel('服务模板')).toBeVisible();
+  await expect(settings.getByRole('button', {name: /自定义服务/})).toBeVisible();
+  await expect(settings.getByRole('button', {name: /DeepSeek/})).toBeVisible();
   await settings.getByLabel('显示名').fill('E2E Local Provider');
   await settings.getByLabel('Base URL').fill('http://127.0.0.1:9/v1');
   await settings.getByLabel('API Key').fill('sk-e2e-secret');

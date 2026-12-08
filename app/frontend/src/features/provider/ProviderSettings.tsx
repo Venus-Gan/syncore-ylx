@@ -1,4 +1,4 @@
-import {ServerCog} from 'lucide-react';
+import {Plus, ServerCog} from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ApiError, workbenchApi} from '../../api/client';
@@ -30,7 +30,6 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
   const [view, setView] = useState<View>({kind: 'list'});
   const [savedNotice, setSavedNotice] = useState<Provider | null>(null);
   const [deleteError, setDeleteError] = useState('');
-  const [presetOpen, setPresetOpen] = useState(inline);
   const panelRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
@@ -74,7 +73,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
       await workbenchApi.deleteProvider(provider.id);
       await load();
     } catch (cause) {
-      // 被 Agent 或历史 Run 引用时后端返回 409，必须让用户看到失败，而不是假装删除成功。
+      // 该 Provider 仍有活动 Run 时后端返回 409，必须让用户看到失败。
       setDeleteError(cause instanceof ApiError ? cause.message : '删除失败');
     }
   };
@@ -117,15 +116,15 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
   const list = (
     <section className="provider-list" aria-label="Provider 列表">
       <div className="provider-list-head">
-        <h3>Provider</h3>
+        <h3>模型服务</h3>
         <button type="button" className="dialog-button is-primary" onClick={() => changeView({kind: 'create', preset: null})}>
-          添加自定义服务
+          添加 Provider
         </button>
       </div>
       {loading && <p className="model-empty">正在读取…</p>}
       {loadError && <p className="dialog-error" role="alert">{loadError}</p>}
       {!loading && !loadError && providers.length === 0 && (
-        <p className="model-empty">还没有已保存的 Provider。添加自定义服务或从服务预设开始。</p>
+        <p className="model-empty">还没有已保存的 Provider。点击“添加 Provider”，在同一个入口选择预设或自定义服务。</p>
       )}
       {deleteError && <p className="dialog-error" role="alert">{deleteError}</p>}
       <ul className="provider-cards">
@@ -150,44 +149,57 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
           </li>
         ))}
       </ul>
-      <div className="preset-entry">
-        <button type="button" className="preset-toggle" aria-expanded={presetOpen} onClick={() => setPresetOpen(previous => !previous)}>
-          从服务预设添加
-        </button>
-        {presetOpen && (
-          <ul className="preset-list">
-            {presets.map(preset => {
-              const icon = providerIcon(preset.icon);
-              return (
-                <li key={preset.id}>
-                  <button type="button" onClick={() => changeView({kind: 'create', preset})}>
-                    <span className={'preset-icon' + (icon ? '' : ' is-letter')} aria-hidden="true">
-                      {icon ? <img src={icon} alt="" /> : preset.name.slice(0, 1)}
-                    </span>
-                    <span className="preset-copy">
-                      <strong>{preset.name}</strong>
-                      <small>{preset.protocol} · {preset.base_url}</small>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-            {presets.length === 0 && <li className="model-empty">没有可用预设。</li>}
-          </ul>
-        )}
-      </div>
     </section>
+  );
+
+  const templatePicker = view.kind !== 'create' ? null : (
+    <div className="provider-template-picker" aria-label="服务模板">
+      <div className="provider-template-heading">
+        <strong>选择服务模板</strong>
+        <span>预设只填协议和端点，所有字段仍可修改</span>
+      </div>
+      <div className="provider-template-grid">
+        <button
+          type="button"
+          className={'provider-template' + (view.preset ? '' : ' is-selected')}
+          aria-pressed={!view.preset}
+          onClick={() => changeView({kind: 'create', preset: null})}
+        >
+          <span className="preset-icon is-letter" aria-hidden="true"><Plus size={16} /></span>
+          <span className="preset-copy"><strong>自定义服务</strong><small>OpenAI / Anthropic 兼容</small></span>
+        </button>
+        {presets.map(preset => {
+          const icon = providerIcon(preset.icon);
+          return (
+            <button
+              type="button"
+              key={preset.id}
+              className={'provider-template' + (view.preset?.id === preset.id ? ' is-selected' : '')}
+              aria-pressed={view.preset?.id === preset.id}
+              onClick={() => changeView({kind: 'create', preset})}
+            >
+              <span className={'preset-icon' + (icon ? '' : ' is-letter')} aria-hidden="true">
+                {icon ? <img src={icon} alt="" /> : preset.name.slice(0, 1)}
+              </span>
+              <span className="preset-copy"><strong>{preset.name}</strong><small>{preset.protocol}</small></span>
+            </button>
+          );
+        })}
+      </div>
+      {presets.length === 0 && <p className="model-empty">当前没有可用预设，可直接使用自定义服务。</p>}
+    </div>
   );
 
   const editor = view.kind === 'list' ? null : (
     <section className="provider-editor" aria-label={view.kind === 'edit' ? '编辑 Provider' : '添加 Provider'}>
       <div className="provider-editor-head">
         <div>
-          <h3>{view.kind === 'edit' ? '编辑 ' + view.provider.name : view.preset ? '添加 ' + view.preset.name : '添加自定义服务'}</h3>
-          <p>{view.kind === 'edit' ? '修改连接与模型能力；保存后立即影响后续运行。' : '服务预设会填好协议和端点，只需要补 Key 与模型能力。'}</p>
+          <h3>{view.kind === 'edit' ? '编辑 ' + view.provider.name : '添加 Provider'}</h3>
+          <p>{view.kind === 'edit' ? '修改连接与模型能力；保存后立即影响后续运行。' : '先选模板，再修改任何字段；密钥、模型发现与能力校准仍需真实完成。'}</p>
         </div>
         <button type="button" className="dialog-button" onClick={() => changeView({kind: 'list'})}>返回列表</button>
       </div>
+      {templatePicker}
       {savedNotice && (
         <div className="provider-save-success" role="status">
           <span>已保存 {savedNotice.name}，可返回对话并选择模型。</span>
@@ -213,7 +225,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
     <div className="provider-detail-empty">
       <span className="provider-detail-icon"><ServerCog size={25} aria-hidden="true" /></span>
       <h3>选择一个 Provider</h3>
-      <p>从左侧选择已连接服务，或从服务预设开始。模型能力、密钥和默认值都在右侧详情里维护。</p>
+      <p>从左侧选择已连接服务，或点击“添加 Provider”，在同一入口选择预设或自定义服务。</p>
       <div className="provider-detail-stats">
         <span><b>{providers.length}</b> 个服务</span>
         <span><b>{providers.reduce((count, provider) => count + (provider.models?.length ?? 0), 0)}</b> 个模型</span>

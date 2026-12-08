@@ -105,7 +105,7 @@ describe('ProviderSettings', () => {
     render(<ProviderSettings open inline onClose={() => undefined} onChanged={onChanged} />);
     const settings = screen.getByLabelText('模型与密钥');
 
-    fireEvent.click(within(settings).getByRole('button', {name: '添加自定义服务'}));
+    fireEvent.click(within(settings).getByRole('button', {name: '添加 Provider'}));
     fireEvent.click(await within(settings).findByRole('button', {name: /DeepSeek/}));
 
     expect(within(settings).getByLabelText('显示名')).toHaveValue('DeepSeek');
@@ -130,7 +130,7 @@ describe('ProviderSettings', () => {
     ]);
     const drawer = await openDrawer();
 
-    fireEvent.click(within(drawer).getByRole('button', {name: '添加自定义服务'}));
+    fireEvent.click(within(drawer).getByRole('button', {name: '添加 Provider'}));
     fireEvent.change(within(drawer).getByLabelText('显示名'), {target: {value: '本地假服务'}});
     fireEvent.change(within(drawer).getByLabelText('Base URL'), {target: {value: 'http://127.0.0.1:9/v1'}});
     fireEvent.change(within(drawer).getByLabelText('API Key'), {target: {value: 'sk-secret-value'}});
@@ -248,7 +248,7 @@ describe('ProviderSettings', () => {
       () => jsonResponse([preset]),
     ]);
     const drawer = await openDrawer();
-    fireEvent.click(within(drawer).getByRole('button', {name: '添加自定义服务'}));
+    fireEvent.click(within(drawer).getByRole('button', {name: '添加 Provider'}));
     fireEvent.change(within(drawer).getByLabelText('显示名'), {target: {value: '本地假服务'}});
     fireEvent.change(within(drawer).getByLabelText('Base URL'), {target: {value: 'http://127.0.0.1:9/v1'}});
 

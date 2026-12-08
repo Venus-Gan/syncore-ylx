@@ -266,7 +266,7 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('让想法')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: /生成 A2UI 表格/}));
-    expect(screen.getByText('NEW OPERATION')).toBeInTheDocument();
+    expect(screen.getByText('本地 Harness')).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/描述一个任务/)).toHaveValue('展示本次运行指标表格');
   });
 

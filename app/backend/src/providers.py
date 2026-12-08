@@ -117,9 +117,7 @@ class ProviderModel:
             if self.default_reasoning_level not in self.reasoning_levels:
                 raise ValidationError("provider_model_invalid", "默认 Reasoning 档位必须属于已选档位")
         self.metadata_sources = {
-            str(key): str(value)
-            for key, value in self.metadata_sources.items()
-            if str(value) in METADATA_SOURCES
+            str(key): str(value) for key, value in self.metadata_sources.items() if str(value) in METADATA_SOURCES
         }
         if self.metadata_source == "manual" and "manual" not in self.metadata_sources.values():
             self.metadata_sources = {
@@ -378,9 +376,12 @@ def merge_discovered_models(existing: list[ProviderModel], discovered: list[Prov
                 values["default_reasoning_level"] = None
         source_values = set(sources.values())
         metadata_source = (
-            "manual" if "manual" in source_values
-            else "discovered" if "discovered" in source_values
-            else "default" if "default" in source_values
+            "manual"
+            if "manual" in source_values
+            else "discovered"
+            if "discovered" in source_values
+            else "default"
+            if "default" in source_values
             else found.metadata_source
         )
         merged.append(

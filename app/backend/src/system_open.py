@@ -32,9 +32,7 @@ def _run_picker(command: list[str], *, cancel_codes: tuple[int, ...] = ()) -> Pa
 
     stderr = (completed.stderr or "").strip()
     if completed.returncode != 0:
-        if completed.returncode in cancel_codes and (
-            not stderr or "-128" in stderr or "cancel" in stderr.lower()
-        ):
+        if completed.returncode in cancel_codes and (not stderr or "-128" in stderr or "cancel" in stderr.lower()):
             return None
         raise OSError(stderr or f"目录选择器异常退出（{completed.returncode}）")
 

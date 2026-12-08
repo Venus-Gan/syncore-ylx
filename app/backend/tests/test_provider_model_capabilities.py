@@ -90,6 +90,7 @@ def test_merge_preserves_manual_field_only():
     assert merged.reasoning_levels == ["off", "medium", "high"]
     assert merged.metadata_sources["context_window"] == "manual"
 
+
 def test_provider_api_roundtrips_reasoning_capabilities(client):
     created = client.post(
         "/api/workbench/providers",

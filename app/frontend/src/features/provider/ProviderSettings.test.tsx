@@ -88,6 +88,36 @@ function openDrawer() {
 }
 
 describe('ProviderSettings', () => {
+
+  it('replaces preset fields when another service preset is selected', async () => {
+    const deepseek = {...preset, models_path: '/models'};
+    const minimax: ProviderPreset = {
+      id: 'minimax',
+      name: 'MiniMax',
+      protocol: 'openai-chat',
+      base_url: 'https://api.minimaxi.com/v1',
+      models_path: '/models',
+    };
+    router([
+      () => jsonResponse([]),
+      () => jsonResponse([deepseek, minimax]),
+    ]);
+    render(<ProviderSettings open inline onClose={() => undefined} onChanged={onChanged} />);
+    const settings = screen.getByLabelText('模型与密钥');
+
+    fireEvent.click(within(settings).getByRole('button', {name: '添加自定义服务'}));
+    fireEvent.click(await within(settings).findByRole('button', {name: /DeepSeek/}));
+
+    expect(within(settings).getByLabelText('显示名')).toHaveValue('DeepSeek');
+    expect(within(settings).getByLabelText('Base URL')).toHaveValue('https://api.deepseek.com');
+    expect(within(settings).getByLabelText('模型列表路径')).toHaveValue('/models');
+
+    fireEvent.click(within(settings).getByRole('button', {name: /MiniMax/}));
+
+    expect(within(settings).getByLabelText('显示名')).toHaveValue('MiniMax');
+    expect(within(settings).getByLabelText('Base URL')).toHaveValue('https://api.minimaxi.com/v1');
+    expect(within(settings).getByLabelText('模型列表路径')).toHaveValue('/models');
+  });
   it('creates a provider from a custom service and never shows the secret back', async () => {
     const saved = provider({secret_configured: true});
     const calls = router([

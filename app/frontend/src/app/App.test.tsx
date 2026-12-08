@@ -360,7 +360,8 @@ describe('App', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(sidebar).queryByText('默认专家')).toBeNull();
-    expect(within(sidebar).getByText('Agent Home').nextElementSibling).toHaveTextContent('/tmp/data/agents/profile-1');
+    expect(within(sidebar).queryByText('Agent Home')).toBeNull();
+    expect(within(sidebar).queryByText('运行数据目录')).toBeNull();
     expect(within(sidebar).queryByText(/即将上线/)).toBeNull();
   });
 
@@ -539,7 +540,7 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').leftCollapsed).toBe(true);
   });
 
-  it('creates a workspace from an absolute path and makes it current with an empty stage', async () => {
+  it('creates a workspace from the native directory picker and makes it current with an empty stage', async () => {
     const created: Workspace = {...other, name: 'new-project', root_path: '/tmp/new-project'};
     const seededProfile: Profile = {
       ...otherProfile,
@@ -556,7 +557,10 @@ describe('App', () => {
     });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
-      .mockResolvedValueOnce(jsonResponse(created))
+      .mockResolvedValueOnce(new Response(JSON.stringify(created), {
+        status: 201,
+        headers: {'Content-Type': 'application/json'},
+      }))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, created],
         current_workspace_id: created.id,
@@ -568,15 +572,10 @@ describe('App', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
 
-    const dialog = await screen.findByRole('dialog', {name: '新建工作区'});
-    expect(within(dialog).getByText(/将创建默认专家；模型可在主对话输入区选择/)).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText('绝对路径'), {target: {value: '/tmp/new-project'}});
-    fireEvent.change(within(dialog).getByLabelText('名称（可选）'), {target: {value: 'new-project'}});
-    fireEvent.click(within(dialog).getByRole('button', {name: '创建'}));
-
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces');
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({name: 'new-project', root_path: '/tmp/new-project'});
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/pick');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
+    expect(fetchMock.mock.calls[1][1].body).toBeUndefined();
 
     const sidebar = screen.getByRole('complementary', {name: '工作区与会话'});
     showAllWorkspaces(sidebar);
@@ -591,19 +590,29 @@ describe('App', () => {
     expect(screen.getByText('让想法')).toBeInTheDocument();
   });
 
-  it('keeps a workspace creation failure inline in the dialog', async () => {
+  it('does nothing when the native directory picker is cancelled', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
+      .mockResolvedValueOnce(new Response(null, {status: 204}));
+    stubFetch(fetchMock);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('new-project')).not.toBeInTheDocument();
+  });
+
+  it('keeps a workspace creation failure visible in the navigation', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(errorResponse(409, '该目录已是工作区「默认工作区」'));
     stubFetch(fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建工作区'}));
-    const dialog = await screen.findByRole('dialog', {name: '新建工作区'});
-    fireEvent.change(within(dialog).getByLabelText('绝对路径'), {target: {value: '/tmp/workspace'}});
-    fireEvent.click(within(dialog).getByRole('button', {name: '创建'}));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('该目录已是工作区「默认工作区」');
-    expect(screen.getByRole('dialog', {name: '新建工作区'})).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('该目录已是工作区「默认工作区」');
+    expect(screen.queryByRole('dialog', {name: '新建工作区'})).not.toBeInTheDocument();
   });
 
   it('switches the current workspace by clicking its name and shows that workspace', async () => {
@@ -666,7 +675,7 @@ describe('App', () => {
     expect(within(sidebar).queryByRole('option', {name: '默认工作区'})).toBeNull();
   });
 
-  it('blocks deleting the only or the current workspace and names the reason', async () => {
+  it('blocks archiving the only workspace but keeps the current workspace archivable', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
@@ -678,31 +687,31 @@ describe('App', () => {
     let sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「默认工作区」更多操作'}));
-    const onlyBlocked = within(sidebar).getByRole('menuitem', {name: /删除工作区/});
+    const onlyBlocked = within(sidebar).getByRole('menuitem', {name: /归档工作区/});
     expect(onlyBlocked).toBeDisabled();
-    expect(onlyBlocked).toHaveTextContent('唯一的工作区不能删除');
+    expect(onlyBlocked).toHaveTextContent('至少保留一个活跃工作区');
 
     cleanup();
     render(<App />);
     sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
     fireEvent.click(within(sidebar).getByRole('button', {name: '「默认工作区」更多操作'}));
-    const currentBlocked = within(sidebar).getByRole('menuitem', {name: /删除工作区/});
-    expect(currentBlocked).toBeDisabled();
-    expect(currentBlocked).toHaveTextContent('当前工作区不能删除，请先切换到其他工作区');
+    const currentArchivable = within(sidebar).getByRole('menuitem', {name: /归档工作区/});
+    expect(currentArchivable).toBeEnabled();
 
-    // 两次渲染只各拉一次 bootstrap，没有任何删除请求发出。
+    // 两次渲染只各拉一次 bootstrap，没有任何请求发出。
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls.some(call => call[1]?.method === 'DELETE')).toBe(false);
+    expect(fetchMock.mock.calls.some(call => call[1]?.method === 'POST')).toBe(false);
   });
 
-  it('deletes another workspace after typing its name and never touches the directory', async () => {
+  it('archives another workspace without touching the directory', async () => {
+    const archivedOther: Workspace = {...other, archived_at: '2026-01-03T00:00:00Z'};
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, other],
         profiles: [profile, otherProfile],
         conversations: [active, otherConversation],
       })))
-      .mockResolvedValueOnce(new Response(null, {status: 204}))
+      .mockResolvedValueOnce(jsonResponse(archivedOther))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()));
     stubFetch(fetchMock);
     render(<App />);
@@ -710,26 +719,52 @@ describe('App', () => {
     showAllWorkspaces(sidebar);
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「另一个工作区」更多操作'}));
-    fireEvent.click(within(sidebar).getByRole('menuitem', {name: /删除工作区/}));
-    const dialog = await screen.findByRole('dialog', {name: '删除工作区'});
-    expect(within(dialog).getByText(/本身不会被删除/)).toBeInTheDocument();
-    const confirm = within(dialog).getByRole('button', {name: '删除工作区'});
-    expect(confirm).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText('输入「另一个工作区」以确认'), {target: {value: '另一个工作区'}});
-    expect(confirm).toBeEnabled();
-    fireEvent.click(confirm);
+    fireEvent.click(within(sidebar).getByRole('menuitem', {name: '归档工作区'}));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-2?delete_agent_home=false');
-    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-2/archive');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
     await waitFor(() => expect(within(sidebar).queryByRole('button', {name: '另一个工作区'})).toBeNull());
   });
 
-  it('deletes the active conversation and shows the newly seeded empty conversation', async () => {
+
+  it('permanently deletes an archived workspace from the archive view', async () => {
+    const archivedOther: Workspace = {...other, archived_at: '2026-01-03T00:00:00Z'};
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({
+        workspaces: [workspace, other],
+        profiles: [profile, otherProfile],
+      })))
+      .mockResolvedValueOnce(jsonResponse({workspaces: [archivedOther], conversations: []}))
+      .mockResolvedValueOnce(new Response(null, {status: 204}))
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
+      .mockResolvedValueOnce(jsonResponse({workspaces: [], conversations: []}));
+    stubFetch(fetchMock);
+    render(<App />);
+    const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
+
+    fireEvent.click(within(sidebar).getByRole('button', {name: '已归档'}));
+    const section = await screen.findByRole('region', {name: '已归档工作区'});
+    expect(within(section).getByText('另一个工作区')).toBeVisible();
+    fireEvent.click(within(section).getByRole('button', {name: '永久删除'}));
+    const dialog = await screen.findByRole('dialog', {name: '永久删除工作区'});
+    expect(within(dialog).getByText(/本身不会被删除/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Agent Home|运行目录|输入「/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', {name: '永久删除'}));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/workbench/workspaces/workspace-2');
+    expect(fetchMock.mock.calls[2][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[2][0]).not.toContain('delete_agent_home');
+    expect(await screen.findByText('还没有归档内容')).toBeInTheDocument();
+  });
+
+  it('archives the active conversation and shows the newly seeded empty conversation', async () => {
     const seeded = conversation({id: 'seeded-2', title: '新的会话', updated_at: '2026-01-03T00:00:00Z'});
+    const archivedActive: Conversation = {...active, archived_at: '2026-01-03T00:00:00Z'};
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
-      .mockResolvedValueOnce(new Response(null, {status: 204}))
+      .mockResolvedValueOnce(jsonResponse(archivedActive))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         conversations: [seeded],
         snapshot: snapshotFor(seeded),
@@ -739,17 +774,14 @@ describe('App', () => {
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「探索 Agent 工作台」更多操作'}));
-    fireEvent.click(within(sidebar).getByRole('menuitem', {name: /删除会话/}));
-    const dialog = await screen.findByRole('dialog', {name: '删除会话'});
-    expect(within(dialog).getByText(/不可恢复/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', {name: '删除会话'}));
+    fireEvent.click(within(sidebar).getByRole('menuitem', {name: '归档会话'}));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/conversations/conversation-1');
-    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/conversations/conversation-1/archive');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
     expect(fetchMock.mock.calls[2][0]).toBe('/api/workbench/bootstrap');
     await waitFor(() => expect(within(sidebar).queryByText('探索 Agent 工作台')).toBeNull());
-    // 验收：删除最后一条会话后显示后端新播种的空会话，而不是空列表或旧快照。
+    // 验收：归档最后一条会话后显示后端新播种的空会话，而不是空列表或旧快照。
     const rows = sidebar.querySelectorAll('.conversation-item');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('新的会话');
@@ -833,7 +865,8 @@ describe('App', () => {
     )).toBe(true));
 
     fireEvent.click(within(sidebar).getByText('会话 B').closest('button')!);
-    expect(await screen.findByText('B 草稿')).toBeInTheDocument();
+    const switchedDraft = await screen.findByRole('region', {name: '助手正在生成'});
+    await waitFor(() => expect(switchedDraft).toHaveTextContent('B 草稿'));
 
     await act(async () => {
       lateSnapshot.resolve({
@@ -870,8 +903,8 @@ describe('App', () => {
       }
       if (url.includes('/runs/run-1/events')) return Promise.resolve(stream.response);
       if (url.endsWith('/conversations/conversation-1/snapshot')) return lateSnapshot.promise.then(jsonResponse);
-      if (url.endsWith('/conversations/conversation-1') && init?.method === 'DELETE') {
-        return Promise.resolve(new Response(null, {status: 204}));
+      if (url.endsWith('/conversations/conversation-1/archive') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse({...snapshot.conversation, archived_at: '2026-01-03T00:00:00Z'}));
       }
       return Promise.reject(new Error('unexpected request ' + url));
     });
@@ -886,9 +919,7 @@ describe('App', () => {
     )).toBe(true));
 
     fireEvent.click(within(sidebar).getByRole('button', {name: '「探索 Agent 工作台」更多操作'}));
-    fireEvent.click(within(sidebar).getByRole('menuitem', {name: /删除会话/}));
-    const dialog = await screen.findByRole('dialog', {name: '删除会话'});
-    fireEvent.click(within(dialog).getByRole('button', {name: '删除会话'}));
+    fireEvent.click(within(sidebar).getByRole('menuitem', {name: '归档会话'}));
     expect(await screen.findByText('CONVERSATION / SEEDED-3')).toBeInTheDocument();
 
     await act(async () => {

@@ -294,8 +294,6 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
 .dialog-hint { color: var(--text-faint); }
 .dialog-field { display: grid; gap: 5px; color: var(--text-soft); font-size: 10px; letter-spacing: 0.04em; }
 .dialog-field input { width: 100%; padding: 8px 9px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface-soft); color: var(--text); font-size: 12px; }
-.dialog-checkbox { display: grid; grid-template-columns: 16px 1fr; align-items: start; gap: 8px; color: var(--text-soft); font-size: 11px; line-height: 1.6; }
-.dialog-checkbox input { margin-top: 2px; accent-color: var(--accent); }
 .dialog-path { margin: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); color: var(--text); font: 11px/1.6 Consolas, monospace; overflow-wrap: anywhere; }
 .dialog-error { margin: 0; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 9px; color: var(--danger); font-size: 11px; line-height: 1.5; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
@@ -744,7 +742,6 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
 .inline-rename-save,
 .inline-rename-cancel,
 .dialog-field,
-.dialog-checkbox,
 .nav-settings-list dt,
 .nav-settings-list dd,
 .nav-settings-summary,
@@ -1292,3 +1289,19 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
   .nav-view-tools { grid-template-columns: minmax(0, 1fr); }
   .bell-popover { width: min(300px, calc(100vw - 32px)); }
 }
+
+.nav-archive-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
+.nav-archive-head strong { flex: 1; font-size: 13px; color: var(--text); }
+.nav-archive-refresh { border: 0; background: transparent; color: var(--text-faint); font-size: 11px; cursor: pointer; }
+.nav-archive-refresh:hover:not(:disabled) { color: var(--text); }
+.nav-archive-scroll { display: flex; flex-direction: column; gap: 16px; padding: 12px; overflow-y: auto; }
+.nav-archive-section { display: grid; gap: 6px; }
+.nav-archive-section-head { display: flex; justify-content: space-between; color: var(--text-faint); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 4px; }
+.nav-archive-row { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.nav-archive-copy { display: grid; min-width: 0; gap: 3px; }
+.nav-archive-copy strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-archive-copy small { color: var(--text-faint); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-archive-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.nav-archive-actions button { padding: 4px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: transparent; color: var(--text-soft); font-size: 10px; cursor: pointer; }
+.nav-archive-actions button:hover:not(:disabled) { color: var(--text); border-color: var(--text-faint); }
+.nav-archive-actions button.is-danger { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }

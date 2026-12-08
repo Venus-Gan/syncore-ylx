@@ -1,4 +1,6 @@
 import {
+  Archive as ArchiveIcon,
+  ChevronLeft,
   ChevronRight,
   FolderPlus,
   Info,
@@ -10,13 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
-import type {Conversation, Profile, Workspace} from '../api/types';
+import type {Archive as ArchiveSnapshot, Conversation, Profile, Workspace} from '../api/types';
 import {Dialog} from '../components/Dialog';
 import {ActionMenu, InlineNameEditor, type MenuItem} from '../features/workspace/menus';
 import {ConversationRow} from '../features/conversation/ConversationRow';
 import {WorkspaceGroup} from '../features/workspace/WorkspaceGroup';
 import {
-  CreateWorkspaceDialog,
   DeleteWorkspaceDialog,
   RenameWorkspaceDialog,
   WorkspacePathDialog,
@@ -88,10 +89,15 @@ export interface SidebarActions {
   createConversation: (workspaceId: string) => Promise<void>;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
   deleteConversation: (conversationId: string) => Promise<void>;
-  createWorkspace: (rootPath: string, name: string | undefined) => Promise<void>;
+  archiveConversation: (conversationId: string) => Promise<void>;
+  unarchiveConversation: (conversationId: string) => Promise<void>;
+  loadArchive: () => Promise<ArchiveSnapshot>;
+  createWorkspaceFromPicker: () => Promise<void>;
   renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
   activateWorkspace: (workspaceId: string) => Promise<void>;
-  deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) => Promise<void>;
+  archiveWorkspace: (workspaceId: string) => Promise<void>;
+  unarchiveWorkspace: (workspaceId: string) => Promise<void>;
+  deleteWorkspace: (workspaceId: string) => Promise<void>;
   revealWorkspace: (workspaceId: string) => Promise<void>;
 }
 
@@ -108,7 +114,6 @@ interface SidebarProps {
 }
 
 type WorkspaceDialogState =
-  | {kind: 'create'}
   | {kind: 'rename'; workspace: Workspace}
   | {kind: 'delete'; workspace: Workspace}
   | {kind: 'path'; workspace: Workspace; error?: string};
@@ -144,8 +149,14 @@ export function Sidebar({
   const [renamingConversation, setRenamingConversation] = useState<string | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceDialogState | null>(null);
+  const [workspacePicking, setWorkspacePicking] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [activateError, setActivateError] = useState('');
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveData, setArchiveData] = useState<ArchiveSnapshot | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
+  const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
 
   const scope = scopeOverride ?? (currentWorkspaceId || ALL_WORKSPACES);
   const groupBy = groupOverride ?? (scope === ALL_WORKSPACES ? 'workspace' : 'time');
@@ -252,6 +263,7 @@ export function Sidebar({
     if (!pendingDelete) return;
     await actions.deleteConversation(pendingDelete.conversation.id);
     setPendingDelete(null);
+    await loadArchive();
   };
 
   const revealWorkspace = async (workspace: Workspace) => {
@@ -267,14 +279,96 @@ export function Sidebar({
     }
   };
 
-  const deleteBlockReason = (workspaceId: string) => {
-    if (workspaces.length <= 1) return '唯一的工作区不能删除';
-    if (workspaceId === currentWorkspaceId) return '当前工作区不能删除，请先切换到其他工作区';
-    return '';
+  const createWorkspaceFromPicker = async () => {
+    if (workspacePicking) return;
+    setWorkspacePicking(true);
+    setCreateError('');
+    try {
+      await actions.createWorkspaceFromPicker();
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : '创建工作区失败');
+    } finally {
+      setWorkspacePicking(false);
+    }
   };
 
+
+  const loadArchive = async () => {
+    setArchiveLoading(true);
+    setArchiveError('');
+    try {
+      setArchiveData(await actions.loadArchive());
+    } catch (cause) {
+      setArchiveError(cause instanceof Error ? cause.message : '无法读取归档');
+    } finally {
+      setArchiveLoading(false);
+    }
+  };
+
+  const openArchive = () => {
+    setArchiveOpen(true);
+    setWorkspaceMenu(null);
+    setConversationMenu(null);
+    void loadArchive();
+  };
+
+  const archiveWorkspace = async (workspace: Workspace) => {
+    setWorkspaceMenu(null);
+    setArchiveBusy('workspace:' + workspace.id);
+    setCreateError('');
+    try {
+      await actions.archiveWorkspace(workspace.id);
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : '归档工作区失败');
+    } finally {
+      setArchiveBusy(null);
+    }
+  };
+
+  const archiveConversation = async (conversation: Conversation) => {
+    setConversationMenu(null);
+    setArchiveBusy('conversation:' + conversation.id);
+    setCreateError('');
+    try {
+      await actions.archiveConversation(conversation.id);
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : '归档会话失败');
+    } finally {
+      setArchiveBusy(null);
+    }
+  };
+
+  const restoreWorkspace = async (workspace: Workspace) => {
+    setArchiveBusy('workspace:' + workspace.id);
+    setArchiveError('');
+    try {
+      await actions.unarchiveWorkspace(workspace.id);
+      await loadArchive();
+    } catch (cause) {
+      setArchiveError(cause instanceof Error ? cause.message : '恢复工作区失败');
+    } finally {
+      setArchiveBusy(null);
+    }
+  };
+
+  const restoreConversation = async (conversation: Conversation) => {
+    setArchiveBusy('conversation:' + conversation.id);
+    setArchiveError('');
+    try {
+      await actions.unarchiveConversation(conversation.id);
+      await loadArchive();
+    } catch (cause) {
+      setArchiveError(cause instanceof Error ? cause.message : '恢复会话失败');
+    } finally {
+      setArchiveBusy(null);
+    }
+  };
+
+  const archiveBlockReason = () =>
+    workspaces.length <= 1 ? '至少保留一个活跃工作区' : '';
+
   const workspaceMenuItems = (workspace: Workspace): MenuItem[] => {
-    const reason = deleteBlockReason(workspace.id);
+    const reason = archiveBlockReason();
     return [
       {
         id: 'rename',
@@ -292,12 +386,11 @@ export function Sidebar({
         onSelect: () => setWorkspaceDialog({kind: 'path', workspace}),
       },
       {
-        id: 'delete',
-        label: '删除工作区…',
-        danger: true,
+        id: 'archive',
+        label: '归档工作区',
         disabled: Boolean(reason),
         reason: reason || undefined,
-        onSelect: () => setWorkspaceDialog({kind: 'delete', workspace}),
+        onSelect: () => void archiveWorkspace(workspace),
       },
     ];
   };
@@ -309,10 +402,9 @@ export function Sidebar({
       onSelect: () => setRenamingConversation(conversation.id),
     },
     {
-      id: 'delete',
-      label: '删除会话…',
-      danger: true,
-      onSelect: () => setPendingDelete({conversation}),
+      id: 'archive',
+      label: '归档会话',
+      onSelect: () => void archiveConversation(conversation),
     },
   ];
 
@@ -357,7 +449,126 @@ export function Sidebar({
     profile => profile.workspace_id === currentWorkspaceId && profile.kind === 'default',
   ) ?? null;
   const activeRootPath = activeWorkspace?.root_path ?? '';
-  const agentHome = activeProfile?.agent_home ?? '';
+
+  if (archiveOpen) {
+    const archivedWorkspaces = archiveData?.workspaces ?? [];
+    const archivedConversations = archiveData?.conversations ?? [];
+    const empty = !archiveLoading && archivedWorkspaces.length === 0 && archivedConversations.length === 0;
+    return (
+      <aside className="navigation-panel" id={id} aria-label="工作区与会话">
+        <div className="nav-archive-head">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="返回会话列表"
+            title="返回会话列表"
+            onClick={() => setArchiveOpen(false)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <strong>已归档</strong>
+          <button
+            type="button"
+            className="nav-archive-refresh"
+            onClick={() => void loadArchive()}
+            disabled={archiveLoading}
+          >
+            刷新
+          </button>
+        </div>
+        {archiveError && <p className="nav-error" role="alert">{archiveError}</p>}
+        <nav className="navigation-scroll nav-archive-scroll" aria-label="已归档内容">
+          {archiveLoading && archivedWorkspaces.length === 0 && archivedConversations.length === 0 ? (
+            <p className="model-empty">正在读取…</p>
+          ) : empty ? (
+            <div className="nav-empty"><p>还没有归档内容</p></div>
+          ) : (
+            <>
+              <section className="nav-archive-section" aria-label="已归档工作区">
+                <div className="nav-archive-section-head">
+                  <span>工作区</span>
+                  <span>{archivedWorkspaces.length}</span>
+                </div>
+                {archivedWorkspaces.map(workspace => (
+                  <div className="nav-archive-row" key={workspace.id}>
+                    <div className="nav-archive-copy">
+                      <strong>{workspace.name}</strong>
+                      <small>{workspace.root_path}</small>
+                    </div>
+                    <div className="nav-archive-actions">
+                      <button
+                        type="button"
+                        onClick={() => void restoreWorkspace(workspace)}
+                        disabled={archiveBusy === 'workspace:' + workspace.id}
+                      >
+                        恢复
+                      </button>
+                      <button
+                        type="button"
+                        className="is-danger"
+                        onClick={() => setWorkspaceDialog({kind: 'delete', workspace})}
+                        disabled={archiveBusy === 'workspace:' + workspace.id}
+                      >
+                        永久删除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+              <section className="nav-archive-section" aria-label="已归档会话">
+                <div className="nav-archive-section-head">
+                  <span>会话</span>
+                  <span>{archivedConversations.length}</span>
+                </div>
+                {archivedConversations.map(conversation => (
+                  <div className="nav-archive-row" key={conversation.id}>
+                    <div className="nav-archive-copy">
+                      <strong>{conversation.title}</strong>
+                      <small>{workspaceNames.get(conversation.workspace_id) ?? '未知工作区'}</small>
+                    </div>
+                    <div className="nav-archive-actions">
+                      <button
+                        type="button"
+                        onClick={() => void restoreConversation(conversation)}
+                        disabled={archiveBusy === 'conversation:' + conversation.id}
+                      >
+                        恢复
+                      </button>
+                      <button
+                        type="button"
+                        className="is-danger"
+                        onClick={() => setPendingDelete({conversation})}
+                        disabled={archiveBusy === 'conversation:' + conversation.id}
+                      >
+                        永久删除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+        </nav>
+        {workspaceDialog?.kind === 'delete' && (
+          <DeleteWorkspaceDialog
+            workspace={workspaceDialog.workspace}
+            onClose={() => setWorkspaceDialog(null)}
+            onDelete={async () => {
+              await actions.deleteWorkspace(workspaceDialog.workspace.id);
+              await loadArchive();
+            }}
+          />
+        )}
+        {pendingDelete && (
+          <ConversationDeleteDialog
+            conversation={pendingDelete.conversation}
+            onClose={() => setPendingDelete(null)}
+            onConfirm={confirmDeleteConversation}
+          />
+        )}
+      </aside>
+    );
+  }
 
   return (
     <aside className="navigation-panel" id={id} aria-label="工作区与会话">
@@ -382,9 +593,22 @@ export function Sidebar({
             className="icon-button"
             aria-label="新建工作区"
             title="新建工作区"
-            onClick={() => setWorkspaceDialog({kind: 'create'})}
+            onClick={() => void createWorkspaceFromPicker()}
+            disabled={workspacePicking}
+            aria-busy={workspacePicking}
           >
-            <FolderPlus size={15} aria-hidden="true" />
+            {workspacePicking
+              ? <LoaderCircle className="spin" size={15} aria-hidden="true" />
+              : <FolderPlus size={15} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="已归档"
+            title="已归档"
+            onClick={openArchive}
+          >
+            <ArchiveIcon size={15} aria-hidden="true" />
           </button>
           {scopeWorkspaceId && (
             <button
@@ -590,10 +814,6 @@ export function Sidebar({
               <dt>模型</dt>
               <dd>{currentModel || activeProfile?.model || '未选择模型'}</dd>
             </div>
-            <div>
-              <dt>Agent Home</dt>
-              <dd title={agentHome || undefined}>{agentHome || '—'}</dd>
-            </div>
           </dl>
         ) : (
           <p className="nav-settings-summary" title={activeRootPath || undefined}>
@@ -606,12 +826,6 @@ export function Sidebar({
         </button>
       </section>
 
-      {workspaceDialog?.kind === 'create' && (
-        <CreateWorkspaceDialog
-          onClose={() => setWorkspaceDialog(null)}
-          onCreate={actions.createWorkspace}
-        />
-      )}
       {workspaceDialog?.kind === 'rename' && (
         <RenameWorkspaceDialog
           workspace={workspaceDialog.workspace}
@@ -630,13 +844,8 @@ export function Sidebar({
       {workspaceDialog?.kind === 'delete' && (
         <DeleteWorkspaceDialog
           workspace={workspaceDialog.workspace}
-          conversationCount={
-            conversations.filter(item => item.workspace_id === workspaceDialog.workspace.id).length
-          }
           onClose={() => setWorkspaceDialog(null)}
-          onDelete={deleteAgentHome =>
-            actions.deleteWorkspace(workspaceDialog.workspace.id, deleteAgentHome)
-          }
+          onDelete={() => actions.deleteWorkspace(workspaceDialog.workspace.id)}
         />
       )}
       {pendingDelete && (
@@ -672,19 +881,19 @@ function ConversationDeleteDialog({conversation, onClose, onConfirm}: Conversati
   };
   return (
     <Dialog
-      title="删除会话"
+      title="永久删除会话"
       busy={busy}
       error={localError}
       onClose={onClose}
       footer={
         <button type="button" className="dialog-button is-danger" onClick={() => void submit()} disabled={busy} aria-busy={busy}>
-          {busy ? '删除中…' : '删除会话'}
+          {busy ? '删除中…' : '永久删除'}
         </button>
       }
     >
       <ul className="dialog-list">
-        <li>「{conversation.title}」的消息与运行记录将被删除，不可恢复。</li>
-        <li>已生成的文件仍保留在 Agent Home 目录中。</li>
+        <li>「{conversation.title}」的消息与运行记录将被永久删除，不可恢复。</li>
+        <li>已生成的文件不会被删除。</li>
       </ul>
     </Dialog>
   );

@@ -20,6 +20,7 @@ from run_trace import build_run_trace
 from schemas import (
     ActionRequest,
     ApprovalRequest,
+    ArchiveDTO,
     BootstrapResponse,
     ContextUsageDTO,
     ConversationCreate,
@@ -48,10 +49,22 @@ from schemas import (
     WorkspaceDTO,
     WorkspaceUpdate,
 )
-from system_open import reveal_directory
+from system_open import choose_directory, reveal_directory
+
+WORKSPACE_PICK_ROUTE = "/workbench/workspaces/pick"
+WORKSPACE_PICK_PATH = "/api" + WORKSPACE_PICK_ROUTE
 
 router = APIRouter()
 logger = logging.getLogger("syncore.workbench.api")
+
+
+LOCAL_CLIENTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def require_local_request(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_CLIENTS:
+        raise WorkbenchError("local_action_forbidden", "只能从本机执行本地操作", 403)
 
 
 def as_dto(model, value):
@@ -167,13 +180,22 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
 
 
 @router.get("/workbench/conversations", response_model=list[ConversationDTO])
-def conversations(request: Request, profile_id: str | None = None):
-    return request.app.state.store.list_conversations(profile_id)
+def conversations(request: Request, profile_id: str | None = None, archived: bool = False):
+    return request.app.state.store.list_conversations(profile_id, archived=archived)
 
 
 @router.get("/workbench/workspaces", response_model=list[WorkspaceDTO])
-def workspaces(request: Request):
-    return request.app.state.workspaces.list()
+def workspaces(request: Request, archived: bool = False):
+    return request.app.state.workspaces.list(archived)
+
+
+@router.get("/workbench/archive", response_model=ArchiveDTO)
+def archive(request: Request):
+    """归档视图：已归档工作区，以及活跃工作区内已归档的会话。"""
+    return ArchiveDTO(
+        workspaces=request.app.state.workspaces.list(archived=True),
+        conversations=request.app.state.store.list_conversations(archived=True),
+    )
 
 
 @router.post("/workbench/workspaces", response_model=WorkspaceDTO, status_code=201)
@@ -181,11 +203,35 @@ def create_workspace(body: WorkspaceCreate, request: Request):
     return request.app.state.workspaces.create(body.root_path, body.name)
 
 
+@router.post(
+    WORKSPACE_PICK_ROUTE,
+    response_model=WorkspaceDTO,
+    status_code=201,
+    responses={204: {"description": "用户取消目录选择，不创建工作区"}},
+)
+def pick_workspace_directory(request: Request):
+    """打开宿主目录选择器，确认后立即按目录名创建工作区；取消返回 204。"""
+    require_local_request(request)
+    try:
+        path = choose_directory()
+    except OSError as exc:
+        logger.warning(
+            "workspace directory picker failed",
+            extra={"event": "workspace.directory_picker_failed", "context": {"error": type(exc).__name__}},
+        )
+        raise WorkbenchError(
+            "workspace_picker_failed",
+            "无法打开系统文件管理器，请检查桌面会话或手动使用工作区接口",
+            409,
+        ) from exc
+    if path is None:
+        return Response(status_code=204)
+    return request.app.state.workspaces.create(str(path), None)
+
+
 @router.post("/workbench/workspaces/{workspace_id}/reveal", status_code=204)
 def reveal_workspace(workspace_id: str, request: Request):
-    host = request.client.host if request.client else ""
-    if host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
-        raise WorkbenchError("local_action_forbidden", "只能从本机打开工作区目录", 403)
+    require_local_request(request)
     workspace = request.app.state.workspaces.get(workspace_id)
     path = Path(workspace.root_path)
     if not path.is_dir():
@@ -202,68 +248,81 @@ def update_workspace(workspace_id: str, body: WorkspaceUpdate, request: Request)
     return request.app.state.workspaces.update(workspace_id, body.name, body.a2ui_enabled)
 
 
+@router.post("/workbench/workspaces/{workspace_id}/archive", response_model=WorkspaceDTO)
+async def archive_workspace(workspace_id: str, request: Request):
+    service = request.app.state.workspaces
+    profile_ids = {profile.id for profile in service.profiles_for_workspace(workspace_id)}
+    async with request.app.state.coordinator.locked_profiles(profile_ids):
+        return service.archive(workspace_id)
+
+
+@router.post("/workbench/workspaces/{workspace_id}/unarchive", response_model=WorkspaceDTO)
+def unarchive_workspace(workspace_id: str, request: Request):
+    return request.app.state.workspaces.unarchive(workspace_id)
+
+
 @router.post("/workbench/workspaces/{workspace_id}/activate", response_model=WorkspaceDTO)
 def activate_workspace(workspace_id: str, request: Request):
     return request.app.state.workspaces.activate(workspace_id)
 
 
 @router.delete("/workbench/workspaces/{workspace_id}", status_code=204)
-async def delete_workspace(
-    workspace_id: str,
-    request: Request,
-    delete_agent_home: bool = Query(default=False),
-):
+async def delete_workspace(workspace_id: str, request: Request):
+    """永久删除必须经过归档；用户工作区目录始终保留。"""
     service = request.app.state.workspaces
     store = request.app.state.store
     coordinator = request.app.state.coordinator
     workspace = service.get(workspace_id)
+    if workspace.archived_at is None:
+        raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
     if workspace_id == service.current_id():
-        raise ConflictError("workspace_active", "当前工作区不能删除，请先切换到其他工作区")
+        raise ConflictError("workspace_active", "当前工作区不能永久删除")
     profiles = service.profiles_for_workspace(workspace_id)
     conversation_ids = service.conversation_ids_for_workspace(workspace_id)
     profile_ids = {profile.id for profile in profiles}
 
     async with coordinator.locked_profiles(profile_ids):
-        # 1) 先停止该 Workspace 内所有活动 Run，避免删除与写入并发。
+        # 1) 归档时已阻止活动 Run；这里仍做一次防御性检查。
         for conversation_id in conversation_ids:
             active = store.active_run_for_conversation(conversation_id)
             if active is not None:
-                await coordinator.cancel(active.id)
-            if store.active_run_for_conversation(conversation_id) is not None:
                 raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，删除已中止")
-        # 2) 逐个删除 Runtime checkpoint；任一失败保留全部 Host 行用于重试。
-        for conversation_id in conversation_ids:
-            conversation = store.get_conversation(conversation_id)
-            profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
-            await coordinator.runtime.delete_conversation(profile, conversation_id)
-        # 3) checkpoint 全部成功后才删除 Host 映射与数据。
+        # 2) 工作区永久删除会移除整个 Agent Home，checkpoint 无需逐个加载 runtime；
+        #    这也避免在 Provider 凭据缺失时把删除错误地依赖为模型可用。
         homes = service.delete_host(
             workspace_id,
-            retain_agent_homes=not delete_agent_home,
-            reason="delete_agent_home_false",
+            retain_agent_homes=False,
+            reason="workspace_permanent_delete",
         )
-        if delete_agent_home:
-            failed = service.delete_agent_homes(homes)
-            for profile_id, home, detail in failed:
-                profile = next((item for item in profiles if item.id == profile_id), None)
-                if profile is not None:
-                    service.record_retention(workspace, profile, "agent_home_delete_failed", detail)
-                logger.warning(
-                    "agent home deletion failed and was retained",
-                    extra={
-                        "event": "workspace.agent_home_retain",
-                        "context": {"workspace_id": workspace_id, "profile_id": profile_id, "path": str(home)},
-                    },
-                )
-        if not delete_agent_home:
-            logger.info(
-                "workspace deleted while retaining agent homes",
+        failed = service.delete_agent_homes(homes)
+        for profile_id, home, detail in failed:
+            profile = next((item for item in profiles if item.id == profile_id), None)
+            if profile is not None:
+                service.record_retention(workspace, profile, "agent_home_delete_failed", detail)
+            logger.warning(
+                "agent home deletion failed and was retained",
                 extra={
-                    "event": "workspace.agent_home_retained",
-                    "context": {"workspace_id": workspace_id, "profile_count": len(homes)},
+                    "event": "workspace.agent_home_retain",
+                    "context": {"workspace_id": workspace_id, "profile_id": profile_id, "path": str(home)},
                 },
             )
     return Response(status_code=204)
+
+
+@router.post("/workbench/conversations/{conversation_id}/archive", response_model=ConversationDTO)
+async def archive_conversation(conversation_id: str, request: Request):
+    store = request.app.state.store
+    conversation = store.get_conversation(conversation_id)
+    profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
+    async with request.app.state.coordinator.locked_profiles({profile.id}):
+        archived = request.app.state.conversations.archive(conversation_id)
+        return store.project_conversation(archived)
+
+
+@router.post("/workbench/conversations/{conversation_id}/unarchive", response_model=ConversationDTO)
+def unarchive_conversation(conversation_id: str, request: Request):
+    archived = request.app.state.conversations.unarchive(conversation_id)
+    return request.app.state.store.project_conversation(archived)
 
 
 @router.patch("/workbench/conversations/{conversation_id}", response_model=ConversationDTO)

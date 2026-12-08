@@ -588,13 +588,22 @@ export function App() {
       await reloadBootstrap();
     },
     deleteConversation: async conversationId => {
-      // 后端在当前工作区无会话时会播种「新的会话」，因此删除后统一重拉 bootstrap，不保留特殊分支。
+      // 永久删除只发生在归档区；后端在当前工作区无会话时会播种「新的会话」。
       await workbenchApi.deleteConversation(conversationId);
       await reloadBootstrap();
     },
-    createWorkspace: async (rootPath, name) => {
-      await workbenchApi.createWorkspace(rootPath, name);
+    archiveConversation: async conversationId => {
+      await workbenchApi.archiveConversation(conversationId);
       await reloadBootstrap();
+    },
+    unarchiveConversation: async conversationId => {
+      await workbenchApi.unarchiveConversation(conversationId);
+      await reloadBootstrap();
+    },
+    loadArchive: () => workbenchApi.archive(),
+    createWorkspaceFromPicker: async () => {
+      const created = await workbenchApi.pickWorkspace();
+      if (created) await reloadBootstrap();
     },
     renameWorkspace: async (workspaceId, name) => {
       await workbenchApi.renameWorkspace(workspaceId, name);
@@ -604,8 +613,16 @@ export function App() {
       await workbenchApi.activateWorkspace(workspaceId);
       await reloadBootstrap();
     },
-    deleteWorkspace: async (workspaceId, deleteAgentHome) => {
-      await workbenchApi.deleteWorkspace(workspaceId, deleteAgentHome);
+    archiveWorkspace: async workspaceId => {
+      await workbenchApi.archiveWorkspace(workspaceId);
+      await reloadBootstrap();
+    },
+    unarchiveWorkspace: async workspaceId => {
+      await workbenchApi.unarchiveWorkspace(workspaceId);
+      await reloadBootstrap();
+    },
+    deleteWorkspace: async workspaceId => {
+      await workbenchApi.deleteWorkspace(workspaceId);
       await reloadBootstrap();
     },
     revealWorkspace: async workspaceId => {

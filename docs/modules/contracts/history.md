@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — Workspace/Conversation 归档契约
+
+- **类型**：契约变更 / 数据迁移
+- **变更内容**：WorkspaceDTO 与 ConversationDTO 增加可空 archived_at；新增 ArchiveDTO 与 GET /api/workbench/archive；新增工作区/会话 archive/unarchive 端点；列表端点增加 archived 查询参数；DELETE 行为收紧为仅已归档对象可永久删除；移除 DELETE Workspace 的 delete_agent_home 查询参数。
+- **兼容性**：新增字段与端点向后兼容；归档对象默认从列表隐藏，直接 DELETE 未归档对象由 204 变为 409，需要调用方先 archive。
+- **迁移与回滚**：0014 只增加可空列和索引，可回滚；OpenAPI 与 TypeScript 生成物已同步。
+- **验证**：生成一致性、后端归属与归档用例、前端归档视图用例通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[ADR-0024](../../adr/0024-archive-and-permanent-delete.md)。
+
 ## 2026-12-06 — Provider SQLite 与 SecretStore 状态契约
 
 - **类型**：契约 / 数据迁移 / 安全

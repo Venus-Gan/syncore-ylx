@@ -75,6 +75,7 @@ def test_conversation_projection_batches_real_run_states_and_cleans_up(client, s
     assert items[waiting["id"]]["workspace_id"] == current_workspace
     assert items[succeeded["id"]]["workspace_id"] == other_workspace["id"]
 
+    assert client.post(f"/api/workbench/conversations/{succeeded['id']}/archive").status_code == 200
     deleted = client.delete(f"/api/workbench/conversations/{succeeded['id']}")
     assert deleted.status_code == 204, deleted.text
     remaining = client.get("/api/workbench/conversations").json()

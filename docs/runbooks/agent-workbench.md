@@ -55,6 +55,8 @@ OPENAI_API_KEY=
 
 也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，上下文、最大输出、thinking 和输入能力保持未知；应用安全预算独立，不伪装成模型真实上限。Provider 权威配置位于 Host SQLite 的 `provider_accounts/provider_models`，0012 启动迁移会校验、去重并备份旧 `providers.yaml`，验证所有引用后写成功标记，YAML/JSON 仅作导入导出。密钥由独立 SecretStore 管理：优先 OS Keychain，显式选择时使用 `0600`、加锁、原子替换和备份的受限文件回退，开发期可用 Env；SQLite 只保存 `secret_ref`，界面只显示 `secret_configured`，不回显密钥或末四位。敏感 header 同样只保存引用。
 
+左栏工作区旁的文件夹加号不再打开手填路径弹窗，而是直接调用宿主系统目录选择器。确认目录后按目录名创建并切换工作区，取消不产生记录；重命名、打开目录、查看路径和删除仍在工作区“更多操作”菜单中。Windows、macOS 和 Linux 分别使用系统对话框或平台目录选择器，Linux 无 Zenity/KDialog 时回退 Tk。
+
 ## 4. 启动与构建
 
 ```bash
@@ -162,6 +164,7 @@ mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/mi
 
 - **后端无法启动**：检查 Python 3.13、`uv sync --frozen` 和 8000 端口。
 - **真实模型失败**：检查 `.env` 的 base URL、模型和密钥；不要把密钥贴入日志或 Issue。
+- **获取模型与能力失败**：模型发现固定直连上游，不继承 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`；先确认本机能直连 Base URL，再检查模型列表路径和密钥。
 - **页面提示事件中断**：保持后端运行，Web 会重新获取快照并续订；持续失败时检查代理和 SSE 响应。
 - **A2UI 被降级**：消息未通过协议或受信 Catalog 校验，不允许通过放宽校验隐藏问题。
 - **Artifact 不可读取**：确认文件仍位于隔离 workspace，且路径不含越界、`.octop` 或敏感环境文件。

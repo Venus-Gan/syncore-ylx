@@ -13,6 +13,7 @@ export type A2uiRecord = components['schemas']['A2UIDTO'];
 export type Artifact = components['schemas']['ArtifactDTO'];
 export type Snapshot = components['schemas']['ConversationSnapshot'];
 export type Bootstrap = components['schemas']['BootstrapResponse'];
+export type Archive = components['schemas']['ArchiveDTO'];
 export type RunEventType = SyncoreWorkbenchRunEvent['type'];
 export type RunEvent<T = Record<string, unknown>> = Omit<SyncoreWorkbenchRunEvent, 'payload'> & {
   payload: T;

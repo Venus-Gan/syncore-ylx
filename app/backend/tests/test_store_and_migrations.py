@@ -4,7 +4,7 @@ import sqlite3
 
 from config import Settings
 from db_models import RunRecord
-from migrations_runner import run_migrations
+from migrations_runner import downgrade_migrations, run_migrations
 from store import WorkbenchStore
 
 
@@ -28,6 +28,27 @@ def test_migrations_are_repeatable_and_active_runs_are_interrupted(tmp_path):
     recovered = store.get_run(run_id)
     assert recovered.status == "interrupted"
     assert store.interrupt_active_runs() == 0
+
+
+def test_archive_migration_upgrades_and_downgrades(tmp_path):
+    database = tmp_path / "archive.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url)
+
+    def columns(table: str) -> set[str]:
+        with sqlite3.connect(database) as connection:
+            return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+    assert "archived_at" in columns("workspaces")
+    assert "archived_at" in columns("conversations")
+
+    downgrade_migrations(database_url, "0013_provider_model_capabilities")
+    assert "archived_at" not in columns("workspaces")
+    assert "archived_at" not in columns("conversations")
+
+    run_migrations(database_url)
+    assert "archived_at" in columns("workspaces")
+    assert "archived_at" in columns("conversations")
 
 
 def test_profile_cannot_change_while_run_is_active(tmp_path):

@@ -95,7 +95,7 @@ class WorkbenchStore:
                 )
                 session.add(workspace)
                 session.flush()
-            else:
+            elif workspace.archived_at is None:
                 workspace.last_opened_at = iso_now()
                 workspace.updated_at = iso_now()
             return workspace
@@ -108,7 +108,13 @@ class WorkbenchStore:
     ) -> tuple[AgentProfileRecord, ConversationRecord]:
         current = self.ensure_workspace(workspace_root, workspace_name)
         with self.sessions.begin() as session:
-            workspaces = list(session.scalars(select(WorkspaceRecord).order_by(WorkspaceRecord.created_at)))
+            workspaces = list(
+                session.scalars(
+                    select(WorkspaceRecord)
+                    .where(WorkspaceRecord.archived_at.is_(None))
+                    .order_by(WorkspaceRecord.created_at)
+                )
+            )
             for workspace in workspaces:
                 profile = session.scalar(
                     select(AgentProfileRecord).where(
@@ -135,8 +141,10 @@ class WorkbenchStore:
                 self._ensure_private_dir(Path(profile.agent_home))
 
             current = session.get(WorkspaceRecord, current.id)
+            if current is None or current.archived_at is not None:
+                current = workspaces[0] if workspaces else None
             if current is None:
-                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
+                raise WorkbenchError("workspace_not_found", "当前没有活跃 Workspace", 404)
             profile = session.scalar(
                 select(AgentProfileRecord).where(
                     AgentProfileRecord.workspace_id == current.id,
@@ -147,7 +155,10 @@ class WorkbenchStore:
                 raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
             conversation = session.scalar(
                 select(ConversationRecord)
-                .where(ConversationRecord.profile_id == profile.id)
+                .where(
+                    ConversationRecord.profile_id == profile.id,
+                    ConversationRecord.archived_at.is_(None),
+                )
                 .order_by(ConversationRecord.created_at)
             )
             if conversation is None:
@@ -159,11 +170,15 @@ class WorkbenchStore:
     def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
         return self.ensure_bootstrap(model, workspace)
 
-    def list_workspaces(self) -> list[WorkspaceRecord]:
+    def list_workspaces(self, archived: bool = False) -> list[WorkspaceRecord]:
         with self.sessions() as session:
+            query = select(WorkspaceRecord)
+            query = query.where(
+                WorkspaceRecord.archived_at.is_not(None) if archived else WorkspaceRecord.archived_at.is_(None)
+            )
             return list(
                 session.scalars(
-                    select(WorkspaceRecord).order_by(
+                    query.order_by(
                         desc(WorkspaceRecord.last_opened_at),
                         WorkspaceRecord.created_at,
                     )
@@ -185,7 +200,9 @@ class WorkbenchStore:
 
     def default_profile_for_workspace(self, workspace_id: str | None) -> AgentProfileRecord:
         resolved_id = workspace_id or self.current_workspace_id()
-        self.get_workspace(resolved_id)
+        workspace = self.get_workspace(resolved_id)
+        if workspace.archived_at is not None:
+            raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions() as session:
             profile = session.scalar(
                 select(AgentProfileRecord).where(
@@ -253,9 +270,22 @@ class WorkbenchStore:
             )
         return conversations
 
-    def list_conversations(self, profile_id: str | None = None) -> list[ConversationRecord]:
+    def list_conversations(
+        self,
+        profile_id: str | None = None,
+        *,
+        archived: bool = False,
+    ) -> list[ConversationRecord]:
         with self.sessions() as session:
-            query = select(ConversationRecord)
+            query = (
+                select(ConversationRecord)
+                .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
+                .join(WorkspaceRecord, WorkspaceRecord.id == AgentProfileRecord.workspace_id)
+                .where(WorkspaceRecord.archived_at.is_(None))
+            )
+            query = query.where(
+                ConversationRecord.archived_at.is_not(None) if archived else ConversationRecord.archived_at.is_(None)
+            )
             if profile_id:
                 query = query.where(ConversationRecord.profile_id == profile_id)
             conversations = list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))

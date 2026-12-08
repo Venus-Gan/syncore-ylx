@@ -1,4 +1,5 @@
 import type {
+  Archive,
   Bootstrap,
   Conversation,
   ContextUsage,
@@ -129,6 +130,15 @@ export const workbenchApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
   snapshot: (conversationId: string) =>
     request<Snapshot>('/conversations/' + conversationId + '/snapshot'),
+  archive: () => request<Archive>('/archive'),
+  archiveWorkspace: (workspaceId: string) =>
+    request<Workspace>('/workspaces/' + workspaceId + '/archive', {method: 'POST'}),
+  unarchiveWorkspace: (workspaceId: string) =>
+    request<Workspace>('/workspaces/' + workspaceId + '/unarchive', {method: 'POST'}),
+  archiveConversation: (conversationId: string) =>
+    request<Conversation>('/conversations/' + conversationId + '/archive', {method: 'POST'}),
+  unarchiveConversation: (conversationId: string) =>
+    request<Conversation>('/conversations/' + conversationId + '/unarchive', {method: 'POST'}),
   createConversation: (title: string, workspaceId: string) =>
     request<Conversation>('/conversations', {
       method: 'POST',
@@ -153,11 +163,8 @@ export const workbenchApi = {
     request<ContextUsage>('/conversations/' + conversationId + '/context-usage'),
   revealWorkspace: (workspaceId: string) =>
     request<void>('/workspaces/' + workspaceId + '/reveal', {method: 'POST'}),
-  createWorkspace: (rootPath: string, name?: string) =>
-    request<Workspace>('/workspaces', {
-      method: 'POST',
-      body: JSON.stringify(name ? {name, root_path: rootPath} : {root_path: rootPath}),
-    }),
+  pickWorkspace: () =>
+    request<Workspace | undefined>('/workspaces/pick', {method: 'POST'}),
   renameWorkspace: (workspaceId: string, name: string) =>
     request<Workspace>('/workspaces/' + workspaceId, {
       method: 'PATCH',
@@ -170,8 +177,8 @@ export const workbenchApi = {
     }),
   activateWorkspace: (workspaceId: string) =>
     request<Workspace>('/workspaces/' + workspaceId + '/activate', {method: 'POST'}),
-  deleteWorkspace: (workspaceId: string, deleteAgentHome: boolean) =>
-    request<void>('/workspaces/' + workspaceId + '?delete_agent_home=' + String(deleteAgentHome), {
+  deleteWorkspace: (workspaceId: string) =>
+    request<void>('/workspaces/' + workspaceId, {
       method: 'DELETE',
     }),
   createRun: (conversationId: string, message: string, operationId: string) =>

@@ -2,7 +2,7 @@ import {cleanup, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Sidebar, type SidebarActions} from './Sidebar';
-import type {Conversation, Workspace} from '../api/types';
+import type {Archive, Conversation, Workspace} from '../api/types';
 
 const STORAGE_KEY = 'syncore-nav-collapsed-workspaces-v1';
 const LEGACY_KEY = 'syncore-nav-collapsed-workspaces';
@@ -84,17 +84,26 @@ const allConversations = [
   betaTwo,
 ];
 
-function renderSidebar() {
+function renderSidebar(
+  overrides: Partial<SidebarActions> = {},
+  archive: Archive = {workspaces: [], conversations: []},
+) {
   const actions: SidebarActions = {
     selectConversation: vi.fn(),
     createConversation: vi.fn(async () => undefined),
     renameConversation: vi.fn(async () => undefined),
     deleteConversation: vi.fn(async () => undefined),
-    createWorkspace: vi.fn(async () => undefined),
+    archiveConversation: vi.fn(async () => undefined),
+    unarchiveConversation: vi.fn(async () => undefined),
+    loadArchive: vi.fn(async () => archive),
+    createWorkspaceFromPicker: vi.fn(async () => undefined),
     renameWorkspace: vi.fn(async () => undefined),
     activateWorkspace: vi.fn(async () => undefined),
+    archiveWorkspace: vi.fn(async () => undefined),
+    unarchiveWorkspace: vi.fn(async () => undefined),
     deleteWorkspace: vi.fn(async () => undefined),
     revealWorkspace: vi.fn(async () => undefined),
+    ...overrides,
   };
   render(
     <Sidebar
@@ -307,7 +316,50 @@ describe('工作区组折叠与菜单', () => {
     await user.click(screen.getByRole('button', {name: '「工作区 A」更多操作'}));
     const menu = screen.getByRole('menu');
     expect(within(menu).getByRole('menuitem', {name: '重命名工作区'})).toBeVisible();
-    expect(within(menu).getByRole('menuitem', {name: /删除工作区/})).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', {name: '归档工作区'})).toBeEnabled();
+  });
+
+  it('归档视图展示归档内容并支持恢复与永久删除入口', async () => {
+    const user = setupUser();
+    const archivedWorkspace: Workspace = {...workspaceB, archived_at: '2026-01-05T12:00:00Z'};
+    const archivedConversation: Conversation = {...todayDone, archived_at: '2026-01-05T12:00:00Z'};
+    const actions = renderSidebar(
+      {},
+      {workspaces: [archivedWorkspace], conversations: [archivedConversation]},
+    );
+
+    await user.click(screen.getByRole('button', {name: '已归档'}));
+    expect(actions.loadArchive).toHaveBeenCalledTimes(1);
+    const workspaceSection = await screen.findByRole('region', {name: '已归档工作区'});
+    const conversationSection = screen.getByRole('region', {name: '已归档会话'});
+    expect(within(workspaceSection).getByText('工作区 B')).toBeVisible();
+    expect(within(conversationSection).getByText('今日已完成')).toBeVisible();
+
+    await user.click(within(workspaceSection).getByRole('button', {name: '恢复'}));
+    expect(actions.unarchiveWorkspace).toHaveBeenCalledWith(workspaceB.id);
+
+    await user.click(within(workspaceSection).getByRole('button', {name: '永久删除'}));
+    expect(screen.getByRole('dialog', {name: '永久删除工作区'})).toBeVisible();
+    await user.click(screen.getByRole('button', {name: '取消'}));
+
+    await user.click(within(conversationSection).getByRole('button', {name: '永久删除'}));
+    expect(screen.getByRole('dialog', {name: '永久删除会话'})).toBeVisible();
+  });
+
+
+  it('opens the native directory picker from the new workspace button', async () => {
+    const user = setupUser();
+    const actions = renderSidebar();
+    await user.click(screen.getByRole('button', {name: '新建工作区'}));
+    expect(actions.createWorkspaceFromPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a directory picker failure visible in the navigation', async () => {
+    const user = setupUser();
+    const actions = renderSidebar();
+    vi.mocked(actions.createWorkspaceFromPicker).mockRejectedValueOnce(new Error('无法打开系统文件管理器'));
+    await user.click(screen.getByRole('button', {name: '新建工作区'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法打开系统文件管理器');
   });
 
   it('新建对话落在当前范围的工作区', async () => {

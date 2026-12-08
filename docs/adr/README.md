@@ -20,6 +20,7 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0021](0021-desktop-shell-python-sidecar.md) | 桌面壳复用前端与 Python sidecar | desktop | accepted |
 | [ADR-0022](0022-local-jsonl-langfuse-otel.md) | 本地观测采用 JSONL、Langfuse 与可选 OTel | observability | accepted |
 | [ADR-0023](0023-app-services-packages-boundaries.md) | 按 app、apps、services、packages 治理交付与复用边界 | repository | accepted |
+| [ADR-0024](0024-archive-and-permanent-delete.md) | 归档与永久删除分离，永久删除仅限归档对象 | agent-workbench | accepted |
 
 ## 历史与被替代决策
 

@@ -852,8 +852,20 @@ class ProviderService:
         url = self._models_url(provider)
         headers = self._discovery_headers(provider, secret, sensitive)
         try:
-            async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT, follow_redirects=False) as client:
+            # 模型发现不继承宿主的 HTTP(S)_PROXY/ALL_PROXY。httpx 不支持常见代理工具写入的
+            # socks:// 形式，且在本机代理不可用时会在客户端构造阶段直接抛出 500。
+            # 这里固定直连上游，避免用户级代理配置改变本机服务的网络边界。
+            async with httpx.AsyncClient(
+                timeout=DISCOVERY_TIMEOUT,
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
                 response = await client.get(url, headers=headers)
+        except ValueError as exc:
+            raise ValidationError(
+                "provider_discovery_failed",
+                "无法创建模型服务请求，请检查 Base URL 后重试",
+            ) from exc
         except httpx.HTTPError as exc:
             raise ValidationError("provider_discovery_failed", f"无法连接模型服务：{type(exc).__name__}") from exc
         if response.status_code >= 400:

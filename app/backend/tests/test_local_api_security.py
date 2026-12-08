@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -208,6 +209,20 @@ def test_request_timeout_returns_504(tmp_path):
         response = client.get("/api/slow-test")
         assert response.status_code == 504
         assert response.json()["error"]["code"] == "request_timeout"
+
+
+def test_directory_picker_is_not_cut_by_general_request_timeout(tmp_path, monkeypatch):
+    import api as api_module
+
+    picked = tmp_path / "picked"
+    picked.mkdir()
+    settings = make_settings(tmp_path, request_timeout_seconds=0.2)
+    monkeypatch.setattr(api_module, "choose_directory", lambda: (time.sleep(0.5), picked)[1])
+
+    with authorized_client(create_app(settings)) as client:
+        response = client.post("/api/workbench/workspaces/pick")
+        assert response.status_code == 201, response.text
+        assert response.json()["root_path"] == str(picked.resolve())
 
 
 def test_restart_reuses_token_file(tmp_path):

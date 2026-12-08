@@ -23,6 +23,7 @@ class WorkspaceDTO(BaseModel):
     root_path: str
     kind: str
     a2ui_enabled: bool | None = None
+    archived_at: str | None = None
     last_opened_at: str
     created_at: str
     updated_at: str
@@ -87,8 +88,14 @@ class ConversationDTO(BaseModel):
             "approval 表示待确认操作，question 表示待回答提问；其余情况为 null。"
         ),
     )
+    archived_at: str | None = None
     created_at: str
     updated_at: str
+
+
+class ArchiveDTO(BaseModel):
+    workspaces: list[WorkspaceDTO] = Field(default_factory=list)
+    conversations: list[ConversationDTO] = Field(default_factory=list)
 
 
 class ConversationCreate(BaseModel):

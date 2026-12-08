@@ -5,12 +5,14 @@ from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
+    AgentProfileRecord,
     ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
+    WorkspaceRecord,
     iso_now,
 )
 from errors import ConflictError, NotFoundError, ValidationError
@@ -30,11 +32,58 @@ class ConversationService:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
             return conversation
 
+    @staticmethod
+    def _require_active(conversation: ConversationRecord) -> None:
+        if conversation.archived_at is not None:
+            raise ConflictError("conversation_archived", "会话已归档，请先恢复后再操作")
+
+    @staticmethod
+    def _workspace(session, conversation: ConversationRecord) -> WorkspaceRecord | None:
+        profile = session.get(AgentProfileRecord, conversation.profile_id)
+        return session.get(WorkspaceRecord, profile.workspace_id) if profile is not None else None
+
+    def archive(self, conversation_id: str) -> ConversationRecord:
+        with self.sessions.begin() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            workspace = self._workspace(session, conversation)
+            if workspace is None or workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复工作区")
+            if conversation.archived_at is not None:
+                return conversation
+            active = session.scalar(
+                select(RunRecord).where(
+                    RunRecord.conversation_id == conversation_id,
+                    RunRecord.status.in_(ACTIVE_STATUSES),
+                )
+            )
+            if active is not None:
+                raise ConflictError("conversation_busy", "会话还有运行中的任务，请先停止后再归档")
+            now = iso_now()
+            conversation.archived_at = now
+            conversation.updated_at = now
+            return conversation
+
+    def unarchive(self, conversation_id: str) -> ConversationRecord:
+        with self.sessions.begin() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            workspace = self._workspace(session, conversation)
+            if workspace is None or workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "请先恢复所属工作区，再恢复会话")
+            if conversation.archived_at is not None:
+                conversation.archived_at = None
+                conversation.updated_at = iso_now()
+            return conversation
+
     def rename(self, conversation_id: str, title: str) -> ConversationRecord:
         with self.sessions.begin() as session:
             conversation = session.get(ConversationRecord, conversation_id)
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            self._require_active(conversation)
             clean_title = title.strip()
             if not clean_title:
                 raise ValidationError("conversation_title_invalid", "会话标题不能为空")
@@ -54,6 +103,7 @@ class ConversationService:
             conversation = session.get(ConversationRecord, conversation_id)
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            self._require_active(conversation)
             active = session.scalar(
                 select(RunRecord).where(
                     RunRecord.conversation_id == conversation_id,
@@ -70,6 +120,11 @@ class ConversationService:
 
     def ensure_deletable(self, conversation_id: str) -> None:
         with self.sessions() as session:
+            conversation = session.get(ConversationRecord, conversation_id)
+            if conversation is None:
+                raise NotFoundError("conversation_not_found", "Conversation 不存在")
+            if conversation.archived_at is None:
+                raise ConflictError("conversation_not_archived", "会话必须先归档，才能永久删除")
             active = session.scalar(
                 select(RunRecord).where(
                     RunRecord.conversation_id == conversation_id,

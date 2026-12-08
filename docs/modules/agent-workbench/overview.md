@@ -41,10 +41,10 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
-| 默认专家展示 | 已实现 | 左栏“本地运行信息”展示默认专家名称、模型、Workspace 与 Agent Home；模型仍来自环境变量 |
+| 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
 | Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；服务预设、本地图标、Reasoning 档位、逐字段来源和发现默认值已落地；对话级 8 档选择仍受 Octop 运行时能力约束，未接入 |
-| 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/删除、真实搜索、空态、长标题和折叠持久化已接入；新增工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；当前/唯一/活动 Run 保护由后端与界面共同提示 |
+| 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家；8 档 Reasoning 选择待运行时 gate |
 | 运行轨迹与顶栏状态 | 部分实现 | 顶栏只显示当前 Run 状态；RunTrace 运行中吸底、终态汇总上移；历史 trace 通过 `GET /runs/{id}/trace` 读取；reasoning 原文只保留当前页面会话 |
 | 上下文用量 | 已实现 | 读取 `GET /conversations/{id}/context-usage`，显示 used/max、输入/输出/推理 token 与 source；unknown 显示未知，不伪造 |
@@ -56,7 +56,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 | 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider 设置已提升为全屏 `#/settings/*` 路由，外观页已接入，旧抽屉组件保留兼容测试 |
 | 对话阅读 | 已实现 | 用户右对齐、助手左对齐；同角色消息分组；时间、复制、Markdown/代码块、reasoning 面板和未知/错误态 |
 | 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
-| Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
+| Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
@@ -194,12 +194,14 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 名称 | 类型 | 版本 | 生产者/消费者 | 契约位置 |
 | --- | --- | --- | --- | --- |
 | Bootstrap | `GET /api/workbench/bootstrap` | v1 | backend / Web | 返回 `workspaces`、`providers`、`current_workspace_id`、`profiles`、`conversations` 与快照 |
-| Workspace 管理 | `GET/POST /api/workbench/workspaces`、`PATCH/DELETE /api/workbench/workspaces/{id}`、`POST /{id}/activate` | v1 | backend / Web | 当前 Workspace 按 `last_opened_at` 推导；删除不删除工作区目录 |
+| Workspace 管理 | `GET/POST /api/workbench/workspaces`、`PATCH/DELETE /api/workbench/workspaces/{id}`、`POST /{id}/activate`、`POST /{id}/archive\|unarchive` | v1 | backend / Web | 当前 Workspace 按 `last_opened_at` 推导；默认列表只返回活跃项；DELETE 仅允许已归档工作区，且不删除工作区目录 |
+| 归档视图 | `GET /api/workbench/archive` | v1 | backend / Web | 返回已归档工作区，以及活跃工作区内已归档的会话；归档工作区下的会话不重复列出 |
+| 工作区目录选择 | `POST /api/workbench/workspaces/pick` | v1 | backend / Web | 仅回环；打开宿主系统目录选择器，确认后按目录名创建工作区，取消返回 204 |
 | Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 配置写 `providers.yaml`，密钥只写 `credentials.json` |
-| 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小 |
+| 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小；固定直连，不继承宿主代理环境 |
 | 专家模型绑定 | `PATCH /api/workbench/profiles/{id}` | v1 | backend / Web | 接受 `provider_id + model`；不把密钥写入 Profile |
 | AgentProfile 读取与更新 | `GET /api/workbench/profiles`、`PATCH /api/workbench/profiles/{profile_id}` | v1 | backend / Web | 不提供创建/删除 |
-| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；删除级联应用读模型；会话可覆盖 provider/model/thinking；会话项新增 `pending_approval_kind`（`approval` / `question` / null），仅在 `active_run_status=waiting_for_approval` 时有值 |
+| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；`POST /{id}/archive\|unarchive` 管理归档；DELETE 仅允许已归档会话并级联应用读模型；归档会话禁止创建 Run；会话可覆盖 provider/model/thinking；`pending_approval_kind` 用于区分待确认/待回答 |
 | 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖默认专家，活动 Run 禁止切换 |
 | 上下文用量 | `GET /api/workbench/conversations/{id}/context-usage` | v1 | backend / Web | 来自 octop context usage；不可用时返回 available=false |
 | 打开工作区目录 | `POST /api/workbench/workspaces/{id}/reveal` | v1 | backend / Web | 仅本机、仅 Workspace 记录路径，使用系统 opener，不执行 shell |
@@ -227,11 +229,11 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 逻辑模型 | 权威来源 | 存储位置 | Schema/迁移 | 保留与敏感级别 |
 | --- | --- | --- | --- | --- |
-| Workspace | 工作台 | 应用 SQLite | 0002 迁移新增；`root_path` 唯一 | 用户本地目录与对话作用域；不含 runtime 状态 |
+| Workspace | 工作台 | 应用 SQLite | 0002 迁移新增，0014 增加 `archived_at`；`root_path` 唯一 | 用户本地目录与对话作用域；归档只改变可见性，永久删除不删除目录 |
 | Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
 | Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
 | AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
-| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 会话覆盖；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
@@ -256,8 +258,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 组件 | 职责 |
 | --- | --- |
-| WorkspaceService | Workspace 创建、切换、重命名、删除和默认专家播种 |
-| ConversationService | Conversation 标题来源与级联删除 |
+| WorkspaceService | Workspace 创建、切换、重命名、归档、恢复、永久删除和默认专家播种 |
+| ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
 | RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复 |
@@ -286,7 +288,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。
 - Provider key、MCP secret 和配置中的敏感 header 不进入 Web、A2UI 或日志。
-- 自定义 Provider 的模型发现必须由后端发起，限制协议、重定向、超时和响应大小，并脱敏错误。
+- 自定义 Provider 的模型发现必须由后端发起，限制协议、重定向、超时和响应大小，并脱敏错误；发现请求固定直连上游，不继承 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`，避免用户级 SOCKS 配置导致 500。
+- 新建工作区的目录选择器只允许回环请求触发，等待用户交互的请求不套用普通 API 的 60 秒超时；取消选择不创建任何 Workspace 或目录。
 - OpenAI 兼容协议在 Base URL 路径为空时自动补 `/v1`；已有路径、Anthropic 协议和自定义网关路径不猜测；模型列表返回 HTML 时提示检查 API 根路径。上游不返回 token 元数据时默认上下文 512K、最大输出 128K，并允许手工修正。
 - A2UI renderer 只接受受信 Catalog，非法消息返回可见错误并降级为文本，不执行任意 HTML/JavaScript。
 - 工具错误和模型错误进入 Run 失败语义；不向浏览器泄露 provider secret、内部堆栈或完整 graph state。

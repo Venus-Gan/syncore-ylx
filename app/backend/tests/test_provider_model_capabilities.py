@@ -120,6 +120,79 @@ def test_provider_api_roundtrips_reasoning_capabilities(client):
     assert model["metadata_sources"]["reasoning_levels"] == "default"
 
 
+@pytest.mark.asyncio
+async def test_discovery_ignores_ambient_proxy_settings(monkeypatch):
+    import providers as provider_module
+
+    captured: dict = {}
+
+    class FakeResponse:
+        status_code = 200
+        content = b'{"data":[{"id":"model-a"}]}'
+        headers = {"content-type": "application/json"}
+
+        @staticmethod
+        def json():
+            return {"data": [{"id": "model-a"}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, _url, headers):
+            captured["headers"] = headers
+            return FakeResponse()
+
+    monkeypatch.setenv("ALL_PROXY", "socks://127.0.0.1:7897")
+    monkeypatch.setattr(provider_module.httpx, "AsyncClient", FakeClient)
+
+    models, warning = await ProviderService.discover(
+        ProviderService.__new__(ProviderService),
+        provider_id=None,
+        protocol="openai-chat",
+        base_url="https://api.example.com",
+        models_path="/models",
+        default_headers={},
+        api_key="discover-secret",
+    )
+
+    assert captured["trust_env"] is False
+    assert captured["headers"]["Authorization"] == "Bearer discover-secret"
+    assert [model["id"] for model in models] == ["model-a"]
+    assert warning is None
+
+
+@pytest.mark.asyncio
+async def test_discovery_maps_client_construction_errors_to_validation(monkeypatch):
+    import providers as provider_module
+
+    class BrokenClient:
+        def __init__(self, **_kwargs):
+            raise ValueError("Unknown scheme for proxy URL")
+
+    monkeypatch.setattr(provider_module.httpx, "AsyncClient", BrokenClient)
+
+    with pytest.raises(ValidationError) as caught:
+        await ProviderService.discover(
+            ProviderService.__new__(ProviderService),
+            provider_id=None,
+            protocol="openai-chat",
+            base_url="https://api.example.com",
+            models_path="/models",
+            default_headers={},
+            api_key=None,
+        )
+
+    assert caught.value.code == "provider_discovery_failed"
+    assert "socks" not in caught.value.message.lower()
+
+
 def test_run_trace_endpoint_returns_404_for_unknown_run(client):
     response = client.get("/api/workbench/runs/not-a-run/trace")
     assert response.status_code == 404

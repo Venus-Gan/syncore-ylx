@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from pydantic import TypeAdapter
 
 from approval_actions import normalize_hitl_event
+from errors import ConflictError
 from logging_setup import log_context
 from profile_view import effective_profile
 from runtime_adapter import RuntimeAdapter
@@ -74,6 +75,12 @@ class RunCoordinator:
         conversation = self.store.get_conversation(conversation_id)
         profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
         async with self.locked_profiles({profile.id}):
+            current = self.store.get_conversation(conversation_id)
+            if current.archived_at is not None:
+                raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
+            workspace = self.store.get_workspace(current.profile.workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
             runtime_request = await self.runtime.prepare_request(profile)

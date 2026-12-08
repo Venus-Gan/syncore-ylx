@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 from conftest import operation_id
@@ -13,7 +14,7 @@ def bootstrap(client):
     return response.json()
 
 
-def test_workspace_lifecycle_and_conversation_cascade(client, tmp_path):
+def test_workspace_lifecycle_archive_and_conversation_cascade(client, tmp_path):
     initial = bootstrap(client)
     initial_id = initial["current_workspace_id"]
 
@@ -40,10 +41,6 @@ def test_workspace_lifecycle_and_conversation_cascade(client, tmp_path):
     )
     assert conversation.status_code == 200, conversation.text
 
-    denied = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
-    assert denied.status_code == 409
-    assert denied.json()["error"]["code"] == "workspace_active"
-
     activated = client.post(f"/api/workbench/workspaces/{initial_id}/activate")
     assert activated.status_code == 200, activated.text
     assert bootstrap(client)["current_workspace_id"] == initial_id
@@ -52,13 +49,83 @@ def test_workspace_lifecycle_and_conversation_cascade(client, tmp_path):
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["name"] == "重命名工作区"
 
-    deleted = client.delete(
-        f"/api/workbench/workspaces/{workspace['id']}?delete_agent_home=true",
-    )
+    denied = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "workspace_not_archived"
+
+    archived = client.post(f"/api/workbench/workspaces/{workspace['id']}/archive")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["archived_at"]
+    active = bootstrap(client)
+    assert workspace["id"] not in {item["id"] for item in active["workspaces"]}
+    archive = client.get("/api/workbench/archive").json()
+    assert workspace["id"] in {item["id"] for item in archive["workspaces"]}
+    assert conversation.json()["id"] not in {item["id"] for item in client.get("/api/workbench/conversations").json()}
+
+    restored = client.post(f"/api/workbench/workspaces/{workspace['id']}/unarchive")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["archived_at"] is None
+    assert workspace["id"] in {item["id"] for item in bootstrap(client)["workspaces"]}
+
+    assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
+    deleted = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
     assert deleted.status_code == 204, deleted.text
     remaining = bootstrap(client)
     assert [item["id"] for item in remaining["workspaces"]] == [initial_id]
+    assert Path(workspace["root_path"]).is_dir()
     assert client.get(f"/api/workbench/conversations/{conversation.json()['id']}/snapshot").status_code == 404
+
+
+def test_archived_conversation_is_hidden_and_cannot_start_a_run(client):
+    data = bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    created = client.post(
+        "/api/workbench/conversations",
+        json={"title": "待归档会话", "workspace_id": workspace_id},
+    ).json()
+
+    archived = client.post(f"/api/workbench/conversations/{created['id']}/archive")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["archived_at"]
+    assert created["id"] not in {item["id"] for item in client.get("/api/workbench/conversations").json()}
+    assert created["id"] in {item["id"] for item in client.get("/api/workbench/archive").json()["conversations"]}
+
+    blocked = client.post(
+        f"/api/workbench/conversations/{created['id']}/runs",
+        json={"message": "不应运行", "operation_id": operation_id("archived-run")},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "conversation_archived"
+
+    restored = client.post(f"/api/workbench/conversations/{created['id']}/unarchive")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["archived_at"] is None
+    assert created["id"] in {item["id"] for item in client.get("/api/workbench/conversations").json()}
+
+
+def test_last_active_workspace_cannot_be_archived(client):
+    workspace_id = bootstrap(client)["current_workspace_id"]
+    response = client.post(f"/api/workbench/workspaces/{workspace_id}/archive")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "workspace_last_active"
+
+
+def test_workspace_archive_blocks_an_active_run(client, tmp_path):
+    initial = bootstrap(client)
+    initial_id = initial["current_workspace_id"]
+    conversation_id = initial["snapshot"]["conversation"]["id"]
+    client.post(
+        "/api/workbench/workspaces",
+        json={"name": "另一个工作区", "root_path": str(tmp_path / "another-workspace")},
+    )
+    client.post(f"/api/workbench/workspaces/{initial_id}/activate")
+
+    store = client.app.state.store
+    run, _ = store.create_run(conversation_id, operation_id("workspace-busy"), "hold")
+    blocked = client.post(f"/api/workbench/workspaces/{initial_id}/archive")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "workspace_busy"
+    store.transition(run.id, "pending", "cancelled")
 
 
 def test_conversation_rename_is_manual_and_delete_removes_history(client):
@@ -83,8 +150,12 @@ def test_conversation_rename_is_manual_and_delete_removes_history(client):
     snapshot = client.get(f"/api/workbench/conversations/{created['id']}/snapshot").json()
     assert snapshot["conversation"]["title"] == "手动标题"
 
-    # 等 Run 结束后删除会话，确认历史被级联删除。
+    # 先归档再永久删除；未归档会话的 DELETE 必须被拒绝。
     client.post(f"/api/workbench/runs/{run.json()['run']['id']}/cancel")
+    denied = client.delete(f"/api/workbench/conversations/{created['id']}")
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "conversation_not_archived"
+    assert client.post(f"/api/workbench/conversations/{created['id']}/archive").status_code == 200
     deleted = client.delete(f"/api/workbench/conversations/{created['id']}")
     assert deleted.status_code == 204, deleted.text
     assert client.get(f"/api/workbench/conversations/{created['id']}/snapshot").status_code == 404
@@ -160,6 +231,51 @@ def test_reveal_workspace_calls_host_opener(client, monkeypatch, tmp_path):
     assert captured == [workspace["root_path"]]
 
 
+def test_pick_workspace_creates_from_native_directory_and_uses_folder_name(client, monkeypatch, tmp_path):
+    import api as api_module
+
+    picked = tmp_path / "picked-project"
+    picked.mkdir()
+    monkeypatch.setattr(api_module, "choose_directory", lambda: picked)
+
+    response = client.post("/api/workbench/workspaces/pick")
+    assert response.status_code == 201, response.text
+    workspace = response.json()
+    assert workspace["name"] == "picked-project"
+    assert workspace["root_path"] == str(picked.resolve())
+    assert bootstrap(client)["current_workspace_id"] == workspace["id"]
+
+    duplicate = client.post("/api/workbench/workspaces/pick")
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "workspace_exists"
+
+
+def test_pick_workspace_cancel_is_a_noop(client, monkeypatch):
+    import api as api_module
+
+    before = client.get("/api/workbench/workspaces").json()
+    monkeypatch.setattr(api_module, "choose_directory", lambda: None)
+
+    response = client.post("/api/workbench/workspaces/pick")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert client.get("/api/workbench/workspaces").json() == before
+
+
+def test_pick_workspace_reports_picker_failure(client, monkeypatch):
+    import api as api_module
+
+    def fail():
+        raise OSError("cannot open display")
+
+    monkeypatch.setattr(api_module, "choose_directory", fail)
+    response = client.post("/api/workbench/workspaces/pick")
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "workspace_picker_failed"
+    assert "文件管理器" in error["message"]
+
+
 def test_provider_base_url_gets_v1_only_for_openai_root(client):
     root = client.post(
         "/api/workbench/providers",
@@ -216,12 +332,12 @@ def test_provider_models_path_can_be_cleared(client):
     assert cleared.json()["models_path"] is None
 
 
-def test_bootstrap_recovers_an_empty_workspace_with_a_new_conversation(client):
+def test_bootstrap_recovers_an_archived_workspace_with_a_new_conversation(client):
     data = bootstrap(client)
     workspace_id = data["current_workspace_id"]
     for conversation in data["conversations"]:
         if conversation["workspace_id"] == workspace_id:
-            assert client.delete(f"/api/workbench/conversations/{conversation['id']}").status_code == 204
+            assert client.post(f"/api/workbench/conversations/{conversation['id']}/archive").status_code == 200
     recovered = bootstrap(client)
     assert recovered["conversations"]
     assert recovered["snapshot"]["conversation"]["workspace_id"] == workspace_id

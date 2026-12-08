@@ -187,6 +187,16 @@
               ],
               "title": "Profile Id"
             }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
           }
         ],
         "responses": {
@@ -257,17 +267,39 @@
       "get": {
         "summary": "Workspaces",
         "operationId": "workspaces_api_workbench_workspaces_get",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/WorkspaceDTO"
                   },
-                  "type": "array",
                   "title": "Response Workspaces Api Workbench Workspaces Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -278,14 +310,14 @@
         "summary": "Create Workspace",
         "operationId": "create_workspace_api_workbench_workspaces_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkspaceCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -307,6 +339,47 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/workbench/archive": {
+      "get": {
+        "summary": "Archive",
+        "description": "归档视图：已归档工作区，以及活跃工作区内已归档的会话。",
+        "operationId": "archive_api_workbench_archive_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/pick": {
+      "post": {
+        "summary": "Pick Workspace Directory",
+        "description": "打开宿主目录选择器，确认后立即按目录名创建工作区；取消返回 204。",
+        "operationId": "pick_workspace_directory_api_workbench_workspaces_pick_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "用户取消目录选择，不创建工作区"
           }
         }
       }
@@ -393,6 +466,7 @@
       },
       "delete": {
         "summary": "Delete Workspace",
+        "description": "永久删除必须经过归档；用户工作区目录始终保留。",
         "operationId": "delete_workspace_api_workbench_workspaces__workspace_id__delete",
         "parameters": [
           {
@@ -403,21 +477,89 @@
               "type": "string",
               "title": "Workspace Id"
             }
-          },
-          {
-            "name": "delete_agent_home",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Delete Agent Home"
-            }
           }
         ],
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/{workspace_id}/archive": {
+      "post": {
+        "summary": "Archive Workspace",
+        "operationId": "archive_workspace_api_workbench_workspaces__workspace_id__archive_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/{workspace_id}/unarchive": {
+      "post": {
+        "summary": "Unarchive Workspace",
+        "operationId": "unarchive_workspace_api_workbench_workspaces__workspace_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -454,6 +596,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/archive": {
+      "post": {
+        "summary": "Archive Conversation",
+        "operationId": "archive_conversation_api_workbench_conversations__conversation_id__archive_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/unarchive": {
+      "post": {
+        "summary": "Unarchive Conversation",
+        "operationId": "unarchive_conversation_api_workbench_conversations__conversation_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
                 }
               }
             }
@@ -1637,6 +1857,26 @@
         ],
         "title": "ApprovalRequest"
       },
+      "ArchiveDTO": {
+        "properties": {
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceDTO"
+            },
+            "type": "array",
+            "title": "Workspaces"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationDTO"
+            },
+            "type": "array",
+            "title": "Conversations"
+          }
+        },
+        "type": "object",
+        "title": "ArchiveDTO"
+      },
       "ArtifactDTO": {
         "properties": {
           "id": {
@@ -1945,6 +2185,17 @@
             ],
             "title": "Pending Approval Kind",
             "description": "活动 Run 处于 waiting_for_approval 时最新待处理审批的类型：approval 表示待确认操作，question 表示待回答提问；其余情况为 null。"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "created_at": {
             "type": "string",
@@ -3379,6 +3630,17 @@
               }
             ],
             "title": "A2Ui Enabled"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "last_opened_at": {
             "type": "string",

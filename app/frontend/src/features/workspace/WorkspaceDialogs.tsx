@@ -1,86 +1,8 @@
-import {useEffect, useRef, useState} from 'react';
+import {useState} from 'react';
 import {ApiError} from '../../api/client';
 import {copyText} from '../../components/clipboard';
 import {Dialog} from '../../components/Dialog';
 import type {Workspace} from '../../api/types';
-
-interface CreateWorkspaceDialogProps {
-  onClose: () => void;
-  onCreate: (rootPath: string, name: string | undefined) => Promise<void>;
-}
-
-export function CreateWorkspaceDialog({onClose, onCreate}: CreateWorkspaceDialogProps) {
-  const [rootPath, setRootPath] = useState('');
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const pathRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    pathRef.current?.focus();
-  }, []);
-
-  const submit = async () => {
-    const path = rootPath.trim();
-    if (!path) {
-      setError('请输入本机绝对路径');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await onCreate(path, name.trim() || undefined);
-      onClose();
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '创建工作区失败');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog
-      title="新建工作区"
-      description={<p>输入本机绝对路径，不存在时创建。目录本身不会被修改。</p>}
-      busy={busy}
-      error={error}
-      onClose={onClose}
-      footer={
-        <button type="button" className="dialog-button is-primary" onClick={() => void submit()} disabled={busy} aria-busy={busy}>
-          {busy ? '创建中…' : '创建'}
-        </button>
-      }
-    >
-      <label className="dialog-field">
-        <span>绝对路径</span>
-        <input
-          ref={pathRef}
-          value={rootPath}
-          placeholder="/home/you/projects/example"
-          onChange={event => setRootPath(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          disabled={busy}
-        />
-      </label>
-      <label className="dialog-field">
-        <span>名称（可选）</span>
-        <input
-          value={name}
-          maxLength={120}
-          placeholder="留空则使用目录名"
-          onChange={event => setName(event.target.value)}
-          disabled={busy}
-        />
-      </label>
-      <p className="dialog-hint">将创建默认专家；模型可在主对话输入区选择。</p>
-    </Dialog>
-  );
-}
 
 interface RenameWorkspaceDialogProps {
   workspace: Workspace;
@@ -146,30 +68,19 @@ export function RenameWorkspaceDialog({workspace, onClose, onRename}: RenameWork
 
 interface DeleteWorkspaceDialogProps {
   workspace: Workspace;
-  conversationCount: number;
   onClose: () => void;
-  onDelete: (deleteAgentHome: boolean) => Promise<void>;
+  onDelete: () => Promise<void>;
 }
 
-export function DeleteWorkspaceDialog({
-  workspace,
-  conversationCount,
-  onClose,
-  onDelete,
-}: DeleteWorkspaceDialogProps) {
-  const [confirmation, setConfirmation] = useState('');
-  const [deleteAgentHome, setDeleteAgentHome] = useState(false);
+export function DeleteWorkspaceDialog({workspace, onClose, onDelete}: DeleteWorkspaceDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const confirmed = confirmation.trim() === workspace.name;
-
   const submit = async () => {
-    if (!confirmed) return;
     setBusy(true);
     setError('');
     try {
-      await onDelete(deleteAgentHome);
+      await onDelete();
       onClose();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '删除工作区失败');
@@ -180,7 +91,7 @@ export function DeleteWorkspaceDialog({
 
   return (
     <Dialog
-      title="删除工作区"
+      title="永久删除工作区"
       busy={busy}
       error={error}
       onClose={onClose}
@@ -189,42 +100,17 @@ export function DeleteWorkspaceDialog({
           type="button"
           className="dialog-button is-danger"
           onClick={() => void submit()}
-          disabled={busy || !confirmed}
+          disabled={busy}
           aria-busy={busy}
         >
-          {busy ? '删除中…' : '删除工作区'}
+          {busy ? '删除中…' : '永久删除'}
         </button>
       }
     >
       <ul className="dialog-list">
-        <li>{conversationCount} 条会话及其消息、运行记录将一并删除，不可恢复。</li>
+        <li>该工作区下的所有会话及运行记录将被永久删除，不可恢复。</li>
         <li>工作区目录 {workspace.root_path} 本身不会被删除，其中的文件全部保留。</li>
-        <li>默认专家的 Agent Home 目录默认保留。</li>
       </ul>
-      <label className="dialog-checkbox">
-        <input
-          type="checkbox"
-          checked={deleteAgentHome}
-          onChange={event => setDeleteAgentHome(event.target.checked)}
-          disabled={busy}
-        />
-        <span>同时删除 Agent Home 目录（其中已生成的文件一并删除）</span>
-      </label>
-      <label className="dialog-field">
-        <span>输入「{workspace.name}」以确认</span>
-        <input
-          value={confirmation}
-          autoFocus
-          onChange={event => setConfirmation(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && confirmed) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          disabled={busy}
-        />
-      </label>
     </Dialog>
   );
 }

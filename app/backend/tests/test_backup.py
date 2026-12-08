@@ -77,7 +77,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
 
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
-        assert manifest["database"]["schema"]["alembic_version"] == "0013_provider_model_capabilities"
+        assert manifest["database"]["schema"]["alembic_version"] == "0014_workspace_conversation_archive"
         assert manifest["checkpoint"]["journal_mode"] == "wal"
         assert manifest["coverage"]["host_database"] is True
         assert manifest["coverage"]["octop_memory"] is False

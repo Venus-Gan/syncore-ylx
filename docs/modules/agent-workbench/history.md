@@ -2,6 +2,42 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — Workspace/Conversation 归档与归档后永久删除
+
+- **类型**：功能 / 数据结构 / 契约变更
+- **状态或版本**：可用；0014 迁移、后端与前端回归通过
+- **背景与原因**：正常列表中的“删除”实际执行硬删除，用户容易在不可恢复操作前误触；同时界面不应继续暴露 Agent Home、运行目录和名称输入等内部实现概念。需要把可恢复的归档与不可恢复的永久删除分开。
+- **变更内容**：Workspace 与 Conversation 增加可空 archived_at；默认列表和 Bootstrap 只返回活跃项，新增 GET /api/workbench/archive 聚合归档视图；新增工作区/会话 archive/unarchive 动作；DELETE 只允许已归档对象，未归档返回 409；归档会话禁止创建新 Run，活动 Run 时禁止归档；最后一个活跃工作区不可归档。永久删除工作区会清理内部 Agent Home（含 checkpoint）并保留用户 Workspace 目录及其文件，且不依赖 Provider 凭据或已加载 runtime；会话永久删除在 runtime 未加载时直接按 LangGraph Saver 契约清理磁盘 checkpoint。左栏菜单改为“归档工作区/归档会话”，独立“已归档”入口提供恢复和永久删除；删除弹窗只保留风险警告，不要求输入名称，不出现 Agent Home、运行目录或默认专家。
+- **影响模块**：app/backend、app/frontend、packages/contracts、packages/typescript、docs。
+- **兼容性**：DTO 和数据库为 additive 扩展；默认列表不再包含归档项，DELETE 从不设防变为“必须已归档”，属于有意的行为收紧。旧前端若仍直接调用 DELETE 会收到 409，需要先 archive。
+- **迁移与回滚**：新增 0014 迁移，只增加可空列与索引，可安全降级回 0013；归档状态不需要数据回填。
+- **验证**：后端全量 223 项、前端全量 117 项、TypeScript、Vite 生产构建、Ruff 与 OpenAPI/TypeScript 生成一致性通过；浏览器中已验证删除弹窗不再出现 Agent Home 或名称输入。
+- **关联链接**：[ADR-0024](../../adr/0024-archive-and-permanent-delete.md)、[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-08 — 新建工作区改为宿主目录选择器
+
+- **类型**：功能 / 界面 / 本地系统集成
+- **状态或版本**：已实现并通过自动化验证；宿主原生对话框的实机交互待人工确认
+- **背景与原因**：原“新建工作区”弹窗要求手工输入绝对路径，浏览器无法调用设备文件管理器，用户容易不知道路径或输入错误。工作区服务本身已经支持目录不存在时创建、名称默认取目录名，因此只需替换入口交互。
+- **变更内容**：新增仅回环可用的 `POST /api/workbench/workspaces/pick`：后端调用宿主目录选择器，确认后由 `WorkspaceService.create` 按目录名立即创建并切换工作区，取消返回 204。Linux 使用 Zenity/KDialog（Tk 回退），macOS 使用 osascript，Windows 使用 PowerShell WinForms；选择器请求不受普通 API 的 60 秒超时约束。侧栏文件夹加号直接触发该流程，移除手填绝对路径弹窗；重命名、打开目录、查看路径和删除菜单保持不变。
+- **影响模块**：`agent-workbench` 后端 Workspace/本地系统适配与 Web 侧栏；新增本地 API 路由，保留原有 `POST /workspaces` 供 API 客户端使用。
+- **兼容性**：无数据库或存储迁移。新路由是增量契约，OpenAPI 与 TypeScript 已重生成；前端创建流程不再在创建前单独填写名称，创建后可用既有重命名菜单调整。
+- **验证**：后端 218 项、前端 115 项、TypeScript、Vite 构建、Ruff 与文档检查通过。新增用例覆盖目录选择成功、取消不创建、选择器失败映射、选择接口超时豁免、Linux Zenity 参数与取消/错误分支，以及 App/侧栏从按钮直接创建并展示失败。
+- **未验证项**：当前 Linux 环境只验证了选择器命令装配与接口逻辑，未实际操作 Zenity 对话框；macOS/Windows 分支未在对应平台执行。
+- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
+
+## 2026-12-08 — 修复模型发现 500 与预设切换表单滞留
+
+- **类型**：缺陷修复
+- **状态或版本**：已修复并通过针对性测试与真实 Provider 验证
+- **背景与原因**：用户配置 `https://api.codesonline.dev` 后点击“获取模型与能力”返回 500。复现确认上游 `/models` 已返回 200；实际根因是宿主设置 `ALL_PROXY=socks://127.0.0.1:7897`，httpx 在创建客户端时因不支持该代理方案抛出 `ValueError`，未被发现接口的异常映射捕获。另一个问题是 `ProviderForm` 只在首次挂载时读取 preset，切换 DeepSeek/MiniMax 等预设后标题更新但显示名、Base URL 和模型列表路径仍停留在上一份草稿。
+- **变更内容**：模型发现客户端固定 `trust_env=False`，不继承宿主代理环境，并将客户端构造阶段的 `ValueError` 映射为可见的 `provider_discovery_failed`，不再返回纯文本 500；设置页按编辑目标或预设 ID 设置 `ProviderForm` key，切换预设时重建表单草稿与发现状态。
+- **影响模块**：`agent-workbench` 后端 Provider 发现与设置页；不改变 Provider/模型契约、数据库或密钥存储。
+- **兼容性**：Provider 配置与 API 字段不变；模型发现不再读取宿主的代理环境，需要代理访问上游的用户应改为本机可直连，显式代理配置留待后续需求。
+- **验证**：新增前端回归测试覆盖“自定义→DeepSeek→MiniMax”字段切换；新增后端回归测试覆盖环境代理被忽略及客户端构造异常映射。Provider 相关前端 11 项、后端 29 项测试与 Ruff 通过；使用隔离后端和真实 `https://api.codesonline.dev/models` 调用返回 200，发现 `deepseek-v4-pro` 与 `deepseek-v4.1-flash`。
+- **未验证项**：当前手动运行的后端进程不会热重载，验证使用临时 8001 端口完成，8000 端口需重启后生效；显式代理配置未实现。
+- **关联链接**：[Provider 发现](../../../app/backend/src/providers.py)、[Provider 设置](../../../app/frontend/src/features/provider/ProviderSettings.tsx)、[前端回归测试](../../../app/frontend/src/features/provider/ProviderSettings.test.tsx)、[后端回归测试](../../../app/backend/tests/test_provider_model_capabilities.py)。
+
 ## 2026-12-08 — 全屏设置、供应商能力与双态 RunTrace
 
 - **类型**：功能 / 契约 / 数据迁移 / 界面重构

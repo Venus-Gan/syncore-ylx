@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 工作区与会话改为归档优先
+
+- Workspace 和 Conversation 增加归档状态；默认列表与 Bootstrap 只显示活跃项，侧栏新增独立“已归档”入口，支持恢复与永久删除。
+- 正常菜单的删除改为归档；永久删除仅允许已归档对象，后端强制校验。工作区永久删除清理应用与 runtime 数据，但用户工作区目录和文件始终保留。
+- 新增 0014 迁移、归档/恢复与归档视图接口，OpenAPI/TypeScript 已同步；删除弹窗移除 Agent Home、运行目录和名称输入。
+- 验证：后端 223 项、前端 117 项、TypeScript、Vite 构建、Ruff 与生成一致性通过。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0024](adr/0024-archive-and-permanent-delete.md)。
+
 ## 2026-12-08 — 全屏设置、供应商能力字段与 RunTrace
 
 - 设置从 Provider 抽屉提升为全屏 `#/settings/*` 路由；顶栏移除模型/主题重复入口，只保留当前 Run 状态；外观收进设置页。

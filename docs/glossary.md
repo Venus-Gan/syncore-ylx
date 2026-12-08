@@ -15,6 +15,8 @@
 | 市场专家 Marketplace Expert | 专家市场中的领域资源 | 与本地专家分开建模；详细业务定义待市场领域设计补充 |
 | Workspace | 用户选择的本地目录及其对话、runtime 配置作用域 | 直接拥有 Conversation；不等于 Agent Home、仓库或应用数据根 |
 | Conversation | 某个 Workspace 下的一段连续对话 | 一个 Workspace 可以有多条；不等于其中某一次执行 |
+| 归档 Archive | 将 Workspace 或 Conversation 移出活跃列表但保留全部应用数据的可逆状态 | 归档不删除用户目录或消息，不是永久删除；归档项在归档视图恢复 |
+| 永久删除 Permanent Delete | 仅对已归档对象执行、不可恢复的数据清除 | 只删除应用读模型、runtime 数据与内部运行目录；用户 Workspace 目录及文件永远保留 |
 | Run | Conversation 中一次从发起到终态的 Agent 执行 | 可包含同一执行过程中的 HITL 中断与恢复 |
 | Artifact | Agent 执行产生并可由工作台管理的文件成果 | 不等于普通对话消息或 runtime checkpoint |
 | 待确认 | 需要用户「批准继续」或「拒绝」的 HITL 暂停 | 对应审批 `kind=approval`；与「待回答」分开统计，不合并成单一「待处理」 |

@@ -28,6 +28,7 @@ class WorkspaceRecord(Base):
     root_path: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16), default="user")
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    archived_at: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     last_opened_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
@@ -161,6 +162,7 @@ class ConversationRecord(Base):
     provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    archived_at: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 

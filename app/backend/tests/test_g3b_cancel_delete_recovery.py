@@ -90,7 +90,7 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
-    assert version == "0013_provider_model_capabilities"
+    assert version == "0014_workspace_conversation_archive"
     assert "ix_workspace_retention_records_workspace_id" in indexes
 
 
@@ -258,6 +258,7 @@ def test_conversation_delete_failure_keeps_host_row_and_retry_succeeds(tmp_path)
     runtime = DeleteRuntime(settings)
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
+        assert client.post(f"/api/workbench/conversations/{conversation['id']}/archive").status_code == 200
         runtime.fail_ids.add(conversation["id"])
         failed = client.delete(f"/api/workbench/conversations/{conversation['id']}")
         assert failed.status_code == 409
@@ -292,6 +293,7 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
             8,
             root_kind="workspace",
         )
+        assert client.post(f"/api/workbench/conversations/{conversation.id}/archive").status_code == 200
         assert client.delete(f"/api/workbench/conversations/{conversation.id}").status_code == 204
         assert file_path.read_text(encoding="utf-8") == "retained"
         response = client.get(f"/api/workbench/artifacts/{artifact.id}")
@@ -316,28 +318,32 @@ def _create_second_workspace(client, tmp_path):
     return workspace, conversations
 
 
-def test_workspace_delete_removes_all_checkpoints_and_retains_agent_home_record(tmp_path):
+def test_workspace_delete_removes_agent_homes_without_loading_runtime(tmp_path):
     settings = Settings(
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
     with authorized_client(create_app(settings, runtime=runtime)) as client:
-        workspace, conversations = _create_second_workspace(client, tmp_path)
-        runtime.fail_ids.add(conversations[1]["id"])
-        failed = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
-        assert failed.status_code == 409
-        assert len(client.get("/api/workbench/conversations").json()) >= 2
-        runtime.fail_ids.clear()
-
-        assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
-        assert runtime.deleted[-2:] == [item["id"] for item in conversations]
+        workspace, _conversations = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         with store.sessions() as session:
+            from db_models import AgentProfileRecord
+
+            homes = [
+                Path(profile.agent_home)
+                for profile in session.scalars(
+                    select(AgentProfileRecord).where(AgentProfileRecord.workspace_id == workspace["id"])
+                )
+            ]
+        assert homes and all(path.is_dir() for path in homes)
+        assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
+        assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
+        # 删除整个 Agent Home 即覆盖 checkpoint；不依赖 runtime 是否加载。
+        assert runtime.deleted == []
+        assert all(not path.exists() for path in homes)
+        with store.sessions() as session:
             assert session.get(WorkspaceRecord, workspace["id"]) is None
-            records = list(session.scalars(select(WorkspaceRetentionRecord)))
-        assert records
-        assert all(Path(record.agent_home).is_dir() for record in records)
-        assert all(record.reason == "delete_agent_home_false" for record in records)
+            assert list(session.scalars(select(WorkspaceRetentionRecord))) == []
 
 
 def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
@@ -358,7 +364,8 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
                 )
             ]
         assert homes and all(path.is_dir() for path in homes)
-        assert client.delete(f"/api/workbench/workspaces/{workspace['id']}?delete_agent_home=true").status_code == 204
+        assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
+        assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
         assert all(not path.exists() for path in homes)
         assert Path(workspace["root_path"]).is_dir()
         with store.sessions() as session:
@@ -417,6 +424,47 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         await runtime.delete_conversation(profile, thread_id)
     finally:
         await runtime.close()
+
+
+def test_offline_checkpoint_delete_without_provider(tmp_path):
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    agent_home = tmp_path / "agent-home"
+    system_dir = agent_home / ".octop"
+    system_dir.mkdir(parents=True)
+    database = system_dir / "checkpoints.sqlite"
+    with sqlite3.connect(database) as connection:
+        SqliteSaver(connection).setup()
+        connection.execute(
+            "INSERT INTO checkpoints "
+            "(thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("thread-offline", "", "1", None, "", b"", b""),
+        )
+        connection.commit()
+
+    runtime = OctopRuntime(Settings(data_dir=tmp_path / "agent", runtime="octop"), providers=object())
+    request = RuntimeRequest(
+        runtime_id="profile-offline",
+        workspace_id="workspace-offline",
+        workspace_dir=str(tmp_path / "workspace"),
+        agent_home=str(agent_home),
+        system_prompt="x",
+        provider_id=None,
+        model="m",
+        thinking=None,
+        runtime_revision=1,
+        config_hash="0" * 64,
+    )
+    asyncio.run(runtime.delete_conversation(request, "thread-offline"))
+
+    with sqlite3.connect(database) as connection:
+        assert (
+            connection.execute("SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?", ("thread-offline",)).fetchone()[
+                0
+            ]
+            == 0
+        )
 
 
 def test_runtime_checkpoint_delete_unsupported_raises_instead_of_success(tmp_path):

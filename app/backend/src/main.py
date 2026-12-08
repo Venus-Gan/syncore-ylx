@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from api import router
+from api import WORKSPACE_PICK_PATH, router
 from config import Settings, get_settings
 from conversations import ConversationService
 from coordinator import RunCoordinator
@@ -137,7 +137,9 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         started = time.perf_counter()
         with log_context(request_id=request_id, trace_id=trace_id):
             try:
-                if request.url.path.startswith("/api") and not request.url.path.endswith("/events"):
+                path = request.url.path
+                # 目录选择器等待用户交互，不受普通 API 请求超时约束；其余 /api 请求保持原超时。
+                if path.startswith("/api") and not path.endswith("/events") and path != WORKSPACE_PICK_PATH:
                     async with asyncio.timeout(settings.request_timeout_seconds):
                         response = await call_next(request)
                 else:

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
+import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -478,17 +480,60 @@ class OctopRuntime:
         usage = await self._manager.get_context_usage(entry.agent_id, conversation_id)
         return usage.to_dict()
 
+    @staticmethod
+    def _delete_persisted_checkpoint_thread(agent_home: str | Path, conversation_id: str) -> None:
+        """Runtime 未加载时直接按 LangGraph 公共 Saver 契约清理 checkpoint。
+
+        真实 Provider 凭据只影响模型调用，不应成为删除历史的前提。工作台仍先检查
+        数据库是否存在 checkpoint 表，避免把 memory-only SQLite 误当成 checkpoint。
+        """
+        system_dir = Path(agent_home).resolve() / ".octop"
+        try:
+            for filename in ("checkpoints.sqlite", "memory.sqlite"):
+                database = system_dir / filename
+                if not database.is_file():
+                    continue
+                with contextlib.closing(sqlite3.connect(database)) as connection:
+                    tables = {
+                        str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                    }
+                    if "checkpoints" not in tables:
+                        continue
+                    from langgraph.checkpoint.sqlite import SqliteSaver
+
+                    with connection:
+                        SqliteSaver(connection).delete_thread(conversation_id)
+        except (OSError, sqlite3.Error) as exc:
+            raise WorkbenchError(
+                "runtime_checkpoint_delete_failed",
+                "删除 Runtime checkpoint 失败，Host 记录保留以便重试",
+                409,
+            ) from exc
+
     async def delete_conversation(self, profile, conversation_id: str) -> None:
-        """调用 Octop 公共 checkpoint 删除契约；任何不支持/失败都向 Host 抛出，不能假成功。"""
-        request = profile if isinstance(profile, RuntimeRequest) else await self.prepare_request(profile)
+        """调用 Octop 公共 checkpoint 删除契约；运行时未加载时清理磁盘 checkpoint。"""
+        if isinstance(profile, RuntimeRequest):
+            request = profile
+        else:
+            runtime_id = str(profile.id)
+            entry = self.entries.get(runtime_id)
+            if entry is None or self._manager is None:
+                await asyncio.to_thread(
+                    self._delete_persisted_checkpoint_thread,
+                    profile.agent_home,
+                    conversation_id,
+                )
+                return
+            request = await self.prepare_request(profile)
         runtime_id = request.runtime_id
         entry = self.entries.get(runtime_id)
         if entry is None or self._manager is None:
-            raise WorkbenchError(
-                "runtime_checkpoint_delete_failed",
-                "Runtime 尚未加载，无法确认 checkpoint 已删除",
-                409,
+            await asyncio.to_thread(
+                self._delete_persisted_checkpoint_thread,
+                request.agent_home,
+                conversation_id,
             )
+            return
         agent_entry = self._manager.get_agent(entry.agent_id)
         agent = agent_entry.agent
         delete = getattr(agent, "adelete_thread", None)

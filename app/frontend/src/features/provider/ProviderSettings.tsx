@@ -183,6 +183,7 @@ export function ProviderSettings({open, onClose, onChanged, inline = false}: Pro
         <button type="button" className="dialog-button" onClick={() => setView({kind: 'list'})}>返回列表</button>
       </div>
       <ProviderForm
+        key={view.kind === 'edit' ? 'edit:' + view.provider.id : 'create:' + (view.preset?.id ?? 'custom')}
         initial={view.kind === 'edit' ? view.provider : null}
         preset={view.kind === 'create' ? view.preset ?? null : null}
         api={formApi}

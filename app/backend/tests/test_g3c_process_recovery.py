@@ -10,7 +10,7 @@ from conftest import authorized_client
 from sqlalchemy import select
 
 from config import Settings
-from db_models import RunRecord, WorkspaceRecord
+from db_models import RunRecord, WorkspaceRecord, iso_now
 from main import create_app
 from migrations_runner import run_migrations
 from store import WorkbenchStore
@@ -46,6 +46,10 @@ def _crash_with_pending_approval(database_url: str, conversation_id: str) -> Non
 def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue) -> None:
     try:
         store = WorkbenchStore(database_url)
+        with store.sessions.begin() as session:
+            workspace = session.get(WorkspaceRecord, workspace_id)
+            if workspace is not None:
+                workspace.archived_at = iso_now()
         service = WorkspaceService(store.sessions, Path(data_dir), "model-a")
         service.delete_host(workspace_id, retain_agent_homes=True)
         queue.put("ok")

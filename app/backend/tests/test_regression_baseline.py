@@ -159,7 +159,7 @@ def test_provider_change_does_not_reset_unrelated_runtime(settings):
         assert runtime.reset_calls == 0
 
 
-def test_workspace_delete_cleans_runtime_conversations(settings):
+def test_workspace_delete_does_not_require_loading_runtime(settings):
     runtime = SpyRuntime(settings)
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         initial_workspace = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
@@ -172,10 +172,13 @@ def test_workspace_delete_cleans_runtime_conversations(settings):
             json={"title": "待删除会话", "workspace_id": workspace["id"]},
         ).json()
         client.post(f"/api/workbench/workspaces/{initial_workspace}/activate")
+        assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
 
         deleted = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
         assert deleted.status_code == 204, deleted.text
-        assert runtime.deleted_conversations == [conversation["id"]]
+        # 工作区删除直接移除 Agent Home；不需要 Provider 凭据或已加载的 runtime。
+        assert runtime.deleted_conversations == []
+        assert client.get(f"/api/workbench/conversations/{conversation['id']}/snapshot").status_code == 404
 
 
 @pytest.mark.asyncio

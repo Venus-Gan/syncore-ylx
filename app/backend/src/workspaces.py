@@ -62,11 +62,15 @@ class WorkspaceService:
         self.data_dir = data_dir.resolve()
         self.default_model = default_model
 
-    def list(self) -> list[WorkspaceRecord]:
+    def list(self, archived: bool = False) -> list[WorkspaceRecord]:
         with self.sessions() as session:
+            query = select(WorkspaceRecord)
+            query = query.where(
+                WorkspaceRecord.archived_at.is_not(None) if archived else WorkspaceRecord.archived_at.is_(None)
+            )
             return list(
                 session.scalars(
-                    select(WorkspaceRecord).order_by(
+                    query.order_by(
                         WorkspaceRecord.last_opened_at.desc(),
                         WorkspaceRecord.created_at,
                     )
@@ -99,6 +103,8 @@ class WorkspaceService:
         with self.sessions.begin() as session:
             duplicate = session.scalar(select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved)))
             if duplicate is not None:
+                if duplicate.archived_at is not None:
+                    raise ConflictError("workspace_archived", f"该目录已归档为工作区「{duplicate.name}」，请先恢复")
                 raise ConflictError("workspace_exists", f"该目录已是工作区「{duplicate.name}」")
             clean_name = (name or resolved.name or "").strip()
             if not clean_name:
@@ -122,6 +128,8 @@ class WorkspaceService:
             workspace = session.get(WorkspaceRecord, workspace_id)
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能修改，请先恢复")
             if name is not None:
                 clean_name = name.strip()
                 if not clean_name:
@@ -137,9 +145,49 @@ class WorkspaceService:
             workspace = session.get(WorkspaceRecord, workspace_id)
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能切换，请先恢复")
             now = iso_now()
             workspace.last_opened_at = now
             workspace.updated_at = now
+            return workspace
+
+    def archive(self, workspace_id: str) -> WorkspaceRecord:
+        with self.sessions.begin() as session:
+            workspace = session.get(WorkspaceRecord, workspace_id)
+            if workspace is None:
+                raise NotFoundError("workspace_not_found", "Workspace 不存在")
+            if workspace.archived_at is not None:
+                return workspace
+            active_workspaces = session.scalars(
+                select(WorkspaceRecord).where(WorkspaceRecord.archived_at.is_(None))
+            ).all()
+            if len(active_workspaces) <= 1:
+                raise ConflictError("workspace_last_active", "至少保留一个活跃工作区，不能归档最后一个")
+            active_run = session.scalar(
+                select(RunRecord)
+                .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+                .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
+                .where(
+                    AgentProfileRecord.workspace_id == workspace_id,
+                    RunRecord.status.in_(ACTIVE_STATUSES),
+                )
+            )
+            if active_run is not None:
+                raise ConflictError("workspace_busy", "该工作区还有运行中的任务，请先停止后再归档")
+            now = iso_now()
+            workspace.archived_at = now
+            workspace.updated_at = now
+            return workspace
+
+    def unarchive(self, workspace_id: str) -> WorkspaceRecord:
+        with self.sessions.begin() as session:
+            workspace = session.get(WorkspaceRecord, workspace_id)
+            if workspace is None:
+                raise NotFoundError("workspace_not_found", "Workspace 不存在")
+            if workspace.archived_at is not None:
+                workspace.archived_at = None
+                workspace.updated_at = iso_now()
             return workspace
 
     def profiles_for_workspace(self, workspace_id: str) -> list[AgentProfileRecord]:
@@ -173,13 +221,15 @@ class WorkspaceService:
         retain_agent_homes: bool,
         reason: str = "delete_agent_home_false",
     ) -> list[tuple[str, Path]]:
-        """只在 Runtime checkpoint 已全部删除后移除 Host 映射，并记录保留的 Agent Home。"""
+        """移除已归档 Workspace 的 Host 映射；Agent Home 由调用方在成功后删除。"""
         if workspace_id == self.current_id():
             raise ConflictError("workspace_active", "当前工作区不能删除，请先切换到其他工作区")
         with self.sessions.begin() as session:
             workspace = session.get(WorkspaceRecord, workspace_id)
             if workspace is None:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
+            if workspace.archived_at is None:
+                raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
             profiles = list(
                 session.scalars(
                     select(AgentProfileRecord)

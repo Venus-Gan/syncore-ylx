@@ -803,3 +803,30 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         assert persisted_snapshot(after) == persisted_snapshot(before)
     finally:
         await coordinator.close()
+
+
+@pytest.mark.parametrize(
+    ("base_url", "expected"),
+    [
+        ("https://env.example.test", "https://env.example.test/v1"),
+        ("https://env.example.test/", "https://env.example.test/v1"),
+        ("https://env.example.test/v1", "https://env.example.test/v1"),
+        ("https://env.example.test/custom", "https://env.example.test/custom"),
+    ],
+)
+def test_environment_provider_normalizes_root_base_url(tmp_path, base_url, expected):
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "env-data",
+        OPENAI_API_KEY="placeholder-env-key",
+        OPENAI_BASE_URL=base_url,
+        OPENAI_MODEL_NAME="env-model",
+    )
+    runtime = OctopRuntime(settings, providers=object())
+    profile = SimpleNamespace(provider_id=None, model="env-model", thinking=None)
+
+    configs, _fingerprints, provider_id, model = runtime._provider_configs(profile)
+
+    assert configs[0].base_url == expected
+    assert provider_id is None
+    assert model == "env-model"

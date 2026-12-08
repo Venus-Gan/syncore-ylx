@@ -1,4 +1,4 @@
-import {mkdir, rm} from 'node:fs/promises';
+import {mkdir, rm, stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {expect, test} from './fixtures';
 
@@ -12,20 +12,21 @@ test.beforeEach(async ({page}) => {
   await expect(page.getByRole('complementary', {name: '工作区与会话'})).toBeVisible();
 });
 
-test('creates, renames, switches and deletes a workspace without deleting its directory', async ({page}) => {
+test('creates, renames, switches, archives and permanently deletes a workspace without deleting its directory', async ({page, request}) => {
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
-  const initial = await page.request.get('/api/workbench/bootstrap').then(response => response.json());
+  const initial = await request.get('/api/workbench/bootstrap').then(response => response.json());
   const initialName = initial.workspaces[0].name;
   const path = resolve('../../.archify/workbench-e2e/workspaces', 'workspace-' + Date.now());
   const name = 'E2E 工作区 ' + Date.now();
 
-  await page.getByRole('button', {name: '新建工作区'}).click();
-  const dialog = page.getByRole('dialog', {name: '新建工作区'});
-  await dialog.getByLabel('绝对路径').fill(path);
-  await dialog.getByLabel(/名称/).fill(name);
-  await dialog.getByRole('button', {name: '创建'}).click();
+  // 原生目录选择器需要真实用户操作；API 创建仍覆盖后续浏览器管理流程。
+  const created = await request.post('/api/workbench/workspaces', {data: {root_path: path, name}});
+  expect(created.ok()).toBeTruthy();
+  const workspace = await created.json();
+  await page.reload();
 
   const scope = sidebar.getByLabel('工作区范围');
+  await scope.selectOption(workspace.id);
   await expect(scope.locator('option:checked')).toHaveText(name);
   await expect(page.getByText('这个工作区还没有对话')).toHaveCount(0);
   await expect(page.getByText('新的会话')).toBeVisible();
@@ -39,7 +40,7 @@ test('creates, renames, switches and deletes a workspace without deleting its di
   await expect(scope.locator('option:checked')).toHaveText(renamed);
 
   await sidebar.getByRole('button', {name: '「' + renamed + '」更多操作'}).click();
-  await expect(page.getByRole('menuitem', {name: /删除工作区/})).toBeDisabled();
+  await expect(page.getByRole('menuitem', {name: /归档工作区/})).toBeEnabled();
   await page.keyboard.press('Escape');
 
   await scope.selectOption(initial.workspaces[0].id);
@@ -48,16 +49,24 @@ test('creates, renames, switches and deletes a workspace without deleting its di
   // 切到全部工作区后，非当前工作区才有独立的更多操作入口。
   await scope.selectOption('__all__');
   await sidebar.getByRole('button', {name: '「' + renamed + '」更多操作'}).click();
-  await page.getByRole('menuitem', {name: '删除工作区…'}).click();
-  const remove = page.getByRole('dialog', {name: '删除工作区'});
-  await remove.getByLabel('输入「' + renamed + '」以确认').fill(renamed);
-  await remove.getByRole('button', {name: '删除工作区'}).click();
-  await expect(scope.locator('option', {hasText: renamed})).toHaveCount(0);
+  await page.getByRole('menuitem', {name: '归档工作区'}).click();
+  await sidebar.getByRole('button', {name: '已归档'}).click();
+  const archiveSection = sidebar.getByRole('region', {name: '已归档工作区'});
+  const archivedRow = archiveSection.locator('.nav-archive-row').filter({hasText: renamed});
+  await expect(archivedRow).toBeVisible();
+  await archivedRow.getByRole('button', {name: '永久删除'}).click();
+  const remove = page.getByRole('dialog', {name: '永久删除工作区'});
+  await expect(remove.getByText('Agent Home')).toHaveCount(0);
+  await remove.getByRole('button', {name: '永久删除'}).click();
+  await expect(archivedRow).toHaveCount(0);
 
+  const remaining = await request.get('/api/workbench/workspaces').then(response => response.json());
+  expect(remaining.some((item: {id: string}) => item.id === workspace.id)).toBe(false);
+  expect((await stat(path)).isDirectory()).toBe(true);
   await rm(path, {recursive: true, force: true});
 });
 
-test('renames a conversation, keeps the manual title after the first run, and deletes it', async ({page}) => {
+test('renames a conversation, keeps the manual title after the first run, archives and permanently deletes it', async ({page}) => {
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
   await page.getByRole('button', {name: '新建对话'}).first().click();
   const created = sidebar.locator('.conversation-item', {hasText: '未命名探索'}).first();
@@ -78,9 +87,16 @@ test('renames a conversation, keeps the manual title after the first run, and de
   await expect(sidebar.getByText('这条消息不应覆盖手动标题')).toHaveCount(0);
 
   await sidebar.getByRole('button', {name: '「' + title + '」更多操作'}).click();
-  await page.getByRole('menuitem', {name: '删除会话…'}).click();
-  const dialog = page.getByRole('dialog', {name: '删除会话'});
-  await dialog.getByRole('button', {name: '删除会话'}).click();
+  await page.getByRole('menuitem', {name: '归档会话'}).click();
+  await sidebar.getByRole('button', {name: '已归档'}).click();
+  const archiveSection = sidebar.getByRole('region', {name: '已归档会话'});
+  const archivedRow = archiveSection.locator('.nav-archive-row').filter({hasText: title});
+  await expect(archivedRow).toBeVisible();
+  await archivedRow.getByRole('button', {name: '永久删除'}).click();
+  const dialog = page.getByRole('dialog', {name: '永久删除会话'});
+  await dialog.getByRole('button', {name: '永久删除'}).click();
+  await expect(archivedRow).toHaveCount(0);
+  await sidebar.getByRole('button', {name: '返回会话列表'}).click();
   await expect(sidebar.getByText(title)).toHaveCount(0);
 });
 

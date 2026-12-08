@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 真实 Provider 与 Langfuse 全场景验收
+
+- 修复环境 Provider 根路径未补 `/v1` 导致的真实 `live_smoke.py` 无生成结果；保留已有 `/v1` 和自定义路径，并补直接运行导入路径。
+- Langfuse smoke 使用唯一 session 并强制检查观测已启用；新增取消真实验收，成功与取消均确认 root trace/session 入库，取消 metadata 含 operation/run/conversation/workspace。
+- 更新目录选择器与归档语义 E2E，覆盖归档后永久删除和用户目录保留；后端 227 项、前端 117 项、浏览器 E2E 22 项通过（1 项按设计跳过）。
+- Reasoning S0 实测仍受 Octop 1.0.14 契约限制，未接入对话级 8 档选择。详见[工作台历史](modules/agent-workbench/history.md)与[Langfuse Runbook](runbooks/langfuse-local.md)。
+
 ## 2026-12-08 — 工作区与会话改为归档优先
 
 - Workspace 和 Conversation 增加归档状态；默认列表与 Bootstrap 只显示活跃项，侧栏新增独立“已归档”入口，支持恢复与永久删除。

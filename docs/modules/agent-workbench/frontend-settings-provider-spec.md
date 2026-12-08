@@ -498,7 +498,7 @@ type RunTraceDTO = {
 
 ## 12. 待决与风险
 
-- **P0**：Octop 1.0.14 无 reasoning level；需要升级/补丁/上游改动。这是实现 8 档的前置条件。
+- **P0**：2026-12-08 S0 实测未通过：`octop-harness==1.0.14` 的 `ModelConfig` 只有 `thinking: bool | None`，没有 `reasoning_level`/扩展参数字段；OpenAI 与 Anthropic 构建结果的 `reasoning_effort` 均为 `None`。需要上游新增配置契约和三协议请求映射，这是实现 8 档的前置条件；当前不在 Host 静默降级或 monkey patch。
 - 默认 512K/128K 是产品兜底，不是上游事实；需确认它不会绕过现有 `application_*` 安全预算。建议运行时只用已确认或 Manual 值，Default 仅作为 UI 元数据；若要参与运行时，必须单独评审。
 - 历史 reasoning 不持久化；如果要求刷新后仍看到思考原文，需要新增持久化与敏感内容策略，目前不在本 spec。
 - 费用没有价格表；不实现金额，避免猜测。

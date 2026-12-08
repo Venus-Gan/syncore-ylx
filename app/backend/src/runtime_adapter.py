@@ -24,7 +24,7 @@ from artifacts import build_artifact_events
 from config import Settings
 from errors import WorkbenchError
 from observability import DisabledObservability
-from providers import ProviderService
+from providers import ProviderService, normalize_base_url
 from runtime_backend import RuntimeWorkspaceBackend
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_fake import FakeRuntime
@@ -137,7 +137,7 @@ class OctopRuntime:
         provider = ProviderConfig(
             id="openai-compatible",
             name="OpenAI-compatible",
-            base_url=self.settings.openai_base_url,
+            base_url=normalize_base_url(self.settings.openai_base_url, "openai-chat"),
             api_key=self.settings.openai_api_key,
             protocol="openai",
             models=[ModelConfig(id=model, input=["text"], thinking=getattr(profile, "thinking", None))],

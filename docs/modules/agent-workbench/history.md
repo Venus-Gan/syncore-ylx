@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — 环境 Provider 修复与真实观测、归档 E2E 验收
+
+- **类型**：缺陷修复 / 测试 / 文档
+- **状态或版本**：真实环境 smoke 和 Langfuse 成功/取消验收通过；Reasoning S0 gate 仍未通过
+- **背景与原因**：环境变量装配的 OpenAI 根路径 Base URL 没有像仓储 Provider 一样补 `/v1`，导致 `live_smoke.py` 在真实网关上抛出 `No generations found in stream`。观测 smoke 还存在两个验收风险：当前环境漏装可选 `langfuse` 依赖时 Host 会按设计降级，固定 session 又可能命中历史 trace；四条 E2E 仍假设手填目录弹窗和直接硬删除，未覆盖新目录选择器与归档契约。
+- **变更内容**：环境 Provider 复用 `normalize_base_url`，只给 OpenAI 根路径补 `/v1`，保留已有 `/v1` 和自定义路径；`live_smoke.py` 增加直接运行所需的 `src` 导入路径。真实 Langfuse smoke 改用唯一 session 并强制断言 `observability_enabled=true`，新增 `live_langfuse_cancel.py` 覆盖首个正文增量后的取消、本地 cancelled、root trace 和 session。四条 E2E 改为 API 创建后执行 UI 重命名/切换/归档/永久删除，并校验用户目录保留；相关测试清理统一先归档再删除。
+- **影响模块**：app/backend、app/frontend、docs；无 HTTP/DB 契约变化。
+- **兼容性**：环境 Provider 与仓储 Provider 的 Base URL 语义一致，已有路径不变；无密钥、真实数据根或本地 `.env` 进入 Git。
+- **验证**：后端 227 项、前端 117 项、浏览器 E2E 22 项通过（1 项按设计跳过），Ruff、TypeScript、Vite 构建通过。原始根路径配置下 `live_smoke.py` 返回正文、reasoning 和 usage；Langfuse 4.94.0 的成功与取消 smoke 均确认 `observability_enabled=true` 且唯一 session 的 root trace 入库，取消 root metadata 在 ClickHouse 中包含 operation/run/conversation/workspace。S0 实测 `ModelConfig` 无 `reasoning_level` 或扩展参数，OpenAI/Anthropic 构建结果的 `reasoning_effort` 均为 `None`，因此未接入对话级 8 档选择。
+- **未验证项**：浏览器 UI 三协议、真实外部网络/浏览器工具、Zenity 实机交互和 macOS/Windows 原生选择器分支仍未覆盖。
+- **关联链接**：[环境装配](../../../app/backend/src/runtime_adapter.py)、[取消 smoke](../../../app/backend/tests/live_langfuse_cancel.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[路线图](../../roadmap.md)。
+
 ## 2026-12-08 — Workspace/Conversation 归档与归档后永久删除
 
 - **类型**：功能 / 数据结构 / 契约变更

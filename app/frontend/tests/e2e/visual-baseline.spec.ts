@@ -68,6 +68,7 @@ test('captures a deterministic, isolated F0/F1a/F2a scene', async ({page, reques
 
   await request.post('/api/workbench/workspaces/' + defaultWorkspace.id + '/activate');
   for (const workspace of initialWorkspaces.filter((item: {name: string}) => fixtureNames.includes(item.name))) {
+    expect((await request.post('/api/workbench/workspaces/' + workspace.id + '/archive')).ok()).toBeTruthy();
     expect((await request.delete('/api/workbench/workspaces/' + workspace.id + '?delete_agent_home=true')).ok()).toBeTruthy();
   }
 
@@ -262,6 +263,7 @@ test('captures a deterministic, isolated F0/F1a/F2a scene', async ({page, reques
 
   await request.post('/api/workbench/workspaces/' + defaultWorkspace.id + '/activate');
   for (const workspace of [workspaceA, workspaceB]) {
+    expect((await request.post('/api/workbench/workspaces/' + workspace.id + '/archive')).ok()).toBeTruthy();
     expect((await request.delete('/api/workbench/workspaces/' + workspace.id + '?delete_agent_home=true')).ok()).toBeTruthy();
   }
   await rm(workspaceAPath, {recursive: true, force: true});

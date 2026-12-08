@@ -65,7 +65,7 @@ git diff --exit-code -- packages/contracts packages/typescript
 mise exec -- python scripts/check_docs.py
 ```
 
-预期结果：前端 111 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
+预期结果：前端 117 项通过，TypeScript 和生产构建成功，生成物与文档检查无差异。
 
 ### 4.4 浏览器、真实三协议与 Keychain
 
@@ -101,7 +101,7 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 1. **环境问题**：缺工具、依赖缓存/ACL、端口占用、浏览器缺失或临时目录不可写。记录实际错误，不改业务断言。
 2. **迁移问题**：目录、生成路径、锁文件或旧数据不兼容。停止后续阶段，先修迁移与恢复。
 3. **产品缺陷**：保留失败测试、日志和最小复现，先写稳定回归再修复。
-4. **尚未覆盖能力**：真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争不得标成通过。
+4. **尚未覆盖能力**：浏览器 UI 三协议、真实外部网络/浏览器工具和原生目录选择器实机交互不得标成通过；真实 Langfuse、真实文件工具、进程崩溃与多进程竞争证据以模块 history 为准。
 
 不要通过删除测试、批量接受快照、放宽断言或反复重跑直到成功来验收。真实 .env 泄漏到对话或日志后应轮换对应密钥。
 

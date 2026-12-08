@@ -54,7 +54,7 @@ def _validate_url(value: str) -> str:
     return value.strip().rstrip("/")
 
 
-def _normalize_base_url(value: str, protocol: str) -> str:
+def normalize_base_url(value: str, protocol: str) -> str:
     """仅给根路径的 OpenAI 兼容 API 补 /v1。"""
     validated = _validate_url(value)
     if protocol not in {"openai-chat", "openai-responses"}:
@@ -178,7 +178,7 @@ class ProviderRecord:
             raise ValidationError("provider_name_invalid", "Provider 名称不能为空")
         if self.protocol not in PROTOCOLS:
             raise ValidationError("provider_protocol_invalid", "不支持的 Provider 协议")
-        self.base_url = _normalize_base_url(self.base_url, self.protocol)
+        self.base_url = normalize_base_url(self.base_url, self.protocol)
         if self.models_path is not None:
             self.models_path = self.models_path.strip() or None
             if self.models_path and not self.models_path.startswith("/"):

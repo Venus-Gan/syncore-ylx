@@ -15,12 +15,16 @@ test.beforeEach(async ({page, request}) => {
   await expect(page.getByText('让想法')).toBeVisible();
 });
 
-test('renders workspace dialogs through a body portal and settings full-screen at required widths', async ({page}) => {
+test('renders workspace dialogs through a body portal and settings full-screen at required widths', async ({page, request}) => {
   await mkdir(output, {recursive: true});
+  const bootstrap = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  const workspace = bootstrap.workspaces.find((item: {id: string}) => item.id === bootstrap.current_workspace_id);
+  expect(workspace).toBeTruthy();
   for (const width of [1024, 1200, 1440]) {
     await page.setViewportSize({width, height: 900});
-    await page.getByRole('button', {name: '新建工作区'}).click();
-    const dialog = page.getByRole('dialog', {name: '新建工作区'});
+    await page.getByRole('button', {name: '「' + workspace.name + '」更多操作'}).click();
+    await page.getByRole('menuitem', {name: '重命名工作区'}).click();
+    const dialog = page.getByRole('dialog', {name: '重命名工作区'});
     await expect(dialog).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();

@@ -88,6 +88,7 @@ test('searches across real workspaces without mixing groups and restores collaps
   expect(parseFloat(focusRing.outlineWidth)).toBeGreaterThanOrEqual(2);
 
   await request.post('/api/workbench/workspaces/' + first.id + '/activate');
+  expect((await request.post('/api/workbench/workspaces/' + workspace.id + '/archive')).ok()).toBeTruthy();
   const cleanup = await request.delete('/api/workbench/workspaces/' + workspace.id + '?delete_agent_home=true');
   expect(cleanup.ok()).toBeTruthy();
   await rm(workspacePath, {recursive: true, force: true});

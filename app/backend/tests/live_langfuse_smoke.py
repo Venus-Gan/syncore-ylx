@@ -16,6 +16,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 
@@ -55,7 +56,10 @@ async def main() -> None:
 
     model = provider_env.get("OPENAI_MODEL_NAME", "deepseek-v4.1-flash")
     base_url = provider_env.get("OPENAI_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    conversation_id = "langfuse-live-smoke"
+    suffix = uuid4().hex
+    conversation_id = f"langfuse-live-smoke-{suffix}"
+    profile_id = f"profile-langfuse-live-{suffix}"
+    run_id = f"run-langfuse-live-{suffix}"
 
     with tempfile.TemporaryDirectory(prefix="syncore-langfuse-smoke-") as temporary:
         root = Path(temporary)
@@ -103,7 +107,7 @@ async def main() -> None:
             workspace.mkdir(parents=True)
             agent_home.mkdir(parents=True)
             profile = SimpleNamespace(
-                id="profile-langfuse-live",
+                id=profile_id,
                 workspace_id="workspace-langfuse-live",
                 kind="default",
                 name="Langfuse live",
@@ -118,15 +122,15 @@ async def main() -> None:
             request = replace(
                 prepared,
                 run_context={
-                    "operation_id": "operation-langfuse-live",
-                    "run_id": "run-langfuse-live",
+                    "operation_id": f"operation-langfuse-live-{suffix}",
+                    "run_id": run_id,
                     "conversation_id": conversation_id,
                 },
             )
             async for event in runtime.stream(
                 request,
                 conversation_id,
-                "run-langfuse-live",
+                run_id,
                 "只回复 OK",
                 None,
             ):
@@ -134,7 +138,8 @@ async def main() -> None:
                 counts[event_type] = counts.get(event_type, 0) + 1
                 if event_type == "text":
                     text_length += len(str(event.get("content", "")))
-            await app.state.observability.flush("run-langfuse-live")
+            observability_enabled = app.state.observability.enabled
+            await app.state.observability.flush(run_id)
 
     auth = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
     headers = {"Authorization": f"Basic {auth}"}
@@ -151,11 +156,7 @@ async def main() -> None:
             response.raise_for_status()
             payload = response.json()
             observations = payload.get("data", [])
-            roots = [
-                item
-                for item in observations
-                if item.get("isRootObservation") and item.get("name") == "profile-langfuse-live"
-            ]
+            roots = [item for item in observations if item.get("isRootObservation") and item.get("name") == profile_id]
             if roots:
                 # 同名 root 可能来自上一次 smoke；取最新一条，避免复用旧 trace。
                 trace = max(roots, key=lambda item: str(item.get("startTime") or ""))
@@ -165,6 +166,7 @@ async def main() -> None:
     result = {
         "host": host,
         "model": model,
+        "observability_enabled": observability_enabled,
         "events": counts,
         "text_length": text_length,
         "trace_found": trace is not None,
@@ -174,7 +176,7 @@ async def main() -> None:
         "metadata": trace.get("metadata") if trace else None,
     }
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if not trace or text_length == 0:
+    if not observability_enabled or not trace or text_length == 0:
         raise SystemExit(1)
 
 

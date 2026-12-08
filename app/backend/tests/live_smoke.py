@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
 
-from config import Settings
-from main import create_app
+BACKEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND / "src"))
+
+from config import Settings  # noqa: E402
+from main import create_app  # noqa: E402
 
 
 async def main() -> None:

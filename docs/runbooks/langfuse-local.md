@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：verified
-> 最后验证：2026-12-07，Linux
+> 最后验证：2026-12-08，Linux
 > 对应版本或提交：Langfuse 4.94.0，compose 基线 e9b1f9f
 
 ## 1. 目标与完成标准
@@ -16,7 +16,7 @@
 - 默认关闭时零上报；Langfuse 不可达不改变本地 Run 终态。
 - 不把真实 secret、生产 trace 或 `.env` 提交到 Git。
 
-当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace 和 session。root observation 的 run metadata 存在于 ClickHouse 的 `events_full`，但 v2 observations API 不返回 metadata；成功 Run、HITL approve/reject 的 trace/session、真实失败 Run 和 Langfuse 不可用隔离已验证；取消场景仍未完成。
+当前已验证的边界：本地栈健康，真实 Chat 请求已经进入 Langfuse，v2 observations 能查到 trace 和 session。root observation 的 run metadata 存在于 ClickHouse 的 `events_full`，但 v2 observations API 不返回 metadata；成功 Run、HITL approve/reject、真实失败 Run、取消 Run 和 Langfuse 不可用隔离均已验证。成功与取消 smoke 使用唯一 session，并断言 `observability_enabled=true`，避免漏装可选依赖时误用历史 trace。
 
 这是一套开发/验收栈，不是生产部署方案；没有 TLS、HA、备份和公网访问配置。
 
@@ -124,16 +124,16 @@ LANGFUSE_SECRET_KEY=<compose 中的 LANGFUSE_INIT_PROJECT_SECRET_KEY>
 验证上报：
 
 ```bash
-mise exec -- uv run --directory app/backend --no-sync \
+mise exec -- uv run --directory app/backend --group observability \
   python tests/live_langfuse_smoke.py
 ```
 
 脚本会使用临时数据根执行一次真实模型请求，等待 flush，再通过 Langfuse API 检查 trace。真实文件工具 HITL 可额外验证：
 
 ```bash
-LANGFUSE_ENV_FILE=infra/compose/langfuse/.env \
-LIVE_ENV_FILE=app/backend/.env \
-mise exec -- uv run --directory app/backend --no-sync \
+LANGFUSE_ENV_FILE="$(pwd)/infra/compose/langfuse/.env" \
+LIVE_ENV_FILE="$(pwd)/app/backend/.env" \
+mise exec -- uv run --directory app/backend --group observability \
   python tests/live_tool_hitl_smoke.py
 ```
 
@@ -142,13 +142,24 @@ mise exec -- uv run --directory app/backend --no-sync \
 Langfuse 不可用与 Provider 失败隔离：
 
 ```bash
-LANGFUSE_ENV_FILE=infra/compose/langfuse/.env \
-LIVE_ENV_FILE=app/backend/.env \
-mise exec -- uv run --directory app/backend --no-sync \
+LANGFUSE_ENV_FILE="$(pwd)/infra/compose/langfuse/.env" \
+LIVE_ENV_FILE="$(pwd)/app/backend/.env" \
+mise exec -- uv run --directory app/backend --group observability \
   python tests/live_langfuse_resilience.py
 ```
 
 预期：Langfuse host 不可达时本地 Run 仍 `succeeded`；Provider 不可达时本地 Run 为 `failed`。SDK 可能向 stderr 打印短暂的 OTLP 重试日志，这是观测降级，不是 Run 失败。
+
+取消 Run 的真实 trace：
+
+```bash
+LANGFUSE_ENV_FILE="$(pwd)/infra/compose/langfuse/.env" \
+LIVE_ENV_FILE="$(pwd)/app/backend/.env" \
+mise exec -- uv run --directory app/backend --group observability \
+  python tests/live_langfuse_cancel.py
+```
+
+预期本地 Run 为 `cancelled`，`observability_enabled=true`、`trace_found=true`，且 `trace_session` 等于本次 conversation id。`--group observability` 用于同步锁定的可选依赖；缺少该依赖时 Host 会按设计降级为零上报，不能用历史同名 trace 代替本次验收。
 
 测试结束后在 Langfuse 项目里确认：
 

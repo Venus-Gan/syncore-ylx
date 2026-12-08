@@ -22,9 +22,10 @@ from approval_actions import (
 )
 from artifacts import build_artifact_events
 from config import Settings
-from errors import WorkbenchError
+from errors import ValidationError, WorkbenchError
 from observability import DisabledObservability
 from providers import ProviderService, normalize_base_url
+from reasoning import apply_reasoning_level, resolve_reasoning_level
 from runtime_backend import RuntimeWorkspaceBackend
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_fake import FakeRuntime
@@ -178,6 +179,20 @@ class OctopRuntime:
             api_mode=api_mode,
         )
 
+    def _resolve_reasoning_level(self, profile) -> str | None:
+        requested = getattr(profile, "reasoning_level", None)
+        selected_provider = getattr(profile, "provider_id", None)
+        if not selected_provider:
+            if requested is not None:
+                raise ValidationError("reasoning_level_unsupported", "环境 Provider 未声明 Reasoning 支持档位")
+            return None
+        selected_model = str(getattr(profile, "model", "") or "")
+        record = self.providers.get(selected_provider)
+        meta = next((item for item in record.models if item.id == selected_model), None)
+        if meta is None:
+            raise ValueError(f"Provider {record.name} 中不存在模型 {selected_model}")
+        return resolve_reasoning_level(meta, requested)
+
     def _build_request(self, profile) -> tuple[RuntimeRequest, list[Any], dict[str, str]]:
         if isinstance(profile, RuntimeRequest):
             raise TypeError("已持久化的 RuntimeRequest 不能重新推导 Provider 配置")
@@ -203,6 +218,7 @@ class OctopRuntime:
                 "security": security_snapshot(),
                 "allowed_tools": list(ALLOWED_TOOL_NAMES),
                 "a2ui_enabled": a2ui_enabled,
+                "reasoning_level": self._resolve_reasoning_level(profile),
                 "runtime_revision": revision,
             }
         )
@@ -218,6 +234,7 @@ class OctopRuntime:
             runtime_revision=revision,
             config_hash=digest,
             a2ui_enabled=a2ui_enabled,
+            reasoning_level=self._resolve_reasoning_level(profile),
         )
         return request, configs, fingerprints
 
@@ -332,6 +349,22 @@ class OctopRuntime:
             entry = await self._ensure_agent(request, providers, fingerprints)
         manager = self._manager_instance()
         from octop_harness import ChatRequest
+
+        if providers:
+            provider = (
+                providers[0]
+                if request.provider_id is None
+                else next(item for item in providers if item.id == request.provider_id)
+            )
+            model = provider.get_model(request.model)
+            if model is None:
+                raise RuntimeError(f"Provider {provider.name} 中不存在模型 {request.model}")
+            model_factory = getattr(manager.get_agent(entry.agent_id).agent, "model_factory", None)
+            if model_factory is not None:
+                chat_model = model_factory.get_chat_model(f"{provider.id}/{model.id}")
+                apply_reasoning_level(chat_model, provider.protocol, model.api_mode, request.reasoning_level)
+        elif request.reasoning_level is not None:
+            raise RuntimeError("无法应用 reasoning_level：缺少 Provider 配置")
 
         if resume_decision:
             decisions = build_resume_decisions(resume_decision)

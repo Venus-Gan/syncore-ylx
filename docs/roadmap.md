@@ -1,6 +1,6 @@
 # 当前缺口与推进路线
 
-> 当前阶段：既定非后置实施、Linux/Windows 集成验收、三协议真实矩阵和本地 Langfuse 全场景验收已完成；下一步覆盖真实外部行为、原生目录选择器与 Reasoning 上游能力。
+> 当前阶段：既定非后置实施、Linux/Windows 集成验收、三协议真实矩阵、本地 Langfuse 全场景和 Reasoning adapter 已完成；下一步覆盖真实外部网络/浏览器工具与 macOS/Windows 原生目录选择器。
 > 目录与工程状态见根目录 [README.md](../README.md)，模块状态见[模块索引](modules/README.md)，换设备执行见[验收手册](runbooks/agent-workbench-acceptance.md)。
 
 ## 当前基线
@@ -13,6 +13,7 @@
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 边界和默认关闭的 Langfuse 已落地。
 - OpenAI Chat、OpenAI Responses、Anthropic Messages 已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证；Linux Secret Service Keychain 已完成实机往返。
 - 真实文件工具 HITL、OS 进程崩溃恢复与多进程删除竞争已通过；本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace、session 与 run metadata，以及不可用隔离。
+- 自研 Reasoning adapter 已实现三协议档位映射、0015 快照迁移和 Composer 选档；off/low/high 真实矩阵与 high 档工具/UI 快照均通过，其他档位继续按具体模型补实测。
 - 实际验证与未验证边界见[工作台历史](modules/agent-workbench/history.md)，不在本文件重复完成清单。
 
 ## 当前验收阶段
@@ -21,11 +22,6 @@
 
 - 真实外部网络/浏览器工具仍未覆盖；默认安全策略继续禁用未授权工具，需要单独评审授权与副作用。
 - 宿主目录选择器已覆盖命令装配、接口逻辑和 Linux 实机交互（用户确认）；macOS/Windows 原生分支仍需对应平台人工确认。
-
-### 2. Reasoning 上游 gate
-
-- 2026-12-08 S0 实测：`octop-harness==1.0.14` 的 `ModelConfig` 只有布尔 `thinking`，OpenAI/Anthropic 构建结果均无 `reasoning_effort`。
-- 对话级 8 档选择需要上游新增配置契约和三协议请求映射；gate 未通过前不接入 UI，不做静默降级。
 
 ## 后续阶段
 

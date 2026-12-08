@@ -43,7 +43,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 | --- | --- | --- |
 | 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
-| Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；服务预设、本地图标、Reasoning 档位、逐字段来源、发现默认值和保存成功/下一步反馈已落地；对话级 8 档选择仍受 Octop 运行时能力约束，未接入 |
+| Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；服务预设、本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家；8 档 Reasoning 选择待运行时 gate |
 | 运行轨迹与顶栏状态 | 部分实现 | 顶栏只显示当前 Run 状态；RunTrace 运行中吸底、终态汇总上移；历史 trace 通过 `GET /runs/{id}/trace` 读取；失败/中断显示 `run.error` 和 Provider 配置入口；reasoning 原文只保留当前页面会话 |
@@ -232,9 +232,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Workspace | 工作台 | 应用 SQLite | 0002 迁移新增，0014 增加 `archived_at`；`root_path` 唯一 | 用户本地目录与对话作用域；归档只改变可见性，永久删除不删除目录 |
 | Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
 | Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
-| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
-| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
-| Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
+| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home`；0015 增加 `reasoning_level` | 本地配置；不得包含明文密钥 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
+| Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要、模型选择和关联 ID |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
 | Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；记录类型、大小、相对路径与 Workspace/Agent Home 归属 | 文件可能包含敏感内容；下载校验路径逃逸与符号链接 |
@@ -341,7 +341,7 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-最近验证（2026-12-08，Linux）：后端 227 项、前端 118 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具和 Reasoning 上游能力仍未覆盖。
+最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。
 
 前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
 

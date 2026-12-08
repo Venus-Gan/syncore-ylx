@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
+
+- **类型**：功能 / 数据契约 / 运行时适配 / 真实验收
+- **状态或版本**：受控 Reasoning adapter 已实现；off/low/high 三协议与 high 档工具/UI 验收通过
+- **背景与原因**：Octop 1.0.14 只有布尔 thinking，不能下发统一档位；Host 也缺少会话级 Reasoning 字段。仅展示元数据会导致 UI 与真实请求不一致。
+- **变更内容**：新增 `reasoning` adapter，映射 OpenAI Chat `reasoning_effort`、Responses `reasoning.effort`、Anthropic `reasoning_effort`，off 映射为 none/禁用 thinking；未知档位显式拒绝。新增 ADR-0025 和 0015 迁移，Profile/Conversation/Run 均可保存 `reasoning_level`，并纳入 config hash 与不可变快照。Composer 只展示模型声明档位，切换模型回到新默认档，旧 Provider 保留布尔模式。
+- **影响模块**：app/backend、app/frontend、packages/contracts、packages/typescript、docs。
+- **兼容性**：新增 nullable 字段和 additive API，旧数据/旧客户端行为不变；0015 已验证升级与回滚。未声明能力的模型仍需 Manual 配置，不伪造支持档位。
+- **验证**：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过），Ruff、TypeScript、Vite 构建通过。真实网关 off/low/high 九例均返回正确答案 391；high 档三协议均完成真实 write_file 审批并生成 approved.txt。真实 UI 选档后新 Run 返回 391 且 `reasoning_level=high`。
+- **未验证项**：minimal/medium/xhigh/max/ultra 仍需按具体模型和网关补真实矩阵；外部网络/浏览器工具、macOS/Windows 原生目录选择器仍未覆盖。
+- **关联链接**：[ADR-0025](../../adr/0025-reasoning-level-adapter.md)、[adapter](../../../app/backend/src/reasoning.py)、[0015 迁移](../../../app/backend/migrations/versions/0015_reasoning_level.py)、[真实档位矩阵](../../../app/backend/tests/live_reasoning_matrix.py)、[真实工具矩阵](../../../app/backend/tests/live_reasoning_tool_matrix.py)。
+
 ## 2026-12-08 — Responses/Anthropic 真实 UI 与目录选择器验收
 
 - **类型**：真实浏览器验收 / 文档

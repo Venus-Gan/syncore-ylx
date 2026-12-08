@@ -9,10 +9,12 @@ interface ModelPickerProps {
   providerId: string | null;
   model: string;
   thinking: boolean | null;
+  reasoningLevel: string | null;
   busy: boolean;
   allowModelWithoutProvider?: boolean;
   onSelect: (providerId: string, model: string) => Promise<void>;
   onThinking: (thinking: boolean | null) => Promise<void>;
+  onReasoningLevel: (level: string | null) => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -27,10 +29,12 @@ export function ModelPicker({
   providerId,
   model,
   thinking,
+  reasoningLevel,
   busy,
   allowModelWithoutProvider = false,
   onSelect,
   onThinking,
+  onReasoningLevel,
   onOpenSettings,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
@@ -47,6 +51,9 @@ export function ModelPicker({
       ? model
       : '未选择模型';
   const canConfigureThinking = Boolean(usableProvider && model);
+  const currentModel = usableProvider?.models?.find(item => item.id === model) ?? null;
+  const reasoningLevels = currentModel?.reasoning_levels ?? [];
+  const effectiveReasoningLevel = reasoningLevel ?? currentModel?.default_reasoning_level ?? '';
   const models = useMemo(
     () =>
       availableProviders
@@ -115,24 +122,38 @@ export function ModelPicker({
             />
           </label>
           <div className="model-picker-thinking">
-            <span>思考</span>
-            <div role="group" aria-label="思考模式">
-              {THINKING.map(option => (
-                <button
-                  key={String(option.value)}
-                  type="button"
-                  className={cx(thinking === option.value && 'is-selected')}
-                  aria-pressed={thinking === option.value}
-                  disabled={busy || !canConfigureThinking}
-                  title={canConfigureThinking ? undefined : '先选择模型'}
-                  onClick={() => {
-                    void onThinking(option.value).catch(() => undefined);
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <span>{reasoningLevels.length ? 'Reasoning' : '思考'}</span>
+            {reasoningLevels.length ? (
+              <select
+                aria-label="Reasoning 档位"
+                value={effectiveReasoningLevel}
+                disabled={busy || !canConfigureThinking}
+                onChange={event => {
+                  void onReasoningLevel(event.target.value || null).catch(() => undefined);
+                }}
+              >
+                <option value="">自动</option>
+                {reasoningLevels.map(level => <option key={level} value={level}>{level}</option>)}
+              </select>
+            ) : (
+              <div role="group" aria-label="思考模式">
+                {THINKING.map(option => (
+                  <button
+                    key={String(option.value)}
+                    type="button"
+                    className={cx(thinking === option.value && 'is-selected')}
+                    aria-pressed={thinking === option.value}
+                    disabled={busy || !canConfigureThinking}
+                    title={canConfigureThinking ? undefined : '先选择模型'}
+                    onClick={() => {
+                      void onThinking(option.value).catch(() => undefined);
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="model-picker-list">
             {models.length === 0 && (

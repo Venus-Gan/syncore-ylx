@@ -23,6 +23,7 @@ def _fake_request(profile) -> RuntimeRequest:
             "workspace": workspace,
             "agent_home": agent_home,
             "prompt": getattr(profile, "prompt", ""),
+            "reasoning_level": getattr(profile, "reasoning_level", None),
         }
     )
     return RuntimeRequest(
@@ -37,6 +38,7 @@ def _fake_request(profile) -> RuntimeRequest:
         runtime_revision=max(1, int(getattr(profile, "runtime_revision", 1) or 1)),
         config_hash=digest,
         a2ui_enabled=bool(getattr(profile, "a2ui_enabled", True)),
+        reasoning_level=getattr(profile, "reasoning_level", None),
     )
 
 

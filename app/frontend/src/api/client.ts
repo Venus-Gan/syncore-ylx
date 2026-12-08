@@ -153,7 +153,7 @@ export const workbenchApi = {
     request<void>('/conversations/' + conversationId, {method: 'DELETE'}),
   updateConversationModel: (
     conversationId: string,
-    body: {provider_id: string; model: string; thinking: boolean | null},
+    body: {provider_id: string; model: string; thinking: boolean | null; reasoning_level?: string | null},
   ) =>
     request<Conversation>('/conversations/' + conversationId + '/model', {
       method: 'PATCH',

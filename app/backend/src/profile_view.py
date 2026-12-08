@@ -13,6 +13,9 @@ def effective_profile(profile, conversation):
         model=conversation.model or profile.model,
         provider_id=conversation.provider_id if conversation.provider_id is not None else profile.provider_id,
         thinking=conversation.thinking if conversation.thinking is not None else profile.thinking,
+        reasoning_level=(
+            conversation.reasoning_level if conversation.reasoning_level is not None else profile.reasoning_level
+        ),
         prompt=profile.prompt,
         workspace=profile.workspace,
         agent_home=profile.agent_home,

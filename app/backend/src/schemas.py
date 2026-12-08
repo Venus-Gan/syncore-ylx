@@ -48,6 +48,7 @@ class ProfileDTO(BaseModel):
     model: str
     provider_id: str | None
     thinking: bool | None
+    reasoning_level: str | None = None
     prompt: str
     workspace: str
     agent_home: str
@@ -61,6 +62,7 @@ class ProfileUpdate(BaseModel):
     provider_id: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
     thinking: bool | None = None
+    reasoning_level: str | None = None
 
 
 class ConversationDTO(BaseModel):
@@ -73,6 +75,7 @@ class ConversationDTO(BaseModel):
     provider_id: str | None = None
     model: str | None = None
     thinking: bool | None = None
+    reasoning_level: str | None = None
     active_run_status: RunStatus | None = Field(
         default=None,
         description="当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。",
@@ -111,6 +114,7 @@ class ConversationModelUpdate(BaseModel):
     provider_id: str | None = Field(default=None, min_length=1, max_length=64)
     model: str | None = Field(default=None, min_length=1, max_length=200)
     thinking: bool | None = None
+    reasoning_level: str | None = None
 
 
 class WorkspaceCreate(BaseModel):
@@ -241,6 +245,7 @@ class RunDTO(BaseModel):
     seq: int
     error: str | None
     a2ui_enabled: bool | None = None
+    reasoning_level: str | None = None
     usage: UsageDTO | None = None
     created_at: str
     updated_at: str

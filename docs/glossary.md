@@ -29,7 +29,7 @@
 | 资产 Asset | 市场/资产中心管理的可版本化资源 | 市场专家、技能和连接器的共同抽象；具体模型待契约定义 |
 | Provider | 模型服务连接配置 | 包含协议、Base URL、认证方式和模型目录；不保存明文密钥 |
 | 模型 Model | Provider 提供的一个可调用模型 | 包含上下文窗口、最大输出、输入模态和可选推理等级 |
-| 模型选择 Model Selection | Conversation/Run 对 Provider、模型和布尔 thinking 的选择 | 不是 Agent 身份或 Provider 配置本身，也不保存密钥 |
+| 模型选择 Model Selection | Conversation/Run 对 Provider、模型、布尔 thinking 和可选 reasoning_level 的选择 | 不是 Agent 身份或 Provider 配置本身，也不保存密钥；reasoning_level 进入不可变 Run 快照 |
 | SandboxPolicy | 文件工具可访问范围的策略 | 默认 workspace_only；不等于 Workspace 路径 |
 | 技能 Skill | 技能市场中的领域资源 | 详细业务定义待技能领域设计补充 |
 | 连接器 Connector | 连接器市场中的领域资源 | 详细业务定义待连接器领域设计补充 |

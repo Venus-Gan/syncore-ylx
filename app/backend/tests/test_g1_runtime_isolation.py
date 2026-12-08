@@ -21,6 +21,7 @@ from conftest import (
 from config import Settings
 from coordinator import RunCoordinator
 from db_models import AgentProfileRecord, ConversationRecord
+from errors import ValidationError
 from main import create_app
 from migrations_runner import run_migrations
 from providers import ProviderModel, ProviderRecord
@@ -803,6 +804,75 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         assert persisted_snapshot(after) == persisted_snapshot(before)
     finally:
         await coordinator.close()
+
+
+def test_reasoning_level_changes_snapshot_and_is_rebuilt_from_run(tmp_path, provider_service):
+    provider_service.create(
+        ProviderRecord(
+            id="reasoning-provider",
+            name="Reasoning Provider",
+            protocol="openai-chat",
+            base_url="https://reasoning.example.test/v1",
+            models=[
+                ProviderModel(
+                    id="model-a",
+                    display_name="Model A",
+                    reasoning_levels=["low", "high"],
+                    default_reasoning_level="low",
+                )
+            ],
+        ),
+        "secret-key-a",
+    )
+    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    profile = make_profile(tmp_path, "a", "reasoning-provider", "model-a")
+
+    profile.reasoning_level = "high"
+    high, _configs, _fingerprints = runtime._build_request(profile)
+    profile.reasoning_level = "low"
+    low, _configs, _fingerprints = runtime._build_request(profile)
+
+    assert high.reasoning_level == "high"
+    assert low.reasoning_level == "low"
+    assert high.config_hash != low.config_hash
+    assert high.run_snapshot()["reasoning_level"] == "high"
+
+    run = SimpleNamespace(
+        id="run-reasoning",
+        conversation_id="conversation-reasoning",
+        operation_id="operation-reasoning",
+        runtime_id=profile.id,
+        workspace_id=profile.workspace_id,
+        provider_id=profile.provider_id,
+        model=profile.model,
+        thinking=profile.thinking,
+        runtime_revision=1,
+        config_hash=high.config_hash,
+        a2ui_enabled=True,
+        reasoning_level="high",
+    )
+    rebuilt = runtime.request_from_run(run, profile)
+    assert rebuilt.reasoning_level == "high"
+    assert rebuilt.config_hash == high.config_hash
+
+
+def test_reasoning_level_must_be_supported_by_selected_model(tmp_path, provider_service):
+    provider_service.create(
+        ProviderRecord(
+            id="reasoning-provider",
+            name="Reasoning Provider",
+            protocol="openai-chat",
+            base_url="https://reasoning.example.test/v1",
+            models=[ProviderModel(id="model-a", reasoning_levels=["low"], default_reasoning_level="low")],
+        ),
+        "secret-key-a",
+    )
+    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    profile = make_profile(tmp_path, "a", "reasoning-provider", "model-a")
+    profile.reasoning_level = "max"
+
+    with pytest.raises(ValidationError, match="reasoning_level"):
+        runtime._build_request(profile)
 
 
 @pytest.mark.parametrize(

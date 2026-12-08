@@ -356,6 +356,8 @@ class WorkbenchStore:
         provider_id_set: bool = False,
         thinking: bool | None = None,
         thinking_set: bool = False,
+        reasoning_level: str | None = None,
+        reasoning_level_set: bool = False,
     ) -> AgentProfileRecord:
         with self.sessions.begin() as session:
             profile = session.get(AgentProfileRecord, profile_id)
@@ -383,6 +385,8 @@ class WorkbenchStore:
                 profile.model = model
             if thinking_set:
                 profile.thinking = thinking
+            if reasoning_level_set:
+                profile.reasoning_level = reasoning_level
             profile.updated_at = iso_now()
             return profile
 
@@ -406,6 +410,11 @@ class WorkbenchStore:
                 else profile.provider_id,
                 "model": conversation.model or profile.model,
                 "thinking": conversation.thinking if conversation.thinking is not None else profile.thinking,
+                "reasoning_level": (
+                    conversation.reasoning_level
+                    if conversation.reasoning_level is not None
+                    else profile.reasoning_level
+                ),
                 "runtime_revision": profile.runtime_revision or 1,
                 "config_hash": "",
                 "a2ui_enabled": bool(profile.a2ui_enabled),

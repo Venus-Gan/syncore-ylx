@@ -413,6 +413,7 @@ describe('App', () => {
       provider_id: 'moss',
       model: 'kimi-k3.1-pro',
       thinking: true,
+      reasoning_level: null,
     });
   });
 

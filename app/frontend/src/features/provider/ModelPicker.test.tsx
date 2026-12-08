@@ -48,6 +48,7 @@ afterEach(cleanup);
 function renderPicker(overrides: Partial<Parameters<typeof ModelPicker>[0]> = {}) {
   const onSelect = vi.fn(async () => undefined);
   const onThinking = vi.fn(async () => undefined);
+  const onReasoningLevel = vi.fn(async () => undefined);
   const onOpenSettings = vi.fn();
   render(
     <ModelPicker
@@ -58,11 +59,13 @@ function renderPicker(overrides: Partial<Parameters<typeof ModelPicker>[0]> = {}
       busy={false}
       onSelect={onSelect}
       onThinking={onThinking}
+      reasoningLevel={null}
+      onReasoningLevel={onReasoningLevel}
       onOpenSettings={onOpenSettings}
       {...overrides}
     />,
   );
-  return {onSelect, onThinking, onOpenSettings};
+  return {onSelect, onThinking, onReasoningLevel, onOpenSettings};
 }
 
 describe('ModelPicker', () => {
@@ -81,6 +84,27 @@ describe('ModelPicker', () => {
     await waitFor(() => expect(onThinking).toHaveBeenCalledWith(true));
     fireEvent.click(screen.getByRole('button', {name: '关闭'}));
     await waitFor(() => expect(onThinking).toHaveBeenCalledWith(false));
+  });
+
+  it('selects a reasoning level supported by the current model', async () => {
+    const reasoningProvider: Provider = {
+      ...provider,
+      models: [
+        {
+          ...provider.models![0],
+          reasoning_levels: ['low', 'high'],
+          default_reasoning_level: 'low',
+        },
+      ],
+    };
+    const {onReasoningLevel} = renderPicker({providers: [reasoningProvider]});
+
+    fireEvent.click(screen.getByRole('button', {name: /moss/}));
+    const selector = screen.getByRole('combobox', {name: 'Reasoning 档位'});
+    expect(selector).toHaveValue('low');
+    fireEvent.change(selector, {target: {value: 'high'}});
+
+    await waitFor(() => expect(onReasoningLevel).toHaveBeenCalledWith('high'));
   });
 
   it('opens provider settings when no model is configured', () => {

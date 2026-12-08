@@ -24,6 +24,7 @@ from db_models import (
     RunRecord,
 )
 from errors import ConflictError, NotFoundError, ValidationError
+from reasoning import REASONING_LEVELS, resolve_reasoning_level
 from secret_store import SecretStore, SecretStoreError
 
 if TYPE_CHECKING:
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 
 PROTOCOLS = ("openai-chat", "openai-responses", "anthropic-messages")
 METADATA_SOURCES = ("preset", "discovered", "default", "manual")
-REASONING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 DEFAULT_REASONING_LEVELS = list(REASONING_LEVELS)
 DEFAULT_REASONING_LEVEL = "medium"
 DEFAULT_CONTEXT_WINDOW = 512_000
@@ -647,6 +647,13 @@ class ProviderService:
             raise ValidationError("provider_disabled", "Provider 已停用")
         if model_id is None or not any(model.id == model_id for model in provider.models):
             raise ValidationError("model_not_found", "Provider 中没有该模型")
+
+    def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None:
+        provider = self.get(provider_id)
+        meta = next((item for item in provider.models if item.id == model_id), None)
+        if meta is None:
+            raise ValidationError("model_not_found", "Provider 中没有该模型")
+        resolve_reasoning_level(meta, level)
 
     @staticmethod
     def _models_url(provider: ProviderRecord) -> str:

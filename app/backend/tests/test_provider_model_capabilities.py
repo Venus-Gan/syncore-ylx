@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from errors import ValidationError
+from migrations_runner import downgrade_migrations, run_migrations
 from providers import (
     DEFAULT_CONTEXT_WINDOW,
     DEFAULT_MAX_OUTPUT_TOKENS,
@@ -89,6 +92,69 @@ def test_merge_preserves_manual_field_only():
     assert merged.input_modalities == ["text", "image"]
     assert merged.reasoning_levels == ["off", "medium", "high"]
     assert merged.metadata_sources["context_window"] == "manual"
+
+
+def test_reasoning_migration_upgrades_and_rolls_back(tmp_path):
+    url = f"sqlite:///{(tmp_path / 'reasoning.db').as_posix()}"
+    run_migrations(url, "0014_workspace_conversation_archive")
+    run_migrations(url)
+
+    with sqlite3.connect(tmp_path / "reasoning.db") as connection:
+        for table in ("agent_profiles", "conversations", "runs"):
+            columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            assert "reasoning_level" in columns
+
+    downgrade_migrations(url, "0014_workspace_conversation_archive")
+    with sqlite3.connect(tmp_path / "reasoning.db") as connection:
+        for table in ("agent_profiles", "conversations", "runs"):
+            columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            assert "reasoning_level" not in columns
+
+
+def test_conversation_reasoning_level_is_validated_and_persisted_into_run(client):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "reasoning-provider",
+            "name": "Reasoning Provider",
+            "protocol": "openai-chat",
+            "base_url": "https://api.example.com/v1",
+            "credential": "sk-test",
+            "models": [
+                {
+                    "id": "model-a",
+                    "display_name": "Model A",
+                    "reasoning_levels": ["low", "high"],
+                    "default_reasoning_level": "low",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    bootstrap = client.get("/api/workbench/bootstrap").json()
+    conversation_id = bootstrap["snapshot"]["conversation"]["id"]
+
+    rejected = client.patch(
+        f"/api/workbench/conversations/{conversation_id}/model",
+        json={"provider_id": "reasoning-provider", "model": "model-a", "reasoning_level": "max"},
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["error"]["code"] == "reasoning_level_unsupported"
+
+    updated = client.patch(
+        f"/api/workbench/conversations/{conversation_id}/model",
+        json={"provider_id": "reasoning-provider", "model": "model-a", "reasoning_level": "high"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["reasoning_level"] == "high"
+
+    admitted = client.post(
+        f"/api/workbench/conversations/{conversation_id}/runs",
+        json={"message": "hello", "operation_id": "reasoning-level-run-0001"},
+    )
+    assert admitted.status_code == 202, admitted.text
+    run = client.get(f"/api/workbench/runs/{admitted.json()['run']['id']}")
+    assert run.json()["reasoning_level"] == "high"
 
 
 def test_provider_api_roundtrips_reasoning_capabilities(client):

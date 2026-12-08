@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
+
+- 新增受控 adapter，支持 OpenAI Chat/Responses/Anthropic 的统一 Reasoning 映射和非法档位拒绝；0015 为 Profile/Conversation/Run 增加 `reasoning_level` 不可变快照。
+- Composer 支持按模型能力选档，切换模型回到默认档；OpenAPI/TypeScript 同步。off/low/high 九例真实矩阵、high 档三协议工具审批与真实 UI 快照均通过。
+- 后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0025](adr/0025-reasoning-level-adapter.md)。
+
 ## 2026-12-08 — 三协议真实 UI 与目录选择器验收
 
 - OpenAI Responses 与 Anthropic Messages 已通过设置页完成模型发现、选择、保存、真实对话和刷新恢复；结合此前 OpenAI Chat，三种协议的真实 UI 主链路全部覆盖。

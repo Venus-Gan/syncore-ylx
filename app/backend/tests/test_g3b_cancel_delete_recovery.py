@@ -90,7 +90,7 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
-    assert version == "0014_workspace_conversation_archive"
+    assert version == "0015_reasoning_level"
     assert "ix_workspace_retention_records_workspace_id" in indexes
 
 

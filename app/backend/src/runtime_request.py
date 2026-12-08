@@ -21,6 +21,7 @@ class RuntimeRequest:
     runtime_revision: int
     config_hash: str
     a2ui_enabled: bool = True
+    reasoning_level: str | None = None
     # 只供观测关联，不写入 Run 快照；由 coordinator 从持久化 Run 重建。
     run_context: dict[str, str] | None = None
 
@@ -41,6 +42,7 @@ class RuntimeRequest:
             "runtime_revision": self.runtime_revision,
             "config_hash": self.config_hash,
             "a2ui_enabled": self.a2ui_enabled,
+            "reasoning_level": self.reasoning_level,
         }
 
     @classmethod
@@ -58,6 +60,7 @@ class RuntimeRequest:
             runtime_revision=run.runtime_revision or 1,
             config_hash=run.config_hash or "",
             a2ui_enabled=bool(run.a2ui_enabled),
+            reasoning_level=getattr(run, "reasoning_level", None),
             run_context={
                 "operation_id": str(run.operation_id),
                 "run_id": str(run.id),

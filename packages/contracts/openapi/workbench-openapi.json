@@ -2126,6 +2126,17 @@
             ],
             "title": "Thinking"
           },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
           "active_run_status": {
             "anyOf": [
               {
@@ -2256,6 +2267,17 @@
               }
             ],
             "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           }
         },
         "type": "object",
@@ -2599,6 +2621,17 @@
             ],
             "title": "Thinking"
           },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
           "prompt": {
             "type": "string",
             "title": "Prompt"
@@ -2698,6 +2731,17 @@
               }
             ],
             "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           }
         },
         "type": "object",
@@ -3236,6 +3280,17 @@
               }
             ],
             "title": "A2Ui Enabled"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           },
           "usage": {
             "anyOf": [

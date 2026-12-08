@@ -358,6 +358,10 @@ export function App() {
     provider => provider.id === effectiveProviderId && provider.enabled && provider.secret_configured,
   ) ?? null;
   const selectedModel = selectedProvider?.models?.find(model => model.id === effectiveModel) ?? null;
+  const effectiveReasoningLevel = snapshot?.conversation.reasoning_level
+    ?? currentProfile?.reasoning_level
+    ?? selectedModel?.default_reasoning_level
+    ?? null;
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
   const modelLabel = selectedModel?.display_name
     ?? (bootstrap?.runtime === 'fake' ? bootstrap.model : '未选择模型');
@@ -560,12 +564,43 @@ export function App() {
         provider_id: effectiveProviderId,
         model: effectiveModel,
         thinking,
+        reasoning_level: effectiveReasoningLevel,
       });
       if (conversationStore.isGenerationCurrent(generation)) applyConversation(updated);
     } catch (cause) {
       if (conversationStore.isGenerationCurrent(generation)) {
         conversationStore.setError(
           cause instanceof Error ? cause.message : '思考模式切换失败',
+          generation,
+          conversationId,
+        );
+      }
+      throw cause;
+    }
+  };
+
+  const selectReasoningLevel = async (level: string | null) => {
+    if (!snapshot) return;
+    if (!effectiveProviderId || !effectiveModel) {
+      const cause = new Error('请先选择模型');
+      setError(cause.message);
+      throw cause;
+    }
+    const conversationId = snapshot.conversation.id;
+    const generation = conversationStore.currentGeneration();
+    conversationStore.clearError(conversationId);
+    try {
+      const updated = await workbenchApi.updateConversationModel(conversationId, {
+        provider_id: effectiveProviderId,
+        model: effectiveModel,
+        thinking: effectiveThinking,
+        reasoning_level: level,
+      });
+      if (conversationStore.isGenerationCurrent(generation)) applyConversation(updated);
+    } catch (cause) {
+      if (conversationStore.isGenerationCurrent(generation)) {
+        conversationStore.setError(
+          cause instanceof Error ? cause.message : 'Reasoning 档位切换失败',
           generation,
           conversationId,
         );
@@ -960,9 +995,11 @@ export function App() {
             providerId={effectiveProviderId}
             model={effectiveModel ?? ''}
             thinking={effectiveThinking}
+            reasoningLevel={effectiveReasoningLevel}
             allowModelWithoutProvider={bootstrap.runtime === 'fake'}
             onSelectModel={selectModel}
             onThinking={selectThinking}
+            onReasoningLevel={selectReasoningLevel}
             onOpenSettings={() => openSettings('providers')}
             onCancel={() => void cancel()}
             modelReady={modelReady}

@@ -98,6 +98,8 @@ class ConversationService:
         provider_id: str,
         model: str,
         thinking: bool | None,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
     ) -> ConversationRecord:
         with self.sessions.begin() as session:
             conversation = session.get(ConversationRecord, conversation_id)
@@ -112,9 +114,15 @@ class ConversationService:
             )
             if active is not None:
                 raise ConflictError("conversation_busy", "会话仍有活动 Run，不能切换模型")
+            model_changed = conversation.provider_id != provider_id or conversation.model != model
             conversation.provider_id = provider_id
             conversation.model = model
             conversation.thinking = thinking
+            if reasoning_level_set:
+                conversation.reasoning_level = reasoning_level
+            elif model_changed:
+                # 新模型使用自己的默认档，不能把旧模型的档位串过来。
+                conversation.reasoning_level = None
             conversation.updated_at = iso_now()
             return conversation
 

@@ -844,6 +844,8 @@ export type components = {
             readonly model?: string | null;
             /** Thinking */
             readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
             /**
              * Active Run Status
              * @description 当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。
@@ -874,6 +876,8 @@ export type components = {
             readonly model?: string | null;
             /** Thinking */
             readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
         };
         /** ConversationSnapshot */
         readonly ConversationSnapshot: {
@@ -983,6 +987,8 @@ export type components = {
             readonly provider_id: string | null;
             /** Thinking */
             readonly thinking: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
             /** Prompt */
             readonly prompt: string;
             /** Workspace */
@@ -1006,6 +1012,8 @@ export type components = {
             readonly model?: string | null;
             /** Thinking */
             readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
         };
         /** ProviderCreate */
         readonly ProviderCreate: {
@@ -1196,6 +1204,8 @@ export type components = {
             readonly error: string | null;
             /** A2Ui Enabled */
             readonly a2ui_enabled?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
             readonly usage?: components["schemas"]["UsageDTO"] | null;
             /** Created At */
             readonly created_at: string;

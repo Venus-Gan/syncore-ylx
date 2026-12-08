@@ -160,9 +160,12 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
             if provider_id is None:
                 model = model or request.app.state.settings.openai_model
             request.app.state.providers.validate_binding(provider_id, model)
-        elif model is not None:
-            current = request.app.state.store.get_profile(profile_id)
-            request.app.state.providers.validate_binding(current.provider_id, model)
+        current = request.app.state.store.get_profile(profile_id)
+        next_provider = provider_id if provider_set else current.provider_id
+        next_model = model or current.model
+        next_level = body.reasoning_level if "reasoning_level" in fields else current.reasoning_level
+        if next_provider is not None:
+            request.app.state.providers.validate_reasoning_level(next_provider, next_model, next_level)
         profile = request.app.state.store.update_profile(
             profile_id,
             body.name,
@@ -172,6 +175,8 @@ async def update_profile(profile_id: str, body: ProfileUpdate, request: Request)
             provider_set,
             body.thinking,
             thinking_set,
+            next_level,
+            "reasoning_level" in fields,
         )
         # 模型/thinking 选择是请求级覆盖；只有名称与提示词会改变 Runtime 配置。
         if body.name is not None or body.prompt is not None:
@@ -361,11 +366,22 @@ async def update_conversation_model(conversation_id: str, body: ConversationMode
     profile = effective_profile(store.get_profile(conversation.profile_id), conversation)
     async with request.app.state.coordinator.locked_profiles({profile.id}):
         request.app.state.providers.validate_binding(body.provider_id, body.model)
+        level_set = "reasoning_level" in body.model_fields_set
+        next_level = (
+            body.reasoning_level
+            if level_set
+            else conversation.reasoning_level
+            if conversation.provider_id == body.provider_id and conversation.model == body.model
+            else None
+        )
+        request.app.state.providers.validate_reasoning_level(body.provider_id, body.model, next_level)
         conversation = request.app.state.conversations.update_model(
             conversation_id,
             body.provider_id,
             body.model,
             body.thinking,
+            next_level,
+            level_set,
         )
         return store.project_conversation(conversation)
 

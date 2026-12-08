@@ -1,7 +1,7 @@
 # Agent 工作台前端设置与供应商改造 spec
 
-> 状态：部分实现（壳层、设置页、供应商元数据与 RunTrace 已落地；8 档运行时会话选择仍受 Octop 能力约束）
-> 最后核对：2026-12-07
+> 状态：已实现（壳层、设置页、供应商元数据、RunTrace 与会话级 Reasoning 档位；off/low/high 已通过真实矩阵）
+> 最后核对：2026-12-08
 > 范围：`app/frontend`、`app/backend`、`packages/contracts`，以及 `octop-harness` 适配层
 > 关联模块：`agent-workbench`、`contracts`
 > 非目标：云端、用户体系、移动端、费用计价模型、工具/MCP 设置页、权限设置页、专家/专家团管理与绑定 UI（但对话必须允许不绑定专家）
@@ -19,7 +19,7 @@
 
 仍待完成：
 
-- 对话级 `reasoning_level` 选择与 Runtime 请求映射。当前 `octop-harness==1.0.14` 只接受 `thinking: bool | None`，不能把 8 档下发；在 S0 gate 通过前不接入选择器。
+- 对话级 `reasoning_level` 选择与 Runtime 请求映射已由 Host 的受控 adapter 落地；不依赖 Octop 原生档位字段，off/low/high 已通过真实矩阵。详见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
 - Provider 页面已按左侧服务列表、右侧详情/编辑器的主从布局落地；列表保留已连接服务和服务预设，编辑态在右侧展开。
 - 工具/MCP、权限、快捷键、专家/专家团不在本切片。
 
@@ -498,7 +498,7 @@ type RunTraceDTO = {
 
 ## 12. 待决与风险
 
-- **P0**：2026-12-08 S0 实测未通过：`octop-harness==1.0.14` 的 `ModelConfig` 只有 `thinking: bool | None`，没有 `reasoning_level`/扩展参数字段；OpenAI 与 Anthropic 构建结果的 `reasoning_effort` 均为 `None`。需要上游新增配置契约和三协议请求映射，这是实现 8 档的前置条件；当前不在 Host 静默降级或 monkey patch。
+- **已解决**：Octop 1.0.14 缺少原生档位字段，已改由 Host 的受控 adapter 完成三协议映射和独立 Runtime 配置，不再等待上游；不采用全局 monkey patch。决策与剩余实测范围见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
 - 默认 512K/128K 是产品兜底，不是上游事实；需确认它不会绕过现有 `application_*` 安全预算。建议运行时只用已确认或 Manual 值，Default 仅作为 UI 元数据；若要参与运行时，必须单独评审。
 - 历史 reasoning 不持久化；如果要求刷新后仍看到思考原文，需要新增持久化与敏感内容策略，目前不在本 spec。
 - 费用没有价格表；不实现金额，避免猜测。

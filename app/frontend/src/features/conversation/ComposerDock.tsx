@@ -23,9 +23,11 @@ export interface ComposerDockProps {
   providerId: string | null;
   model: string;
   thinking: boolean | null;
+  reasoningLevel: string | null;
   allowModelWithoutProvider: boolean;
   onSelectModel: (providerId: string, model: string) => Promise<void>;
   onThinking: (thinking: boolean | null) => Promise<void>;
+  onReasoningLevel: (level: string | null) => Promise<void>;
   onOpenSettings: () => void;
   onCancel: () => void;
   modelReady: boolean;
@@ -53,9 +55,11 @@ export function ComposerDock({
   providerId,
   model,
   thinking,
+  reasoningLevel,
   allowModelWithoutProvider,
   onSelectModel,
   onThinking,
+  onReasoningLevel,
   onOpenSettings,
   onCancel,
   modelReady,
@@ -105,10 +109,12 @@ export function ComposerDock({
                 providerId={providerId}
                 model={model}
                 thinking={thinking}
+                reasoningLevel={reasoningLevel}
                 busy={sending || activeRun}
                 allowModelWithoutProvider={allowModelWithoutProvider}
                 onSelect={onSelectModel}
                 onThinking={onThinking}
+                onReasoningLevel={onReasoningLevel}
                 onOpenSettings={onOpenSettings}
               />
               <span className="composer-isolation"><ShieldCheck size={14} />隔离 workspace · 本地执行</span>

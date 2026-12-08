@@ -22,6 +22,7 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0023](0023-app-services-packages-boundaries.md) | 按 app、apps、services、packages 治理交付与复用边界 | repository | accepted |
 | [ADR-0024](0024-archive-and-permanent-delete.md) | 归档与永久删除分离，永久删除仅限归档对象 | agent-workbench | accepted |
 | [ADR-0025](0025-reasoning-level-adapter.md) | 以受控 adapter 实现会话级 Reasoning 档位 | agent-workbench | accepted |
+| [ADR-0026](0026-provider-delete-detach-history.md) | Provider 删除解绑当前配置并保留历史 Run | agent-workbench | accepted |
 
 ## 历史与被替代决策
 

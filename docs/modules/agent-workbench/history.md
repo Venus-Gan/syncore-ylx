@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — Provider 删除改为活动保护与解绑清理
+
+- **类型**：缺陷修复 / 生命周期 / 用户体验
+- **状态或版本**：已实现；活动 Run 阻止删除，无活动 Run 解绑删除并保留历史
+- **背景与原因**：原实现把 Profile、Conversation 和全部历史 Run 都当作“正在使用”，导致当前未选择模型仍不能删除 Provider。DSH 的凭据删除、ZCode 的 Provider 移除和 Codex 的配置移除都支持移除当前配置并让模型失效，而不是用历史记录阻止删除。
+- **变更内容**：只有引用 Provider 的活动 Run 阻止删除；无活动 Run 时解除 Profile/Conversation 当前 `provider_id` 并清空失效 Reasoning 与会话模型选择，删除 Provider 与 SecretStore 凭据，并使受影响 Runtime 失效。历史 Run 的 provider、模型、Reasoning、消息和 Artifact 保持不变。新增 ADR-0026。
+- **影响模块**：app/backend、app/frontend、docs；OpenAPI 字段不变。
+- **兼容性**：删除接口从“所有引用拒绝”改为“活动 Run 拒绝、无活动 Run 解绑删除”，属于有意的生命周期语义修正，不级联删除历史数据。
+- **验证**：后端解绑/活动/历史/Runtime 失效用例通过；浏览器验证删除后当前绑定清除、被删服务消失、刷新后历史消息可读；全量后端、前端和 E2E 通过。
+- **关联链接**：[ADR-0026](../../adr/0026-provider-delete-detach-history.md)、[删除实现](../../../app/backend/src/providers.py)、[浏览器回归](../../../app/frontend/tests/e2e/management.spec.ts)。
+
 ## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
 
 - **类型**：功能 / 数据契约 / 运行时适配 / 真实验收

@@ -521,6 +521,44 @@ class WorkbenchStore:
             )
             return references
 
+    def provider_active_run_ids(self, provider_id: str) -> set[str]:
+        """删除前只阻止仍引用该 Provider 的活动 Run。"""
+        with self.sessions() as session:
+            return set(
+                session.scalars(
+                    select(RunRecord.id).where(
+                        RunRecord.provider_id == provider_id,
+                        RunRecord.status.in_(ACTIVE_STATUSES),
+                    )
+                )
+            )
+
+    def detach_provider(self, provider_id: str, session) -> set[str]:
+        """解除当前绑定并返回需要失效的 Profile；历史 Run 快照保持不变。"""
+        profile_ids = set(
+            session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id))
+        )
+        profile_ids.update(
+            session.scalars(select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id))
+        )
+        session.execute(
+            update(AgentProfileRecord)
+            .where(AgentProfileRecord.provider_id == provider_id)
+            .values(
+                provider_id=None,
+                thinking=None,
+                reasoning_level=None,
+                runtime_revision=AgentProfileRecord.runtime_revision + 1,
+                updated_at=iso_now(),
+            )
+        )
+        session.execute(
+            update(ConversationRecord)
+            .where(ConversationRecord.provider_id == provider_id)
+            .values(provider_id=None, model=None, thinking=None, reasoning_level=None, updated_at=iso_now())
+        )
+        return profile_ids
+
     def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
         with self.sessions() as session:
             query = (

@@ -622,6 +622,7 @@ def test_provider_delete_rejects_conversation_and_run_references(client):
         json={"provider_id": "referenced", "model": "m1", "thinking": None},
     )
     assert selected.status_code == 200, selected.text
+    client.app.state.store.create_run(conversation["id"], "referenced-active-0001", "hello")
     denied = client.delete("/api/workbench/providers/referenced")
     assert denied.status_code == 409
     assert denied.json()["error"]["code"] == "provider_in_use"

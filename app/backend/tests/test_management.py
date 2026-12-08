@@ -398,10 +398,14 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     assert bad_model.status_code == 422
     assert bad_model.json()["error"]["code"] == "model_not_found"
 
+    conversation_id = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]["id"]
+    active, _ = client.app.state.store.create_run(conversation_id, "local-deepseek-active-0001", "hello")
     in_use = client.delete("/api/workbench/providers/local-deepseek")
     assert in_use.status_code == 409
     assert in_use.json()["error"]["code"] == "provider_in_use"
 
+    client.app.state.store.transition(active.id, ["pending"], "running")
+    client.app.state.store.transition(active.id, ["running"], "succeeded")
     cleared = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"provider_id": None})
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["provider_id"] is None

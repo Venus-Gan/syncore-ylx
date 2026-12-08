@@ -157,6 +157,79 @@ def test_conversation_reasoning_level_is_validated_and_persisted_into_run(client
     assert run.json()["reasoning_level"] == "high"
 
 
+def _prepare_provider_for_delete(client, provider_id="delete-provider"):
+    created = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": provider_id,
+            "name": "Delete Provider",
+            "protocol": "openai-chat",
+            "base_url": "https://api.example.com/v1",
+            "credential": "sk-test",
+            "models": [{"id": "model-a", "display_name": "Model A"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    bootstrap = client.get("/api/workbench/bootstrap").json()
+    profile = bootstrap["snapshot"]["profile"]
+    bound = client.patch(
+        f"/api/workbench/profiles/{profile['id']}",
+        json={"provider_id": provider_id, "model": "model-a"},
+    )
+    assert bound.status_code == 200, bound.text
+    conversation_id = bootstrap["snapshot"]["conversation"]["id"]
+    selected = client.patch(
+        f"/api/workbench/conversations/{conversation_id}/model",
+        json={"provider_id": provider_id, "model": "model-a"},
+    )
+    assert selected.status_code == 200, selected.text
+    return conversation_id
+
+
+def test_delete_provider_detaches_current_bindings_and_preserves_history(client, monkeypatch):
+    conversation_id = _prepare_provider_for_delete(client)
+    store = client.app.state.store
+    historical, _ = store.create_run(conversation_id, "delete-history-0001", "hello")
+    store.transition(historical.id, ["pending"], "running")
+    store.transition(historical.id, ["running"], "succeeded")
+    profile_id = client.get("/api/workbench/bootstrap").json()["snapshot"]["profile"]["id"]
+    invalidated = []
+
+    async def invalidate(profile_ids):
+        invalidated.append(set(profile_ids))
+
+    monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_profiles", invalidate)
+
+    deleted = client.delete("/api/workbench/providers/delete-provider")
+
+    assert deleted.status_code == 204, deleted.text
+    assert client.get("/api/workbench/providers").json() == []
+    bootstrap = client.get("/api/workbench/bootstrap").json()
+    assert bootstrap["snapshot"]["profile"]["provider_id"] is None
+    assert bootstrap["snapshot"]["profile"]["reasoning_level"] is None
+    assert bootstrap["snapshot"]["conversation"]["provider_id"] is None
+    assert bootstrap["snapshot"]["conversation"]["model"] is None
+    assert bootstrap["snapshot"]["conversation"]["reasoning_level"] is None
+    assert store.get_run(historical.id).provider_id == "delete-provider"
+    assert store.get_run(historical.id).model == "model-a"
+    assert invalidated == [{profile_id}]
+
+
+def test_delete_provider_is_rejected_only_for_active_run(client):
+    conversation_id = _prepare_provider_for_delete(client)
+    store = client.app.state.store
+    store.create_run(conversation_id, "delete-active-0001", "hello")
+
+    deleted = client.delete("/api/workbench/providers/delete-provider")
+
+    assert deleted.status_code == 409, deleted.text
+    assert deleted.json()["error"]["code"] == "provider_in_use"
+    assert "活动 Run" in deleted.json()["error"]["message"]
+    assert len(client.get("/api/workbench/providers").json()) == 1
+    conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
+    assert conversation["provider_id"] == "delete-provider"
+
+
 def test_provider_api_roundtrips_reasoning_capabilities(client):
     created = client.post(
         "/api/workbench/providers",

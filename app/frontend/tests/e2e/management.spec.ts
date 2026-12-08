@@ -156,3 +156,45 @@ test('configures a local provider with write-only credential and binds a model',
   await expect(settings).toBeVisible();
   await page.screenshot({path: output + '/provider-light.png', fullPage: true, animations: 'disabled'});
 });
+
+test('deletes an idle provider, clears the current selection and preserves conversation history', async ({page, request}) => {
+  const created = await request.post('/api/workbench/providers', {
+    data: {
+      name: 'E2E Delete Provider',
+      protocol: 'openai-chat',
+      base_url: 'http://127.0.0.1:9/v1',
+      credential: 'sk-e2e-delete',
+      models: [{id: 'delete-model', display_name: 'delete-model'}],
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const provider = await created.json();
+  const providerId = provider.id;
+  const bootstrap = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  const conversation = bootstrap.snapshot.conversation;
+  const selected = await request.patch('/api/workbench/conversations/' + conversation.id + '/model', {
+    data: {provider_id: providerId, model: 'delete-model'},
+  });
+  expect(selected.ok()).toBeTruthy();
+  const run = await request.post('/api/workbench/conversations/' + conversation.id + '/runs', {
+    data: {message: '保留这段历史', operation_id: 'delete-provider-history-0001'},
+  });
+  expect(run.ok()).toBeTruthy();
+  const runId = (await run.json()).run.id;
+  await expect.poll(async () => (await (await request.get('/api/workbench/runs/' + runId)).json()).status).toBe('succeeded');
+
+  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  const settings = page.getByRole('region', {name: '模型与密钥'});
+  const card = settings.locator('li.provider-card').filter({hasText: 'E2E Delete Provider'});
+  await card.getByRole('button', {name: '删除'}).click();
+  await expect(card).toHaveCount(0);
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+
+  await page.getByRole('button', {name: '返回对话', exact: true}).click();
+  await expect(page.locator('.model-picker-trigger')).not.toContainText('E2E Delete Provider');
+  const afterDelete = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  expect(afterDelete.snapshot.conversation.provider_id).toBeNull();
+  expect(afterDelete.snapshot.conversation.model).toBeNull();
+  await page.reload();
+  await expect(page.getByRole('region', {name: '会话消息'}).getByText('保留这段历史')).toBeVisible();
+});

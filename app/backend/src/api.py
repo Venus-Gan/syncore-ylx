@@ -482,11 +482,10 @@ async def update_provider(provider_id: str, body: ProviderUpdate, request: Reque
 
 @router.delete("/workbench/providers/{provider_id}", status_code=204)
 async def delete_provider(provider_id: str, request: Request):
-    store = request.app.state.store
-    references = store.provider_reference_ids(provider_id)
-    if references:
-        raise WorkbenchError("provider_in_use", "Provider 仍被专家、会话或历史 Run 使用，不能删除")
-    request.app.state.providers.delete(provider_id)
+    coordinator = request.app.state.coordinator
+    profile_ids = request.app.state.providers.delete(provider_id)
+    if profile_ids:
+        await coordinator.runtime.invalidate_profiles(profile_ids)
     return Response(status_code=204)
 
 

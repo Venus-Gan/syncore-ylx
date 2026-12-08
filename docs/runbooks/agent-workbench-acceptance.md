@@ -87,6 +87,7 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 3. 用错误密钥再运行一次，确认页面显示实际 `run.error`（当前实测为 401）及“检查模型服务配置”入口，点击后进入 Provider 设置。
 4. 发起长输出并取消，确认 `cancelled`；刷新后历史和终态仍正确恢复。
 5. 要求真实 `write_file` 创建文件，批准后确认文件和产物存在；归档会话后可在归档视图恢复。
+6. 删除无活动 Run 的 Provider，确认当前绑定清除、被删服务消失且历史消息仍可读取；活动 Run 仍应返回 `provider_in_use`。
 
 当前实测以上路径均通过；随后又在同一真实 UI 中分别完成 OpenAI Responses 和 Anthropic Messages 的配置、模型发现、选择、对话与刷新恢复，三种协议主链路全部覆盖。Reasoning 的 off/low/high 九例真实矩阵均返回正确答案 391，high 档三协议均完成真实 write_file 审批；真实 UI 选档后新 Run 返回 391 且 `reasoning_level=high`。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待验证；真实外部网络/浏览器工具的授权与副作用仍属未覆盖项。fake-runtime 的“模拟 Provider 401”只用于快速、确定性的错误展示回归，不替代真实错误密钥验证。
 

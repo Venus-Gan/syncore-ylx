@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-08 — Provider 解绑删除与历史保留
+
+- Provider 删除不再把历史 Run 当成当前使用：仅活动 Run 阻止删除，无活动 Run 时解除当前绑定、清理凭据并使旧 Runtime 失效。
+- 历史 Run 的 provider、模型、Reasoning、消息与 Artifact 保留，浏览器验证删除后当前绑定清除且历史消息可读。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0026](adr/0026-provider-delete-detach-history.md)。
+
 ## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
 
 - 新增受控 adapter，支持 OpenAI Chat/Responses/Anthropic 的统一 Reasoning 映射和非法档位拒绝；0015 为 Profile/Conversation/Run 增加 `reasoning_level` 不可变快照。

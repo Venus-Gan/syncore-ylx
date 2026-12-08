@@ -614,16 +614,18 @@ class ProviderService:
             )
         return self.get(provider_id)
 
-    def delete(self, provider_id: str) -> None:
-        if self.store.provider_reference_ids(provider_id):
-            raise ConflictError("provider_in_use", "Provider 仍被专家、会话或历史 Run 使用，不能删除")
+    def delete(self, provider_id: str) -> set[str]:
+        if self.store.provider_active_run_ids(provider_id):
+            raise ConflictError("provider_in_use", "Provider 仍有活动 Run，请先停止或等待完成")
         with self.store.sessions.begin() as session:
             row = self._get_row(session, provider_id)
             if row is None:
                 raise NotFoundError("provider_not_found", "Provider 不存在")
             ref = row.secret_ref or secret_ref_for(provider_id)
+            profile_ids = self.store.detach_provider(provider_id, session)
             session.delete(row)
         self.secrets.delete(ref)
+        return profile_ids
 
     def set_credential(self, provider_id: str, secret: str) -> None:
         if not secret.strip():

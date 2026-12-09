@@ -13,11 +13,12 @@
   - Bootstrap 返回 experts；Snapshot 用 owner（kind/workspace_id/expert_owner_id/运行配置字段）替代单数 profile；Conversation/Artifact DTO 删除 profile_id，改为真实 workspace_id 与 expert_owner_id。Expert 直属会话在统一 Conversation 列表中保留。
   - 读模型与安全语义改走新所有权：Conversation 列表按 owner 查询；Workspace/Expert 活动 Run 冲突分别按 conversations.workspace_id / expert_owner_id；Provider 引用、活动 Run 与 revision 失效改查 Expert/WRC；Workspace 归档/删除按 conversations.workspace_id 清理，运行 Home 删除限定应用数据根内受控目录。
   - 前端类型、client、conversation store、App/Sidebar、Vitest 与 E2E 夹具同批切换；侧栏在当前工作区范围下仍展示 Expert 直属会话，按工作区分组时单独成“专家 · 名称”只读组。
+  - 后续安全修正：运行 Home 删除守卫只接受 data_root/agents/<id>、data_root/workspaces/<workspace-id>/runtime、data_root/experts/<expert-id> 三类精确 canonical 路径，拒绝数据根、中间目录、尾斜杠、symlink 与路径逃逸。
 - **影响模块**：app/backend/src/api、schemas.py、store.py、workspaces.py、providers.py、persistence/repositories、application/experts、application/workbench、composition；app/frontend/src 与 tests/e2e；OpenAPI/TS 生成物；工作台 overview/history、契约 history、changelog 与 H2 Runbook。
 - **兼容性**：这是破坏性硬切，不保留 /profiles 别名或旧 DTO 字段；旧调用方必须改用 /experts 或 Workspace runtime-config。旧 agent_profiles、旧 Home 与旧映射不删除。迁移期若 Workspace 仍是用户 Expert 的来源归属，永久删除返回 workspace_has_experts，避免直属会话失去运行目录；该限制随 09 的 Expert 归属收敛移除。
-- **验证**：新增 7 项 Host application boundary 回归；后端全量 364 项、Ruff check/format、OpenAPI 快照与 TS 生成一致性；前端 tsc -b、124 项 Vitest、生产构建；Playwright 全量 28 项中 27 项通过、1 项既有跳过，新增 Expert 直属会话可见且浏览器无 /profiles 请求的用例。
+- **验证**：新增 7 项 Host application boundary 回归与 9 项运行 Home 安全边界回归；后端全量 373 项、Ruff check/format、OpenAPI 快照与 TS 生成一致性；前端 tsc -b、124 项 Vitest、生产构建；Playwright 全量 28 项中 27 项通过、1 项既有跳过，新增 Expert 直属会话可见且浏览器无 /profiles 请求的用例。
 - **未验证项**：真实用户数据根上的 Expert 直属 Conversation 浏览器流程、Workspace 含 Expert 来源时的永久删除迁移、09 的旧结构删除。
-- **关联链接**：[07 专项测试](../../../app/backend/tests/test_h2_ticket07_expert_api.py)、[Expert 路由](../../../app/backend/src/api/routes/experts.py)、[Bootstrap DTO](../../../app/backend/src/schemas.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+- **关联链接**：[07 专项测试](../../../app/backend/tests/test_h2_ticket07_expert_api.py)、[Expert 路由](../../../app/backend/src/api/routes/experts.py)、[Bootstrap DTO](../../../app/backend/src/schemas.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[运行 Home 安全测试](../../../app/backend/tests/test_h2_ticket07_workspace_home_safety.py)、[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
 
 ## 2026-12-09 — H2-05 普通 Workspace runtime-config 读写切片
 

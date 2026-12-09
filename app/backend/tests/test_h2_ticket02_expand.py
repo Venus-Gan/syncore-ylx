@@ -463,20 +463,23 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         )
         assert replay is False
         assert expert_run.workspace_id == "workspace-1"
-        assert expert_run.runtime_id == "profile-expert"
+        # 0017 起 Expert Run 的身份是新 Expert ID，旧 Profile ID 只用于迁移校验。
+        assert expert_run.runtime_id != "profile-expert"
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone() == (1,)
         assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (1,)
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert'"
+        ).fetchone()[0]
         expert_ownership = connection.execute(
             "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = 'conversation-expert'"
         ).fetchone()
-        assert expert_ownership == (
-            None,
-            connection.execute(
-                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert'"
-            ).fetchone()[0],
-        )
+        assert expert_ownership == (None, expert_id)
+        assert connection.execute(
+            "SELECT runtime_id FROM runs WHERE conversation_id = 'conversation-expert' "
+            "AND operation_id = 'legacy-expert-operation'"
+        ).fetchone() == (expert_id,)
         ownership = connection.execute(
             "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = ?",
             (conversation_id,),
@@ -553,7 +556,7 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
 
     with store.sessions.begin() as session:
         expert_conversation = ConversationRepository().create(session, expert_profile_id, "专家直连")
-    assert expert_conversation.workspace_id == workspace.id
+    assert expert_conversation.workspace_id is None
     assert expert_conversation.ownership_workspace_id is None
     assert expert_conversation.ownership_expert_owner_id == "expert-new"
 

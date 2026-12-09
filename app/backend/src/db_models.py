@@ -220,16 +220,14 @@ class ConversationRecord(Base):
     __tablename__ = "conversations"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # 0017 起这里是内部所有权事实源；profile_id 只保留给 07 前的 HTTP DTO/迁移校验。
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
-    # 0016 影子列：只保存迁移/未来所有权数据，旧读路径不得直接消费。
-    ownership_workspace_id: Mapped[str | None] = mapped_column(
-        "workspace_id",
+    workspace_id: Mapped[str | None] = mapped_column(
         ForeignKey("workspaces.id"),
         nullable=True,
         index=True,
     )
-    ownership_expert_owner_id: Mapped[str | None] = mapped_column(
-        "expert_owner_id",
+    expert_owner_id: Mapped[str | None] = mapped_column(
         ForeignKey("experts.id"),
         nullable=True,
         index=True,
@@ -246,10 +244,14 @@ class ConversationRecord(Base):
 
     profile: Mapped[AgentProfileRecord] = relationship(lazy="joined")
 
+    # 0016 测试与过渡调用方仍使用影子属性名；读写均落到真实所有权列。
     @property
-    def workspace_id(self) -> str:
-        """旧读路径：继续从 Profile 派生，不能读取 0016 影子列。"""
-        return self.profile.workspace_id
+    def ownership_workspace_id(self) -> str | None:
+        return self.workspace_id
+
+    @property
+    def ownership_expert_owner_id(self) -> str | None:
+        return self.expert_owner_id
 
     @property
     def active_run_status(self) -> str | None:
@@ -323,16 +325,14 @@ class ArtifactRecord(Base):
     __tablename__ = "artifacts"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # 旧 profile_id 继续满足 AgentProfile 外键与 07 前 DTO；所有权看下面两列。
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
-    # 0016 影子列：旧 Artifact 读路径仍按 profile_id 解析。
-    ownership_workspace_id: Mapped[str | None] = mapped_column(
-        "workspace_id",
+    workspace_id: Mapped[str | None] = mapped_column(
         ForeignKey("workspaces.id"),
         nullable=True,
         index=True,
     )
-    ownership_expert_owner_id: Mapped[str | None] = mapped_column(
-        "expert_owner_id",
+    expert_owner_id: Mapped[str | None] = mapped_column(
         ForeignKey("experts.id"),
         nullable=True,
         index=True,
@@ -345,6 +345,14 @@ class ArtifactRecord(Base):
     size: Mapped[int] = mapped_column(default=0)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+    @property
+    def ownership_workspace_id(self) -> str | None:
+        return self.workspace_id
+
+    @property
+    def ownership_expert_owner_id(self) -> str | None:
+        return self.expert_owner_id
 
 
 class ApprovalRecord(Base):

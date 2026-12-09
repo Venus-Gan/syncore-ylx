@@ -2,6 +2,22 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-03 历史所有权与 Run 运行身份重写
+
+- **类型**：数据迁移 / Schema 所有权 / 运行身份 / 测试 / 文档
+- **状态或版本**：已实现 0017 数据门禁与 Run 身份重写；旧表、旧列、旧 API、旧 Home 和旧映射保留，未开始 04 文件复制、05 WRC 写路径切换或 07 API 硬切
+- **背景与原因**：0016 只扩展了 WRC、Expert 和所有权影子列，恢复与 Artifact 仍按旧 Profile ID 找 Home。若只改数据库行而不改 Store/Repository 解析，历史 default Run 会绕过 WRC；用户 Expert Run 改到新 ID 后又无法解析，历史消息、Run 状态和 Artifact 会在升级后失效。
+- **变更内容**：
+  - 新增 0017 迁移：校验 Conversation/Artifact 恰好一个有效所有者、Expert 映射一致、Artifact 继承 Run 会话所有者、default Run runtime_id 与 WRC 一致，并拒绝活动 Run 或外键违规；整批失败回滚。用户 Expert Run 的 `runtime_id` 改写为 `experts.id`，default Run 的非空 `runtime_id` 保持不变；仅对缺失快照的历史合成行按 WRC 受控回填。
+  - Conversation/Artifact 的 `workspace_id`、`expert_owner_id` 从影子属性改为真实 ORM 列；旧 `ownership_*` 名称保留为只读兼容属性。新会话/Artifact 写入按会话所有权，Artifact 的旧 `profile_id` 仅作 07 前 DTO 与迁移校验。
+  - 新增 persistence 层 `RuntimeIdentity` 解析器：default runtime_id 从 `workspace_runtime_configs` 取配置和 Home，用户 Expert 从 `experts` 取配置和 Home；ExecutionLoop、Run 准入、取消、Context usage 与 Artifact 下载统一走该解析器，不再用 `get_profile(run.runtime_id)` 作为运行事实源。
+  - 过渡镜像：仍在工作的旧 Profile 写路径会把 default Profile 的新建/更新/解绑同步到 WRC，05 切换 WRC 写路径后删除；Conversation/Artifact DTO 仍投影旧 Profile，07 再移除。
+- **影响模块**：`app/backend/src/db_models.py`、`persistence/runtime_identity.py`、`store.py`、`application/runs`、`artifacts.py`、`workspaces.py`、0017 迁移、后端测试、工作台 overview 与 H2 Runbook；无 HTTP/OpenAPI/TS、前端或旧 Agent Home 文件变化。
+- **兼容性**：`/api/workbench/profiles`、Bootstrap、Conversation/Artifact DTO 和旧 Home 继续可用；历史 default Run 的 runtime_id 不变，用户 Expert Run 改为新 Expert ID。旧 Profile 只服务 07 前投影，内部 Run/Artifact 已使用新所有权。04 前新 Expert Home 仍为空，历史文件真实可读需 04 复制；06 仍需把备份 runtime 映射从旧 Profile 更新到 WRC/Expert。
+- **验证**：新增 4 项 Host application boundary 迁移/身份测试，覆盖 default 从 WRC 取 Home、单/多 Workspace 与 Expert、历史消息/Run/Artifact、新 Expert Run 真实完成、缺失映射/所有权/活动 Run 回滚、0017 降级重升级；后端全量 324 项、Ruff check/format、交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）通过。
+- **未验证项**：未复制 checkpoint/memory/Artifact 文件（04）；未切 WRC runtime-config API（05）；未做备份白名单与基线 runtime 映射切换（06）；未切 Expert API/前端 DTO（07/08）；真实用户数据根与真实 Octop 恢复未执行。
+- **关联链接**：[0017 迁移](../../../app/backend/migrations/versions/0017_h2_rewrite_history_ownership.py)、[运行身份解析](../../../app/backend/src/persistence/runtime_identity.py)、[Store](../../../app/backend/src/store.py)、[03 专项测试](../../../app/backend/tests/test_h2_ticket03_history_ownership.py)、[H2 Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-02 Expand Expert 与 WorkspaceRuntimeConfig 结构
 
 - **类型**：数据迁移 / Schema / 持久化 / 测试 / 文档

@@ -18,12 +18,13 @@ from db_models import (
     RunRecord,
     WorkspaceRecord,
     WorkspaceRetentionRecord,
+    WorkspaceRuntimeConfigRecord,
     iso_now,
     new_id,
 )
 from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, ValidationError
-from store import DEFAULT_PROFILE_NAME, DEFAULT_PROFILE_PROMPT
+from store import DEFAULT_PROFILE_NAME, DEFAULT_PROFILE_PROMPT, ensure_workspace_runtime_config
 
 
 def private_dir(path: Path) -> Path:
@@ -52,6 +53,8 @@ def create_default_profile(
     session.add(profile)
     session.flush()
     private_dir(Path(profile.agent_home))
+    # 过渡镜像：05 切换 WRC 写路径前，新 Workspace 也必须能解析 default Run。
+    ensure_workspace_runtime_config(session, profile)
     return profile
 
 
@@ -282,6 +285,9 @@ class WorkspaceService:
                 session.query(ArtifactRecord).filter(ArtifactRecord.profile_id.in_(profile_ids)).delete(
                     synchronize_session=False
                 )
+                session.query(WorkspaceRuntimeConfigRecord).filter(
+                    WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
+                ).delete(synchronize_session=False)
                 session.query(AgentProfileRecord).filter(AgentProfileRecord.id.in_(profile_ids)).delete(
                     synchronize_session=False
                 )

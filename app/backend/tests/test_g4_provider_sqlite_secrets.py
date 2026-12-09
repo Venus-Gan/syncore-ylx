@@ -103,7 +103,7 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
             for table in ("agent_profiles", "conversations", "runs")
         }
         account_columns = {row[1] for row in connection.execute("PRAGMA table_info('provider_accounts')")}
-    assert version == "0016_h2_expert_runtime_expand"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert {"provider_accounts", "provider_models", "provider_config_imports"} <= tables
     assert any(row[2] == "provider_accounts" for row in foreign_keys)
     assert "ix_provider_models_provider_id" in model_indexes

@@ -5,8 +5,9 @@ from pathlib import Path
 from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
-from db_models import AgentProfileRecord, WorkspaceRecord, iso_now
+from db_models import AgentProfileRecord, WorkspaceRecord, WorkspaceRuntimeConfigRecord, iso_now
 from errors import WorkbenchError
+from persistence.runtime_identity import ensure_workspace_runtime_config
 
 
 class WorkspaceRepository:
@@ -70,6 +71,13 @@ class WorkspaceRepository:
             )
         )
 
+    def ensure_default_runtime_config(
+        self,
+        session: Session,
+        profile: AgentProfileRecord,
+    ) -> WorkspaceRuntimeConfigRecord | None:
+        return ensure_workspace_runtime_config(session, profile)
+
     def get_profile(self, session: Session, profile_id: str) -> AgentProfileRecord:
         profile = session.get(AgentProfileRecord, profile_id)
         if profile is None:
@@ -106,6 +114,18 @@ class WorkspaceRepository:
                 updated_at=iso_now(),
             )
         )
+        # 过渡镜像：05 切到 WRC 写路径前，旧 Profile 的解绑必须同步默认运行配置。
+        session.execute(
+            update(WorkspaceRuntimeConfigRecord)
+            .where(WorkspaceRuntimeConfigRecord.provider_id == provider_id)
+            .values(
+                provider_id=None,
+                thinking=None,
+                reasoning_level=None,
+                runtime_revision=WorkspaceRuntimeConfigRecord.runtime_revision + 1,
+                updated_at=iso_now(),
+            )
+        )
         return profile_ids
 
     def bump_runtime_revisions(self, session: Session, profile_ids: set[str]) -> None:
@@ -114,3 +134,11 @@ class WorkspaceRepository:
         profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.id.in_(profile_ids))))
         for profile in profiles:
             profile.runtime_revision = (profile.runtime_revision or 1) + 1
+        session.execute(
+            update(WorkspaceRuntimeConfigRecord)
+            .where(WorkspaceRuntimeConfigRecord.legacy_profile_id.in_(profile_ids))
+            .values(
+                runtime_revision=WorkspaceRuntimeConfigRecord.runtime_revision + 1,
+                updated_at=iso_now(),
+            )
+        )

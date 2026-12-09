@@ -57,10 +57,13 @@ def profile_view(record: Any) -> ProfileView:
 
 
 def conversation_view(record: Any) -> ConversationView:
+    # 07 前 DTO 仍是旧 Profile 投影；Expert 会话没有 Workspace 所有权，
+    # 对外暂用旧 Profile 的 workspace_id，内部运行/Artifact 不得读取该回退。
+    legacy_workspace_id = getattr(getattr(record, "profile", None), "workspace_id", None)
     return ConversationView(
         id=record.id,
         profile_id=record.profile_id,
-        workspace_id=record.workspace_id,
+        workspace_id=record.workspace_id or legacy_workspace_id or "",
         title=record.title,
         title_source=record.title_source,
         provider_id=record.provider_id,

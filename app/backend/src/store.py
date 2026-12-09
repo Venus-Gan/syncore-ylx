@@ -41,6 +41,11 @@ from persistence.repositories.run import (
     project_conversation_run_status,
 )
 from persistence.repositories.workspace import WorkspaceRepository
+from persistence.runtime_identity import (
+    RuntimeIdentity,
+    ensure_workspace_runtime_config,
+    resolve_runtime_identity,
+)
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
 __all__ = [
@@ -123,6 +128,9 @@ class WorkbenchStore:
                 if not profile.agent_home or not Path(profile.agent_home).exists():
                     profile.agent_home = str(expected_home)
                 self._ensure_private_dir(Path(profile.agent_home))
+                # 过渡镜像：旧 Profile 仍是写入口，但 default Run 已按 WRC 解析；
+                # 05 切换写路径后删除这里和 update_profile 的同步。
+                self._workspaces.ensure_default_runtime_config(session, profile)
 
             current = session.get(WorkspaceRecord, current.id)
             if current is None or current.archived_at is not None:
@@ -185,8 +193,26 @@ class WorkbenchStore:
             return self._runs.attach_conversation_statuses(session, [conversation])[0]
 
     def get_profile(self, profile_id: str) -> AgentProfileRecord:
+        """07 前的 Profile DTO/写路径；运行身份解析不得调用本方法。"""
         with self.sessions() as session:
             return self._workspaces.get_profile(session, profile_id)
+
+    def get_runtime_identity(
+        self,
+        runtime_id: str,
+        *,
+        workspace_id: str | None = None,
+    ) -> RuntimeIdentity:
+        """从 WRC 或 Expert 解析 Run/Artifact 的内部运行身份。"""
+        with self.sessions() as session:
+            return resolve_runtime_identity(session, runtime_id, workspace_id=workspace_id)
+
+    def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
+        """按 Conversation 的真实所有权选择运行身份，不读取旧 profile_id 的 kind。"""
+        with self.sessions() as session:
+            if conversation.expert_owner_id is not None:
+                return resolve_runtime_identity(session, conversation.expert_owner_id)
+            return resolve_runtime_identity(session, conversation.profile_id, workspace_id=conversation.workspace_id)
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
@@ -244,6 +270,8 @@ class WorkbenchStore:
             if reasoning_level_set:
                 profile.reasoning_level = reasoning_level
             profile.updated_at = iso_now()
+            # 过渡镜像：05 后由 WRC 自己承担写入口。
+            ensure_workspace_runtime_config(session, profile)
             return profile
 
     def create_run(
@@ -254,26 +282,26 @@ class WorkbenchStore:
         runtime_request=None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
-        profile = self.get_profile(conversation.profile_id)
+        identity = self.runtime_identity_for_conversation(conversation)
         snapshot = (
             runtime_request.run_snapshot()
             if runtime_request is not None
             else {
-                "workspace_id": conversation.workspace_id,
-                "runtime_id": conversation.profile_id,
+                "workspace_id": identity.workspace_id,
+                "runtime_id": identity.runtime_id,
                 "provider_id": conversation.provider_id
                 if conversation.provider_id is not None
-                else profile.provider_id,
-                "model": conversation.model or profile.model,
-                "thinking": conversation.thinking if conversation.thinking is not None else profile.thinking,
+                else identity.provider_id,
+                "model": conversation.model or identity.model,
+                "thinking": conversation.thinking if conversation.thinking is not None else identity.thinking,
                 "reasoning_level": (
                     conversation.reasoning_level
                     if conversation.reasoning_level is not None
-                    else profile.reasoning_level
+                    else identity.reasoning_level
                 ),
-                "runtime_revision": profile.runtime_revision or 1,
+                "runtime_revision": identity.runtime_revision,
                 "config_hash": "",
-                "a2ui_enabled": bool(profile.a2ui_enabled),
+                "a2ui_enabled": identity.a2ui_enabled,
             }
         )
         try:
@@ -473,7 +501,11 @@ class WorkbenchStore:
             runs = self._runs.list_for_conversation(session, conversation_id)
             messages = self._conversations.messages(session, conversation_id)
             a2ui = self._conversations.a2ui_messages(session, conversation_id)
-            artifacts = self._artifacts.list_for_profile(session, conversation.profile_id)
+            artifacts = self._artifacts.list_for_owner(
+                session,
+                workspace_id=conversation.workspace_id,
+                expert_owner_id=conversation.expert_owner_id,
+            )
             active = next((run for run in runs if run.status in ACTIVE_STATUSES), None)
             focus = active or (runs[0] if runs else None)
             projection = project_conversation_run_status(run.status for run in runs)

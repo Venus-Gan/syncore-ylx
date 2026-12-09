@@ -3,14 +3,14 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库自动化测试；0016 expand 已覆盖升级、幂等、失败回滚与降级重升，尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-02`
+> 最后验证：2026-12-09，临时数据库自动化测试；0016 expand 与 0017 历史身份重写已覆盖升级、失败回滚、降级重升和 Host 读取，尚未在真实用户数据根执行
+> 对应版本或提交：`feat/h2-ticket-03`
 
 ## 1. 目的与边界
 
-本手册用于 H2 Expert 命名与身份迁移的 E0 阶段：在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证。
+本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节。文件复制仍属于后续 04，不在本手册当前自动化范围。
 
-本步骤只建立证据和恢复基线，不执行 H2 结构迁移、不修改数据库 schema、HTTP 契约、运行行为或前端。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。E1 的 0016 增量结构映射见第 8 节；E2 历史运行身份重写与文件复制不属于本手册当前自动化范围。
+本步骤只建立证据、恢复基线并执行受控数据身份切换，不改写 Agent Home 文件。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
 
 覆盖边界：
 
@@ -123,15 +123,49 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - 新增 `experts`、`workspace_runtime_configs` 和 `legacy_profile_expert_map`。
 - 每个 default Profile 生成一条 WorkspaceRuntimeConfig，保留原 `runtime_id`、`runtime_revision`、模型/提示词和旧 Home；default 不进入 `experts`。
 - 每个 `kind=expert` Profile 生成新的不透明 Expert ID，写入 `experts` 和一一映射；`experts.agent_home` 只记录 `experts/<expert-id>` 目标路径，不创建目录、不复制文件。
-- 为 Conversation 和 Artifact 增加 `workspace_id`、`expert_owner_id` 影子列并回填历史行；旧 `profile_id`、旧表、旧列和旧 Home 继续保留。
-- 影子列只通过 `ownership_*` 属性暴露；`ConversationRecord.workspace_id` 仍从 `profile.workspace_id` 派生，旧 Bootstrap、Conversation DTO、`store.create_run` 和 API 不读取影子列。
+- 为 Conversation 和 Artifact 增加 `workspace_id`、`expert_owner_id` 列并回填历史行；旧 `profile_id`、旧表、旧列和旧 Home 继续保留。
+- 0016 当时只通过 `ownership_*` 影子属性暴露新列，旧 `ConversationRecord.workspace_id` 仍从 Profile 派生；0017 已把两列改为真实所有权事实源，并保留 `ownership_*` 只读兼容属性。
 - 迁移内显式开启 SQLite 事务；未知 Profile kind、缺失映射或所有权不一致时整批回滚，Alembic 版本不前进。
 
 执行边界：
 
 - 0016 不修改 `/profiles`、Bootstrap、Conversation 读写和 Run `runtime_id`；这些切换属于后续票。
 - 迁移后启动仍可能通过旧 default Profile 写路径创建记录；本票不实现长期双写，也不提前切换 03/05 的运行事实源。
-- 旧 `agents/<profile-id>`、checkpoint 和 memory 不移动；E2 的复制与校验尚未执行。
+- 旧 `agents/<profile-id>`、checkpoint 和 memory 不移动；0017 只切换运行身份，文件复制与校验属于 04。
 - 迁移失败时不要手工删除新表或重签版本；保留库和日志，按第 5 节停止，并在确认原库未被改写后重新执行完整迁移。
 
 本步骤的自动化验证包括：旧库 0015 升级、default 多 Workspace、单/多用户 Expert、重复运行、缺失映射整批回滚、expert Conversation 经旧 Bootstrap 过滤/Conversation DTO/`create_run` 默认快照仍归属原 Workspace、旧 API/Conversation 兼容、旧写路径影子列、降级到 0015 后重新升级。真实 Host DB 仍需在 E0 备份完成后按发布流程执行，不能仅凭临时数据库测试宣称完成。
+
+## 9. E2 历史所有权与 Run 运行身份（0017）
+
+0017 `h2_rewrite_history_ownership` 在 0016 的 expand 结果上完成历史身份切换，只改 Host DB 数据，不移动或复制任何文件。
+
+前置门禁：
+
+- 停写窗口已成立，所有 Run 均进入终态；0017 发现 `pending/running/waiting_for_approval/cancelling` 时整批失败。
+- Conversation 的 `workspace_id`、`expert_owner_id` 恰好一个有效；Artifact 继承所属 Run 的 Conversation 所有者；Expert 映射、WRC、默认 runtime_id 与外键全部一致。
+- 任一计数、映射、外键或门禁失败时 Alembic 版本停留在 0016，Run 的 runtime_id 不被部分改写。
+
+迁移动作与解析规则：
+
+- default Run 的非空 `runtime_id` 保持不变；后续由 `workspace_runtime_configs.runtime_id` 解析配置和 `runtime_home`。仅对缺失运行快照的历史合成行，按所属 WRC 回填空值，不改已有 ID。
+- 用户 Expert Run 的 `runtime_id` 统一改写为 `experts.id`；后续由 `experts.agent_home` 解析运行 Home。
+- Store/Repository 的 Run 恢复、Context usage、取消和 Artifact 下载统一使用 `RuntimeIdentity` 解析器，不再以 `run.runtime_id` 查旧 AgentProfile。
+- 旧 `agent_profiles`、旧 `agents/<profile-id>`、旧 `legacy_profile_expert_map` 全部保留；0017 不复制 checkpoint/memory/Artifact 文件。
+
+过渡期兼容与后续票：
+
+- 旧 Profile 写 API 在 05 前仍工作，default Profile 新建/更新/解绑会过渡镜像到 WRC；05 切换 WRC runtime-config 写路径后删除镜像。
+- Bootstrap、Conversation/Artifact DTO 与 `/api/workbench/profiles` 仍是旧 Profile 投影，07 才做 Expert API/DTO 硬切；这些字段不参与内部运行/Artifact 解析。
+- 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；本步骤只证明 DB 身份已指向新 Home。
+- 06 负责把备份必需表和 manifest 的 runtime 映射从 `profile_id` 更新到 WRC/Expert；在此之前，新身份数据库的迁移基线仍会按旧 Profile 映射检查。
+
+降级与重升级：
+
+- Alembic 将 0017 降级到 0016 时，Expert Run 的 runtime_id 会改回 Conversation 的旧 `profile_id`，default 不变；存在活动 Run 时降级失败关闭。
+- 可重复执行升级到 0017；已有活动 Run、映射缺失或 Artifact 所有权不一致时不得通过手工改库绕过，按第 5 节停止并从 E0 备份恢复。
+
+验证入口：
+
+- `app/backend/tests/test_h2_ticket03_history_ownership.py` 覆盖 default/Expert/Multi-Workspace、Host Artifact/消息/Run 读取、缺失映射/所有权/活动 Run 回滚和 0017 降级重升。
+- 后端全量、Ruff、交付边界与内部架构检查必须通过；真实用户数据根的文件复制与恢复演练仍属于 04。

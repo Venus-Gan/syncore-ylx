@@ -79,7 +79,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
 
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
-        assert manifest["database"]["schema"]["alembic_version"] == "0016_h2_expert_runtime_expand"
+        assert manifest["database"]["schema"]["alembic_version"] == "0017_h2_rewrite_history_ownership"
         assert manifest["checkpoint"]["journal_mode"] == "wal"
         assert manifest["coverage"]["host_database"] is True
         assert manifest["coverage"]["octop_memory"] is False
@@ -345,7 +345,7 @@ def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_pat
             temp_parent=tmp_path / "baseline-restores",
         )
         baseline = result.baseline
-        assert baseline["schema"]["alembic_version"] == "0016_h2_expert_runtime_expand"
+        assert baseline["schema"]["alembic_version"] == "0017_h2_rewrite_history_ownership"
         assert baseline["schema"]["missing_tables"] == []
         assert set(baseline["schema"]["required_table_counts"]) >= {
             "workspaces",

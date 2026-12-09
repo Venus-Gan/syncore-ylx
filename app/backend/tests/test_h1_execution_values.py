@@ -194,6 +194,48 @@ def test_execution_request_carries_attempt_id_and_reads_policy_only_from_scope(t
         request.attempt_id = "attempt-2"
 
 
+def test_execution_request_env_must_stay_within_policy_allowlist(tmp_path):
+    import pytest
+
+    with pytest.raises(ValueError, match="SECRET_TOKEN"):
+        _execution_request(tmp_path, env={"PATH": "/usr/bin", "SECRET_TOKEN": "do-not-accept"})
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        _execution_request(tmp_path, env={"OPENAI_API_KEY": "sk-not-allowed"})
+
+    legal = _execution_request(tmp_path)
+    assert dict(legal.env) == {"PATH": "/usr/bin"}
+
+
+def test_execution_request_env_values_stay_out_of_policy_hash_preimage(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import domain.policy
+    from domain.policy import policy_hash
+
+    scope = _workspace_scope(tmp_path)
+    policy = replace(scope.policy, env_allowlist=frozenset({"PATH", "SECRET_TOKEN"}))
+    request = _execution_request(
+        tmp_path,
+        scope=replace(scope, policy=policy),
+        env={"PATH": "/usr/bin", "SECRET_TOKEN": "super-secret-env-value"},
+    )
+    captured: list[bytes] = []
+    real_sha256 = domain.policy.hashlib.sha256
+
+    def capture(data: bytes = b""):
+        captured.append(data)
+        return real_sha256(data)
+
+    monkeypatch.setattr(domain.policy.hashlib, "sha256", capture)
+    digest = policy_hash(request.policy)
+
+    assert digest == request.policy_hash
+    preimage = captured[0].decode("utf-8")
+    assert "SECRET_TOKEN" in preimage
+    assert "super-secret-env-value" not in preimage
+    assert "/usr/bin" not in preimage
+
+
 def test_execution_request_rejects_path_escape_and_missing_attempt_id(tmp_path):
     import pytest
 

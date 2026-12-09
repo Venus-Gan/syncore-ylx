@@ -69,6 +69,7 @@ class _FakeExecutionHandle:
         self._output_truncated = False
         self._cancel_requested = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self._force_cancelled = False
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -77,7 +78,7 @@ class _FakeExecutionHandle:
         try:
             await self._run_script()
         except asyncio.CancelledError:
-            self._settle_cancelled()
+            self._settle_cancelled(forced=self._force_cancelled)
             raise
 
     async def _run_script(self) -> None:
@@ -207,7 +208,7 @@ class _FakeExecutionHandle:
                 return
             yield event
 
-    def _settle_cancelled(self) -> None:
+    def _settle_cancelled(self, *, forced: bool = False) -> None:
         self._settle(
             ProcessResult(
                 exit_code=None,
@@ -215,7 +216,9 @@ class _FakeExecutionHandle:
                 cancelled=True,
                 output_preview=self._output_preview,
                 spool_artifact=self._scenario.spool_artifact,
-                unknown_side_effects=self._scenario.reports_unknown_side_effects,
+                # 宽限期后强制 task.cancel 无法确认进程是否已产生副作用；协作取消
+                # 仍沿用 scenario 的可控语义，避免把所有正常取消都误报为 unknown。
+                unknown_side_effects=True if forced else self._scenario.reports_unknown_side_effects,
                 output_truncated=self._output_truncated,
             )
         )
@@ -232,6 +235,7 @@ class _FakeExecutionHandle:
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=max(0.0, grace_seconds))
             except TimeoutError:
+                self._force_cancelled = True
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task

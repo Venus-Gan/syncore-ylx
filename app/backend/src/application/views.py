@@ -81,21 +81,9 @@ class ProviderModelView:
     fetched_at: str | None = None
 
 
-@dataclass(frozen=True)
-class ProviderModelInput:
-    id: str
-    display_name: str = ""
-    context_window: int = 0
-    max_output_tokens: int = 0
-    application_context_window: int = 0
-    application_max_output_tokens: int = 0
-    input_modalities: list[str] = field(default_factory=list)
-    thinking: bool | None = None
-    reasoning_levels: list[str] = field(default_factory=list)
-    default_reasoning_level: str | None = None
-    metadata_source: str = "manual"
-    metadata_sources: dict[str, str] = field(default_factory=dict)
-    fetched_at: str | None = None
+# Provider 模型的读模型与写入命令共享同一内部值对象；HTTP 边界仍由
+# schemas.ProviderModelDTO 校验，因此合并不改变 API/OpenAPI 语义。
+ProviderModelInput = ProviderModelView
 
 
 @dataclass(frozen=True)

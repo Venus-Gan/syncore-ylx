@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 from pathlib import Path
 
 from config import Settings
@@ -36,6 +37,23 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert coordinator.pending_tool_calls is coordinator.loop.pending_tool_calls
     assert coordinator.buffers is coordinator.journal.buffers
     assert coordinator.subscribers is coordinator.journal.subscribers
+
+
+async def test_admission_refreshes_profile_after_waiting_for_profile_lock(tmp_path):
+    store, coordinator = make_coordinator(tmp_path)
+    profile = store.list_profiles()[0]
+    conversation = store.list_conversations(profile.id)[0]
+    stale_request = await coordinator.runtime.prepare_request(profile)
+
+    async with coordinator.locked_profiles({profile.id}):
+        admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-profile-race", "hello"))
+        await asyncio.sleep(0)
+        store.update_profile(profile.id, None, "锁内刷新后的提示词", model="new-model-from-lock")
+    run, replay = await admission
+
+    assert replay is False
+    assert store.get_run(run.id).model == "new-model-from-lock"
+    assert run.config_hash != stale_request.config_hash
 
 
 def test_application_ports_are_use_case_owned_and_store_satisfies_them(tmp_path):

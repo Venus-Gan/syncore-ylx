@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 
@@ -193,3 +195,111 @@ def test_provider_assembly_preserves_all_supported_protocols(tmp_path, protocol,
     assert provider.protocol == expected_protocol
     assert provider.models[0].api_mode == api_mode
     assert model_id == "model-a"
+
+
+def _assembly_profile(tmp_path, workspace=None, home=None):
+    from types import SimpleNamespace
+
+    workspace = workspace or (tmp_path / "workspace")
+    home = home or (tmp_path / "agent-home")
+    workspace.mkdir(parents=True, exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
+    return SimpleNamespace(
+        id="profile-policy",
+        workspace_id="workspace-policy",
+        workspace=str(workspace),
+        agent_home=str(home),
+        prompt="测试提示词",
+        provider_id=None,
+        model="env-model",
+        thinking=None,
+        reasoning_level=None,
+        runtime_revision=1,
+        a2ui_enabled=False,
+    )
+
+
+def _assembly(tmp_path):
+    from config import Settings
+    from runtime.octop.provider_assembly import ProviderModelAssembly
+
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+        runtime="octop",
+        OPENAI_API_KEY="sk-env-provider-secret",
+        OPENAI_BASE_URL="https://env.example.test/v1",
+        OPENAI_MODEL_NAME="env-model",
+    )
+    return ProviderModelAssembly(settings, object())
+
+
+def test_workspace_default_policy_is_explicitly_bounded():
+    from dataclasses import fields
+
+    from domain.policy import workspace_sandbox_policy
+
+    workspace = Path("/workspace-policy-root")
+    policy = workspace_sandbox_policy(workspace)
+
+    assert policy.mode == "workspace_write"
+    assert policy.readable_roots == (workspace,)
+    assert policy.writable_roots == (workspace,)
+    assert policy.network == "disabled"
+    assert policy.env_allowlist == frozenset()
+    assert policy.additional_toolchain_roots == ()
+    assert all(getattr(policy.limits, item.name) is not None for item in fields(policy.limits))
+
+
+def test_runtime_config_hash_binds_workspace_policy_and_excludes_sensitive_values(tmp_path, monkeypatch):
+    import json
+
+    from domain.policy import policy_hash, workspace_sandbox_policy
+    from runtime.octop import provider_assembly
+
+    secret_env_value = "ENV-TOKEN-VALUE-MUST-NOT-ENTER-HASH"
+    monkeypatch.setenv("SYNCORE_TEST_SECRET_TOKEN", secret_env_value)
+    captured: list[dict] = []
+    real_hash = provider_assembly.config_hash
+
+    def capture(payload):
+        captured.append(payload)
+        return real_hash(payload)
+
+    monkeypatch.setattr(provider_assembly, "config_hash", capture)
+    profile = _assembly_profile(tmp_path)
+    request, _providers, _fingerprints = _assembly(tmp_path).build_request(profile, a2ui_prompt_snippet="")
+    runtime_payload = next(payload for payload in captured if "policy_hash" in payload)
+
+    assert runtime_payload["policy_hash"] == policy_hash(workspace_sandbox_policy(Path(profile.workspace)))
+    assert len(request.config_hash) == 64
+    preimage = json.dumps(captured, ensure_ascii=False)
+    assert "sk-env-provider-secret" not in preimage
+    assert secret_env_value not in preimage
+
+
+def test_policy_hash_change_changes_runtime_config_hash_and_action_hash(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from approval_actions import hash_action
+    from domain.policy import workspace_sandbox_policy
+    from runtime.octop import provider_assembly
+
+    baseline = workspace_sandbox_policy(Path(_assembly_profile(tmp_path).workspace))
+    narrowed = replace(
+        baseline,
+        limits=replace(baseline.limits, wall_seconds=baseline.limits.wall_seconds - 1),
+    )
+    assembly = _assembly(tmp_path)
+    profile = _assembly_profile(tmp_path)
+
+    first = assembly.build_request(profile, a2ui_prompt_snippet="")[0]
+    monkeypatch.setattr(provider_assembly, "workspace_sandbox_policy", lambda _workspace: narrowed)
+    second = assembly.build_request(profile, a2ui_prompt_snippet="")[0]
+
+    assert first.config_hash != second.config_hash
+    action_payload = {"tool": "write_file", "file_path": "/notes.txt"}
+    assert hash_action("run-policy", "interrupt-policy", action_payload, first.config_hash, 1) != hash_action(
+        "run-policy", "interrupt-policy", action_payload, second.config_hash, 1
+    )

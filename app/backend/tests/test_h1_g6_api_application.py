@@ -371,6 +371,29 @@ class _RunControl:
         return None
 
 
+def test_provider_model_read_and_write_share_one_value_object():
+    from dataclasses import fields
+
+    from application.views import ProviderModelInput, ProviderModelView
+
+    assert ProviderModelInput is ProviderModelView
+    assert [item.name for item in fields(ProviderModelInput)] == [
+        "id",
+        "display_name",
+        "context_window",
+        "max_output_tokens",
+        "application_context_window",
+        "application_max_output_tokens",
+        "input_modalities",
+        "thinking",
+        "reasoning_levels",
+        "default_reasoning_level",
+        "metadata_source",
+        "metadata_sources",
+        "fetched_at",
+    ]
+
+
 async def test_run_commands_start_only_new_admission_and_keep_action_payload():
     admission = _RunAdmission(False)
     service = RunCommands(admission, _RunControl())

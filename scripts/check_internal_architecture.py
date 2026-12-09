@@ -522,27 +522,26 @@ def compare_baseline_growth(
     base: dict[tuple[str, str], int],
     current: dict[tuple[str, str], int],
 ) -> list[GrowthFailure]:
-    """拒绝基线总量或任一 target 的净增长；允许同 target 的文件 rekey 与收缩。"""
+    """按 (source, target) 逐项拒绝新增或计数增长。
+
+    删除与下调允许收缩；同 target 的 source rekey 会把新 source 视为新边，
+    不能借旧 target 的预算绕过门禁。
+    """
     failures: list[GrowthFailure] = []
-    base_total = sum(base.values())
-    current_total = sum(current.values())
-    if current_total > base_total:
-        failures.append(GrowthFailure("total", f"基线总量从 {base_total} 增至 {current_total}"))
-    base_by_target: Counter[str] = Counter()
-    current_by_target: Counter[str] = Counter()
-    for (_, target), count in base.items():
-        base_by_target[target] += count
-    for (_, target), count in current.items():
-        current_by_target[target] += count
-    for target in sorted(current_by_target):
-        if target not in base_by_target:
-            failures.append(GrowthFailure("new-target", f"基线新增 target {target}（{current_by_target[target]} 处）"))
-            continue
-        if current_by_target[target] > base_by_target[target]:
+    for (source, target), actual in sorted(current.items()):
+        expected = base.get((source, target), 0)
+        if expected == 0:
             failures.append(
                 GrowthFailure(
-                    "target",
-                    f"target {target} 的基线计数从 {base_by_target[target]} 增至 {current_by_target[target]}",
+                    "new-edge",
+                    f"基线新增依赖 {source} -> {target}（{actual} 处）",
+                )
+            )
+        elif actual > expected:
+            failures.append(
+                GrowthFailure(
+                    "edge",
+                    f"依赖 {source} -> {target} 的基线计数从 {expected} 增至 {actual}",
                 )
             )
     return failures

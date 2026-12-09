@@ -232,6 +232,33 @@ class SandboxPolicy:
         return requested
 
 
+WORKSPACE_EXECUTION_LIMITS = ExecutionLimits(
+    wall_seconds=300.0,
+    cpu_seconds=120.0,
+    memory_bytes=512 * 1024 * 1024,
+    process_count=16,
+    output_bytes=1024 * 1024,
+)
+
+
+def workspace_sandbox_policy(working_root: Path | str) -> SandboxPolicy:
+    """Workspace 的默认执行上限：workspace_write、关闭网络、空 env/toolchain。
+
+    模型与执行调用方只能通过 SandboxPolicy.narrow 收窄，不能自行扩大。
+    limits 显式给出，避免缺省 None 被误读成无限预算。
+    """
+    root = _canonical_root(working_root)
+    return SandboxPolicy(
+        mode="workspace_write",
+        readable_roots=(root,),
+        writable_roots=(root,),
+        network="disabled",
+        env_allowlist=frozenset(),
+        additional_toolchain_roots=(),
+        limits=WORKSPACE_EXECUTION_LIMITS,
+    )
+
+
 def policy_hash(policy: SandboxPolicy) -> str:
     """返回稳定的策略指纹；只包含 allowlist 名称，不包含任何环境变量值。"""
     payload = {

@@ -160,7 +160,7 @@ def _profile(name: str = "old", *, model: str = "old-model", provider_id: str | 
     return ProfileView(
         id="profile-1",
         workspace_id="workspace-1",
-        kind="default",
+        kind="expert",
         name=name,
         model=model,
         provider_id=provider_id,

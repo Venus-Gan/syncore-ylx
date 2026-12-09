@@ -6,7 +6,6 @@ import type {
   CredentialStatus,
   DiscoverModelsRequest,
   DiscoverModelsResponse,
-  Profile,
   Provider,
   ProviderModel,
   ProviderPreset,
@@ -17,6 +16,8 @@ import type {
   SecretStoreStatus,
   Snapshot,
   Workspace,
+  WorkspaceRuntimeConfig,
+  WorkspaceRuntimeConfigUpdate,
 } from './types';
 
 const API = '/api/workbench';
@@ -177,6 +178,13 @@ export const workbenchApi = {
     }),
   activateWorkspace: (workspaceId: string) =>
     request<Workspace>('/workspaces/' + workspaceId + '/activate', {method: 'POST'}),
+  runtimeConfig: (workspaceId: string) =>
+    request<WorkspaceRuntimeConfig>('/workspaces/' + workspaceId + '/runtime-config'),
+  updateRuntimeConfig: (workspaceId: string, body: WorkspaceRuntimeConfigUpdate) =>
+    request<WorkspaceRuntimeConfig>('/workspaces/' + workspaceId + '/runtime-config', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteWorkspace: (workspaceId: string) =>
     request<void>('/workspaces/' + workspaceId, {
       method: 'DELETE',
@@ -232,8 +240,6 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateProfile: (profileId: string, body: {provider_id?: string | null; model?: string | null; thinking?: boolean | null}) =>
-    request<Profile>('/profiles/' + profileId, {method: 'PATCH', body: JSON.stringify(body)}),
   action: (conversationId: string, action: unknown, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/actions', {
       method: 'POST',

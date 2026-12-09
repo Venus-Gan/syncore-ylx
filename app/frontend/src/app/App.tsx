@@ -13,6 +13,7 @@ import {
 import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
 import {AppRail} from './AppRail';
 import {SettingsPage, type SettingsSection} from './SettingsPage';
+import type {WorkspaceRuntimeConfig, WorkspaceRuntimeConfigUpdate} from '../api/types';
 import {Sidebar, type SidebarActions} from './Sidebar';
 import {Topbar, type RunStatusTone} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
@@ -45,7 +46,12 @@ type Route = {view: 'workbench'} | {view: 'settings'; section: SettingsSection};
 function parseRoute(): Route {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash === 'settings' || hash.startsWith('settings/')) {
-    return {view: 'settings', section: hash.includes('appearance') ? 'appearance' : 'providers'};
+    const section: SettingsSection = hash.includes('appearance')
+      ? 'appearance'
+      : hash.includes('runtime')
+        ? 'runtime'
+        : 'providers';
+    return {view: 'settings', section};
   }
   return {view: 'workbench'};
 }
@@ -107,7 +113,9 @@ export function App() {
   const [approvalSubmitting, setApprovalSubmitting] = useState(false);
   const [artifactDownloadId, setArtifactDownloadId] = useState<string | null>(null);
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
+  const [runtimeConfig, setRuntimeConfig] = useState<WorkspaceRuntimeConfig | null>(null);
   const subscription = useRef<AbortController | null>(null);
+  const runtimeConfigRequest = useRef(0);
   const streamTask = useRef<Promise<void> | null>(null);
   const contextRequest = useRef(0);
   const conversationStore = useConversationStore();
@@ -156,6 +164,22 @@ export function App() {
   const closeSettings = () => {
     window.location.hash = '#/';
     setRoute({view: 'workbench'});
+  };
+
+  const loadRuntimeConfig = async (workspaceId: string) => {
+    const ticket = ++runtimeConfigRequest.current;
+    try {
+      const config = await workbenchApi.runtimeConfig(workspaceId);
+      if (ticket === runtimeConfigRequest.current) setRuntimeConfig(config);
+    } catch {
+      if (ticket === runtimeConfigRequest.current) setRuntimeConfig(null);
+    }
+  };
+
+  const saveRuntimeConfig = async (body: WorkspaceRuntimeConfigUpdate) => {
+    if (!bootstrap) return;
+    await workbenchApi.updateRuntimeConfig(bootstrap.current_workspace_id, body);
+    await reloadBootstrap();
   };
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
@@ -311,6 +335,7 @@ export function App() {
       .then(data => {
         if (!alive || !conversationStore.isGenerationCurrent(token.generation)) return;
         setBootstrap(data);
+        void loadRuntimeConfig(data.current_workspace_id);
         if (!conversationStore.applySnapshot(token, data.snapshot, true)) return;
         if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
           void refreshContextUsage(data.snapshot.conversation.id);
@@ -346,25 +371,24 @@ export function App() {
     });
   }, [snapshot]);
 
-  const currentProfile = bootstrap?.profiles.find(
-    profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
-  ) ?? null;
-
-  // 会话级字段优先；空值回退默认专家 Profile，与服务端 effective_profile 一致。
-  const effectiveProviderId = snapshot?.conversation.provider_id ?? currentProfile?.provider_id ?? null;
-  const effectiveModel = snapshot?.conversation.model ?? currentProfile?.model ?? null;
-  const effectiveThinking = snapshot?.conversation.thinking ?? currentProfile?.thinking ?? null;
+  // default 配置属于 Workspace，不属于 Expert；会话级覆盖为空时才回退 WRC。
+  const currentRuntimeConfig = runtimeConfig?.workspace_id === bootstrap?.current_workspace_id
+    ? runtimeConfig
+    : null;
+  const effectiveProviderId = snapshot?.conversation.provider_id ?? currentRuntimeConfig?.provider_id ?? null;
+  const effectiveModel = snapshot?.conversation.model ?? currentRuntimeConfig?.model ?? null;
+  const effectiveThinking = snapshot?.conversation.thinking ?? currentRuntimeConfig?.thinking ?? null;
   const selectedProvider = bootstrap?.providers?.find(
     provider => provider.id === effectiveProviderId && provider.enabled && provider.secret_configured,
   ) ?? null;
   const selectedModel = selectedProvider?.models?.find(model => model.id === effectiveModel) ?? null;
   const effectiveReasoningLevel = snapshot?.conversation.reasoning_level
-    ?? currentProfile?.reasoning_level
+    ?? currentRuntimeConfig?.reasoning_level
     ?? selectedModel?.default_reasoning_level
     ?? null;
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
   const modelLabel = selectedModel?.display_name
-    ?? (bootstrap?.runtime === 'fake' ? bootstrap.model : '未选择模型');
+    ?? (bootstrap?.runtime === 'fake' ? currentRuntimeConfig?.model ?? bootstrap.model : '未选择模型');
   const currentWorkspace = bootstrap?.workspaces.find(
     workspace => workspace.id === bootstrap.current_workspace_id,
   ) ?? null;
@@ -406,6 +430,7 @@ export function App() {
     const data = await workbenchApi.bootstrap();
     if (!conversationStore.isGenerationCurrent(token.generation)) return;
     setBootstrap(data);
+    void loadRuntimeConfig(data.current_workspace_id);
     setContextUsage(null);
     setContextError('');
     if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
@@ -847,8 +872,12 @@ export function App() {
             section={route.section}
             theme={theme}
             navCollapsed={settingsNavCollapsed}
+            workspaceId={bootstrap.current_workspace_id}
+            runtimeConfig={currentRuntimeConfig}
+            providers={bootstrap.providers ?? []}
             onThemeChange={setTheme}
             onSectionChange={section => openSettings(section)}
+            onSaveRuntimeConfig={saveRuntimeConfig}
             onBack={closeSettings}
             onChanged={reloadBootstrap}
           />
@@ -891,11 +920,11 @@ export function App() {
           id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
           conversations={bootstrap.conversations}
-          profiles={bootstrap.profiles}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}
           currentModel={modelLabel}
           onOpenProviderSettings={() => openSettings('providers')}
+          onOpenRuntimeSettings={() => openSettings('runtime')}
           actions={sidebarActions}
         />
 

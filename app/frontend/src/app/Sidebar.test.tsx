@@ -109,11 +109,11 @@ function renderSidebar(
     <Sidebar
       workspaces={[workspaceA, workspaceB]}
       conversations={allConversations}
-      profiles={[]}
       activeConversationId={todayConfirm.id}
       currentWorkspaceId={workspaceA.id}
       currentModel="deepseek-chat"
       onOpenProviderSettings={() => undefined}
+      onOpenRuntimeSettings={() => undefined}
       actions={actions}
     />,
   );

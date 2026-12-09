@@ -48,7 +48,18 @@ async def test_admission_refreshes_profile_after_waiting_for_profile_lock(tmp_pa
     async with coordinator.locked_profiles({profile.id}):
         admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-profile-race", "hello"))
         await asyncio.sleep(0)
-        store.update_profile(profile.id, None, "锁内刷新后的提示词", model="new-model-from-lock")
+        store.update_workspace_runtime_config(
+            profile.workspace_id,
+            prompt="锁内刷新后的提示词",
+            provider_id=None,
+            provider_id_set=False,
+            model="new-model-from-lock",
+            thinking=None,
+            thinking_set=False,
+            reasoning_level=None,
+            reasoning_level_set=False,
+            expected_revision=None,
+        )
     run, replay = await admission
 
     assert replay is False

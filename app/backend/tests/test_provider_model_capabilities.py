@@ -171,9 +171,9 @@ def _prepare_provider_for_delete(client, provider_id="delete-provider"):
     )
     assert created.status_code == 201, created.text
     bootstrap = client.get("/api/workbench/bootstrap").json()
-    profile = bootstrap["snapshot"]["profile"]
+    workspace_id = bootstrap["current_workspace_id"]
     bound = client.patch(
-        f"/api/workbench/profiles/{profile['id']}",
+        f"/api/workbench/workspaces/{workspace_id}/runtime-config",
         json={"provider_id": provider_id, "model": "model-a"},
     )
     assert bound.status_code == 200, bound.text
@@ -200,13 +200,21 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
 
     monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_profiles", invalidate)
 
+    denied = client.delete("/api/workbench/providers/delete-provider")
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["error"]["code"] == "provider_in_use"
+
+    workspace_id = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
+    cleared = client.patch(
+        f"/api/workbench/workspaces/{workspace_id}/runtime-config",
+        json={"provider_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
     deleted = client.delete("/api/workbench/providers/delete-provider")
 
     assert deleted.status_code == 204, deleted.text
     assert client.get("/api/workbench/providers").json() == []
     bootstrap = client.get("/api/workbench/bootstrap").json()
-    assert bootstrap["snapshot"]["profile"]["provider_id"] is None
-    assert bootstrap["snapshot"]["profile"]["reasoning_level"] is None
     assert bootstrap["snapshot"]["conversation"]["provider_id"] is None
     assert bootstrap["snapshot"]["conversation"]["model"] is None
     assert bootstrap["snapshot"]["conversation"]["reasoning_level"] is None

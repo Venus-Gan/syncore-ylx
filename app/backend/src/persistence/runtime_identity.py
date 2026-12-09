@@ -133,7 +133,11 @@ def ensure_workspace_runtime_config(
     *,
     data_dir: Path | None = None,
 ) -> WorkspaceRuntimeConfigRecord | None:
-    """过渡镜像：旧 Profile 写路径同时维护 default WRC，05 切换写路径后移除。"""
+    """为尚无 WRC 的 default Profile 建立初始配置。
+
+    05 之后 WRC 是普通 Workspace 的唯一可编辑事实源；这里只做缺失创建，
+    绝不能用冻结的旧 Profile 反向覆盖已经更新的 WRC。
+    """
     if getattr(profile, "kind", None) != "default":
         return None
     existing = session.scalar(
@@ -163,17 +167,9 @@ def ensure_workspace_runtime_config(
         session.add(existing)
         session.flush()
         return existing
-    existing.workspace_id = profile.workspace_id
-    existing.runtime_id = profile.id
-    existing.name = profile.name
-    existing.model = profile.model
-    existing.prompt = profile.prompt
-    existing.provider_id = profile.provider_id
-    existing.thinking = profile.thinking
-    existing.reasoning_level = profile.reasoning_level
-    existing.runtime_revision = profile.runtime_revision or 1
+    # 迁移完成后的旧 Profile 是冻结快照，不能把旧字段同步回新配置表。
     if not existing.runtime_home:
         existing.runtime_home = profile.agent_home
-    existing.legacy_agent_home = profile.agent_home
-    existing.updated_at = profile.updated_at
+    if not existing.legacy_agent_home:
+        existing.legacy_agent_home = profile.agent_home
     return existing

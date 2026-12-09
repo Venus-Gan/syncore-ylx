@@ -52,6 +52,7 @@ function snapshotFor(seq = 8): Snapshot {
       prompt: '',
       workspace: '/workspace',
       agent_home: '/workspace/.agent',
+      runtime_revision: 1,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },

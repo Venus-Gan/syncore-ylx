@@ -19,6 +19,7 @@ from db_models import (
     RunEventRecord,
     RunRecord,
     WorkspaceRecord,
+    WorkspaceRuntimeConfigRecord,
     iso_now,
     new_id,
 )
@@ -58,6 +59,7 @@ __all__ = [
     "TERMINAL_STATUSES",
     "ConversationRunStatus",
     "WorkbenchError",
+    "ensure_workspace_runtime_config",
     "WorkbenchStore",
     "project_conversation_run_status",
     "run_transition_sources",
@@ -157,6 +159,59 @@ class WorkbenchStore:
     def get_workspace(self, workspace_id: str) -> WorkspaceRecord:
         with self.sessions() as session:
             return self._workspaces.get(session, workspace_id)
+
+    def get_workspace_runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigRecord:
+        with self.sessions() as session:
+            workspace = self._workspaces.get(session, workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能读取运行配置，请先恢复")
+            return self._workspaces.get_runtime_config(session, workspace_id)
+
+    def update_workspace_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigRecord:
+        with self.sessions.begin() as session:
+            workspace = self._workspaces.get(session, workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能修改运行配置，请先恢复")
+            config = self._workspaces.get_runtime_config(session, workspace_id)
+            if expected_revision is not None and config.runtime_revision != expected_revision:
+                raise ConflictError("runtime_config_conflict", "Workspace 运行配置已被其他请求修改，请刷新后重试")
+
+            material_change = False
+            if prompt is not None and prompt != config.prompt:
+                config.prompt = prompt
+                material_change = True
+            if provider_id_set and provider_id != config.provider_id:
+                config.provider_id = provider_id
+                material_change = True
+            if model is not None and model != config.model:
+                config.model = model
+                material_change = True
+            if thinking_set and thinking != config.thinking:
+                config.thinking = thinking
+                material_change = True
+            if reasoning_level_set and reasoning_level != config.reasoning_level:
+                config.reasoning_level = reasoning_level
+                material_change = True
+
+            if material_change and self._runs.has_active_for_profile(session, config.runtime_id):
+                raise ConflictError("runtime_config_busy", "Workspace 仍有活动 Run，不能修改运行配置")
+            if material_change:
+                config.runtime_revision = (config.runtime_revision or 1) + 1
+                config.updated_at = iso_now()
+            return config
 
     def current_workspace_id(self) -> str:
         workspaces = self.list_workspaces()
@@ -272,8 +327,6 @@ class WorkbenchStore:
             if reasoning_level_set:
                 profile.reasoning_level = reasoning_level
             profile.updated_at = iso_now()
-            # 过渡镜像：05 后由 WRC 自己承担写入口。
-            ensure_workspace_runtime_config(session, profile, data_dir=self._runtime_data_dir)
             return profile
 
     def create_run(
@@ -347,6 +400,11 @@ class WorkbenchStore:
             )
             references.update(f"run:{value}" for value in self._runs.reference_ids_for_provider(session, provider_id))
             return references
+
+    def provider_bound_config_ids(self, provider_id: str) -> set[str]:
+        """仍在 Expert Profile 或 WRC 中绑定该 Provider 的运行配置；会话级覆盖可随删除解绑。"""
+        with self.sessions() as session:
+            return self._workspaces.bound_config_ids_for_provider(session, provider_id)
 
     def provider_active_run_ids(self, provider_id: str) -> set[str]:
         """删除前只阻止仍引用该 Provider 的活动 Run。"""

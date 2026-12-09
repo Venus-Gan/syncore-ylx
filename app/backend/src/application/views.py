@@ -40,6 +40,21 @@ class ProfileView:
 
 
 @dataclass(frozen=True)
+class WorkspaceRuntimeConfigView:
+    workspace_id: str
+    runtime_id: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    prompt: str
+    runtime_revision: int
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
 class ProfileSummary:
     id: str
     agent_home: str

@@ -1,14 +1,24 @@
-import {ArrowLeft, Check, Monitor, Moon, Palette, ServerCog, Sun} from 'lucide-react';
+import {ArrowLeft, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
+import type {
+  Provider,
+  WorkspaceRuntimeConfig,
+  WorkspaceRuntimeConfigUpdate,
+} from '../api/types';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
+import {WorkspaceRuntimeSettings} from './WorkspaceRuntimeSettings';
 
-export type SettingsSection = 'providers' | 'appearance';
+export type SettingsSection = 'runtime' | 'providers' | 'appearance';
 
 interface SettingsPageProps {
   section: SettingsSection;
   theme: 'dark' | 'light';
   navCollapsed: boolean;
+  workspaceId: string;
+  runtimeConfig: WorkspaceRuntimeConfig | null;
+  providers: readonly Provider[];
   onThemeChange: (theme: 'dark' | 'light') => void;
   onSectionChange: (section: SettingsSection) => void;
+  onSaveRuntimeConfig: (body: WorkspaceRuntimeConfigUpdate) => Promise<void>;
   onBack: () => void;
   onChanged: () => Promise<void>;
 }
@@ -19,20 +29,41 @@ const sections: Array<{
   group: string;
   icon: typeof ServerCog;
 }> = [
+  {id: 'runtime', label: '工作区运行配置', group: 'WORKBENCH', icon: SlidersHorizontal},
   {id: 'providers', label: '模型与供应商', group: 'WORKBENCH', icon: ServerCog},
   {id: 'appearance', label: '外观', group: 'APPEARANCE', icon: Palette},
 ];
+
+const sectionCopy: Record<SettingsSection, {title: string; description: string}> = {
+  runtime: {
+    title: '工作区运行配置',
+    description: '编辑普通 Workspace 的默认提示词、Provider、模型与推理设置；保存后只影响新 Run。',
+  },
+  providers: {
+    title: '模型与供应商',
+    description: '连接服务、填写密钥，再一键获取模型与能力。缺失字段会套用默认值并标记来源。',
+  },
+  appearance: {
+    title: '外观',
+    description: '外观只影响本机界面，不改变会话或运行配置。',
+  },
+};
 
 /** 全屏设置：工作区、会话侧栏和检查器不挂载，只保留设置导航与内容。 */
 export function SettingsPage({
   section,
   theme,
   navCollapsed,
+  workspaceId,
+  runtimeConfig,
+  providers,
   onThemeChange,
   onSectionChange,
+  onSaveRuntimeConfig,
   onBack,
   onChanged,
 }: SettingsPageProps) {
+  const copy = sectionCopy[section];
   return (
     <div className={'settings-page' + (navCollapsed ? ' is-nav-collapsed' : '')}>
       {!navCollapsed && (
@@ -73,13 +104,9 @@ export function SettingsPage({
       <main className="settings-content">
         <header className="settings-content-head">
           <div>
-            <div className="settings-breadcrumb">设置 / {section === 'providers' ? '模型与供应商' : '外观'}</div>
-            <h1>{section === 'providers' ? '模型与供应商' : '外观'}</h1>
-            <p>
-              {section === 'providers'
-                ? '连接服务、填写密钥，再一键获取模型与能力。缺失字段会套用默认值并标记来源。'
-                : '外观只影响本机界面，不改变会话或运行配置。'}
-            </p>
+            <div className="settings-breadcrumb">设置 / {copy.title}</div>
+            <h1>{copy.title}</h1>
+            <p>{copy.description}</p>
           </div>
           <button type="button" className="settings-back" onClick={onBack}>
             <ArrowLeft size={15} aria-hidden="true" />
@@ -87,7 +114,14 @@ export function SettingsPage({
           </button>
         </header>
 
-        {section === 'providers' ? (
+        {section === 'runtime' ? (
+          <WorkspaceRuntimeSettings
+            workspaceId={workspaceId}
+            config={runtimeConfig}
+            providers={providers}
+            onSave={onSaveRuntimeConfig}
+          />
+        ) : section === 'providers' ? (
           <ProviderSettings open inline onClose={onBack} onChanged={onChanged} />
         ) : (
           <section className="appearance-panel" aria-label="外观设置">

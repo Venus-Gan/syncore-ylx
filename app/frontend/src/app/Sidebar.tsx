@@ -9,10 +9,11 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
-import type {Archive as ArchiveSnapshot, Conversation, Profile, Workspace} from '../api/types';
+import type {Archive as ArchiveSnapshot, Conversation, Workspace} from '../api/types';
 import {Dialog} from '../components/Dialog';
 import {ActionMenu, InlineNameEditor, type MenuItem} from '../features/workspace/menus';
 import {ConversationRow} from '../features/conversation/ConversationRow';
@@ -105,11 +106,11 @@ interface SidebarProps {
   id?: string;
   workspaces: readonly Workspace[];
   conversations: readonly Conversation[];
-  profiles: readonly Profile[];
   activeConversationId: string;
   currentWorkspaceId: string;
   currentModel?: string;
   onOpenProviderSettings: () => void;
+  onOpenRuntimeSettings: () => void;
   actions: SidebarActions;
 }
 
@@ -126,11 +127,11 @@ export function Sidebar({
   id,
   workspaces,
   conversations,
-  profiles,
   activeConversationId,
   currentWorkspaceId,
   currentModel,
   onOpenProviderSettings,
+  onOpenRuntimeSettings,
   actions,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
@@ -445,9 +446,6 @@ export function Sidebar({
   };
 
   const activeWorkspace = workspaces.find(workspace => workspace.id === currentWorkspaceId) ?? null;
-  const activeProfile = profiles.find(
-    profile => profile.workspace_id === currentWorkspaceId && profile.kind === 'default',
-  ) ?? null;
   const activeRootPath = activeWorkspace?.root_path ?? '';
 
   if (archiveOpen) {
@@ -812,7 +810,7 @@ export function Sidebar({
             </div>
             <div>
               <dt>模型</dt>
-              <dd>{currentModel || activeProfile?.model || '未选择模型'}</dd>
+              <dd>{currentModel || '未选择模型'}</dd>
             </div>
           </dl>
         ) : (
@@ -820,6 +818,10 @@ export function Sidebar({
             {activeRootPath ? shortenTail(activeRootPath) : '当前工作区信息不可用'}
           </p>
         )}
+        <button type="button" className="nav-provider-entry" onClick={onOpenRuntimeSettings}>
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          <span>Workspace 运行配置</span>
+        </button>
         <button type="button" className="nav-provider-entry" onClick={onOpenProviderSettings}>
           <KeyRound size={14} aria-hidden="true" />
           <span>模型与密钥</span>

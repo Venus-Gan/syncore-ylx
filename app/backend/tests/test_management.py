@@ -180,12 +180,13 @@ def test_missing_model_limits_stay_unknown_instead_of_fake_defaults(client):
     assert model["input_modalities"] == []
 
 
-def test_profile_thinking_can_be_set_and_cleared(client):
-    profile = bootstrap(client)["snapshot"]["profile"]
-    enabled = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"thinking": True})
+def test_workspace_runtime_thinking_can_be_set_and_cleared(client):
+    workspace_id = bootstrap(client)["current_workspace_id"]
+    path = f"/api/workbench/workspaces/{workspace_id}/runtime-config"
+    enabled = client.patch(path, json={"thinking": True})
     assert enabled.status_code == 200, enabled.text
     assert enabled.json()["thinking"] is True
-    cleared = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"thinking": None})
+    cleared = client.patch(path, json={"thinking": None})
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["thinking"] is None
 
@@ -382,9 +383,11 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     assert "sk-test-secret-value" not in listed.text
     assert listed.json()[0]["secret_configured"] is True
 
-    profile = bootstrap(client)["snapshot"]["profile"]
+    data = bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    runtime_path = f"/api/workbench/workspaces/{workspace_id}/runtime-config"
     bound = client.patch(
-        f"/api/workbench/profiles/{profile['id']}",
+        runtime_path,
         json={"provider_id": "local-deepseek", "model": "deepseek-chat"},
     )
     assert bound.status_code == 200, bound.text
@@ -392,7 +395,7 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
     assert bound.json()["model"] == "deepseek-chat"
 
     bad_model = client.patch(
-        f"/api/workbench/profiles/{profile['id']}",
+        runtime_path,
         json={"provider_id": "local-deepseek", "model": "missing-model"},
     )
     assert bad_model.status_code == 422
@@ -406,7 +409,7 @@ def test_provider_crud_credential_and_profile_binding(client, tmp_path):
 
     client.app.state.store.transition(active.id, ["pending"], "running")
     client.app.state.store.transition(active.id, ["running"], "succeeded")
-    cleared = client.patch(f"/api/workbench/profiles/{profile['id']}", json={"provider_id": None})
+    cleared = client.patch(runtime_path, json={"provider_id": None})
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["provider_id"] is None
 

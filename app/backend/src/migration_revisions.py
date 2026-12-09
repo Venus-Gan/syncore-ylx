@@ -1,0 +1,34 @@
+"""H2 迁移 revision 的稳定标识与有序比较。
+
+revision 是 Alembic 的字符串主键，不是可排序的版本号；这里集中声明当前迁移链
+并使用显式顺序比较，避免启动、闸门与 CLI 各自比较字符串。
+"""
+
+from __future__ import annotations
+
+REVISION_0016 = "0016_h2_expert_runtime_expand"
+REVISION_0017 = "0017_h2_rewrite_history_ownership"
+REVISION_0018 = "0018_h2_contract_cleanup"
+
+ORDERED_REVISIONS = (
+    REVISION_0016,
+    REVISION_0017,
+    REVISION_0018,
+)
+PRECONTRACT_REVISION = REVISION_0017
+CONTRACT_REVISION = REVISION_0018
+
+
+def revision_rank(revision: str | None) -> int:
+    """返回 H2 revision 在链中的位置；0016 之前的旧 revision 为 -1。"""
+    if revision is None:
+        return -1
+    try:
+        return ORDERED_REVISIONS.index(revision)
+    except ValueError:
+        # 0001–0015 都早于 H2；未知未来 revision 交由 Alembic 自身失败。
+        return -1
+
+
+def is_at_or_after(revision: str | None, target: str) -> bool:
+    return revision_rank(revision) >= revision_rank(target)

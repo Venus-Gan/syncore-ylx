@@ -16,15 +16,46 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app" / "backend" / "src"))
 
+from backup import BackupError  # noqa: E402
 from contract_gate import (  # noqa: E402
     REVISION_0017,
     REVISION_0018,
     ContractEvidence,
     ContractGateError,
     apply_contract_upgrade,
+    initialize_empty_contract,
     prepare_runtime_migration,
 )
-from migrations_runner import current_migration_revision  # noqa: E402
+from legacy_contract import LegacyHomeCleanupError  # noqa: E402
+from migrations_runner import (  # noqa: E402
+    ContractMigrationNotAuthorized,
+    current_migration_revision,
+)
+from runtime_data_migration import RuntimeDataMigrationError  # noqa: E402
+from runtime_homes import RuntimeHomeError  # noqa: E402
+
+EXPECTED_FAILURES = (
+    ContractGateError,
+    ContractMigrationNotAuthorized,
+    RuntimeDataMigrationError,
+    LegacyHomeCleanupError,
+    BackupError,
+    RuntimeHomeError,
+)
+
+
+def _print_failure(exc: Exception) -> None:
+    print(
+        json.dumps(
+            {
+                "status": "failed",
+                "code": getattr(exc, "code", type(exc).__name__),
+                "message": str(exc),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 def main() -> int:
@@ -32,20 +63,34 @@ def main() -> int:
     parser.add_argument("--data-dir", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="只执行 04 文件复制到 0017，不应用 0018")
+    mode.add_argument(
+        "--initialize-empty",
+        action="store_true",
+        help="仅对无旧表/旧映射/无业务数据的空库显式初始化到 0018；不接受 E0/E4 证据",
+    )
     mode.add_argument("--apply", action="store_true", help="确认执行不可逆 0018")
-    parser.add_argument("--backup-dir", type=Path, help="已验证的 E0 v3 备份目录")
+    parser.add_argument("--backup-dir", type=Path, help="已验证的 0017 pre-contract 快照目录")
     parser.add_argument("--acceptance-report", type=Path, help="E4 验收报告 JSON")
     parser.add_argument("--recovery-report", type=Path, help="历史恢复演练报告 JSON")
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     database = data_dir / "workbench.db"
-    if not args.apply and not args.prepare:
-        print("未提供 --prepare 或 --apply；未修改任何数据。")
+    if not args.apply and not args.prepare and not args.initialize_empty:
+        print("未提供 --prepare、--initialize-empty 或 --apply；未修改任何数据。")
         return 2
-    if not database.is_file():
+    if not database.is_file() and not args.initialize_empty:
         print(f"数据库不存在: {database}", file=sys.stderr)
         return 2
     database_url = f"sqlite:///{database.as_posix()}"
+    if args.initialize_empty:
+        try:
+            result = initialize_empty_contract(database_url, data_dir)
+        except EXPECTED_FAILURES as exc:
+            _print_failure(exc)
+            return 2
+        status = "noop" if result.get("mode") == "initialize_empty_noop" else "initialized"
+        print(json.dumps({"status": status, **result}, ensure_ascii=False, indent=2))
+        return 0
     revision = current_migration_revision(database_url)
     if revision not in (REVISION_0017, REVISION_0018):
         print(
@@ -57,8 +102,8 @@ def main() -> int:
     if args.prepare:
         try:
             result = prepare_runtime_migration(database_url, data_dir)
-        except Exception as exc:  # noqa: BLE001 - 命令入口报告稳定失败
-            print(json.dumps({"status": "failed", "message": str(exc)}, ensure_ascii=False, indent=2))
+        except EXPECTED_FAILURES as exc:
+            _print_failure(exc)
             return 2
         print(json.dumps({"status": "prepared", **result}, ensure_ascii=False, indent=2))
         return 0
@@ -72,8 +117,8 @@ def main() -> int:
     )
     try:
         result = apply_contract_upgrade(database_url, data_dir, evidence)
-    except ContractGateError as exc:
-        print(json.dumps({"status": "failed", "code": exc.code, "message": exc.message}, ensure_ascii=False, indent=2))
+    except EXPECTED_FAILURES as exc:
+        _print_failure(exc)
         return 2
     print(json.dumps({"status": "applied", **result}, ensure_ascii=False, indent=2))
     return 0

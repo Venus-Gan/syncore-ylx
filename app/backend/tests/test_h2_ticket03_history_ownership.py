@@ -5,10 +5,9 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import authorized_client
+from conftest import apply_contract_upgrade_for_test, authorized_client
 
 from config import Settings
-from contract_gate import apply_contract_upgrade
 from main import create_app
 from migrations_runner import downgrade_migrations, run_migrations
 
@@ -201,7 +200,7 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
         secret_store="file",
         stream_delay=0.001,
     )
-    apply_contract_upgrade(database_url, database.parent, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, database.parent)
     app = create_app(settings)
     with authorized_client(app) as client:
         with sqlite3.connect(database) as connection:
@@ -292,6 +291,18 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
         assert connection.execute(
             "SELECT workspace_id, expert_owner_id FROM artifacts WHERE id = 'artifact-default-1'"
         ).fetchone() == ("workspace-1", None)
+        assert connection.execute("SELECT scope_kind, scope_id FROM runs WHERE id = 'run-default-1'").fetchone() == (
+            "workspace",
+            "workspace-1",
+        )
+        assert connection.execute("SELECT scope_kind, scope_id FROM runs WHERE id = 'run-expert-1'").fetchone() == (
+            "expert",
+            expert_one[0],
+        )
+        assert connection.execute(
+            "SELECT scope_kind, scope_id FROM runs WHERE conversation_id = 'conversation-expert-1' "
+            "AND operation_id = 'after-history-rewrite'"
+        ).fetchone() == ("expert", expert_one[0])
 
 
 def test_missing_expert_mapping_rolls_back_0017_without_rewriting_runs(tmp_path):

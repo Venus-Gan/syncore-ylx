@@ -3,7 +3,8 @@
 默认 Host 启动只把旧库升级到 0017。0018 删除旧表、旧列并允许清理旧 Home，
 必须由操作者显式调用 contract 命令，并提供：
 
-1. 已验证的 E0 Host DB 备份 manifest（仍包含旧 Profile 表，schema 位于 0017）；
+1. 已验证的 0017 pre-contract 快照 manifest（仍包含旧 Profile 表，schema 位于 0017；
+   它不是原始 E0 v2 备份）；
 2. E4 验收报告（passed，P0/P1 均为 0，引用同一 backup_id）；
 3. 历史恢复演练报告（同一 backup_id，恢复到 0017 后可读）。
 
@@ -19,20 +20,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import sqlalchemy as sa
-
 from backup import HOST_DB_FILENAME, BackupError, verify_backup, verify_migration_baseline
-from legacy_contract import (
-    CLEANUP_MANIFEST,
-    cleanup_pending_legacy_agent_homes,
-    collect_legacy_agent_homes,
-)
-from migrations_runner import current_migration_revision, run_migrations
+from legacy_contract import CLEANUP_MANIFEST, cleanup_pending_legacy_agent_homes
+from migration_revisions import CONTRACT_REVISION, PRECONTRACT_REVISION, is_at_or_after
+from migrations_runner import current_migration_revision, run_contract_migrations, run_migrations
 from runtime_data_migration import migrate_runtime_data
 from store import WorkbenchStore
 
-REVISION_0017 = "0017_h2_rewrite_history_ownership"
-REVISION_0018 = "0018_h2_contract_cleanup"
+REVISION_0017 = PRECONTRACT_REVISION
+REVISION_0018 = CONTRACT_REVISION
 ACCEPTANCE_FORMAT = "syncore-h2-acceptance-report"
 RECOVERY_FORMAT = "syncore-h2-recovery-drill"
 STABLE_TABLES = (
@@ -208,7 +204,7 @@ def verify_contract_evidence(
     if not isinstance(baseline, dict):
         raise ContractGateError("h2_contract_backup_invalid", "E0 备份缺少迁移基线")
     if baseline.get("schema_version") != REVISION_0017:
-        raise ContractGateError("h2_contract_backup_invalid", "E0 备份必须来自 0017 旧结构")
+        raise ContractGateError("h2_contract_backup_invalid", "0017 pre-contract 快照必须来自 0017 旧结构")
     tables = set(baseline.get("schema", {}).get("tables", []))
     required = {"agent_profiles", "legacy_profile_expert_map"}
     if not required <= tables:
@@ -258,36 +254,6 @@ def verify_contract_evidence(
     }
 
 
-def legacy_data_present(engine) -> bool:
-    """0017 结构是否仍登记旧 Profile/映射/旧 Home；空库可直接初始化 0018。"""
-    with engine.connect() as connection:
-        tables = {
-            str(row[0]) for row in connection.execute(sa.text("SELECT name FROM sqlite_master WHERE type = 'table'"))
-        }
-        if "agent_profiles" in tables:
-            count = connection.execute(sa.text("SELECT COUNT(*) FROM agent_profiles")).scalar_one()
-            if int(count) > 0:
-                return True
-        if "legacy_profile_expert_map" in tables:
-            count = connection.execute(sa.text("SELECT COUNT(*) FROM legacy_profile_expert_map")).scalar_one()
-            if int(count) > 0:
-                return True
-        if "workspace_runtime_configs" in tables:
-            columns = {
-                str(row[1]) for row in connection.execute(sa.text("PRAGMA table_info(workspace_runtime_configs)"))
-            }
-            if {"legacy_profile_id", "legacy_agent_home"} & columns:
-                count = connection.execute(
-                    sa.text(
-                        "SELECT COUNT(*) FROM workspace_runtime_configs "
-                        "WHERE legacy_profile_id IS NOT NULL OR legacy_agent_home IS NOT NULL"
-                    )
-                ).scalar_one()
-                if int(count) > 0:
-                    return True
-    return False
-
-
 def cleanup_pending(data_dir: Path) -> list[str]:
     return cleanup_pending_legacy_agent_homes(Path(data_dir))
 
@@ -325,10 +291,10 @@ def prepare_runtime_migration(database_url: str, data_dir: Path) -> dict[str, An
     """显式执行 04 文件复制（只到 0017），供操作者随后创建 E0 备份。"""
     data_root = Path(data_dir).expanduser().resolve()
     revision = current_migration_revision(database_url)
-    if revision is None or revision < REVISION_0017:
+    if not is_at_or_after(revision, REVISION_0017):
         run_migrations(database_url, REVISION_0017)
         revision = REVISION_0017
-    if revision >= REVISION_0018:
+    if is_at_or_after(revision, REVISION_0018):
         return {"revision": revision, "prepared": False, "reason": "0018 已应用"}
     store = WorkbenchStore(database_url, data_root)
     try:
@@ -336,6 +302,87 @@ def prepare_runtime_migration(database_url: str, data_dir: Path) -> dict[str, An
     finally:
         store.engine.dispose()
     return {"revision": revision, "prepared": True}
+
+
+def assert_precontract_schema(database_url: str) -> None:
+    """pre-contract 启动必须具备 review 后的 0017 字段；旧 0017 只能 contract 补列。"""
+    code = "h2_precontract_schema_legacy"
+    database = _sqlite_path(database_url, code=code)
+    if not database.is_file():
+        return
+    try:
+        with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
+            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "runs" in tables:
+                columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(runs)")}
+                if not {"scope_kind", "scope_id"} <= columns:
+                    raise ContractGateError(
+                        code,
+                        "旧 0017 开发库缺少 runs.scope_kind/scope_id，不能运行 pre-contract E4；"
+                        "请先用显式 contract 补列，或从迁移前备份恢复后重建 0017。",
+                    )
+            if "experts" in tables:
+                columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(experts)")}
+                if not {"source_workspace_id", "working_root"} <= columns:
+                    raise ContractGateError(
+                        code,
+                        "旧 0017 开发库缺少 experts.source_workspace_id/working_root，不能运行 "
+                        "pre-contract E4；请先用显式 contract 补列，或从迁移前备份恢复后重建 0017。",
+                    )
+    except sqlite3.DatabaseError as exc:
+        raise ContractGateError(code, f"pre-contract 启动前无法读取数据库: {exc}") from exc
+
+
+def _assert_empty_contract_database(database_url: str) -> None:
+    code = "h2_contract_empty_initialize_forbidden"
+    database = _sqlite_path(database_url, code=code)
+    if not database.is_file():
+        return
+    try:
+        with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
+            tables = {
+                str(row[0])
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                if str(row[0]) != "alembic_version" and not str(row[0]).startswith("sqlite_")
+            }
+            for table in sorted(tables):
+                count = int(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                if count:
+                    raise ContractGateError(
+                        code,
+                        f"空库初始化只允许完全无业务数据的 0017 schema；{table} 仍有 {count} 行。"
+                        "请使用 E0/E4 证据 contract，或从迁移前备份恢复。",
+                    )
+    except sqlite3.DatabaseError as exc:
+        raise ContractGateError(code, f"空库初始化前无法读取数据库: {exc}") from exc
+
+
+def initialize_empty_contract(database_url: str, data_dir: Path) -> dict[str, Any]:
+    """显式初始化一个无旧数据的空库到 0018，不伪造 E0/E4 证据。
+
+    该入口先升到 0017，再确认旧表、旧映射与所有业务表为空；任何旧数据或既有
+    Workspace/Run 都会失败关闭。它不是普通启动路径，也不接受带数据的开发库。
+    """
+    data_root = Path(data_dir).expanduser().resolve()
+    data_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    revision = current_migration_revision(database_url)
+    if revision is None or not is_at_or_after(revision, REVISION_0017):
+        run_migrations(database_url, REVISION_0017)
+        revision = REVISION_0017
+    if revision not in {REVISION_0017, REVISION_0018}:
+        raise ContractGateError("h2_contract_revision_invalid", f"数据库 revision 不受空库初始化支持: {revision}")
+    if revision == REVISION_0018:
+        _assert_empty_contract_database(database_url)
+        return {"mode": "initialize_empty_noop", "revision_after": REVISION_0018, "ddl_applied": False}
+    _assert_empty_contract_database(database_url)
+    deleted = run_contract_migrations(database_url, data_dir=data_root)
+    return {
+        "mode": "initialize_empty",
+        "revision_before": REVISION_0017,
+        "revision_after": REVISION_0018,
+        "ddl_applied": True,
+        "deleted_legacy_homes": deleted,
+    }
 
 
 def apply_contract_upgrade(
@@ -348,11 +395,11 @@ def apply_contract_upgrade(
     """显式应用/重试 0018；所有证据在迁移、复制或清理之前校验。"""
     data_root = Path(data_dir).expanduser().resolve()
     revision = current_migration_revision(database_url)
-    if revision is None or revision < REVISION_0017:
+    if not is_at_or_after(revision, REVISION_0017):
         run_migrations(database_url, REVISION_0017)
         revision = REVISION_0017
-    if revision > REVISION_0018:
-        raise ContractGateError("h2_contract_revision_invalid", f"数据库 revision 高于 0018: {revision}")
+    if revision not in {REVISION_0017, REVISION_0018}:
+        raise ContractGateError("h2_contract_revision_invalid", f"数据库 revision 不受 contract 命令支持: {revision}")
 
     summary: dict[str, Any] = {"revision_before": revision}
     if require_evidence:
@@ -371,11 +418,11 @@ def apply_contract_upgrade(
     store = WorkbenchStore(database_url, data_root)
     try:
         migrate_runtime_data(store.engine, data_root)
-        collect_legacy_agent_homes(store.engine, data_root)
     finally:
         store.engine.dispose()
 
-    run_migrations(database_url)
-    deleted = cleanup_pending(data_root)
+    # 该入口先登记并校验旧 Home manifest，再执行 0018，成功后立即清理；
+    # 清理失败保留 manifest，由同一命令重试而不会重跑 DDL。
+    deleted = run_contract_migrations(database_url, data_dir=data_root)
     summary.update({"revision_after": REVISION_0018, "deleted_legacy_homes": deleted, "ddl_applied": True})
     return summary

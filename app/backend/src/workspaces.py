@@ -150,7 +150,7 @@ class WorkspaceService:
                 workspace = session.get(WorkspaceRecord, workspace_id)
                 if workspace is not None:
                     session.delete(workspace)
-        except Exception as exc:  # noqa: BLE001 - 失败补偿必须显式上报，不能静默吞掉�
+        except Exception as exc:  # noqa: BLE001 - 失败补偿必须显式上报，不能静默吞掉。
             raise WorkbenchError(
                 "workspace_runtime_init_compensation_failed", "Workspace 运行目录补偿失败", 500
             ) from exc

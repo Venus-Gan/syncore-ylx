@@ -907,6 +907,13 @@ export type components = {
              * @enum {string}
              */
             readonly kind: "workspace" | "expert";
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            readonly scope_kind: "workspace" | "expert";
+            /** Scope Id */
+            readonly scope_id: string;
             /** Workspace Id */
             readonly workspace_id: string | null;
             /** Expert Owner Id */

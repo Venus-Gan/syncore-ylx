@@ -22,7 +22,7 @@ from config import Settings
 from coordinator import RunCoordinator
 from db_models import ApprovalRecord
 from errors import WorkbenchError
-from migrations_runner import downgrade_migrations, run_migrations
+from migrations_runner import downgrade_migrations, run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import OctopRuntime
@@ -41,7 +41,7 @@ def fixture_event() -> dict:
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}", tmp_path / "agent")
-    run_migrations(store.engine.url.render_as_string(hide_password=False))
+    run_contract_migrations(store.engine.url.render_as_string(hide_password=False))
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
 
@@ -499,10 +499,10 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
         stream_delay=0,
     )
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}", settings.data_dir)
-    run_migrations(store.engine.url.render_as_string(hide_password=False))
-    profile, conversation = store.ensure_default("mock-model", settings.workspace_dir)
+    run_contract_migrations(store.engine.url.render_as_string(hide_password=False))
+    runtime_config, conversation = store.ensure_default("mock-model", settings.workspace_dir)
     store.update_workspace_runtime_config(
-        profile.workspace_id,
+        runtime_config.workspace_id,
         prompt=None,
         provider_id="local",
         provider_id_set=True,
@@ -519,7 +519,7 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
     coordinator.start_run(run.id, prompt)
     await asyncio.gather(*list(coordinator.tasks.values()))
     assert store.get_run(run.id).status == "waiting_for_approval"
-    agent_id = runtime.entries[profile.id].agent_id
+    agent_id = runtime.entries[runtime_config.runtime_id].agent_id
     effective = runtime._manager.get_agent(agent_id).agent.config
     assert effective.tool_guard_mode == "warn"
     assert effective.web_search_tools is False

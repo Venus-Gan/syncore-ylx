@@ -19,6 +19,7 @@ from contract_gate import (
     ContractEvidence,
     ContractGateError,
     apply_contract_upgrade,
+    initialize_empty_contract,
     prepare_runtime_migration,
 )
 from legacy_contract import (
@@ -27,7 +28,7 @@ from legacy_contract import (
     cleanup_pending_legacy_agent_homes,
 )
 from main import create_app
-from migrations_runner import current_migration_revision, run_migrations
+from migrations_runner import current_migration_revision, run_contract_migrations, run_migrations
 from runtime_request import runtime_memory_namespace
 
 NOW = "2026-12-09T00:00:00+00:00"
@@ -131,7 +132,7 @@ def _seed_pre_h2(tmp_path: Path) -> tuple[Path, Path]:
     return data_dir, workspace_root
 
 
-def _app(data_dir: Path, workspace_root: Path):
+def _app(data_dir: Path, workspace_root: Path, *, precontract: bool = False):
     return create_app(
         Settings(
             data_dir=data_dir,
@@ -139,6 +140,7 @@ def _app(data_dir: Path, workspace_root: Path):
             runtime="fake",
             secret_store="file",
             stream_delay=0.001,
+            h2_precontract_acceptance=precontract,
         )
     )
 
@@ -181,6 +183,35 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
     assert not (data_dir / "experts").exists()
     assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
     assert "agent_profiles" in _tables(database)
+
+    # 恢复副本的 pre-contract 验收：在 0017 启动应用边界，读取历史但不应用 0018。
+    prepare_runtime_migration(database_url, data_dir)
+    with authorized_client(_app(data_dir, workspace_root, precontract=True)) as client:
+        precontract_bootstrap = client.get("/api/workbench/bootstrap")
+        assert precontract_bootstrap.status_code == 200, precontract_bootstrap.text
+        precontract_body = precontract_bootstrap.json()
+        assert len(precontract_body["experts"]) == 1
+        precontract_expert_id = precontract_body["experts"][0]["id"]
+        precontract_snapshot = client.get("/api/workbench/conversations/conversation-expert/snapshot")
+        assert precontract_snapshot.status_code == 200, precontract_snapshot.text
+        assert precontract_snapshot.json()["owner"] == {
+            "kind": "expert",
+            "scope_kind": "expert",
+            "scope_id": precontract_expert_id,
+            "workspace_id": None,
+            "expert_owner_id": precontract_expert_id,
+            "name": "名称-legacy-expert",
+            "model": "deepseek-chat",
+            "provider_id": None,
+            "thinking": None,
+            "reasoning_level": None,
+            "runtime_revision": 1,
+        }
+        assert any(message["content"] == "历史消息" for message in precontract_snapshot.json()["messages"])
+        assert client.get("/api/workbench/profiles").status_code == 404
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert "agent_profiles" in _tables(database)
+    assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
 
     _apply_with_evidence(tmp_path, data_dir)
     app = _app(data_dir, workspace_root)
@@ -230,8 +261,15 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
         client.app.state.store.set_run_status(expert_run.id, "running")
         client.app.state.store.set_run_status(expert_run.id, "succeeded")
         assert client.app.state.store.get_run(expert_run.id).status == "succeeded"
-        identity = client.app.state.store.get_runtime_identity(expert_run.runtime_id)
-        assert identity.kind == "expert"
+        assert expert_run.scope_kind == "expert"
+        assert expert_run.scope_id == expert_id
+        identity = client.app.state.store.get_runtime_identity(
+            expert_run.runtime_id,
+            scope_kind=expert_run.scope_kind,
+            scope_id=expert_run.scope_id,
+        )
+        assert identity.scope_kind == "expert"
+        assert identity.scope_id == expert_id
         assert identity.workspace_id == "workspace-1"
         assert identity.workspace == str(workspace_root.resolve())
 
@@ -345,8 +383,10 @@ def test_pending_cleanup_is_not_retried_without_evidence(tmp_path):
     database = data_dir / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_migrations(database_url, "0017_h2_rewrite_history_ownership")
-    run_migrations(database_url)
+    run_contract_migrations(database_url, data_dir=data_dir)
     old_home = data_dir / "agents" / "legacy-expert"
+    old_home.mkdir(parents=True)
+    (old_home / "MEMORY.md").write_text("pending", encoding="utf-8")
     _write_manifest(data_dir, [str(old_home)])
 
     with pytest.raises(ContractGateError) as no_evidence:
@@ -380,7 +420,7 @@ def test_prepare_copies_runtime_data_without_applying_0018(tmp_path):
     assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
 
 
-def test_cleanup_failure_keeps_manifest_and_retries_without_ddl(tmp_path):
+def test_cleanup_failure_keeps_manifest_and_retries_without_ddl(tmp_path, monkeypatch):
     data_dir, _workspace_root = _seed_pre_h2(tmp_path)
     database = data_dir / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
@@ -388,7 +428,13 @@ def test_cleanup_failure_keeps_manifest_and_retries_without_ddl(tmp_path):
     prepare_runtime_migration(database_url, data_dir)
     backup_dir, acceptance, recovery, _backup_id = create_contract_evidence(tmp_path, database, database_url, data_dir)
     evidence = ContractEvidence.from_paths(backup_dir, acceptance, recovery)
-    run_migrations(database_url)
+
+    def fail_cleanup(_data_dir: Path) -> list[str]:
+        raise LegacyHomeCleanupError("injected cleanup failure")
+
+    monkeypatch.setattr("migrations_runner.cleanup_pending_legacy_agent_homes", fail_cleanup)
+    with pytest.raises(LegacyHomeCleanupError):
+        run_contract_migrations(database_url, data_dir=data_dir)
     old_home = data_dir / "agents" / "legacy-expert"
     _write_manifest(data_dir, [str(old_home) + "/"])
 
@@ -545,3 +591,50 @@ def test_workspace_delete_guard_reads_expert_source_without_mapping(tmp_path):
     with sqlite3.connect(database) as connection:
         tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "legacy_profile_expert_map" not in tables
+
+
+def test_normal_empty_startup_stops_at_0017_and_requires_explicit_contract(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path / "empty-data",
+        workspace_dir=tmp_path / "empty-workspace",
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0.001,
+    )
+    database = settings.data_dir / "workbench.db"
+    database_url = settings.resolved_database_url
+
+    with pytest.raises(ContractGateError) as blocked, authorized_client(create_app(settings)):
+        pass
+    assert blocked.value.code == "h2_contract_approval_required"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert "agent_profiles" in _tables(database)
+
+    # 空库也没有普通启动豁免；只能走显式空库初始化命令，不伪造 E0/E4 证据。
+    initialize_empty_contract(database_url, settings.data_dir)
+    with authorized_client(create_app(settings)) as client:
+        assert client.get("/api/workbench/bootstrap").status_code == 200
+    assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+
+
+def test_precontract_startup_rejects_old_0017_missing_scope_columns(tmp_path):
+    data_dir, workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            "DROP INDEX IF EXISTS ix_runs_scope;"
+            "ALTER TABLE runs DROP COLUMN scope_id;"
+            "ALTER TABLE runs DROP COLUMN scope_kind;"
+        )
+        connection.commit()
+
+    with (
+        pytest.raises(ContractGateError) as blocked,
+        authorized_client(_app(data_dir, workspace_root, precontract=True)),
+    ):
+        pass
+    assert blocked.value.code == "h2_precontract_schema_legacy"
+    assert "pre-contract E4" in blocked.value.message
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"

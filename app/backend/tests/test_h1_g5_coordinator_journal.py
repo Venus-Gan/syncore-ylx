@@ -42,7 +42,11 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
 async def test_admission_refreshes_expert_after_waiting_for_runtime_lock(tmp_path):
     store, coordinator = make_coordinator(tmp_path)
     config = store.runtime_config_for_workspace(store.current_workspace_id())
-    identity = store.get_runtime_identity(config.runtime_id)
+    identity = store.get_runtime_identity(
+        config.runtime_id,
+        scope_kind="workspace",
+        scope_id=config.workspace_id,
+    )
     conversation = store.list_conversations(workspace_id=config.workspace_id)[0]
     stale_request = await coordinator.runtime.prepare_request(identity)
 

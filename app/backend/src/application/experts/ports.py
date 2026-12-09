@@ -29,9 +29,3 @@ class ExpertWriter(Protocol):
 
 class ExpertRuntime(Protocol):
     async def reconfigure(self, expert_id: str) -> None: ...
-
-
-class ExpertBindings(Protocol):
-    def validate_binding(self, provider_id: str | None, model_id: str | None) -> None: ...
-
-    def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None: ...

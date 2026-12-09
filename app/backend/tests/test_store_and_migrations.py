@@ -4,14 +4,14 @@ import sqlite3
 
 from config import Settings
 from db_models import RunRecord
-from migrations_runner import downgrade_migrations, run_migrations
+from migrations_runner import downgrade_migrations, run_contract_migrations, run_migrations
 from store import WorkbenchStore
 
 
 def test_migrations_are_repeatable_and_active_runs_are_interrupted(tmp_path):
     database_url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
-    run_migrations(database_url)
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url)
     legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
     with store.sessions.begin() as session:
@@ -46,7 +46,7 @@ def test_archive_migration_upgrades_and_downgrades_before_contract(tmp_path):
     assert "archived_at" not in columns("workspaces")
     assert "archived_at" not in columns("conversations")
 
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
     assert "archived_at" in columns("workspaces")
     assert "archived_at" in columns("conversations")
 
@@ -112,7 +112,7 @@ def test_legacy_0001_expert_is_backfilled_into_a_workspace(tmp_path):
             ("conversation-legacy", "legacy-legacy", "旧会话", now, now),
         )
 
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url, tmp_path / "data-root")
     store.ensure_bootstrap("deepseek-chat", legacy_workspace)
     workspaces = store.list_workspaces()
@@ -175,7 +175,7 @@ def test_legacy_multiple_experts_keep_one_default_per_workspace(tmp_path):
                 (profile_id, name, "deepseek-chat", "prompt", str(workspace), now, now),
             )
 
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url, tmp_path / "data-root")
     workspaces = store.list_workspaces()
     assert len(workspaces) == 1

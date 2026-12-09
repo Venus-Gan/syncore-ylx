@@ -10,20 +10,29 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import authorized_client
+from conftest import apply_contract_upgrade_for_test, authorized_client, prepare_contract_database
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from config import Settings
-from contract_gate import apply_contract_upgrade
 from errors import WorkbenchError
-from main import create_app
-from migrations_runner import run_migrations
+from main import create_app as raw_create_app
+from migrations_runner import run_contract_migrations, run_migrations
 from runtime_data_migration import migrate_runtime_data
-from runtime_homes import load_journal, register_new_runtime_home
+from runtime_homes import (
+    RuntimeHomeError,
+    ensure_private_dir_within,
+    load_journal,
+    register_new_runtime_home,
+)
 from runtime_request import runtime_memory_namespace
 
 NOW = "2026-12-09T00:00:00+00:00"
+
+
+def prepared_app(settings: Settings):
+    prepare_contract_database(settings)
+    return raw_create_app(settings)
 
 
 def _database(tmp_path: Path) -> tuple[Path, str, Path]:
@@ -330,8 +339,8 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         assert default_runtime_id == "legacy-default-1"
         assert Path(default_home) == old_homes["legacy-default-1"]
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
-    app = create_app(_settings(tmp_path, data_dir))
+    apply_contract_upgrade_for_test(database_url, data_dir)
+    app = prepared_app(_settings(tmp_path, data_dir))
     with authorized_client(app) as client:
         artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
         assert artifact.status_code == 200, artifact.text
@@ -438,14 +447,14 @@ def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
         expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
-    with authorized_client(create_app(_settings(tmp_path, data_dir))) as client:
+    apply_contract_upgrade_for_test(database_url, data_dir)
+    with authorized_client(prepared_app(_settings(tmp_path, data_dir))) as client:
         assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
     first = _tree_digest(expert_home)
     journal = data_dir / ".h2-runtime-migration" / "journal.json"
     first_journal = json.loads(journal.read_text(encoding="utf-8"))
 
-    with authorized_client(create_app(_settings(tmp_path, data_dir))) as client:
+    with authorized_client(prepared_app(_settings(tmp_path, data_dir))) as client:
         assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
     assert _tree_digest(expert_home) == first
     assert json.loads(journal.read_text(encoding="utf-8"))["targets"] == first_journal["targets"]
@@ -461,8 +470,8 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+    apply_contract_upgrade_for_test(database_url, data_dir)
+    with authorized_client(prepared_app(_settings(tmp_path, data_dir))):
         pass
 
     namespace = runtime_memory_namespace(expert_id)
@@ -474,7 +483,7 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
         connection.commit()
 
     # 新 Home 已被真实运行写入后，重复启动不得因 copy-time hash 变化而失败或重复制。
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+    with authorized_client(prepared_app(_settings(tmp_path, data_dir))):
         pass
     assert _mapped_rows(expert_home / ".octop" / "memory.sqlite", namespace, "meta") == [
         ("runtime_id", "legacy-expert-1"),
@@ -550,8 +559,8 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
     with sqlite3.connect(database) as connection:
         expert_one = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         expert_two = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+    apply_contract_upgrade_for_test(database_url, data_dir)
+    with authorized_client(prepared_app(_settings(tmp_path, data_dir))):
         pass
 
     namespaces = {
@@ -598,8 +607,9 @@ def test_copy_corruption_before_commit_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr("runtime_data_migration.shutil.copy2", corrupt_copy)
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="复制后"):
+        with pytest.raises(RuntimeError) as copied:
             migrate_runtime_data(engine, data_dir)
+        assert copied.value.code == "runtime_data_copy_mismatch"
     finally:
         engine.dispose()
     assert not (data_dir / "experts" / expert_id).exists()
@@ -623,11 +633,13 @@ def test_existing_target_without_journal_must_match_source_exactly(tmp_path):
     target.mkdir(mode=0o700, parents=True)
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="无 journal"):
+        with pytest.raises(RuntimeError) as first_mismatch:
             migrate_runtime_data(engine, data_dir)
+        assert first_mismatch.value.code == "runtime_data_target_mismatch"
         (target / "MEMORY.md").write_text("partial-and-wrong", encoding="utf-8")
-        with pytest.raises(RuntimeError, match="无 journal"):
+        with pytest.raises(RuntimeError) as second_mismatch:
             migrate_runtime_data(engine, data_dir)
+        assert second_mismatch.value.code == "runtime_data_target_mismatch"
     finally:
         engine.dispose()
     assert (target / "MEMORY.md").read_text(encoding="utf-8") == "partial-and-wrong"
@@ -668,8 +680,14 @@ def test_symlink_in_journaled_target_fails_closed(tmp_path):
         outside = tmp_path / "outside-journaled"
         outside.mkdir()
         (expert_home / "escape").symlink_to(outside, target_is_directory=True)
-        with pytest.raises(RuntimeError, match="符号链接"):
+        with pytest.raises(RuntimeError) as symlink:
             migrate_runtime_data(engine, data_dir)
+        assert symlink.value.code in {
+            "runtime_data_symlink",
+            "runtime_data_migration_failed",
+            "runtime_home_symlink",
+            "runtime_home_invalid",
+        }
     finally:
         engine.dispose()
 
@@ -685,8 +703,9 @@ def test_corrupted_target_after_copy_fails_closed(tmp_path):
     try:
         migrate_runtime_data(engine, data_dir)
         (expert_home / "MEMORY.md").write_text("tampered-after-copy", encoding="utf-8")
-        with pytest.raises(RuntimeError, match="目标文件"):
+        with pytest.raises(RuntimeError) as tampered:
             migrate_runtime_data(engine, data_dir)
+        assert tampered.value.code == "runtime_data_target_mismatch"
     finally:
         engine.dispose()
 
@@ -703,8 +722,9 @@ def test_missing_legacy_home_fails_without_creating_target(tmp_path):
     shutil.rmtree(old_homes["legacy-expert-1"])
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="旧 Agent Home 缺失"):
+        with pytest.raises(RuntimeError) as missing_home:
             migrate_runtime_data(engine, data_dir)
+        assert missing_home.value.code == "runtime_data_source_missing"
     finally:
         engine.dispose()
     assert not (data_dir / "experts" / expert_id).exists()
@@ -728,13 +748,15 @@ def test_missing_required_memory_or_checkpoint_fails_closed(tmp_path):
     memory.unlink()
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="memory.sqlite"):
+        with pytest.raises(RuntimeError) as missing_memory:
             migrate_runtime_data(engine, data_dir)
+        assert missing_memory.value.code == "runtime_data_memory_missing"
         with sqlite3.connect(memory) as connection:
             connection.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
             connection.commit()
-        with pytest.raises(RuntimeError, match="可解析 checkpoint"):
+        with pytest.raises(RuntimeError) as missing_checkpoint:
             migrate_runtime_data(engine, data_dir)
+        assert missing_checkpoint.value.code == "runtime_data_checkpoint_missing"
     finally:
         engine.dispose()
     assert not (data_dir / "experts" / expert_id).exists()
@@ -778,7 +800,7 @@ def test_bootstrap_creates_wrc_and_runtime_home_without_legacy_profile(tmp_path)
     data_dir = tmp_path / "app-data"
     data_dir.mkdir(mode=0o700)
     database_url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url, data_dir)
     try:
         store.ensure_bootstrap("model-a", tmp_path / "fresh-workspace")
@@ -808,9 +830,9 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
         connection.execute("DROP TABLE checkpoints")
         connection.commit()
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     settings = _settings(tmp_path, data_dir)
-    with authorized_client(create_app(settings)):
+    with authorized_client(prepared_app(settings)):
         pass
     home = data_dir / "experts" / expert_two
     memory = home / ".octop" / "memory.sqlite"
@@ -819,7 +841,7 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
     assert "checkpoints" in _table_names(checkpoints)
 
     # 第二次启动必须只在独立 checkpoints.sqlite 上做 checkpoint 校验。
-    with authorized_client(create_app(settings)):
+    with authorized_client(prepared_app(settings)):
         pass
     with sqlite3.connect(checkpoints) as connection:
         checkpoint_tuple = SqliteSaver(connection).get_tuple(
@@ -838,8 +860,14 @@ def test_workspaces_parent_symlink_is_rejected(tmp_path):
     (data_dir / "workspaces").symlink_to(outside, target_is_directory=True)
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="符号链接"):
+        with pytest.raises(RuntimeError) as symlink:
             migrate_runtime_data(engine, data_dir)
+        assert symlink.value.code in {
+            "runtime_data_symlink",
+            "runtime_data_migration_failed",
+            "runtime_home_symlink",
+            "runtime_home_invalid",
+        }
     finally:
         engine.dispose()
     assert not (outside / "workspace-1" / "runtime").exists()
@@ -854,8 +882,14 @@ def test_journal_parent_symlink_is_rejected(tmp_path):
     (data_dir / ".h2-runtime-migration").symlink_to(outside, target_is_directory=True)
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="符号链接"):
+        with pytest.raises(RuntimeError) as symlink:
             migrate_runtime_data(engine, data_dir)
+        assert symlink.value.code in {
+            "runtime_data_symlink",
+            "runtime_data_migration_failed",
+            "runtime_home_symlink",
+            "runtime_home_invalid",
+        }
     finally:
         engine.dispose()
     assert not (outside / "journal.json").exists()
@@ -877,8 +911,14 @@ def test_no_journal_target_with_symlink_is_rejected(tmp_path):
     (target / "escape").symlink_to(outside, target_is_directory=True)
     engine = sa.create_engine(database_url)
     try:
-        with pytest.raises(RuntimeError, match="符号链接"):
+        with pytest.raises(RuntimeError) as symlink:
             migrate_runtime_data(engine, data_dir)
+        assert symlink.value.code in {
+            "runtime_data_symlink",
+            "runtime_data_migration_failed",
+            "runtime_home_symlink",
+            "runtime_home_invalid",
+        }
     finally:
         engine.dispose()
     assert (target / "escape").is_symlink()
@@ -918,7 +958,7 @@ def test_workspace_registration_failure_compensates_database_and_journal(tmp_pat
         secret_store="file",
         stream_delay=0.001,
     )
-    app = create_app(settings)
+    app = prepared_app(settings)
     with authorized_client(app):
         with sqlite3.connect(data_dir / "workbench.db") as connection:
             before = tuple(
@@ -955,7 +995,7 @@ def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path)
         secret_store="file",
         stream_delay=0.001,
     )
-    app = create_app(settings)
+    app = prepared_app(settings)
     with authorized_client(app) as client:
         workspace = app.state.workspaces.create(str(tmp_path / "fresh-second"), "fresh-second")
         with sqlite3.connect(data_dir / "workbench.db") as connection:
@@ -978,7 +1018,7 @@ def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path)
         _write_checkpoint(target / ".octop" / "memory.sqlite", conversation_id, runtime_id)
 
     # 重启后，fresh Workspace 的真实 runtime 文件仍可解析，journal 不会误判为未知目标。
-    with authorized_client(create_app(settings)):
+    with authorized_client(prepared_app(settings)):
         pass
     checkpoint_database = target / ".octop" / "memory.sqlite"
     assert checkpoint_database.is_file()
@@ -992,3 +1032,14 @@ def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path)
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = ?",
             (workspace.id,),
         ).fetchone() == (str(target),)
+
+
+def test_runtime_home_error_exposes_stable_code(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir(mode=0o700)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "linked").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(RuntimeHomeError) as blocked:
+        ensure_private_dir_within(root / "linked" / "home", root, create=True)
+    assert blocked.value.code == "runtime_home_invalid"

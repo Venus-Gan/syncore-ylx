@@ -4,12 +4,12 @@ import logging
 from pathlib import Path
 
 from application.ports import RuntimeLocks
+from application.providers.ports import ProviderBindings
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
     WorkspaceDirectory,
     WorkspaceReader,
-    WorkspaceRuntimeBindings,
     WorkspaceWriter,
 )
 from errors import ConflictError, WorkbenchError
@@ -46,7 +46,7 @@ class WorkspaceCommands:
         directory: WorkspaceDirectory,
         deletion: WorkspaceDeletionStore,
         locks: RuntimeLocks,
-        bindings: WorkspaceRuntimeBindings,
+        bindings: ProviderBindings,
         default_model: str,
     ):
         self.reader = reader

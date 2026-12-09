@@ -76,6 +76,8 @@ def expert_view(record: Any) -> ExpertView:
 def conversation_owner_view(raw: Any) -> ConversationOwnerView:
     return ConversationOwnerView(
         kind=raw["kind"],
+        scope_kind=raw["scope_kind"],
+        scope_id=raw["scope_id"],
         workspace_id=raw.get("workspace_id"),
         expert_owner_id=raw.get("expert_owner_id"),
         name=raw["name"],

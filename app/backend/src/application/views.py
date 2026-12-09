@@ -43,6 +43,8 @@ class ConversationOwnerView:
     """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
 
     kind: str
+    scope_kind: str
+    scope_id: str
     workspace_id: str | None
     expert_owner_id: str | None
     name: str

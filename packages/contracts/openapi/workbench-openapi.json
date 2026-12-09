@@ -2465,6 +2465,18 @@
             ],
             "title": "Kind"
           },
+          "scope_kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "expert"
+            ],
+            "title": "Scope Kind"
+          },
+          "scope_id": {
+            "type": "string",
+            "title": "Scope Id"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -2536,6 +2548,8 @@
         "type": "object",
         "required": [
           "kind",
+          "scope_kind",
+          "scope_id",
           "workspace_id",
           "expert_owner_id",
           "name",

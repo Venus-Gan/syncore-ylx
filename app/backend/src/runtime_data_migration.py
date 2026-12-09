@@ -59,13 +59,16 @@ _SENSITIVE_SUFFIXES = (".key", ".pem", ".p12", ".pfx")
 
 
 class RuntimeDataMigrationError(RuntimeError):
-    def __init__(self, reason: str):
+    """运行数据复制失败；code 稳定，reason 只作展示。"""
+
+    def __init__(self, code: str, reason: str):
+        self.code = code
         self.reason = reason
         super().__init__(f"h2_runtime_migration_failed: {reason}")
 
 
-def _fail(reason: str) -> None:
-    raise RuntimeDataMigrationError(reason)
+def _fail(reason: str, *, code: str = "runtime_data_migration_failed") -> None:
+    raise RuntimeDataMigrationError(code, reason)
 
 
 @dataclass(frozen=True)
@@ -106,7 +109,7 @@ def _ensure_within(path: Path, root: Path) -> None:
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError as exc:
-        raise RuntimeDataMigrationError("路径超出应用数据根") from exc
+        raise RuntimeDataMigrationError("runtime_data_outside_root", "路径超出应用数据根") from exc
 
 
 def _assert_no_symlink(path: Path, root: Path) -> None:
@@ -166,7 +169,7 @@ def _copy_file(
     target_size = destination.stat().st_size
     target_digest = _sha256_file(destination)
     if target_size != source_size or target_digest != source_digest:
-        _fail(f"文件复制后内容与源不一致: {relative}")
+        _fail(f"文件复制后内容与源不一致: {relative}", code="runtime_data_copy_mismatch")
     manifest[relative] = {
         "source_size": source_size,
         "source_sha256": source_digest,
@@ -218,9 +221,9 @@ def _validate_required_runtime_state(target: RuntimeTarget) -> None:
     memory = target.source_home / ".octop" / "memory.sqlite"
     checkpoints = target.source_home / ".octop" / "checkpoints.sqlite"
     if not memory.is_file() or memory.is_symlink():
-        _fail("有历史 Run 的运行作用域缺少 memory.sqlite")
+        _fail("有历史 Run 的运行作用域缺少 memory.sqlite", code="runtime_data_memory_missing")
     if not _has_checkpoint_table(memory) and not _has_checkpoint_table(checkpoints):
-        _fail("有历史 Run 的运行作用域缺少可解析 checkpoint")
+        _fail("有历史 Run 的运行作用域缺少可解析 checkpoint", code="runtime_data_checkpoint_missing")
 
 
 def _verify_staged_files(staging: Path) -> None:
@@ -257,7 +260,7 @@ def _assert_target_matches_staging(staging: Path, target_home: Path) -> None:
         missing = sorted(set(staging_files) - set(target_files))
         extra = sorted(set(target_files) - set(staging_files))
         detail = f"缺失 {missing[:3]}，多余 {extra[:3]}"
-        _fail(f"目标 Home 无 journal 且与源复制结果不一致: {detail}")
+        _fail(f"目标 Home 无 journal 且与源复制结果不一致: {detail}", code="runtime_data_target_mismatch")
 
 
 def _prepare_target(
@@ -272,7 +275,7 @@ def _prepare_target(
     databases: dict[str, dict[str, Any]] = {}
     source_home = target.source_home
     if not source_home.exists():
-        _fail("旧 Agent Home 缺失")
+        _fail("旧 Agent Home 缺失", code="runtime_data_source_missing")
     if source_home.is_symlink() or not source_home.is_dir():
         _fail("旧 Agent Home 不是受控目录")
     _ensure_within(source_home, data_root)
@@ -323,13 +326,13 @@ def _prepare_target(
     for relative, metadata in manifest.items():
         path = staging.joinpath(*PurePosixPath(relative).parts)
         if path.stat().st_size != metadata["target_size"]:
-            _fail(f"复制后目标文件大小与记录不一致: {relative}")
+            _fail(f"复制后目标文件大小与记录不一致: {relative}", code="runtime_data_copy_mismatch")
         if _sha256_file(path) != metadata["target_sha256"]:
-            _fail(f"复制后目标文件 hash 与记录不一致: {relative}")
+            _fail(f"复制后目标文件 hash 与记录不一致: {relative}", code="runtime_data_copy_mismatch")
         if not metadata["database"] and (
             metadata["source_size"] != metadata["target_size"] or metadata["source_sha256"] != metadata["target_sha256"]
         ):
-            _fail(f"复制后目标文件与源不一致: {relative}")
+            _fail(f"复制后目标文件与源不一致: {relative}", code="runtime_data_copy_mismatch")
     _verify_staged_files(staging)
 
     return {
@@ -356,28 +359,31 @@ def _has_table(connection: sqlite3.Connection, table: str) -> bool:
 
 def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
     if entry.get("target_home") != str(target.target_home):
-        _fail("迁移 journal 的目标 Home 与当前配置不一致")
+        _fail("迁移 journal 的目标 Home 与当前配置不一致", code="runtime_data_target_mismatch")
     _reject_symlinks(target.target_home)
     for relative, metadata in entry.get("files", {}).items():
         path = target.target_home.joinpath(*PurePosixPath(relative).parts)
         if path.is_symlink() or not path.is_file():
-            _fail(f"迁移 journal 记录的文件缺失: {relative}")
+            _fail(f"迁移 journal 记录的文件缺失: {relative}", code="runtime_data_target_mismatch")
         if metadata.get("database"):
             continue
         if metadata.get("mutable"):
             continue
         if path.stat().st_size != metadata.get("target_size"):
-            _fail(f"迁移 journal 记录的目标文件大小不一致: {relative}")
+            _fail(f"迁移 journal 记录的目标文件大小不一致: {relative}", code="runtime_data_target_mismatch")
         if _sha256_file(path) != metadata.get("target_sha256"):
-            _fail(f"迁移 journal 记录的目标文件 hash 不一致: {relative}")
+            _fail(f"迁移 journal 记录的目标文件 hash 不一致: {relative}", code="runtime_data_target_mismatch")
     for relative, metadata in entry.get("databases", {}).items():
         path = target.target_home.joinpath(*PurePosixPath(relative).parts)
         if path.is_symlink() or not path.is_file():
-            _fail(f"迁移 journal 记录的数据库缺失: {relative}")
+            _fail(f"迁移 journal 记录的数据库缺失: {relative}", code="runtime_data_target_mismatch")
         connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
         try:
             if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                _fail(f"迁移 journal 记录的数据库 integrity_check 失败: {relative}")
+                _fail(
+                    f"迁移 journal 记录的数据库 integrity_check 失败: {relative}",
+                    code="runtime_data_target_mismatch",
+                )
             namespace = str(metadata.get("namespace") or "")
             if namespace:
                 current_tables = {
@@ -541,14 +547,14 @@ def _load_journal(data_root: Path) -> tuple[Path, dict[str, Any]]:
     try:
         return load_journal(data_root)
     except RuntimeHomeError as exc:
-        _fail(str(exc))
+        _fail(str(exc), code=exc.code)
 
 
 def _write_journal(path: Path, payload: dict[str, Any], data_root: Path) -> None:
     try:
         write_journal(path, payload, data_root)
     except RuntimeHomeError as exc:
-        _fail(str(exc))
+        _fail(str(exc), code=exc.code)
 
 
 def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
@@ -578,7 +584,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
     try:
         for target in targets:
             if not target.source_home.exists() or target.source_home.is_symlink():
-                _fail(f"旧 Agent Home 缺失或不是受控目录: {target.source_home}")
+                _fail(f"旧 Agent Home 缺失或不是受控目录: {target.source_home}", code="runtime_data_source_missing")
             existing = journal_targets.get(target.key)
             if target.target_home.exists() or target.target_home.is_symlink():
                 if existing is None:
@@ -653,7 +659,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
                 "context": {"data_dir": str(data_root), "target_count": len(targets)},
             },
         )
-        raise RuntimeDataMigrationError(str(exc)) from exc
+        raise RuntimeDataMigrationError("runtime_data_migration_failed", str(exc)) from exc
     except Exception:
         logger.exception(
             "runtime data migration failed",

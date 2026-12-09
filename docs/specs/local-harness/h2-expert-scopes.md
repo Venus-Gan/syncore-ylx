@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移与 09 出口清理已实施；Expert CRUD、WorkspaceExpert、RunComposition 等能力仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；真实 Host/E4 尚未执行，仅完成临时数据根 + Fake/受控 Provider 验收；Expert CRUD、WorkspaceExpert、RunComposition 等能力仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -170,7 +170,7 @@ ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved
 ### E4：Host 边界验收与受控删除旧结构
 
 - 按第 7 节验收矩阵完成 Host 边界运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练；09 自动化证据来自临时数据根与 Fake/受控 Provider，不替代真实用户数据根或真实外部模型验收。
-- 普通 Host 启动只升到 0017。0018 只能由显式 contract 命令应用，且在 DDL 前校验 E0 备份、E4 报告无 P0/P1、恢复演练与当前 Home hash；任一缺失或无效即失败关闭。
+- 普通 Host 启动（包括空库）只升到 0017。0018 只能由显式 contract 命令应用，且在 DDL 前校验 0017 pre-contract 快照、E4 报告无 P0/P1、恢复演练、当前 Home hash 与生产库稳定旧表未变化；直接 Alembic head 也被拒绝。E4 在从快照恢复的副本上通过 `SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 执行，不写生产库。原始 E0 v2 与 0017 pre-contract 快照必须分开保留。全新空库使用 `h2_contract_apply.py --initialize-empty`；只有确认无旧表行、旧映射和业务数据时才允许。
 - 闸门通过后才删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
 - 未通过历史恢复演练或旧到新映射校验前，不删除旧表或旧运行数据。
 - API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 `agent_profiles.workspace_id` 推导所有权。

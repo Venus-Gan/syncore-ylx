@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from application.experts.ports import ExpertBindings, ExpertReader, ExpertRuntime, ExpertWriter
+from application.experts.ports import ExpertReader, ExpertRuntime, ExpertWriter
 from application.ports import RuntimeLocks
+from application.providers.ports import ProviderBindings
 from application.views import ExpertView
 
 
@@ -26,7 +27,7 @@ class ExpertCommands:
         experts: ExpertReader,
         writer: ExpertWriter,
         runtime: ExpertRuntime,
-        bindings: ExpertBindings,
+        bindings: ProviderBindings,
         locks: RuntimeLocks,
         default_model: str,
     ):

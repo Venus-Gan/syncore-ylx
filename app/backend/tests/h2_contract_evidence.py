@@ -61,7 +61,7 @@ def write_recovery_report(
 
 
 def create_contract_evidence(tmp_path: Path, database: Path, database_url: str, data_dir: Path):
-    """在 0017 + 04 复制完成后创建 E0 v3 备份和两份通过报告。"""
+    """在 0017 + 04 复制完成后创建 pre-contract 快照 v3 和两份受控测试报告。"""
     engine = create_engine(database_url)
     try:
         migrate_runtime_data(engine, data_dir)

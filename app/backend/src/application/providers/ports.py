@@ -63,5 +63,13 @@ class ProviderReferences(Protocol):
     def bump_runtime_revisions(self, runtime_ids: set[str]) -> None: ...
 
 
+class ProviderBindings(Protocol):
+    """Conversation/Expert/Workspace 共用的 Provider 绑定校验 seam。"""
+
+    def validate_binding(self, provider_id: str | None, model_id: str | None) -> None: ...
+
+    def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None: ...
+
+
 class ProviderRuntime(Protocol):
     async def invalidate_runtimes(self, runtime_ids: set[str]) -> None: ...

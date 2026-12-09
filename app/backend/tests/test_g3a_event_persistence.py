@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, StatementError
 from config import Settings
 from coordinator import RunCoordinator
 from db_models import ApprovalRecord, RunRecord
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from runtime_adapter import FakeRuntime
 from store import WorkbenchStore
 
@@ -104,7 +104,7 @@ def test_failed_migration_rolls_back_version_and_rerun_succeeds(tmp_path):
         connection.execute("CREATE TABLE approvals (id TEXT PRIMARY KEY)")
 
     with pytest.raises(OperationalError):
-        run_migrations(database_url)
+        run_contract_migrations(database_url)
 
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
@@ -114,8 +114,8 @@ def test_failed_migration_rolls_back_version_and_rerun_succeeds(tmp_path):
 
     with sqlite3.connect(database) as connection:
         connection.execute("DROP TABLE approvals")
-    run_migrations(database_url)
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
+    run_contract_migrations(database_url)
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}

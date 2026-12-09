@@ -313,7 +313,7 @@ class ExpertRuntimeAdapter:
         self.store = store
 
     async def reconfigure(self, expert_id: str) -> None:
-        identity = self.store.get_runtime_identity(expert_id)
+        identity = self.store.get_runtime_identity(expert_id, scope_kind="expert", scope_id=expert_id)
         await self.coordinator.runtime.reconfigure(identity)
 
 

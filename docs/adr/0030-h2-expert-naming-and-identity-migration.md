@@ -2,7 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
-> 实施状态：09 已实施命名/身份迁移与受控出口删除；验收证据来自 tmp_path 临时数据根与 Fake/受控 Provider，真实用户数据根和真实外部模型未验证
+> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；仅完成 tmp_path 临时数据根 + Fake/受控 Provider 自动化验收，真实 Host/E4、真实用户数据根和真实外部模型尚未执行，不能宣称 H2 真实出口完成
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无
@@ -80,7 +80,7 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - 历史 checkpoint/memory 在新 Expert Home 下可解析，至少每类 scope 抽一个历史 Run 完成恢复验证。
 - API、前端、OpenAPI/TypeScript 生成物和备份白名单没有旧名称残留。
 - Host 边界验收覆盖 H2 验收矩阵，且不存在未关闭的 P0/P1 缺陷；真实用户数据根/外部模型必须另行验收，不能由临时数据根测试替代。
-- 0018 只能由显式 contract 命令应用：在 DDL 前校验 E0 备份、E4 报告、恢复演练和当前 Home hash；普通启动不得自动越过 0017。
+- 0018 只能由显式 contract 命令应用：在 DDL 前校验 0017 pre-contract 快照、E4 报告、恢复演练和当前 Home hash，并确认当前生产库稳定旧表未被 E4 写入；普通启动（包括空库）不得自动越过 0017，直接 Alembic head 被拒绝。唯一例外是全新空库的显式初始化命令，仅在没有旧表行、旧映射或任何业务数据时允许。
 - 任一门禁失败立即停止，按迁移 Runbook 人工恢复；不自动回滚，不通过降低校验掩盖失败。
 
 ## 备选方案
@@ -106,9 +106,10 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - [ADR-0028：Workspace RunComposition 与记忆边界](0028-workspace-run-composition-and-memory.md)
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
 - 09 后旧结构入口只剩：0001–0017 历史迁移、历史文档、迁移前备份说明与 `scripts/migrate_legacy_workbench.py` 的只读恢复指引；当前 `db_models` 不再有 Profile ORM 类型或旧列，`/profiles` 404 守卫只作为历史契约注释。
-- 0018 contract 迁移删除旧表、旧列、旧映射与登记旧 Home；`RuntimeIdentity` 使用 `experts.source_workspace_id/working_root`。删除不可降级，恢复只能使用迁移前备份。普通启动只到 0017；0018 由 `scripts/h2_contract_apply.py` 在证据闸门通过后显式应用。
+- 0018 contract 迁移删除旧表、旧列、旧映射与登记旧 Home；`RuntimeIdentity` 使用显式 `scope_kind/scope_id` 和 `experts.source_workspace_id/working_root`。删除不可降级，恢复只能使用迁移前备份。普通启动（含空库）只到 0017；0018 由 `scripts/h2_contract_apply.py` 在证据闸门通过后显式应用，直接 Alembic head 在 0018 入口被拒绝。无数据的全新空库通过 `--initialize-empty` 显式初始化，不伪造 E0/E4 证据。
+- 真正的原始 E0 v2 备份（0016/0017 之前、旧 schema/旧 Home）与 `--prepare` 后的 0017 pre-contract 快照（v3、含新 Home hash）是两份不同证据：前者用于回到 H2 前身份，后者用于 0018 闸门。E4 在从 0017 快照恢复的副本上以 `SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 执行，闸门用稳定旧表摘要证明生产库未被 E4 写入。
 
-本 ADR 记录目标决策。截至 09，Expert API、所有权 DTO、代码命名收敛、Host 边界验收与旧结构删除已实施；完整 Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能仍未实现。
+本 ADR 记录目标决策。截至本修复分支，Expert API、所有权 DTO、代码命名收敛、0017 pre-contract 验收模式与 0018 受控删除路径已实现；自动化验收只使用 tmp_path 临时数据根与 Fake/受控 Provider。真实 Host/E4、真实用户数据根和真实外部模型仍未执行，09 票不得标记为真实完成。完整 Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能仍未实现。
 
 ## 验证与复审
 

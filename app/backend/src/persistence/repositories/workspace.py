@@ -6,7 +6,6 @@ from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
 from db_models import (
-    ExpertRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
@@ -108,29 +107,9 @@ class WorkspaceRepository:
             )
         )
 
-    def expert_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(session.scalars(select(ExpertRecord.id).where(ExpertRecord.provider_id == provider_id)))
-
-    def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        """返回当前 Expert 与 WRC 的运行身份 ID。"""
-        runtime_ids = self.expert_ids_for_provider(session, provider_id)
-        runtime_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
-        return runtime_ids
-
     def detach_provider(self, session: Session, provider_id: str) -> set[str]:
-        """解除 Expert 与 WRC 的当前绑定；历史 Run 快照保持不变。"""
-        runtime_ids = self.runtime_ids_for_provider(session, provider_id)
-        session.execute(
-            update(ExpertRecord)
-            .where(ExpertRecord.provider_id == provider_id)
-            .values(
-                provider_id=None,
-                thinking=None,
-                reasoning_level=None,
-                runtime_revision=ExpertRecord.runtime_revision + 1,
-                updated_at=iso_now(),
-            )
-        )
+        """解除 WRC 的当前绑定；Expert 绑定由 ExpertRepository 负责。"""
+        runtime_ids = self.runtime_config_ids_for_provider(session, provider_id)
         session.execute(
             update(WorkspaceRuntimeConfigRecord)
             .where(WorkspaceRuntimeConfigRecord.provider_id == provider_id)
@@ -147,9 +126,6 @@ class WorkspaceRepository:
     def bump_runtime_revisions(self, session: Session, runtime_ids: set[str]) -> None:
         if not runtime_ids:
             return
-        experts = list(session.scalars(select(ExpertRecord).where(ExpertRecord.id.in_(runtime_ids))))
-        for expert in experts:
-            expert.runtime_revision = (expert.runtime_revision or 1) + 1
         session.execute(
             update(WorkspaceRuntimeConfigRecord)
             .where(WorkspaceRuntimeConfigRecord.runtime_id.in_(runtime_ids))

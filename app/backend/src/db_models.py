@@ -240,6 +240,8 @@ class RunRecord(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     workspace_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     runtime_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    scope_kind: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    scope_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

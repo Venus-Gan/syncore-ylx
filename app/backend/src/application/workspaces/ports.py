@@ -49,12 +49,6 @@ class WorkspaceWriter(Protocol):
     def unarchive(self, workspace_id: str) -> WorkspaceView: ...
 
 
-class WorkspaceRuntimeBindings(Protocol):
-    def validate_binding(self, provider_id: str | None, model_id: str | None) -> None: ...
-
-    def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None: ...
-
-
 class WorkspaceDirectory(Protocol):
     """宿主目录选择/显示；实现负责系统集成，不参与工作区规则。"""
 

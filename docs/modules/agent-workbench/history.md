@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G6b 收紧 domain 与 application shared 白名单
+
+- **类型**：策略收紧 / 架构门禁 / 测试
+- **状态或版本**：已实现；domain 仅依赖自身，application 不再允许 artifacts/system_open 具体 adapter；未改业务代码
+- **背景与原因**：Lead 验收发现两处白名单比 module-design 和 G6a 纯净性测试更宽：domain 可导入 shared/config，application 可经 shared 导入 artifacts/system_open 具体本地 adapter。继续保留会让新 AST 门禁弱于既有测试。
+- **变更内容**：`domain.may_import` 从 `[shared, domain]` 收缩为 `[domain]`，并在 hard deny 增加 domain→shared；application hard deny 增加 `artifacts`、`system_open`，保留 errors/config/reasoning 等纯 shared 辅助。测试增加 domain 内部正向依赖、domain→config 负向依赖，以及 application→artifacts/system_open 负向依赖；测试夹具同步声明这些模块与 hard deny。
+- **影响模块**：app/backend 内部策略与 apps/cli 架构测试；baseline 仍为 16 条，无业务代码、HTTP、DB 或前端变化。
+- **兼容性**：当前仓库不存在 domain→shared/config 或 application→artifacts/system_open 依赖，因此真实扫描无需新增 baseline；后续同类依赖直接被 hard deny 拒绝。
+- **验证**：CLI 85 项通过；内部测试 44 项通过；真实仓库扫描 16 条 legacy、0 新增、0 过期；交付根、文档与内部策略检查通过。未重复后端全量、前端、浏览器或真实 Provider 矩阵，因为只改策略与测试。
+- **关联链接**：[内部策略](../../../app/backend/architecture-policy.yaml)、[策略测试](../../../apps/cli/tests/test_internal_architecture.py)。
+
 ## 2026-12-09 — H1-G6b 后端内部 AST 门禁与可收缩基线
 
 - **类型**：重构 / 架构门禁 / 工程治理 / CI / 测试

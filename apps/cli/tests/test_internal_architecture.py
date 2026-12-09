@@ -38,8 +38,11 @@ def write_policy(root: Path, *, hard_deny: list[dict[str, list[str]]] | None = N
         "unclassified": "error",
         "baseline": "architecture-baseline.yaml",
         "layers": {
-            "shared": {"sources": ["errors"], "may_import": ["shared"]},
-            "domain": {"sources": ["domain"], "may_import": ["shared", "domain"]},
+            "shared": {
+                "sources": ["errors", "config", "reasoning", "artifacts", "system_open"],
+                "may_import": ["shared"],
+            },
+            "domain": {"sources": ["domain"], "may_import": ["domain"]},
             "application": {
                 "sources": ["application"],
                 "may_import": ["shared", "domain", "application"],
@@ -84,6 +87,8 @@ def write_policy(root: Path, *, hard_deny: list[dict[str, list[str]]] | None = N
                     "schemas",
                     "legacy",
                     "composition",
+                    "artifacts",
+                    "system_open",
                 ],
             },
             {
@@ -103,7 +108,15 @@ def write_policy(root: Path, *, hard_deny: list[dict[str, list[str]]] | None = N
             {"source": "approval", "targets": ["persistence", "store", "db_models", "api", "schemas"]},
             {
                 "source": "domain",
-                "targets": ["application", "legacy", "persistence", "runtime", "execution", "approval"],
+                "targets": [
+                    "shared",
+                    "application",
+                    "legacy",
+                    "persistence",
+                    "runtime",
+                    "execution",
+                    "approval",
+                ],
             },
             {
                 "source": "shared",
@@ -151,7 +164,12 @@ def setup_repo(tmp_path: Path) -> Path:
         "application/use_case.py",
         "domain/__init__.py",
         "domain/execution.py",
+        "domain/policy.py",
         "errors.py",
+        "config.py",
+        "reasoning.py",
+        "artifacts.py",
+        "system_open.py",
         "runtime/__init__.py",
         "runtime/octop/__init__.py",
         "runtime/octop/adapter.py",
@@ -192,8 +210,10 @@ def test_allowed_internal_directions_pass(tmp_path: Path) -> None:
         "app/backend/src/application/use_case.py",
         "from domain.execution import RunStatus\n"
         "from errors import WorkbenchError\n"
+        "from reasoning import resolve_reasoning_level\n"
         "from .runs.ports import RuntimeAdapter\n",
     )
+    write_file(root, "app/backend/src/domain/execution.py", "from .policy import VALUE\n")
     write_file(
         root,
         "app/backend/src/api/route.py",
@@ -235,6 +255,8 @@ def test_allowed_internal_directions_pass(tmp_path: Path) -> None:
         ("application/use_case.py", "from schemas import Payload\n", "schemas"),
         ("application/use_case.py", "from api import router\n", "api"),
         ("application/use_case.py", "from composition.adapters import VALUE\n", "composition.adapters"),
+        ("application/use_case.py", "from artifacts import resolve_artifact_path\n", "artifacts"),
+        ("application/use_case.py", "from system_open import VALUE\n", "system_open"),
         ("api/route.py", "from db_models import Record as Model\n", "db_models"),
         ("api/route.py", "from store import VALUE\n", "store"),
         ("api/route.py", "from persistence.repositories import run\n", "persistence.repositories.run"),
@@ -247,6 +269,7 @@ def test_allowed_internal_directions_pass(tmp_path: Path) -> None:
         ("execution/fake.py", "from runtime_adapter import VALUE\n", "runtime_adapter"),
         ("persistence/rest.py", "from runtime.octop.adapter import VALUE\n", "runtime.octop.adapter"),
         ("persistence/rest.py", "from schemas import Payload\n", "schemas"),
+        ("domain/execution.py", "from config import VALUE\n", "config"),
         ("domain/execution.py", "from application.use_case import VALUE\n", "application.use_case"),
         ("errors.py", "from domain.execution import RunStatus\n", "domain.execution"),
     ],

@@ -21,7 +21,8 @@ layers:
 
   domain:
     sources: [domain]
-    may_import: [shared, domain]
+    # 领域层保持纯净：只允许 domain 内部依赖，不导入 shared/config 或 adapter。
+    may_import: [domain]
 
   application:
     sources:
@@ -97,6 +98,8 @@ hard_deny:
       - schemas
       - local_security
       - composition
+      - artifacts
+      - system_open
   - source: api
     targets:
       - legacy
@@ -115,7 +118,7 @@ hard_deny:
   - source: approval
     targets: [legacy, persistence, api, schemas, local_security, composition]
   - source: domain
-    targets: [application, legacy, persistence, runtime, execution, approval_actions, api, composition, root]
+    targets: [shared, application, legacy, persistence, runtime, execution, approval_actions, api, composition, root]
   - source: shared
     targets: [domain, application, legacy, persistence, runtime, execution, approval_actions, api, composition, root]
 

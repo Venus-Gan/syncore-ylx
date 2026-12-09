@@ -24,7 +24,14 @@ class ExecutionLoopStore(Protocol):
 
     def get_run(self, run_id: str) -> Any: ...
 
-    def get_runtime_identity(self, runtime_id: str, *, workspace_id: str | None = None) -> Any: ...
+    def get_runtime_identity(
+        self,
+        runtime_id: str,
+        *,
+        scope_kind: str,
+        scope_id: str | None = None,
+        workspace_id: str | None = None,
+    ) -> Any: ...
 
     def get_conversation(self, conversation_id: str) -> Any: ...
 
@@ -116,7 +123,12 @@ class ExecutionLoop:
 
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         run = self.store.get_run(run_id)
-        expert = self.store.get_runtime_identity(run.runtime_id, workspace_id=run.workspace_id)
+        expert = self.store.get_runtime_identity(
+            run.runtime_id,
+            scope_kind=run.scope_kind,
+            scope_id=run.scope_id,
+            workspace_id=run.workspace_id,
+        )
         runtime_request = self.runtime.request_from_run(run, expert)
         with log_context(
             run_id=run.id,

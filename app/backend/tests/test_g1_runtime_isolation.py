@@ -14,6 +14,7 @@ from conftest import (
     LOCAL_CLIENT,
     authorize_async_client,
     authorized_client,
+    create_test_app,
     make_provider_service,
     operation_id,
 )
@@ -23,8 +24,7 @@ from config import Settings
 from coordinator import RunCoordinator
 from db_models import ConversationRecord, WorkspaceRuntimeConfigRecord
 from errors import ValidationError
-from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime
@@ -137,7 +137,7 @@ def make_expert(tmp_path, suffix: str, provider_id: str, model: str):
         id=f"expert-{suffix}",
         workspace_id=f"workspace-{suffix}",
         kind="default",
-        name=f"Profile {suffix}",
+        name=f"Expert {suffix}",
         model=model,
         provider_id=provider_id,
         thinking=False,
@@ -336,8 +336,8 @@ def test_run_0006_backfills_existing_configuration_and_is_repeatable(tmp_path):
             ("run-legacy", "conversation-legacy", "legacy-operation", now, now),
         )
 
-    run_migrations(database_url)
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url, tmp_path / "data-root")
     run = store.get_run("run-legacy")
     assert run.workspace_id == "workspace-legacy"
@@ -398,7 +398,7 @@ class InvalidationSpyRuntime(FakeRuntime):
 
 @asynccontextmanager
 async def async_client(settings, runtime):
-    app = create_app(settings, runtime=runtime)
+    app = create_test_app(settings, runtime=runtime)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app, client=LOCAL_CLIENT)
         async with httpx.AsyncClient(transport=transport, base_url=LOCAL_BASE_URL) as client:
@@ -538,7 +538,7 @@ def test_new_run_persists_immutable_configuration_snapshot(client, monkeypatch):
 
 def test_provider_change_invalidates_only_referenced_idle_experts(settings):
     runtime = InvalidationSpyRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         provider = create_bound_provider(client, "idle-provider")
         data = bootstrap(client)
         runtime_id = client.app.state.store.get_workspace_runtime_config(data["current_workspace_id"]).runtime_id
@@ -797,7 +797,12 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         assert before.runtime_revision == 1
         assert len(before.config_hash) == 64
 
-        request = runtime.request_from_run(before, store.get_runtime_identity(expert.runtime_id))
+        identity = store.get_runtime_identity(
+            expert.runtime_id,
+            scope_kind="workspace",
+            scope_id=expert.workspace_id,
+        )
+        request = runtime.request_from_run(before, identity)
         assert request.provider_id is None
         assert request.model_ref is None
         assert request.model == "env-model"

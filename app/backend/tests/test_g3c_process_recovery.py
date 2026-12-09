@@ -15,7 +15,7 @@ from sqlalchemy import select
 from config import Settings
 from db_models import RunRecord, WorkspaceRecord, iso_now
 from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations
 from store import WorkbenchStore
 from workspaces import WorkspaceService
 
@@ -76,7 +76,7 @@ def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue
 
 
 def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
-    run_migrations(url)
+    run_contract_migrations(url)
     store = WorkbenchStore(url, tmp_path)
     _, conversation = store.ensure_default("model-a", workspace)
     config = store.runtime_config_for_workspace(conversation.workspace_id)

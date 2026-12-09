@@ -5,9 +5,9 @@ from application.conversations.ports import (
     ConversationReader,
     ConversationRuntime,
     ConversationWriter,
-    ProviderBindings,
 )
 from application.ports import RuntimeLocks
+from application.providers.ports import ProviderBindings
 from application.views import ContextUsageView, ConversationView, SnapshotView
 from errors import WorkbenchError
 

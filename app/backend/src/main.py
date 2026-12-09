@@ -17,11 +17,9 @@ from composition import build_services
 from config import Settings, get_settings
 from contract_gate import (
     ContractGateError,
-    apply_contract_upgrade,
     cleanup_guidance,
     cleanup_manifest_exists,
     contract_guidance,
-    legacy_data_present,
 )
 from conversations import ConversationService
 from coordinator import RunCoordinator
@@ -34,6 +32,7 @@ from local_security import (
     load_or_create_local_token,
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
+from migration_revisions import CONTRACT_REVISION, REVISION_0017, is_at_or_after
 from migrations_runner import current_migration_revision, run_migrations
 from observability import create_observability
 from providers import ProviderService
@@ -77,24 +76,24 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         )
         database_url = settings.resolved_database_url
         revision = current_migration_revision(database_url)
-        if revision is None or revision < "0017_h2_rewrite_history_ownership":
-            # 先升到 0017，让运行数据复制仍能读取旧 Home/映射；契约删除在复制之后。
-            run_migrations(database_url, "0017_h2_rewrite_history_ownership")
-            revision = "0017_h2_rewrite_history_ownership"
-        if revision < "0018_h2_contract_cleanup":
-            precontract_store = WorkbenchStore(database_url, settings.data_dir)
-            try:
-                has_legacy_data = legacy_data_present(precontract_store.engine)
-            finally:
-                precontract_store.engine.dispose()
-            if has_legacy_data:
-                # 旧 Profile/映射/旧 Home 仍存在：0018 只能由显式 contract 命令应用。
-                raise ContractGateError("h2_contract_approval_required", contract_guidance(settings.data_dir))
-            # 全新空库没有旧数据可破坏，直接初始化到 0018；不是旧库自动删除路径。
-            apply_contract_upgrade(database_url, settings.data_dir, require_evidence=False)
-        elif cleanup_manifest_exists(settings.data_dir):
-            # 0018 已完成但上次旧 Home 清理未完成；无同一闸门时不得自动重试。
-            raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
+        if not is_at_or_after(revision, REVISION_0017):
+            # 只升到 0017；0018 是不可逆契约删除，普通启动永远不越过。
+            run_migrations(database_url, REVISION_0017)
+            revision = REVISION_0017
+        if is_at_or_after(revision, CONTRACT_REVISION):
+            if cleanup_manifest_exists(settings.data_dir):
+                # 0018 已完成但上次旧 Home 清理未完成；无同一闸门时不得自动重试。
+                raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
+        elif settings.h2_precontract_acceptance:
+            # 显式 pre-contract 验收只允许在恢复出来的 0017 E0 副本上运行；
+            # 不应用 0018，也不删除旧 Home。普通启动没有该开关。
+            logger.warning(
+                "H2 pre-contract acceptance mode enabled; 0018 will not be applied",
+                extra={"event": "h2.precontract_acceptance", "context": {"revision": revision}},
+            )
+        else:
+            # 空库与旧库一视同仁：普通启动停留在 0017，由显式 contract 命令继续。
+            raise ContractGateError("h2_contract_approval_required", contract_guidance(settings.data_dir))
         settings.secure_database_file()
         store = WorkbenchStore(database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)

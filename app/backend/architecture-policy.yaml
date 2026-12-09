@@ -50,6 +50,7 @@ layers:
       - secret_store
       - sqlite_config
       - migrations_runner
+      - migration_revisions
       - runtime_data_migration
       - runtime_sqlite_migration
       - legacy_contract

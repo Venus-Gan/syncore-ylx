@@ -9,12 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from conftest import authorized_client
+from conftest import authorized_client, create_test_app
 
 from config import Settings
 from db_models import ExpertRecord, new_id
 from errors import ValidationError, WorkbenchError
-from migrations_runner import downgrade_migrations, run_migrations
+from migrations_runner import downgrade_migrations, run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord, ProviderService
 from secret_store import (
@@ -67,7 +67,7 @@ def _direct_service(tmp_path: Path) -> tuple[WorkbenchStore, ProviderService, Se
     data_dir = tmp_path / "direct"
     data_dir.mkdir(parents=True)
     url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
-    run_migrations(url)
+    run_contract_migrations(url)
     store = WorkbenchStore(url, data_dir)
     secrets = SecretStore(data_dir, mode="file")
     return store, ProviderService(store, secrets), secrets
@@ -79,7 +79,7 @@ def test_startup_import_failure_aborts_without_destroying_legacy_files(tmp_path)
     invalid["providers"][0]["protocol"] = "unknown-protocol"
     _write_legacy(settings.data_dir, invalid, {"legacy": "legacy-secret"})
     original_yaml = (settings.data_dir / "providers.yaml").read_text(encoding="utf-8")
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with pytest.raises(ValidationError), authorized_client(app):
         pass
     assert (settings.data_dir / "providers.yaml").read_text(encoding="utf-8") == original_yaml
@@ -231,7 +231,7 @@ def test_runtime_fingerprint_does_not_serialize_provider_secret(tmp_path):
 def test_legacy_yaml_and_credentials_import_once_with_backup_and_reference_validation(tmp_path):
     settings = _settings(tmp_path)
     _write_legacy(settings.data_dir, _legacy_provider(), {"legacy": "legacy-secret"})
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with authorized_client(app) as client:
         providers = client.get("/api/workbench/providers").json()
         assert [item["id"] for item in providers] == ["legacy"]
@@ -250,7 +250,7 @@ def test_legacy_yaml_and_credentials_import_once_with_backup_and_reference_valid
 
     # 导入成功后即使旧 YAML 被篡改，普通启动也只读 SQLite；再次导入必须显式调用。
     (settings.data_dir / "providers.yaml").write_text("providers: [broken", encoding="utf-8")
-    second = __import__("main").create_app(settings)
+    second = create_test_app(settings)
     with authorized_client(second) as client:
         assert [item["id"] for item in client.get("/api/workbench/providers").json()] == ["legacy"]
 
@@ -277,7 +277,7 @@ def test_legacy_import_conflict_and_invalid_config_keep_old_configuration(tmp_pa
 
 def test_legacy_import_rejects_missing_provider_references_and_rolls_back(tmp_path):
     settings = _settings(tmp_path)
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with authorized_client(app) as client:
         with client.app.state.store.sessions.begin() as session:
             session.add(

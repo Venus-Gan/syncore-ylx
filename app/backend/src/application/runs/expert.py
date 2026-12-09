@@ -1,14 +1,41 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+from dataclasses import dataclass
 
 
-def effective_expert(expert, conversation):
+@dataclass(frozen=True)
+class EffectiveExpert:
+    """Conversation 请求级覆盖后的 Runtime 装配视图。
+
+    字段直接来自 RuntimeIdentity；`workspace` 是受管工作根，`runtime_id` 才是运行
+    身份。`id` 仅作为既有 RuntimeAdapter 协议别名保留。
+    """
+
+    runtime_id: str
+    workspace_id: str
+    kind: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    prompt: str
+    workspace: str
+    agent_home: str
+    runtime_revision: int
+    a2ui_enabled: bool
+
+    @property
+    def id(self) -> str:
+        return self.runtime_id
+
+
+def effective_expert(expert, conversation) -> EffectiveExpert:
     """应用层解析 Conversation 请求级覆盖；不依赖 persistence 的 ORM 类型。"""
-    return SimpleNamespace(
-        id=expert.id,
+    return EffectiveExpert(
+        runtime_id=expert.runtime_id,
         workspace_id=expert.workspace_id,
-        kind=expert.kind,
+        kind=expert.scope_kind,
         name=expert.name,
         model=conversation.model or expert.model,
         provider_id=conversation.provider_id if conversation.provider_id is not None else expert.provider_id,
@@ -19,6 +46,6 @@ def effective_expert(expert, conversation):
         prompt=expert.prompt,
         workspace=expert.workspace,
         agent_home=expert.agent_home,
-        runtime_revision=getattr(expert, "runtime_revision", 1),
-        a2ui_enabled=bool(getattr(expert, "a2ui_enabled", True)),
+        runtime_revision=expert.runtime_revision,
+        a2ui_enabled=bool(expert.a2ui_enabled),
     )

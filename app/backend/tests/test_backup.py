@@ -21,7 +21,7 @@ from backup import (
     verify_migration_baseline,
 )
 from db_models import ConversationRecord, ExpertRecord, WorkspaceRuntimeConfigRecord, new_id
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations
 from store import WorkbenchStore
 
 
@@ -54,7 +54,7 @@ def _host_database(tmp_path: Path) -> HostFixture:
     """以 post-09 的 WRC/Expert 所有权路径构造 Host，不创建任何旧 Profile 行。"""
     database = tmp_path / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
-    run_migrations(database_url)
+    run_contract_migrations(database_url)
     store = WorkbenchStore(database_url, data_dir=tmp_path / "data")
     workspace = store.ensure_workspace(tmp_path / "workspace", "测试工作区")
     runtime_id = new_id()

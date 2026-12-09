@@ -60,9 +60,22 @@ def _snapshot_counts(bind) -> dict[str, int]:
 
 
 def _validate_before_contract(bind) -> None:
+    columns = _columns(bind, "runs")
+    if not {"scope_kind", "scope_id"} <= columns:
+        _fail("runs 缺少 0017 写入的 scope_kind/scope_id")
     active = _count(bind, f"SELECT COUNT(*) FROM runs WHERE status IN {ACTIVE_STATUSES}")
     if active:
         _fail(f"{active} 个 Run 仍处于活动状态，契约迁移前必须停写并等待终态")
+
+    invalid_scope = _count(
+        bind,
+        "SELECT COUNT(*) FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+        "WHERE r.scope_kind IS NULL OR r.scope_id IS NULL "
+        "OR (c.workspace_id IS NOT NULL AND (r.scope_kind IS NOT 'workspace' OR r.scope_id IS NOT c.workspace_id)) "
+        "OR (c.expert_owner_id IS NOT NULL AND (r.scope_kind IS NOT 'expert' OR r.scope_id IS NOT c.expert_owner_id))",
+    )
+    if invalid_scope:
+        _fail(f"{invalid_scope} 个 Run 的 scope_kind/scope_id 与 Conversation 所有权不一致")
 
     invalid_owner = _count(
         bind,
@@ -132,26 +145,19 @@ def _validate_before_contract(bind) -> None:
         _fail(f"{len(foreign_keys)} 条外键违规")
 
 
-def _stabilize_expert_sources(bind) -> None:
-    bind.exec_driver_sql("ALTER TABLE experts ADD COLUMN source_workspace_id VARCHAR(32) REFERENCES workspaces(id)")
-    bind.exec_driver_sql("ALTER TABLE experts ADD COLUMN working_root TEXT")
+def _remap_expert_retention_values(bind) -> None:
+    """把 retention 中旧 Expert profile_id 值映射到新 expert_id；default 保持不变。"""
     bind.execute(
         sa.text(
-            "UPDATE experts SET "
-            "source_workspace_id = (SELECT m.source_workspace_id FROM legacy_profile_expert_map m "
-            "WHERE m.expert_id = experts.id), "
-            "working_root = (SELECT w.root_path FROM legacy_profile_expert_map m "
-            "JOIN workspaces w ON w.id = m.source_workspace_id WHERE m.expert_id = experts.id)"
+            "UPDATE workspace_retention_records SET profile_id = ("
+            "SELECT m.expert_id FROM legacy_profile_expert_map m "
+            "WHERE m.legacy_profile_id = workspace_retention_records.profile_id"
+            ") WHERE EXISTS ("
+            "SELECT 1 FROM legacy_profile_expert_map m "
+            "WHERE m.legacy_profile_id = workspace_retention_records.profile_id"
+            ")"
         )
     )
-    bind.exec_driver_sql("CREATE INDEX ix_experts_source_workspace_id ON experts (source_workspace_id)")
-    missing = _count(
-        bind,
-        "SELECT COUNT(*) FROM experts e LEFT JOIN workspaces w ON w.id = e.source_workspace_id "
-        "WHERE e.source_workspace_id IS NULL OR w.id IS NULL OR e.working_root IS NULL OR e.working_root = ''",
-    )
-    if missing:
-        _fail(f"{missing} 个 Expert 的来源 Workspace 或受管工作根为空")
 
 
 def _rebuild_conversations(bind) -> None:
@@ -322,6 +328,13 @@ def _validate_after_contract(bind, before: dict[str, int]) -> None:
 
 
 def upgrade() -> None:
+    if not op.get_context().config.attributes.get("contract_authorized"):
+        # 直接 alembic upgrade head 或任何未经 contract 命令的路径都必须在这里
+        # 失败；此时还没有执行任何 DDL。
+        raise RuntimeError(
+            "h2_contract_not_authorized: 0018 只能通过 scripts/h2_contract_apply.py --apply "
+            "在 E0/E4/恢复证据闸门通过后应用"
+        )
     bind = op.get_bind()
     try:
         bind.exec_driver_sql("BEGIN")
@@ -330,10 +343,10 @@ def upgrade() -> None:
             raise
     _validate_before_contract(bind)
     before = _snapshot_counts(bind)
-    _stabilize_expert_sources(bind)
     _rebuild_conversations(bind)
     _rebuild_artifacts(bind)
     _rebuild_workspace_runtime_configs(bind)
+    _remap_expert_retention_values(bind)
     _rename_retention_column(bind)
     _drop_legacy_tables(bind)
     _validate_after_contract(bind, before)

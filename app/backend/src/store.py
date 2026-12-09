@@ -282,21 +282,40 @@ class WorkbenchStore:
         self,
         runtime_id: str,
         *,
+        scope_kind: str,
+        scope_id: str | None = None,
         workspace_id: str | None = None,
     ) -> RuntimeIdentity:
-        """从 WRC 或 Expert 解析 Run/Artifact 的内部运行身份。"""
+        """按显式 scope 解析 Run/Artifact 的内部运行身份。"""
         with self.sessions() as session:
-            return resolve_runtime_identity(session, runtime_id, workspace_id=workspace_id)
+            return resolve_runtime_identity(
+                session,
+                runtime_id,
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                workspace_id=workspace_id,
+            )
 
     def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
         """按 Conversation 的真实所有权选择 WRC 或 Expert 运行身份。"""
         with self.sessions() as session:
             if conversation.expert_owner_id is not None:
-                return resolve_runtime_identity(session, conversation.expert_owner_id)
+                return resolve_runtime_identity(
+                    session,
+                    conversation.expert_owner_id,
+                    scope_kind="expert",
+                    scope_id=conversation.expert_owner_id,
+                )
             if conversation.workspace_id is None:
                 raise WorkbenchError("conversation_owner_invalid", "Conversation 没有运行身份所有者", 500)
             config = self._workspaces.get_runtime_config(session, conversation.workspace_id)
-            return resolve_runtime_identity(session, config.runtime_id, workspace_id=conversation.workspace_id)
+            return resolve_runtime_identity(
+                session,
+                config.runtime_id,
+                scope_kind="workspace",
+                scope_id=conversation.workspace_id,
+                workspace_id=conversation.workspace_id,
+            )
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
@@ -337,6 +356,12 @@ class WorkbenchStore:
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
         identity = self.runtime_identity_for_conversation(conversation)
+        if identity.scope_kind == "expert":
+            expected_owner_id = conversation.expert_owner_id
+        else:
+            expected_owner_id = conversation.workspace_id
+        if expected_owner_id != identity.scope_id:
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
         snapshot = (
             runtime_request.run_snapshot()
             if runtime_request is not None
@@ -358,6 +383,8 @@ class WorkbenchStore:
                 "a2ui_enabled": identity.a2ui_enabled,
             }
         )
+        snapshot["scope_kind"] = identity.scope_kind
+        snapshot["scope_id"] = identity.scope_id
         try:
             with self.sessions.begin() as session:
                 existing = self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -381,7 +408,8 @@ class WorkbenchStore:
 
     def runtime_ids_for_provider(self, provider_id: str) -> set[str]:
         with self.sessions() as session:
-            runtime_ids = self._workspaces.runtime_ids_for_provider(session, provider_id)
+            runtime_ids = self._experts.ids_for_provider(session, provider_id)
+            runtime_ids.update(self._workspaces.runtime_config_ids_for_provider(session, provider_id))
             runtime_ids.update(self._conversations.runtime_ids_for_provider(session, provider_id))
             runtime_ids.update(self._runs.runtime_ids_for_provider(session, provider_id))
             return runtime_ids
@@ -389,7 +417,9 @@ class WorkbenchStore:
     def provider_bound_runtime_ids(self, provider_id: str) -> set[str]:
         """仍在 Expert 或 WRC 中绑定该 Provider 的运行配置；会话级覆盖可随删除解绑。"""
         with self.sessions() as session:
-            return self._workspaces.runtime_ids_for_provider(session, provider_id)
+            runtime_ids = self._experts.ids_for_provider(session, provider_id)
+            runtime_ids.update(self._workspaces.runtime_config_ids_for_provider(session, provider_id))
+            return runtime_ids
 
     def provider_active_run_ids(self, provider_id: str) -> set[str]:
         """删除前只阻止仍引用该 Provider 的活动 Run。"""
@@ -398,7 +428,8 @@ class WorkbenchStore:
 
     def detach_provider(self, provider_id: str, session) -> set[str]:
         """解除当前绑定并返回需要失效的运行身份；历史 Run 快照保持不变。"""
-        runtime_ids = self._workspaces.detach_provider(session, provider_id)
+        runtime_ids = self._experts.detach_provider(session, provider_id)
+        runtime_ids.update(self._workspaces.detach_provider(session, provider_id))
         runtime_ids.update(self._conversations.detach_provider(session, provider_id))
         return runtime_ids
 
@@ -410,6 +441,7 @@ class WorkbenchStore:
         if not runtime_ids:
             return
         with self.sessions.begin() as session:
+            self._experts.bump_runtime_revisions(session, runtime_ids)
             self._workspaces.bump_runtime_revisions(session, runtime_ids)
 
     def transition(
@@ -561,7 +593,9 @@ class WorkbenchStore:
                 conversation._pending_approval_kind = self._approvals.latest_pending_kind(session, conversation_id)
             return {
                 "owner": {
-                    "kind": owner.kind,
+                    "kind": owner.scope_kind,
+                    "scope_kind": owner.scope_kind,
+                    "scope_id": owner.scope_id,
                     "workspace_id": conversation.workspace_id,
                     "expert_owner_id": conversation.expert_owner_id,
                     "name": owner.name,

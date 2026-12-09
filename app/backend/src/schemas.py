@@ -82,6 +82,8 @@ class WorkspaceRuntimeConfigUpdate(BaseModel):
 
 class ConversationOwnerDTO(BaseModel):
     kind: Literal["workspace", "expert"]
+    scope_kind: Literal["workspace", "expert"]
+    scope_id: str
     workspace_id: str | None
     expert_owner_id: str | None
     name: str

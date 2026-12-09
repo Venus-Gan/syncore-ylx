@@ -27,7 +27,10 @@ _JOURNAL_THREAD_LOCK = threading.Lock()
 
 
 class RuntimeHomeError(ValueError):
-    def __init__(self, reason: str):
+    """受控运行 Home 的稳定失败；code 供调用方分支，reason 只作展示。"""
+
+    def __init__(self, reason: str, *, code: str = "runtime_home_invalid"):
+        self.code = code
         self.reason = reason
         super().__init__(f"runtime_home_invalid: {reason}")
 

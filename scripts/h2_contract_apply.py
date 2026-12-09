@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app" / "backend" / "src"))
 
+from backup import BackupError  # noqa: E402
 from contract_gate import (  # noqa: E402
     REVISION_0017,
     REVISION_0018,
@@ -24,7 +25,36 @@ from contract_gate import (  # noqa: E402
     apply_contract_upgrade,
     prepare_runtime_migration,
 )
-from migrations_runner import current_migration_revision  # noqa: E402
+from legacy_contract import LegacyHomeCleanupError  # noqa: E402
+from migrations_runner import (  # noqa: E402
+    ContractMigrationNotAuthorized,
+    current_migration_revision,
+)
+from runtime_data_migration import RuntimeDataMigrationError  # noqa: E402
+from runtime_homes import RuntimeHomeError  # noqa: E402
+
+EXPECTED_FAILURES = (
+    ContractGateError,
+    ContractMigrationNotAuthorized,
+    RuntimeDataMigrationError,
+    LegacyHomeCleanupError,
+    BackupError,
+    RuntimeHomeError,
+)
+
+
+def _print_failure(exc: Exception) -> None:
+    print(
+        json.dumps(
+            {
+                "status": "failed",
+                "code": getattr(exc, "code", type(exc).__name__),
+                "message": str(exc),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 def main() -> int:
@@ -57,8 +87,8 @@ def main() -> int:
     if args.prepare:
         try:
             result = prepare_runtime_migration(database_url, data_dir)
-        except Exception as exc:  # noqa: BLE001 - 命令入口报告稳定失败
-            print(json.dumps({"status": "failed", "message": str(exc)}, ensure_ascii=False, indent=2))
+        except EXPECTED_FAILURES as exc:
+            _print_failure(exc)
             return 2
         print(json.dumps({"status": "prepared", **result}, ensure_ascii=False, indent=2))
         return 0
@@ -72,8 +102,8 @@ def main() -> int:
     )
     try:
         result = apply_contract_upgrade(database_url, data_dir, evidence)
-    except ContractGateError as exc:
-        print(json.dumps({"status": "failed", "code": exc.code, "message": exc.message}, ensure_ascii=False, indent=2))
+    except EXPECTED_FAILURES as exc:
+        _print_failure(exc)
         return 2
     print(json.dumps({"status": "applied", **result}, ensure_ascii=False, indent=2))
     return 0

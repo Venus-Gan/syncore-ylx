@@ -8,15 +8,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import authorized_client, make_provider_service
+from conftest import authorized_client, create_test_app, make_provider_service
 from sqlalchemy import select
 
 from config import Settings
 from coordinator import RunCoordinator
 from db_models import ApprovalRecord, RunRecord, WorkspaceRecord, WorkspaceRetentionRecord
 from errors import WorkbenchError
-from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
@@ -86,8 +85,8 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     database = tmp_path / "g3b-migration.db"
     url = f"sqlite:///{database.as_posix()}"
     run_migrations(url, "0010_g2b_tools_artifacts")
-    run_migrations(url)
-    run_migrations(url)
+    run_contract_migrations(url)
+    run_contract_migrations(url)
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
@@ -257,7 +256,7 @@ def test_conversation_delete_failure_keeps_host_row_and_retry_succeeds(tmp_path)
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
         assert client.post(f"/api/workbench/conversations/{conversation['id']}/archive").status_code == 200
         runtime.fail_ids.add(conversation["id"])
@@ -280,7 +279,7 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
     file_path = tmp_path / "workspace" / "kept.txt"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text("retained", encoding="utf-8")
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         store = client.app.state.store
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "artifact-delete-12345678", "artifact")
@@ -325,7 +324,7 @@ def test_workspace_delete_removes_agent_homes_without_loading_runtime(tmp_path):
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         workspace, _conversations = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
@@ -345,7 +344,7 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         workspace, _ = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
@@ -395,7 +394,11 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         reasoning_level_set=False,
         expected_revision=None,
     )
-    expert = store.get_runtime_identity(expert.runtime_id)
+    expert = store.get_runtime_identity(
+        expert.runtime_id,
+        scope_kind="workspace",
+        scope_id=expert.workspace_id,
+    )
     runtime = OctopRuntime(settings, service, DisabledObservability())
     try:
         await runtime.prepare_request(expert)

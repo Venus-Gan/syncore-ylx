@@ -27,6 +27,47 @@ def _count(bind, sql: str) -> int:
     return int(bind.execute(sa.text(sql)).scalar_one())
 
 
+def _add_scope_and_expert_source_columns(bind) -> None:
+    """增加 Run 显式作用域与 Expert 稳定来源；0017 副本即可被 pre-contract 验收读取。"""
+    bind.exec_driver_sql(
+        "ALTER TABLE runs ADD COLUMN scope_kind VARCHAR(16) "
+        "CHECK (scope_kind IS NULL OR scope_kind IN ('workspace', 'expert'))"
+    )
+    bind.exec_driver_sql("ALTER TABLE runs ADD COLUMN scope_id VARCHAR(32)")
+    bind.exec_driver_sql("CREATE INDEX ix_runs_scope ON runs (scope_kind, scope_id)")
+    bind.exec_driver_sql("ALTER TABLE experts ADD COLUMN source_workspace_id VARCHAR(32) REFERENCES workspaces(id)")
+    bind.exec_driver_sql("ALTER TABLE experts ADD COLUMN working_root TEXT")
+    bind.exec_driver_sql("CREATE INDEX ix_experts_source_workspace_id ON experts (source_workspace_id)")
+    bind.execute(
+        sa.text(
+            "UPDATE experts SET "
+            "source_workspace_id = (SELECT m.source_workspace_id FROM legacy_profile_expert_map m "
+            "WHERE m.expert_id = experts.id), "
+            "working_root = (SELECT w.root_path FROM legacy_profile_expert_map m "
+            "JOIN workspaces w ON w.id = m.source_workspace_id WHERE m.expert_id = experts.id)"
+        )
+    )
+    missing = _count(
+        bind,
+        "SELECT COUNT(*) FROM experts e LEFT JOIN workspaces w ON w.id = e.source_workspace_id "
+        "WHERE e.source_workspace_id IS NULL OR w.id IS NULL OR e.working_root IS NULL OR e.working_root = ''",
+    )
+    if missing:
+        _fail(f"{missing} 个 Expert 的来源 Workspace 或受管工作根为空")
+
+
+def _backfill_run_scopes(bind) -> None:
+    bind.execute(
+        sa.text(
+            "UPDATE runs SET "
+            "scope_kind = (SELECT CASE WHEN c.workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END "
+            "FROM conversations c WHERE c.id = runs.conversation_id), "
+            "scope_id = (SELECT COALESCE(c.workspace_id, c.expert_owner_id) "
+            "FROM conversations c WHERE c.id = runs.conversation_id)"
+        )
+    )
+
+
 def _backfill_missing_default_runtime(bind) -> None:
     """0006 之前的合成/早期行可能没有快照；只补空值，不改已有 runtime_id。"""
     bind.execute(
@@ -147,6 +188,16 @@ def _validate_before_rewrite(bind) -> None:
 
 
 def _validate_after_rewrite(bind) -> None:
+    invalid_scope = _count(
+        bind,
+        "SELECT COUNT(*) FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+        "WHERE r.scope_kind IS NULL OR r.scope_id IS NULL "
+        "OR (c.workspace_id IS NOT NULL AND (r.scope_kind IS NOT 'workspace' OR r.scope_id IS NOT c.workspace_id)) "
+        "OR (c.expert_owner_id IS NOT NULL AND (r.scope_kind IS NOT 'expert' OR r.scope_id IS NOT c.expert_owner_id))",
+    )
+    if invalid_scope:
+        _fail(f"{invalid_scope} 个 Run 的 scope_kind/scope_id 与 Conversation 所有权不一致")
+
     unresolved_expert_run = _count(
         bind,
         "SELECT COUNT(*) FROM runs r "
@@ -200,7 +251,9 @@ def upgrade() -> None:
     except sa.exc.OperationalError as exc:
         if "within a transaction" not in str(exc):
             raise
+    _add_scope_and_expert_source_columns(bind)
     _backfill_missing_default_runtime(bind)
+    _backfill_run_scopes(bind)
     _validate_before_rewrite(bind)
     _rewrite_runs_to_experts(bind)
     _validate_after_rewrite(bind)
@@ -220,3 +273,9 @@ def downgrade() -> None:
     if active:
         _fail(f"{active} 个 Run 仍处于活动状态，不能降级历史身份迁移")
     _restore_runs_to_legacy_profiles(bind)
+    bind.exec_driver_sql("DROP INDEX IF EXISTS ix_runs_scope")
+    bind.exec_driver_sql("ALTER TABLE runs DROP COLUMN scope_id")
+    bind.exec_driver_sql("ALTER TABLE runs DROP COLUMN scope_kind")
+    bind.exec_driver_sql("DROP INDEX IF EXISTS ix_experts_source_workspace_id")
+    bind.exec_driver_sql("ALTER TABLE experts DROP COLUMN working_root")
+    bind.exec_driver_sql("ALTER TABLE experts DROP COLUMN source_workspace_id")

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
 from db_models import ExpertRecord, iso_now
@@ -60,3 +60,28 @@ class ExpertRepository:
             expert.runtime_revision = (expert.runtime_revision or 1) + 1
         expert.updated_at = iso_now()
         return expert
+
+    def ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(session.scalars(select(ExpertRecord.id).where(ExpertRecord.provider_id == provider_id)))
+
+    def detach_provider(self, session: Session, provider_id: str) -> set[str]:
+        runtime_ids = self.ids_for_provider(session, provider_id)
+        session.execute(
+            update(ExpertRecord)
+            .where(ExpertRecord.provider_id == provider_id)
+            .values(
+                provider_id=None,
+                thinking=None,
+                reasoning_level=None,
+                runtime_revision=ExpertRecord.runtime_revision + 1,
+                updated_at=iso_now(),
+            )
+        )
+        return runtime_ids
+
+    def bump_runtime_revisions(self, session: Session, runtime_ids: set[str]) -> None:
+        if not runtime_ids:
+            return
+        experts = list(session.scalars(select(ExpertRecord).where(ExpertRecord.id.in_(runtime_ids))))
+        for expert in experts:
+            expert.runtime_revision = (expert.runtime_revision or 1) + 1

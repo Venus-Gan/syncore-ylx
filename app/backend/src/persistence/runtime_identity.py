@@ -1,7 +1,7 @@
-"""运行身份解析：default 由 WorkspaceRuntimeConfig 解释，用户 Expert 由 experts 解释。
+"""运行身份解析：Workspace 由 WorkspaceRuntimeConfig 解释，用户 Expert 由 experts 解释。
 
-Run 恢复和 Artifact 下载只依赖本模块；冻结的旧 agent_profiles 仅用于迁移期
-默认运行配置补建，不能再次成为运行身份事实源。
+Run 恢复和 Artifact 下载只依赖本模块，并必须显式传入 scope_kind/scope_id；
+旧 agent_profiles 只存在于 0001–0017 历史迁移，不再参与当前身份解析。
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ from runtime_homes import ensure_private_dir, workspace_runtime_home
 @dataclass(frozen=True)
 class RuntimeIdentity:
     runtime_id: str
-    kind: str
+    scope_kind: str
+    scope_id: str
     workspace_id: str
     workspace: str
     agent_home: str
@@ -43,6 +44,11 @@ class RuntimeIdentity:
     def id(self) -> str:
         return self.runtime_id
 
+    @property
+    def kind(self) -> str:
+        """兼容现有视图字段；值就是显式 scope_kind。"""
+        return self.scope_kind
+
 
 def _workspace(session: Session, workspace_id: str) -> WorkspaceRecord:
     workspace = session.get(WorkspaceRecord, workspace_id)
@@ -58,7 +64,8 @@ def _workspace_identity(
     workspace = _workspace(session, config.workspace_id)
     return RuntimeIdentity(
         runtime_id=config.runtime_id,
-        kind="workspace",
+        scope_kind="workspace",
+        scope_id=workspace.id,
         workspace_id=workspace.id,
         workspace=workspace.root_path,
         agent_home=config.runtime_home,
@@ -86,7 +93,8 @@ def _expert_identity(
         raise WorkbenchError("runtime_workspace_not_found", "用户 Expert 缺少稳定的 Workspace/工作根", 500)
     return RuntimeIdentity(
         runtime_id=expert.id,
-        kind="expert",
+        scope_kind="expert",
+        scope_id=expert.id,
         workspace_id=workspace.id if workspace is not None else (resolved_workspace_id or ""),
         workspace=working_root or "",
         agent_home=expert.agent_home,
@@ -105,20 +113,28 @@ def resolve_runtime_identity(
     session: Session,
     runtime_id: str,
     *,
+    scope_kind: str,
+    scope_id: str | None = None,
     workspace_id: str | None = None,
 ) -> RuntimeIdentity:
-    """按新表解析 default/Expert 运行身份；找不到时失败关闭。"""
+    """按显式 scope 解析运行身份；同一 runtime_id 不会在另一 ID 空间中回退查找。"""
     if not runtime_id:
         raise WorkbenchError("runtime_not_found", "Run 缺少运行身份", 404)
-    config = session.scalar(
-        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.runtime_id == runtime_id)
-    )
-    if config is not None:
+    if scope_kind == "workspace":
+        config = session.scalar(
+            select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.runtime_id == runtime_id)
+        )
+        if config is None or (scope_id is not None and config.workspace_id != scope_id):
+            raise WorkbenchError("runtime_not_found", "Run 的 Workspace 运行身份不存在", 404)
         return _workspace_identity(session, config)
-    expert = session.get(ExpertRecord, runtime_id)
-    if expert is not None:
+    if scope_kind == "expert":
+        if scope_id is not None and scope_id != runtime_id:
+            raise WorkbenchError("runtime_not_found", "Run 的 Expert 作用域与运行身份不一致", 404)
+        expert = session.get(ExpertRecord, runtime_id)
+        if expert is None:
+            raise WorkbenchError("runtime_not_found", "Run 的 Expert 运行身份不存在", 404)
         return _expert_identity(session, expert, workspace_id=workspace_id)
-    raise WorkbenchError("runtime_not_found", "Run 的运行身份不存在", 404)
+    raise WorkbenchError("runtime_scope_invalid", "Run 缺少有效的 scope_kind", 500)
 
 
 def find_workspace_runtime_config(

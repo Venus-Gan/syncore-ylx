@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from sqlalchemy.engine import Connection
 
-from migrations_runner import run_migrations
+from migrations_runner import ContractMigrationNotAuthorized, run_contract_migrations, run_migrations
 
 NOW = "2026-12-09T00:00:00+00:00"
 
@@ -66,6 +70,18 @@ def _insert_base(connection: sqlite3.Connection, data_root: Path) -> None:
             "VALUES (?, ?, ?, '报告', 'report.txt', 'text/plain', 5, ?, 'agent_home', NULL)",
             (f"artifact-{profile_id}", profile_id, f"run-{profile_id}", NOW),
         )
+        connection.execute(
+            "INSERT INTO workspace_retention_records "
+            "(id, workspace_id, workspace_name, workspace_root, profile_id, agent_home, reason, detail, created_at) "
+            "VALUES (?, 'workspace-1', '项目一', ?, ?, ?, 'agent_home_delete_failed', NULL, ?)",
+            (
+                f"retention-{profile_id}",
+                str(workspace_root),
+                profile_id,
+                str(home),
+                NOW,
+            ),
+        )
 
 
 def _tables(connection: sqlite3.Connection) -> set[str]:
@@ -83,7 +99,7 @@ def test_post_09_contract_removes_legacy_schema_and_preserves_owned_history(tmp_
     with sqlite3.connect(database) as connection:
         _insert_base(connection, data_root)
 
-    run_migrations(database_url)
+    run_contract_migrations(database_url, data_dir=data_root)
 
     with sqlite3.connect(database) as connection:
         tables = _tables(connection)
@@ -118,6 +134,12 @@ def test_post_09_contract_removes_legacy_schema_and_preserves_owned_history(tmp_
             "SELECT COUNT(*) FROM runs WHERE conversation_id = 'conversation-expert' AND runtime_id = ?",
             (expert_owner_id,),
         ).fetchone() == (1,)
+        assert connection.execute(
+            "SELECT runtime_id FROM workspace_retention_records WHERE id = 'retention-legacy-expert'"
+        ).fetchone() == (expert_owner_id,)
+        assert connection.execute(
+            "SELECT runtime_id FROM workspace_retention_records WHERE id = 'retention-legacy-default'"
+        ).fetchone() == ("legacy-default",)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -132,7 +154,7 @@ def test_missing_legacy_mapping_aborts_0018_without_dropping_any_schema(tmp_path
         connection.commit()
 
     with pytest.raises(RuntimeError, match="h2_contract_validation_failed"):
-        run_migrations(database_url)
+        run_contract_migrations(database_url, data_dir=tmp_path / "data-root")
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
@@ -155,7 +177,7 @@ def test_active_run_aborts_0018_before_contract_ddl(tmp_path):
         connection.commit()
 
     with pytest.raises(RuntimeError, match="h2_contract_validation_failed"):
-        run_migrations(database_url)
+        run_contract_migrations(database_url, data_dir=tmp_path / "data-root")
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
@@ -184,7 +206,7 @@ def test_0018_midway_failure_after_table_rebuilds_rolls_back_everything(tmp_path
 
     monkeypatch.setattr(Connection, "exec_driver_sql", fail_on_old_table_drop)
     with pytest.raises(RuntimeError, match="injected_0018_failure"):
-        run_migrations(database_url)
+        run_contract_migrations(database_url, data_dir=data_root)
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
@@ -202,3 +224,67 @@ def test_0018_midway_failure_after_table_rebuilds_rolls_back_everything(tmp_path
         assert connection.execute("SELECT COUNT(*) FROM legacy_profile_expert_map").fetchone()[0] == mapping_count
     assert (data_root / "agents" / "legacy-default").is_dir()
     assert (data_root / "agents" / "legacy-expert").is_dir()
+
+
+def test_direct_alembic_head_is_blocked_by_env_before_0018_ddl(tmp_path):
+    database, database_url = _database(tmp_path)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    ini = tmp_path / "alembic.ini"
+    ini.write_text(
+        "[alembic]\n"
+        f"script_location = {Path(__file__).resolve().parents[1] / 'migrations'}\n"
+        f"sqlalchemy.url = {database_url}\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    completed = subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", str(ini), "upgrade", "head"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode != 0
+    assert "h2_contract_not_authorized" in completed.stderr + completed.stdout
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "0017_h2_rewrite_history_ownership",
+        )
+        assert "agent_profiles" in _tables(connection)
+
+    with pytest.raises(ContractMigrationNotAuthorized):
+        run_migrations(database_url, "head")
+
+
+def test_contract_cli_apply_failure_is_stable_json(tmp_path):
+    database, database_url = _database(tmp_path)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    repo_root = Path(__file__).resolve().parents[3]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root / "app" / "backend" / "src")
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "h2_contract_apply.py"),
+            "--data-dir",
+            str(tmp_path),
+            "--apply",
+            "--backup-dir",
+            str(tmp_path / "missing-backup"),
+            "--acceptance-report",
+            str(tmp_path / "missing-acceptance.json"),
+            "--recovery-report",
+            str(tmp_path / "missing-recovery.json"),
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 2
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "failed"
+    assert payload["code"] == "h2_contract_backup_invalid"

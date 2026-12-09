@@ -6,8 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from config import Settings
+from contract_gate import apply_contract_upgrade
 from local_security import TOKEN_HEADER
-from main import create_app
+from main import create_app as raw_create_app
 
 LOCAL_BASE_URL = "http://127.0.0.1:8000"
 LOCAL_CLIENT = ("127.0.0.1", 50000)
@@ -46,9 +47,25 @@ def settings(tmp_path) -> Settings:
     )
 
 
+def prepare_contract_database(settings: Settings) -> None:
+    """测试夹具显式准备 0018 schema；不是生产启动路径，也不伪造 E4 证据。"""
+    settings.ensure_data_dir()
+    apply_contract_upgrade(
+        settings.resolved_database_url,
+        settings.data_dir,
+        require_evidence=False,
+    )
+
+
+def create_test_app(settings: Settings, runtime=None):
+    """测试应用入口：先显式准备 0018 schema，再走真实 create_app 启动逻辑。"""
+    prepare_contract_database(settings)
+    return raw_create_app(settings, runtime=runtime)
+
+
 @pytest.fixture
 def client(settings):
-    app = create_app(settings)
+    app = create_test_app(settings)
     with authorized_client(app) as test_client:
         yield test_client
 
@@ -57,7 +74,7 @@ def make_provider_service(tmp_path, name: str | None = None):
     """为隔离测试创建已迁移的 SQLite Provider 服务；每个调用使用独立数据目录。"""
     import uuid
 
-    from migrations_runner import run_migrations
+    from migrations_runner import run_contract_migrations
     from providers import ProviderService
     from secret_store import SecretStore
     from store import WorkbenchStore
@@ -65,7 +82,7 @@ def make_provider_service(tmp_path, name: str | None = None):
     data_dir = tmp_path / (name or f"providers-{uuid.uuid4().hex}")
     data_dir.mkdir(parents=True, exist_ok=True)
     url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
-    run_migrations(url)
+    run_contract_migrations(url)
     store = WorkbenchStore(url, data_dir)
     return ProviderService(store, SecretStore(data_dir, mode="file"))
 

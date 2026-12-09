@@ -3,10 +3,10 @@ from __future__ import annotations
 from conftest import operation_id
 
 from db_models import (
-    AgentProfileRecord,
     ConversationRecord,
     ExpertRecord,
     LegacyProfileExpertMapRecord,
+    LegacyProfileRecord,
     new_id,
 )
 
@@ -32,7 +32,7 @@ def _seed_expert(store, workspace_id: str, *, name: str = "旧用户专家") -> 
             model="fake-model",
             agent_home=str(home),
         )
-        legacy = AgentProfileRecord(
+        legacy = LegacyProfileRecord(
             id=legacy_id,
             workspace_id=workspace_id,
             kind="expert",
@@ -61,7 +61,7 @@ def _seed_expert_conversation(store, workspace_id: str, *, title: str = "专家�
         session.add(
             ConversationRecord(
                 id=conversation_id,
-                profile_id=legacy_id,
+                legacy_profile_id=legacy_id,
                 workspace_id=None,
                 expert_owner_id=expert_id,
                 title=title,
@@ -117,7 +117,7 @@ def test_expert_update_is_blocked_by_active_run_using_new_owner(client):
     assert allowed.json()["prompt"] == "活动结束后可以改"
 
 
-def test_profiles_routes_are_removed_completely(client):
+def test_legacy_profiles_routes_are_removed_completely(client):
     for method, path, body in (
         ("get", "/api/workbench/profiles", None),
         ("patch", "/api/workbench/profiles/profile-1", {"prompt": "不应生效"}),
@@ -190,9 +190,9 @@ def test_workspace_archive_and_delete_follow_conversation_workspace_owner(client
         json={"title": "待删除工作区会话", "workspace_id": workspace_id},
     ).json()
 
-    initial_profile = store.default_profile_for_workspace(initial["current_workspace_id"])
+    initial_expert = store.legacy_default_profile_for_workspace(initial["current_workspace_id"])
     with store.sessions.begin() as session:
-        session.get(ConversationRecord, conversation["id"]).profile_id = initial_profile.id
+        session.get(ConversationRecord, conversation["id"]).legacy_profile_id = initial_expert.id
 
     run, _ = store.create_run(conversation["id"], operation_id("workspace-owner-busy"), "hold")
     blocked = client.post(f"/api/workbench/workspaces/{workspace_id}/archive")
@@ -206,7 +206,7 @@ def test_workspace_archive_and_delete_follow_conversation_workspace_owner(client
     assert client.get(f"/api/workbench/conversations/{conversation['id']}/snapshot").status_code == 404
 
 
-def test_provider_references_use_experts_and_runtime_config_not_frozen_profiles(client):
+def test_provider_references_use_experts_and_runtime_config_not_frozen_legacy_profiles(client):
     data = _bootstrap(client)
     store = client.app.state.store
     expert_id, legacy_id = _seed_expert(store, data["current_workspace_id"])
@@ -232,7 +232,7 @@ def test_provider_references_use_experts_and_runtime_config_not_frozen_profiles(
     with store.sessions.begin() as session:
         expert = session.get(ExpertRecord, expert_id)
         expert.provider_id = None
-        legacy = session.get(AgentProfileRecord, legacy_id)
+        legacy = session.get(LegacyProfileRecord, legacy_id)
         legacy.provider_id = "expert-provider"
         legacy.model = "expert-model"
     removed = client.delete("/api/workbench/providers/expert-provider")

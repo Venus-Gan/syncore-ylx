@@ -30,7 +30,6 @@ layers:
       - application
       - evaluations
       - run_trace
-      - profile_view
       - runtime_port
     may_import: [shared, domain, application]
 

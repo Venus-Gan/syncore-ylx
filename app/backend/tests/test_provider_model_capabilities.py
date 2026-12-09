@@ -196,10 +196,10 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
     runtime_id = store.get_workspace_runtime_config(workspace_id).runtime_id
     invalidated = []
 
-    async def invalidate(profile_ids):
-        invalidated.append(set(profile_ids))
+    async def invalidate(runtime_ids):
+        invalidated.append(set(runtime_ids))
 
-    monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_profiles", invalidate)
+    monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_runtimes", invalidate)
 
     denied = client.delete("/api/workbench/providers/delete-provider")
     assert denied.status_code == 409, denied.text

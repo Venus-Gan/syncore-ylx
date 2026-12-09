@@ -6,15 +6,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from application.runs.ports import RuntimeProfileView
+from application.runs.expert import effective_expert
+from application.runs.ports import RuntimeExpertView
 from application.views import (
     ArtifactDownload,
     ConversationView,
     ExpertView,
     HomeFailure,
     HostHome,
-    ProfileSummary,
-    ProfileView,
     ProviderDiscoveryResult,
     ProviderDraft,
     ProviderExportView,
@@ -22,6 +21,7 @@ from application.views import (
     ProviderPresetView,
     ProviderView,
     RunAdmissionResult,
+    RuntimeHomeSummary,
     RunTraceView,
     RunView,
     SecretStoreStatusView,
@@ -31,7 +31,6 @@ from artifacts import resolve_artifact_path
 from composition.records import (
     conversation_view,
     expert_view,
-    profile_view,
     provider_model_view,
     provider_preset_view,
     provider_view,
@@ -43,7 +42,6 @@ from composition.records import (
 )
 from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
 from errors import WorkbenchError
-from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
 from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
@@ -112,9 +110,9 @@ class WorkspaceStoreAdapter:
     def unarchive(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.unarchive(workspace_id))
 
-    def runtime_homes_for_workspace(self, workspace_id: str) -> list[ProfileSummary]:
+    def runtime_homes_for_workspace(self, workspace_id: str) -> list[RuntimeHomeSummary]:
         return [
-            ProfileSummary(id=item.id, agent_home=item.agent_home)
+            RuntimeHomeSummary(runtime_id=item.runtime_id, runtime_home=item.runtime_home)
             for item in self.service.runtime_homes_for_workspace(workspace_id)
         ]
 
@@ -130,16 +128,16 @@ class WorkspaceStoreAdapter:
             retain_agent_homes=retain_agent_homes,
             reason=reason,
         )
-        return [HostHome(profile_id=profile_id, path=path) for profile_id, path in homes]
+        return [HostHome(runtime_id=runtime_id, path=path) for runtime_id, path in homes]
 
     def delete_agent_homes(self, homes: list[HostHome]) -> list[HomeFailure]:
-        failed = self.service.delete_agent_homes([(item.profile_id, item.path) for item in homes])
-        return [HomeFailure(profile_id=pid, path=path, detail=detail) for pid, path, detail in failed]
+        failed = self.service.delete_agent_homes([(item.runtime_id, item.path) for item in homes])
+        return [HomeFailure(runtime_id=pid, path=path, detail=detail) for pid, path, detail in failed]
 
     def record_retention(
         self,
         workspace: WorkspaceView,
-        profile_id: str,
+        runtime_id: str,
         agent_home: Path,
         reason: str,
         detail: str,
@@ -150,7 +148,7 @@ class WorkspaceStoreAdapter:
                     workspace_id=workspace.id,
                     workspace_name=workspace.name,
                     workspace_root=workspace.root_path,
-                    profile_id=profile_id,
+                    runtime_id=runtime_id,
                     agent_home=str(agent_home),
                     reason=reason,
                     detail=detail,
@@ -239,24 +237,24 @@ class ConversationStoreAdapter:
         return conversation_view(self.store.project_conversation(record))
 
 
-class ConversationProfilesAdapter:
+class ConversationExpertsAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def effective_profile(self, conversation_id: str) -> RuntimeProfileView:
+    def effective_expert(self, conversation_id: str) -> RuntimeExpertView:
         conversation = self.store.get_conversation(conversation_id)
-        return effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
+        return effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
 
 
 class ConversationRuntimeAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def context_usage(self, profile: RuntimeProfileView, conversation_id: str) -> dict | None:
-        return await self.coordinator.runtime.context_usage(profile, conversation_id)
+    async def context_usage(self, expert: RuntimeExpertView, conversation_id: str) -> dict | None:
+        return await self.coordinator.runtime.context_usage(expert, conversation_id)
 
-    async def delete_conversation(self, profile: RuntimeProfileView, conversation_id: str) -> None:
-        await self.coordinator.runtime.delete_conversation(profile, conversation_id)
+    async def delete_conversation(self, expert: RuntimeExpertView, conversation_id: str) -> None:
+        await self.coordinator.runtime.delete_conversation(expert, conversation_id)
 
 
 class ProviderBindingAdapter:
@@ -268,54 +266,6 @@ class ProviderBindingAdapter:
 
     def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None:
         self.providers.validate_reasoning_level(provider_id, model_id, level)
-
-
-class ProfileStoreAdapter:
-    def __init__(self, store: Any):
-        self.store = store
-
-    def list(self) -> list[ProfileView]:
-        # 普通 Workspace 运行配置只通过 runtime-config API 暴露，不能混入 Expert 列表。
-        return [profile_view(item) for item in self.store.list_profiles() if item.kind != "default"]
-
-    def get(self, profile_id: str) -> ProfileView:
-        return profile_view(self.store.get_profile(profile_id))
-
-    def update(
-        self,
-        profile_id: str,
-        name: str | None,
-        prompt: str | None,
-        provider_id: str | None,
-        model: str | None,
-        provider_id_set: bool,
-        thinking: bool | None,
-        thinking_set: bool,
-        reasoning_level: str | None,
-        reasoning_level_set: bool,
-    ) -> ProfileView:
-        return profile_view(
-            self.store.update_profile(
-                profile_id,
-                name,
-                prompt,
-                provider_id,
-                model,
-                provider_id_set,
-                thinking,
-                thinking_set,
-                reasoning_level,
-                reasoning_level_set,
-            )
-        )
-
-
-class ProfileRuntimeAdapter:
-    def __init__(self, coordinator: Any):
-        self.coordinator = coordinator
-
-    async def reconfigure(self, profile: RuntimeProfileView) -> None:
-        await self.coordinator.runtime.reconfigure(profile)
 
 
 class ExpertStoreAdapter:
@@ -466,22 +416,22 @@ class ProviderReferenceAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def profile_ids_for_provider(self, provider_id: str) -> set[str]:
-        return self.store.profile_ids_for_provider(provider_id)
+    def runtime_ids_for_provider(self, provider_id: str) -> set[str]:
+        return self.store.runtime_ids_for_provider(provider_id)
 
-    def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
-        return self.store.active_profile_ids(profile_ids)
+    def active_runtime_ids(self, runtime_ids: set[str] | None = None) -> set[str]:
+        return self.store.active_runtime_ids(runtime_ids)
 
-    def bump_runtime_revisions(self, profile_ids: set[str]) -> None:
-        self.store.bump_runtime_revisions(profile_ids)
+    def bump_runtime_revisions(self, runtime_ids: set[str]) -> None:
+        self.store.bump_runtime_revisions(runtime_ids)
 
 
 class ProviderRuntimeAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def invalidate_profiles(self, profile_ids: set[str]) -> None:
-        await self.coordinator.runtime.invalidate_profiles(profile_ids)
+    async def invalidate_runtimes(self, runtime_ids: set[str]) -> None:
+        await self.coordinator.runtime.invalidate_runtimes(runtime_ids)
 
 
 class RunAdmissionAdapter:

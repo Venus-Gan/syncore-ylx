@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""显式迁移开发期 .var/agent 工作台数据；不扫描目录，不覆盖非空目标。"""
+"""冻结的遗留导入器：只支持 0001_initial 的旧工作台数据。
+
+它直接读写旧 `agent_profiles` 与 `agents/<profile-id>`，不是 H2 之后的 Expert 导入器；
+09 决定删除或重写前保持行为不变。"""
 
 from __future__ import annotations
 
@@ -54,12 +57,12 @@ def migrate(source: Path, target: Path, workspace_root: Path, dry_run: bool = Fa
         _fail(f"目标目录非空，拒绝覆盖：{target}")
 
     with sqlite3.connect(source_db) as connection:
-        profiles = connection.execute(
+        legacy_profiles = connection.execute(
             "SELECT id, workspace FROM agent_profiles ORDER BY created_at"
         ).fetchall()
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()
-    if not profiles:
-        _fail(f"旧数据库中没有任何 AgentProfile：{source_db}")
+    if not legacy_profiles:
+        _fail(f"旧数据库中没有任何 agent_profiles 记录：{source_db}")
     if revision and revision[0] != "0001_initial":
         _fail(f"仅支持从 0001_initial 迁移，当前版本：{revision[0]}")
 
@@ -67,7 +70,8 @@ def migrate(source: Path, target: Path, workspace_root: Path, dry_run: bool = Fa
         "source": str(source),
         "target": str(target),
         "workspace_root": str(workspace_root),
-        "profiles": len(profiles),
+        # 保留旧 manifest 字段名，避免冻结脚本输出格式变化。
+        "profiles": len(legacy_profiles),
         "status": "dry-run" if dry_run else "migrated",
     }
     if dry_run:
@@ -99,17 +103,17 @@ def migrate(source: Path, target: Path, workspace_root: Path, dry_run: bool = Fa
                 (str(destination.resolve()), datetime.now(UTC).isoformat(), workspace_id),
             )
 
-        profile_rows = connection.execute(
+        legacy_profile_rows = connection.execute(
             "SELECT id, workspace_id FROM agent_profiles ORDER BY created_at"
         ).fetchall()
-        for profile_id, workspace_id in profile_rows:
+        for legacy_profile_id, workspace_id in legacy_profile_rows:
             old_root = next((Path(root) for wid, root in workspaces if wid == workspace_id), None)
-            agent_home = _private(target / "agents" / profile_id)
+            agent_home = _private(target / "agents" / legacy_profile_id)
             if old_root is not None:
                 _copy_tree(old_root, agent_home)
             connection.execute(
                 "UPDATE agent_profiles SET agent_home = ? WHERE id = ?",
-                (str(agent_home.resolve()), profile_id),
+                (str(agent_home.resolve()), legacy_profile_id),
             )
         connection.commit()
 

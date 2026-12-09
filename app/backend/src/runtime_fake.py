@@ -10,35 +10,35 @@ from config import Settings
 from runtime_request import RuntimeRequest, config_hash
 
 
-def _fake_request(profile) -> RuntimeRequest:
-    if isinstance(profile, RuntimeRequest):
-        return profile
-    workspace = str(Path(profile.workspace).resolve())
-    agent_home = str(Path(profile.agent_home).resolve())
-    runtime_id = str(profile.id)
+def _fake_request(expert) -> RuntimeRequest:
+    if isinstance(expert, RuntimeRequest):
+        return expert
+    workspace = str(Path(expert.workspace).resolve())
+    agent_home = str(Path(expert.agent_home).resolve())
+    runtime_id = str(expert.id)
     digest = config_hash(
         {
             "runtime_id": runtime_id,
-            "workspace_id": getattr(profile, "workspace_id", runtime_id),
+            "workspace_id": getattr(expert, "workspace_id", runtime_id),
             "workspace": workspace,
             "agent_home": agent_home,
-            "prompt": getattr(profile, "prompt", ""),
-            "reasoning_level": getattr(profile, "reasoning_level", None),
+            "prompt": getattr(expert, "prompt", ""),
+            "reasoning_level": getattr(expert, "reasoning_level", None),
         }
     )
     return RuntimeRequest(
         runtime_id=runtime_id,
-        workspace_id=getattr(profile, "workspace_id", runtime_id),
+        workspace_id=getattr(expert, "workspace_id", runtime_id),
         workspace_dir=workspace,
         agent_home=agent_home,
-        system_prompt=getattr(profile, "prompt", ""),
-        provider_id=getattr(profile, "provider_id", None),
-        model=getattr(profile, "model", ""),
-        thinking=getattr(profile, "thinking", None),
-        runtime_revision=max(1, int(getattr(profile, "runtime_revision", 1) or 1)),
+        system_prompt=getattr(expert, "prompt", ""),
+        provider_id=getattr(expert, "provider_id", None),
+        model=getattr(expert, "model", ""),
+        thinking=getattr(expert, "thinking", None),
+        runtime_revision=max(1, int(getattr(expert, "runtime_revision", 1) or 1)),
         config_hash=digest,
-        a2ui_enabled=bool(getattr(profile, "a2ui_enabled", True)),
-        reasoning_level=getattr(profile, "reasoning_level", None),
+        a2ui_enabled=bool(getattr(expert, "a2ui_enabled", True)),
+        reasoning_level=getattr(expert, "reasoning_level", None),
     )
 
 
@@ -47,23 +47,21 @@ class FakeRuntime:
         self.settings = settings
         self.pending: dict[str, str] = {}
 
-    async def prepare_request(self, profile) -> RuntimeRequest:
-        return _fake_request(profile)
+    async def prepare_request(self, expert) -> RuntimeRequest:
+        return _fake_request(expert)
 
-    def request_from_run(self, run, profile) -> RuntimeRequest:
-        base = _fake_request(profile)
-        return RuntimeRequest.from_run(run, profile, base.system_prompt)
+    def request_from_run(self, run, expert) -> RuntimeRequest:
+        base = _fake_request(expert)
+        return RuntimeRequest.from_run(run, expert, base.system_prompt)
 
-    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+    async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         a2ui_enabled = (
-            profile.a2ui_enabled
-            if isinstance(profile, RuntimeRequest)
-            else bool(getattr(profile, "a2ui_enabled", True))
+            expert.a2ui_enabled if isinstance(expert, RuntimeRequest) else bool(getattr(expert, "a2ui_enabled", True))
         )
         if resume_decision:
             self.pending.pop(conversation_id, None)
             if resume_decision_value(resume_decision)["decision"] == "approve":
-                workspace = Path(profile.workspace_dir if isinstance(profile, RuntimeRequest) else profile.workspace)
+                workspace = Path(expert.workspace_dir if isinstance(expert, RuntimeRequest) else expert.workspace)
                 artifact = workspace / "artifacts" / f"run-{run_id[:8]}.md"
                 artifact.parent.mkdir(parents=True, exist_ok=True)
                 body = "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n"
@@ -115,25 +113,25 @@ class FakeRuntime:
             await asyncio.sleep(self.settings.stream_delay)
             yield {"type": "text", "content": token}
 
-    def cancel(self, profile, conversation_id: str) -> None:
-        del profile
+    def cancel(self, expert, conversation_id: str) -> None:
+        del expert
         self.pending.pop(conversation_id, None)
 
-    async def delete_conversation(self, profile, conversation_id: str) -> None:
-        del profile
+    async def delete_conversation(self, expert, conversation_id: str) -> None:
+        del expert
         self.pending.pop(conversation_id, None)
 
-    async def reconfigure(self, profile) -> None:
-        del profile
+    async def reconfigure(self, expert) -> None:
+        del expert
 
-    async def invalidate_profiles(self, profile_ids: set[str]) -> None:
-        del profile_ids
+    async def invalidate_runtimes(self, runtime_ids: set[str]) -> None:
+        del runtime_ids
 
-    async def close_profile(self, profile_id: str) -> None:
-        del profile_id
+    async def close_runtime(self, runtime_id: str) -> None:
+        del runtime_id
 
-    async def context_usage(self, profile, conversation_id: str) -> dict | None:
-        del profile, conversation_id
+    async def context_usage(self, expert, conversation_id: str) -> dict | None:
+        del expert, conversation_id
         return None
 
     async def close(self) -> None:

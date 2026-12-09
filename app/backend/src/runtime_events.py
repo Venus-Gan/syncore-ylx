@@ -23,7 +23,7 @@ _USAGE_KEYS = (
 
 
 def project_attempt_id(event: dict[str, Any], attempt_id: str | None) -> dict[str, Any]:
-    """只透传调用方显式提供的 Attempt 关联，不从 run/profile 推导。"""
+    """只透传调用方显式提供的 Attempt 关联，不从 run/expert 推导。"""
     if not attempt_id:
         return event
     return {**event, "attempt_id": attempt_id}

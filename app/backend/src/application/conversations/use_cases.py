@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from application.conversations.ports import (
-    ConversationProfiles,
+    ConversationExperts,
     ConversationReader,
     ConversationRuntime,
     ConversationWriter,
     ProviderBindings,
 )
-from application.ports import ProfileLocks
+from application.ports import RuntimeLocks
 from application.views import ContextUsageView, ConversationView, SnapshotView
 from errors import WorkbenchError
 
@@ -18,11 +18,11 @@ class ConversationQueries:
     def __init__(
         self,
         conversations: ConversationReader,
-        profiles: ConversationProfiles,
+        experts: ConversationExperts,
         runtime: ConversationRuntime,
     ):
         self.conversations = conversations
-        self.profiles = profiles
+        self.experts = experts
         self.runtime = runtime
 
     def list(
@@ -37,9 +37,9 @@ class ConversationQueries:
         return self.conversations.snapshot(conversation_id)
 
     async def context_usage(self, conversation_id: str) -> ContextUsageView:
-        profile = self.profiles.effective_profile(conversation_id)
+        expert = self.experts.effective_expert(conversation_id)
         try:
-            usage = await self.runtime.context_usage(profile, conversation_id)
+            usage = await self.runtime.context_usage(expert, conversation_id)
         except Exception:
             usage = None
         if not usage:
@@ -62,14 +62,14 @@ class ConversationCommands:
         self,
         conversations: ConversationReader,
         writer: ConversationWriter,
-        profiles: ConversationProfiles,
+        experts: ConversationExperts,
         runtime: ConversationRuntime,
         providers: ProviderBindings,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
     ):
         self.conversations = conversations
         self.writer = writer
-        self.profiles = profiles
+        self.experts = experts
         self.runtime = runtime
         self.providers = providers
         self.locks = locks
@@ -81,8 +81,8 @@ class ConversationCommands:
         return self.writer.rename(conversation_id, title)
 
     async def archive(self, conversation_id: str) -> ConversationView:
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             return self.writer.archive(conversation_id)
 
     def unarchive(self, conversation_id: str) -> ConversationView:
@@ -100,8 +100,8 @@ class ConversationCommands:
         if provider_id is None or model is None:
             raise WorkbenchError("model_selection_required", "必须同时选择 Provider 和模型", 422)
         conversation = self.conversations.get(conversation_id)
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             self.providers.validate_binding(provider_id, model)
             next_level = (
                 reasoning_level
@@ -121,8 +121,8 @@ class ConversationCommands:
             )
 
     async def delete(self, conversation_id: str) -> None:
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             self.writer.ensure_deletable(conversation_id)
-            await self.runtime.delete_conversation(profile, conversation_id)
+            await self.runtime.delete_conversation(expert, conversation_id)
             self.writer.delete(conversation_id)

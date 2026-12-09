@@ -29,7 +29,7 @@ class RuntimeRequest:
 
     @property
     def event_attempt_id(self) -> str | None:
-        """只返回调用方显式给出的 Attempt 关联，不从 Run/Profile 推导。"""
+        """只返回调用方显式给出的 Attempt 关联，不从 Run/Expert 推导。"""
         if self.attempt_id:
             return self.attempt_id
         if self.run_context:
@@ -57,16 +57,16 @@ class RuntimeRequest:
         }
 
     @classmethod
-    def from_run(cls, run, profile, system_prompt: str) -> RuntimeRequest:
+    def from_run(cls, run, expert, system_prompt: str) -> RuntimeRequest:
         """用 Run 中持久化的选择重建执行快照；路径与 prompt 只作受控辅助信息。"""
         return cls(
-            runtime_id=run.runtime_id or profile.id,
-            workspace_id=run.workspace_id or profile.workspace_id,
-            workspace_dir=str(Path(profile.workspace).resolve()),
-            agent_home=str(Path(profile.agent_home).resolve()),
+            runtime_id=run.runtime_id or expert.id,
+            workspace_id=run.workspace_id or expert.workspace_id,
+            workspace_dir=str(Path(expert.workspace).resolve()),
+            agent_home=str(Path(expert.agent_home).resolve()),
             system_prompt=system_prompt,
             provider_id=run.provider_id,
-            model=run.model or profile.model,
+            model=run.model or expert.model,
             thinking=run.thinking,
             runtime_revision=run.runtime_revision or 1,
             config_hash=run.config_hash or "",

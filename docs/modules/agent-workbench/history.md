@@ -2,6 +2,23 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-08 Profile 到 Expert 命名收敛
+
+- **类型**：宽重构 / 命名 / 测试 / 文档
+- **状态或版本**：已实现专家定义相关代码、端口、视图、仓储入口和测试夹具的 Expert/Runtime 命名收敛；Alembic head 仍为 0017，不新增迁移，不改数据库表/列、HTTP/OpenAPI/TS 契约、旧 Home 或旧映射
+- **背景与原因**：07 已完成 Expert API/DTO 硬切，但 application 层仍保留旧 Profile 用例与视图，运行端口继续使用 RuntimeProfileView/effective_profile/locked_profiles，Store 和 ORM 也暴露 AgentProfileRecord 业务类型；代码搜索无法区分“当前专家定义”与“只供迁移的旧表”，容易在 09 前重新扩散旧命名。
+- **变更内容**：
+  - 删除 application/profiles 与 profile_view.py；application/runs/profile.py 改为 expert.py，ProfileView 移除，RuntimeProfileView→RuntimeExpertView、effective_profile→effective_expert、ProfileLocks→RuntimeLocks、locked_profiles→locked_runtimes；Conversation/Provider 的 Profile 端口与运行方法改为 Expert/Runtime 语义。
+  - AgentProfileRecord 冻结为 LegacyProfileRecord；Workspace、Conversation、Artifact 的旧关系/旧列在 ORM 显式命名 legacy_*，数据库列仍为 agent_profiles.profile_id 等原名；Store 旧入口改为 legacy_default_profile_for_workspace/get_legacy_profile/list_legacy_profiles/update_legacy_profile，并标注只供迁移校验与 09 清理。
+  - 组合根删除旧 ProfileStoreAdapter/ProfileRuntimeAdapter/profile_view 映射；Runtime/Fake/Octop 适配器、Provider 引用、评估夹具与后端测试的 profile 参数统一为 expert/runtime；评估输入字段 agent_profile 改为 runtime_config。
+  - scripts/migrate_legacy_workbench.py 保持只支持 0001_initial 的现有行为，显式标注为冻结遗留导入器，09 再决定删除或重写；旧 /profiles 404 守卫改名为 removed_legacy_profile_api，路径字符串作为历史契约保留。
+  - 前端在 07 后已无业务 Profile 类型，只保留历史 /profiles 断言；overview、glossary、ADR-0030 当前落点、H2 Runbook、架构/README/roadmap 与契约历史同步命名和残留说明。
+- **影响模块**：app/backend/src/application、composition、persistence、runtime/octop、store/workspaces/conversations/providers、runtime_request、evaluations；app/backend/tests；scripts/migrate_legacy_workbench.py；docs 与模块 overview/history。
+- **兼容性**：HTTP、OpenAPI、SSE 与生成 TypeScript 无业务差异；旧 agent_profiles、profile_id、legacy_profile_expert_map、Old Home 与旧 ID 映射全部保留到 09；旧错误码 profile_not_found/profile_busy 与错误响应字段不变。09 仍需删除旧表、旧 Home、旧映射并完成真实验收。
+- **验证**：后端全量 373 项；Ruff check/format；contracts 26 项；前端 tsc -b、124 项 Vitest、Vite build；Playwright 27 passed / 1 skipped；OpenAPI 与 TypeScript 重新生成无差异；架构边界与内部架构 16 legacy / 0 new / 0 stale；文档链接检查通过。
+- **未验证项**：当前环境 pnpm install 因 store 操作锁 EROFS 失败，前端验证复用根 worktree 已安装依赖而未重新安装；未在真实用户数据根执行 09 删除/恢复演练。
+- **关联链接**：[Expert 运行模块](../../../app/backend/src/application/runs/expert.py)、[冻结 ORM](../../../app/backend/src/db_models.py)、[Store](../../../app/backend/src/store.py)、[历史所有权回归](../../../app/backend/tests/test_h2_ticket03_history_ownership.py)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-07 Expert API 硬切并移除 /profiles
 
 - **类型**：API / DTO / 前端 / 契约 / 所有权读模型 / 测试 / 文档

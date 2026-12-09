@@ -8,11 +8,11 @@ from conftest import authorized_client
 
 from config import Settings
 from db_models import (
-    AgentProfileRecord,
     ArtifactRecord,
     ConversationRecord,
     ExpertRecord,
     LegacyProfileExpertMapRecord,
+    LegacyProfileRecord,
     RunRecord,
 )
 from main import create_app
@@ -40,7 +40,7 @@ def _insert_workspace(connection: sqlite3.Connection, workspace_id: str, root: P
     )
 
 
-def _insert_profile(
+def _insert_legacy_profile(
     connection: sqlite3.Connection,
     profile_id: str,
     workspace_id: str,
@@ -127,24 +127,24 @@ def _insert_run_and_artifact(
     )
 
 
-def test_default_profile_becomes_workspace_runtime_config_without_entering_experts(tmp_path):
+def test_legacy_default_profile_becomes_workspace_runtime_config_without_entering_experts(tmp_path):
     database, database_url = _database(tmp_path)
     run_migrations(database_url, "0015_reasoning_level")
     workspace_root = tmp_path / "workspace-one"
     workspace_root.mkdir()
-    old_home = tmp_path / "data-root" / "agents" / "profile-default"
+    old_home = tmp_path / "data-root" / "agents" / "legacy-default"
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", workspace_root)
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-default",
+            "legacy-default",
             "workspace-1",
             kind="default",
             agent_home=old_home,
             runtime_revision=7,
         )
-        _insert_conversation(connection, "conversation-1", "profile-default")
-        _insert_run_and_artifact(connection, "run-1", "conversation-1", "artifact-1", "profile-default")
+        _insert_conversation(connection, "conversation-1", "legacy-default")
+        _insert_run_and_artifact(connection, "run-1", "conversation-1", "artifact-1", "legacy-default")
 
     run_migrations(database_url)
 
@@ -156,14 +156,14 @@ def test_default_profile_becomes_workspace_runtime_config_without_entering_exper
         ).fetchall()
         assert len(configs) == 1
         config = configs[0]
-        assert config[0] != "profile-default"
+        assert config[0] != "legacy-default"
         assert config[1] == "workspace-1"
-        assert config[2] == "profile-default"
-        assert config[3] == "profile-default"
+        assert config[2] == "legacy-default"
+        assert config[3] == "legacy-default"
         assert config[4] == 7
-        assert config[5] == "名称-profile-default"
+        assert config[5] == "名称-legacy-default"
         assert config[6] == "deepseek-chat"
-        assert config[7] == "提示词-profile-default"
+        assert config[7] == "提示词-legacy-default"
         assert config[8] == "provider-1"
         assert config[9] == 1
         assert config[10] == "high"
@@ -176,15 +176,15 @@ def test_default_profile_becomes_workspace_runtime_config_without_entering_exper
         conversation = connection.execute(
             "SELECT profile_id, workspace_id, expert_owner_id FROM conversations WHERE id = 'conversation-1'"
         ).fetchone()
-        assert conversation == ("profile-default", "workspace-1", None)
+        assert conversation == ("legacy-default", "workspace-1", None)
 
         artifact = connection.execute(
             "SELECT profile_id, workspace_id, expert_owner_id FROM artifacts WHERE id = 'artifact-1'"
         ).fetchone()
-        assert artifact == ("profile-default", "workspace-1", None)
+        assert artifact == ("legacy-default", "workspace-1", None)
 
         assert connection.execute(
-            "SELECT kind, agent_home FROM agent_profiles WHERE id = 'profile-default'"
+            "SELECT kind, agent_home FROM agent_profiles WHERE id = 'legacy-default'"
         ).fetchone() == ("default", str(old_home))
         assert connection.execute("SELECT COUNT(*) FROM agent_profiles").fetchone() == (1,)
 
@@ -196,19 +196,19 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
     second_root = tmp_path / "workspace-two"
     first_root.mkdir()
     second_root.mkdir()
-    old_defaults = {"workspace-1": "profile-default-1", "workspace-2": "profile-default-2"}
-    old_experts = {"workspace-1": "profile-expert-1", "workspace-2": "profile-expert-2"}
+    old_defaults = {"workspace-1": "legacy-default-1", "workspace-2": "legacy-default-2"}
+    old_experts = {"workspace-1": "legacy-expert-1", "workspace-2": "legacy-expert-2"}
     old_homes = {
-        "profile-default-1": tmp_path / "old-home" / "default-1",
-        "profile-default-2": tmp_path / "old-home" / "default-2",
-        "profile-expert-1": tmp_path / "old-home" / "expert-1",
-        "profile-expert-2": tmp_path / "old-home" / "expert-2",
+        "legacy-default-1": tmp_path / "old-home" / "default-1",
+        "legacy-default-2": tmp_path / "old-home" / "default-2",
+        "legacy-expert-1": tmp_path / "old-home" / "expert-1",
+        "legacy-expert-2": tmp_path / "old-home" / "expert-2",
     }
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", first_root)
         _insert_workspace(connection, "workspace-2", second_root)
         for workspace_id, profile_id in old_defaults.items():
-            _insert_profile(
+            _insert_legacy_profile(
                 connection,
                 profile_id,
                 workspace_id,
@@ -216,7 +216,7 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
                 agent_home=old_homes[profile_id],
             )
         for workspace_id, profile_id in old_experts.items():
-            _insert_profile(
+            _insert_legacy_profile(
                 connection,
                 profile_id,
                 workspace_id,
@@ -224,22 +224,22 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
                 agent_home=old_homes[profile_id],
                 runtime_revision=3,
             )
-        _insert_conversation(connection, "conversation-default-1", "profile-default-1")
-        _insert_conversation(connection, "conversation-expert-1", "profile-expert-1")
-        _insert_conversation(connection, "conversation-expert-2", "profile-expert-2")
+        _insert_conversation(connection, "conversation-default-1", "legacy-default-1")
+        _insert_conversation(connection, "conversation-expert-1", "legacy-expert-1")
+        _insert_conversation(connection, "conversation-expert-2", "legacy-expert-2")
         _insert_run_and_artifact(
             connection,
             "run-expert-1",
             "conversation-expert-1",
             "artifact-expert-1",
-            "profile-expert-1",
+            "legacy-expert-1",
         )
         _insert_run_and_artifact(
             connection,
             "run-expert-2",
             "conversation-expert-2",
             "artifact-expert-2",
-            "profile-expert-2",
+            "legacy-expert-2",
         )
 
     run_migrations(database_url)
@@ -275,17 +275,17 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
         }
         assert set(mapping) == set(old_experts.values())
         assert len({row[1] for row in mapping.values()}) == 2
-        for old_profile_id in old_experts.values():
-            expert_id, source_workspace_id, legacy_agent_home = mapping[old_profile_id][1:]
+        for old_expert_id in old_experts.values():
+            expert_id, source_workspace_id, legacy_agent_home = mapping[old_expert_id][1:]
             assert expert_id not in old_defaults.values()
-            assert expert_id != old_profile_id
+            assert expert_id != old_expert_id
             assert source_workspace_id in old_experts
-            assert legacy_agent_home == str(old_homes[old_profile_id])
+            assert legacy_agent_home == str(old_homes[old_expert_id])
             expert = experts[expert_id]
             assert expert[1] == "custom"
-            assert expert[2] == f"名称-{old_profile_id}"
+            assert expert[2] == f"名称-{old_expert_id}"
             assert expert[3] == "deepseek-chat"
-            assert expert[4] == f"提示词-{old_profile_id}"
+            assert expert[4] == f"提示词-{old_expert_id}"
             assert expert[5] == "provider-1"
             assert expert[6] == 1
             assert expert[7] == "high"
@@ -316,8 +316,8 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
         assert connection.execute(
             "SELECT id, agent_home FROM agent_profiles WHERE kind = 'expert' ORDER BY id"
         ).fetchall() == [
-            (old_experts["workspace-1"], str(old_homes["profile-expert-1"])),
-            (old_experts["workspace-2"], str(old_homes["profile-expert-2"])),
+            (old_experts["workspace-1"], str(old_homes["legacy-expert-1"])),
+            (old_experts["workspace-2"], str(old_homes["legacy-expert-2"])),
         ]
 
     # Alembic 已到 head 后再次运行不重复生成映射或配置。
@@ -335,28 +335,28 @@ def test_missing_mapping_rolls_back_the_whole_expand_migration(tmp_path):
     workspace_root.mkdir()
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", workspace_root)
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-default",
+            "legacy-default",
             "workspace-1",
             kind="default",
             agent_home=tmp_path / "old-home" / "default",
         )
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-expert",
+            "legacy-expert",
             "workspace-1",
             kind="expert",
             agent_home=tmp_path / "old-home" / "expert",
         )
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-unknown",
+            "legacy-unknown",
             "workspace-1",
             kind="mystery",
             agent_home=tmp_path / "old-home" / "unknown",
         )
-        _insert_conversation(connection, "conversation-1", "profile-default")
+        _insert_conversation(connection, "conversation-1", "legacy-default")
 
     with pytest.raises(RuntimeError, match="h2_expand_validation_failed"):
         run_migrations(database_url)
@@ -389,29 +389,29 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
     database_url = f"sqlite:///{database.as_posix()}"
     workspace_root = tmp_path / "legacy-workspace"
     workspace_root.mkdir()
-    old_home = data_dir / "agents" / "profile-default"
-    old_expert_home = data_dir / "agents" / "profile-expert"
+    old_home = data_dir / "agents" / "legacy-default"
+    old_expert_home = data_dir / "agents" / "legacy-expert"
     old_home.mkdir(mode=0o700, parents=True)
     old_expert_home.mkdir(mode=0o700, parents=True)
     run_migrations(database_url, "0015_reasoning_level")
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", workspace_root)
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-default",
+            "legacy-default",
             "workspace-1",
             kind="default",
             agent_home=old_home,
         )
-        _insert_profile(
+        _insert_legacy_profile(
             connection,
-            "profile-expert",
+            "legacy-expert",
             "workspace-1",
             kind="expert",
             agent_home=old_expert_home,
         )
-        _insert_conversation(connection, "conversation-legacy", "profile-default")
-        _insert_conversation(connection, "conversation-expert", "profile-expert")
+        _insert_conversation(connection, "conversation-legacy", "legacy-default")
+        _insert_conversation(connection, "conversation-expert", "legacy-expert")
         connection.execute(
             "UPDATE conversations SET updated_at = ? WHERE id = 'conversation-expert'",
             ("2026-12-09T01:00:00+00:00",),
@@ -456,7 +456,7 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         experts = client.get("/api/workbench/experts")
         assert experts.status_code == 200, experts.text
         assert {item["id"] for item in experts.json()} == {expert_id}
-        assert client.get("/api/workbench/profiles").status_code == 404
+        assert client.get("/api/workbench/legacy_profiles").status_code == 404
 
         created = client.post(
             "/api/workbench/conversations",
@@ -474,13 +474,13 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         assert replay is False
         assert expert_run.workspace_id == "workspace-1"
         # 0017 起 Expert Run 的身份是新 Expert ID，旧 Profile ID 只用于迁移校验。
-        assert expert_run.runtime_id != "profile-expert"
+        assert expert_run.runtime_id != "legacy-expert"
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone() == (1,)
         assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (1,)
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert'"
         ).fetchone()[0]
         expert_ownership = connection.execute(
             "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = 'conversation-expert'"
@@ -505,7 +505,7 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
     store.create_all()
     workspace = store.ensure_workspace(tmp_path / "project", "项目")
     with store.sessions.begin() as session:
-        default_profile = AgentProfileRecord(
+        default_expert = LegacyProfileRecord(
             workspace_id=workspace.id,
             kind="default",
             name="默认配置",
@@ -513,9 +513,9 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
             prompt="prompt",
             agent_home=str(tmp_path / "old-home" / "default"),
         )
-        session.add(default_profile)
+        session.add(default_expert)
         session.flush()
-        default_profile_id = default_profile.id
+        default_expert_id = default_expert.id
 
         expert = ExpertRecord(
             id="expert-new",
@@ -525,7 +525,7 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
             agent_home=str(tmp_path / "experts" / "expert-new"),
         )
         session.add(expert)
-        expert_profile = AgentProfileRecord(
+        expert_expert = LegacyProfileRecord(
             workspace_id=workspace.id,
             kind="expert",
             name="用户专家",
@@ -533,18 +533,18 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
             prompt="expert prompt",
             agent_home=str(tmp_path / "old-home" / "expert"),
         )
-        session.add(expert_profile)
+        session.add(expert_expert)
         session.flush()
         session.add(
             LegacyProfileExpertMapRecord(
-                legacy_profile_id=expert_profile.id,
+                legacy_profile_id=expert_expert.id,
                 expert_id=expert.id,
                 source_workspace_id=workspace.id,
-                legacy_agent_home=expert_profile.agent_home,
+                legacy_agent_home=expert_expert.agent_home,
                 created_at="2026-12-09T00:00:00+00:00",
             )
         )
-        expert_profile_id = expert_profile.id
+        expert_expert_id = expert_expert.id
 
     default_conversation = store.create_conversation(workspace.id, "默认会话")
     with store.sessions.begin() as session:
@@ -565,13 +565,13 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
     from persistence.repositories.conversation import ConversationRepository
 
     with store.sessions.begin() as session:
-        expert_conversation = ConversationRepository().create(session, expert_profile_id, "专家直连")
+        expert_conversation = ConversationRepository().create(session, expert_expert_id, "专家直连")
     assert expert_conversation.workspace_id is None
     assert expert_conversation.ownership_workspace_id is None
     assert expert_conversation.ownership_expert_owner_id == "expert-new"
 
     default_run = store.get_run(default_run_id)
-    store.save_artifact(default_run, default_profile_id, "默认报告", "default.txt", "text/plain", 1)
+    store.save_artifact(default_run, default_expert_id, "默认报告", "default.txt", "text/plain", 1)
     with store.sessions.begin() as session:
         expert_run = RunRecord(
             conversation_id=expert_conversation.id,
@@ -582,7 +582,7 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
         session.flush()
         expert_run_id = expert_run.id
     expert_run = store.get_run(expert_run_id)
-    store.save_artifact(expert_run, expert_profile_id, "专家报告", "expert.txt", "text/plain", 1)
+    store.save_artifact(expert_run, expert_expert_id, "专家报告", "expert.txt", "text/plain", 1)
 
     with store.sessions.begin() as session:
         default_artifact = session.query(ArtifactRecord).filter_by(name="默认报告").one()

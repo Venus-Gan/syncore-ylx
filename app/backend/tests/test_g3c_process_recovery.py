@@ -69,8 +69,8 @@ def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     run_migrations(url)
     store = WorkbenchStore(url, tmp_path)
     _, conversation = store.ensure_default("model-a", workspace)
-    profile = store.get_profile(conversation.profile_id)
-    octop = Path(profile.agent_home) / ".octop"
+    legacy_profile = store.get_legacy_profile(conversation.legacy_profile_id)
+    octop = Path(legacy_profile.agent_home) / ".octop"
     octop.mkdir(mode=0o700, parents=True, exist_ok=True)
     with sqlite3.connect(octop / "memory.sqlite") as connection:
         connection.execute(

@@ -21,10 +21,10 @@ from backup import (
     verify_migration_baseline,
 )
 from db_models import (
-    AgentProfileRecord,
     ConversationRecord,
     ExpertRecord,
     LegacyProfileExpertMapRecord,
+    LegacyProfileRecord,
     WorkspaceRuntimeConfigRecord,
     new_id,
 )
@@ -75,7 +75,7 @@ def _host_database(tmp_path: Path) -> HostFixture:
     runtime_home.mkdir(mode=0o700, parents=True)
     with store.sessions.begin() as session:
         session.add(
-            AgentProfileRecord(
+            LegacyProfileRecord(
                 id=runtime_id,
                 workspace_id=workspace.id,
                 kind="default",
@@ -101,7 +101,7 @@ def _host_database(tmp_path: Path) -> HostFixture:
         session.flush()
         conversation = ConversationRecord(
             id=new_id(),
-            profile_id=runtime_id,
+            legacy_profile_id=runtime_id,
             workspace_id=workspace.id,
             title="历史会话",
         )
@@ -445,7 +445,7 @@ def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
     expert_home.mkdir(mode=0o700, parents=True)
     with fixture.store.sessions.begin() as session:
         session.add(
-            AgentProfileRecord(
+            LegacyProfileRecord(
                 id=legacy_profile_id,
                 workspace_id=fixture.workspace_id,
                 kind="expert",
@@ -476,7 +476,7 @@ def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
         )
         conversation = ConversationRecord(
             id=new_id(),
-            profile_id=legacy_profile_id,
+            legacy_profile_id=legacy_profile_id,
             workspace_id=None,
             expert_owner_id=expert_id,
             title="专家历史会话",

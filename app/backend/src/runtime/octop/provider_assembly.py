@@ -25,11 +25,11 @@ class ProviderModelAssembly:
         api_mode = "responses" if protocol == "openai-responses" else "chat_completions"
         return ("anthropic" if protocol == "anthropic-messages" else "openai"), api_mode
 
-    def provider_configs(self, profile) -> tuple[list[Any], dict[str, str], str | None, str]:
+    def provider_configs(self, expert) -> tuple[list[Any], dict[str, str], str | None, str]:
         from octop_harness import ModelConfig, ProviderConfig
 
-        selected_provider = getattr(profile, "provider_id", None)
-        selected_model = str(getattr(profile, "model", "") or "")
+        selected_provider = getattr(expert, "provider_id", None)
+        selected_model = str(getattr(expert, "model", "") or "")
 
         if selected_provider:
             record = self.providers.get(selected_provider)
@@ -38,7 +38,7 @@ class ProviderModelAssembly:
             if not api_key:
                 raise RuntimeError(f"Provider {record.name} 未保存 API Key")
             headers = self.providers.resolved_headers(record.id)
-            thinking = getattr(profile, "thinking", None)
+            thinking = getattr(expert, "thinking", None)
             models = [self.model_config(meta, record.protocol, thinking) for meta in record.models]
             if not models:
                 raise RuntimeError(f"Provider {record.name} 没有可用模型")
@@ -78,7 +78,7 @@ class ProviderModelAssembly:
             base_url=normalize_base_url(self.settings.openai_base_url, "openai-chat"),
             api_key=self.settings.openai_api_key,
             protocol="openai",
-            models=[ModelConfig(id=model, input=["text"], thinking=getattr(profile, "thinking", None))],
+            models=[ModelConfig(id=model, input=["text"], thinking=getattr(expert, "thinking", None))],
         )
         fingerprint = config_hash(
             {
@@ -91,9 +91,9 @@ class ProviderModelAssembly:
         # 环境装配不是仓储 Provider；快照中保留 None，避免后续误查 ProviderService。
         return [provider], {provider.id: fingerprint}, None, model
 
-    def provider_spec(self, profile):
+    def provider_spec(self, expert):
         """兼容单 Provider 配置检查；Agent 配置只包含当前选中的 Provider。"""
-        configs, _fingerprints, provider_id, model = self.provider_configs(profile)
+        configs, _fingerprints, provider_id, model = self.provider_configs(expert)
         provider = (
             configs[0] if provider_id is None else next((item for item in configs if item.id == provider_id), None)
         )
@@ -116,43 +116,43 @@ class ProviderModelAssembly:
             api_mode=api_mode,
         )
 
-    def resolve_reasoning_level(self, profile) -> str | None:
-        requested = getattr(profile, "reasoning_level", None)
-        selected_provider = getattr(profile, "provider_id", None)
+    def resolve_reasoning_level(self, expert) -> str | None:
+        requested = getattr(expert, "reasoning_level", None)
+        selected_provider = getattr(expert, "provider_id", None)
         if not selected_provider:
             if requested is not None:
                 raise ValidationError("reasoning_level_unsupported", "环境 Provider 未声明 Reasoning 支持档位")
             return None
-        selected_model = str(getattr(profile, "model", "") or "")
+        selected_model = str(getattr(expert, "model", "") or "")
         record = self.providers.get(selected_provider)
         meta = next((item for item in record.models if item.id == selected_model), None)
         if meta is None:
             raise ValueError(f"Provider {record.name} 中不存在模型 {selected_model}")
         return resolve_reasoning_level(meta, requested)
 
-    def build_request(self, profile, *, a2ui_prompt_snippet: str) -> tuple[RuntimeRequest, list[Any], dict[str, str]]:
-        if isinstance(profile, RuntimeRequest):
+    def build_request(self, expert, *, a2ui_prompt_snippet: str) -> tuple[RuntimeRequest, list[Any], dict[str, str]]:
+        if isinstance(expert, RuntimeRequest):
             raise TypeError("已持久化的 RuntimeRequest 不能重新推导 Provider 配置")
-        workspace = str(Path(profile.workspace).resolve())
-        agent_home = str(Path(profile.agent_home).resolve())
+        workspace = str(Path(expert.workspace).resolve())
+        agent_home = str(Path(expert.agent_home).resolve())
         sandbox_policy_digest = policy_hash(workspace_sandbox_policy(workspace))
-        configs, fingerprints, provider_id, model = self.provider_configs(profile)
-        a2ui_enabled = bool(getattr(profile, "a2ui_enabled", True))
-        system_prompt = profile.prompt
+        configs, fingerprints, provider_id, model = self.provider_configs(expert)
+        a2ui_enabled = bool(getattr(expert, "a2ui_enabled", True))
+        system_prompt = expert.prompt
         if a2ui_enabled:
             system_prompt += "\n" + a2ui_prompt_snippet
-        revision = max(1, int(getattr(profile, "runtime_revision", 1) or 1))
-        reasoning_level = self.resolve_reasoning_level(profile)
+        revision = max(1, int(getattr(expert, "runtime_revision", 1) or 1))
+        reasoning_level = self.resolve_reasoning_level(expert)
         digest = config_hash(
             {
-                "runtime_id": str(profile.id),
-                "workspace_id": profile.workspace_id,
+                "runtime_id": str(expert.id),
+                "workspace_id": expert.workspace_id,
                 "workspace_dir": workspace,
                 "agent_home": agent_home,
                 "system_files_path": ".octop",
                 "backend": {"type": "runtime_workspace_filesystem", "root_dir": workspace, "virtual_mode": True},
                 "system_prompt": system_prompt,
-                "memory_namespace": runtime_memory_namespace(str(profile.id)),
+                "memory_namespace": runtime_memory_namespace(str(expert.id)),
                 "selected_provider": fingerprints.get(provider_id or configs[0].id),
                 "security": security_snapshot(),
                 "policy_hash": sandbox_policy_digest,
@@ -163,14 +163,14 @@ class ProviderModelAssembly:
             }
         )
         request = RuntimeRequest(
-            runtime_id=str(profile.id),
-            workspace_id=str(profile.workspace_id),
+            runtime_id=str(expert.id),
+            workspace_id=str(expert.workspace_id),
             workspace_dir=workspace,
             agent_home=agent_home,
             system_prompt=system_prompt,
             provider_id=provider_id,
             model=model,
-            thinking=getattr(profile, "thinking", None),
+            thinking=getattr(expert, "thinking", None),
             runtime_revision=revision,
             config_hash=digest,
             a2ui_enabled=a2ui_enabled,

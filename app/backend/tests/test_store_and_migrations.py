@@ -13,7 +13,7 @@ def test_migrations_are_repeatable_and_active_runs_are_interrupted(tmp_path):
     run_migrations(database_url)
     run_migrations(database_url)
     store = WorkbenchStore(database_url)
-    profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
+    legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
     with store.sessions.begin() as session:
         run = RunRecord(
             conversation_id=conversation.id,
@@ -51,24 +51,24 @@ def test_archive_migration_upgrades_and_downgrades(tmp_path):
     assert "archived_at" in columns("conversations")
 
 
-def test_profile_cannot_change_while_run_is_active(tmp_path):
+def test_legacy_profile_cannot_change_while_run_is_active(tmp_path):
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}")
     store.create_all()
-    profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
-    run, replay = store.create_run(conversation.id, "profile-12345678", "hello")
+    legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
+    run, replay = store.create_run(conversation.id, "legacy-12345678", "hello")
     assert replay is False
     try:
-        store.update_profile(profile.id, None, "new prompt")
+        store.update_legacy_profile(legacy_profile.id, None, "new prompt")
     except Exception as exc:
         assert getattr(exc, "code", None) == "profile_busy"
     else:
         raise AssertionError("活动 Run 不应允许更新 Profile")
     store.set_run_status(run.id, "cancelled")
-    updated = store.update_profile(profile.id, None, "new prompt")
+    updated = store.update_legacy_profile(legacy_profile.id, None, "new prompt")
     assert updated.prompt == "new prompt"
 
 
-def test_legacy_0001_profile_is_backfilled_into_a_workspace(tmp_path):
+def test_legacy_0001_expert_is_backfilled_into_a_workspace(tmp_path):
     database = tmp_path / "legacy.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_migrations(database_url, "0001_initial")
@@ -80,11 +80,11 @@ def test_legacy_0001_profile_is_backfilled_into_a_workspace(tmp_path):
             "INSERT INTO agent_profiles "
             "(id, name, model, prompt, workspace, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ("profile-legacy", "Syncore Studio", "deepseek-chat", "prompt", str(legacy_workspace), now, now),
+            ("legacy-legacy", "Syncore Studio", "deepseek-chat", "prompt", str(legacy_workspace), now, now),
         )
         connection.execute(
             "INSERT INTO conversations (id, profile_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            ("conversation-legacy", "profile-legacy", "旧会话", now, now),
+            ("conversation-legacy", "legacy-legacy", "旧会话", now, now),
         )
 
     run_migrations(database_url)
@@ -93,11 +93,11 @@ def test_legacy_0001_profile_is_backfilled_into_a_workspace(tmp_path):
     workspaces = store.list_workspaces()
     assert len(workspaces) == 1
     assert workspaces[0].root_path == str(legacy_workspace.resolve())
-    profile = store.list_profiles()[0]
-    assert profile.workspace_id == workspaces[0].id
-    assert profile.kind == "default"
-    assert profile.workspace == str(legacy_workspace.resolve())
-    assert profile.agent_home == str((tmp_path / "data-root" / "agents" / profile.id).resolve())
+    legacy_profile = store.list_legacy_profiles()[0]
+    assert legacy_profile.workspace_id == workspaces[0].id
+    assert legacy_profile.kind == "default"
+    assert legacy_profile.workspace == str(legacy_workspace.resolve())
+    assert legacy_profile.agent_home == str((tmp_path / "data-root" / "agents" / legacy_profile.id).resolve())
     conversation = store.get_conversation("conversation-legacy")
     assert conversation.workspace_id == workspaces[0].id
 
@@ -119,8 +119,8 @@ def test_each_workspace_has_one_default_expert_and_derived_conversations(tmp_pat
     store.ensure_bootstrap("deepseek-chat", tmp_path / "two", "项目二")
     store.ensure_bootstrap("deepseek-chat", tmp_path / "two", "项目二")
 
-    defaults = [profile for profile in store.list_profiles() if profile.kind == "default"]
-    assert {profile.workspace_id for profile in defaults} == {first.id, second.id}
+    defaults = [legacy_profile for legacy_profile in store.list_legacy_profiles() if legacy_profile.kind == "default"]
+    assert {legacy_profile.workspace_id for legacy_profile in defaults} == {first.id, second.id}
     assert len(defaults) == 2
 
     implicit = store.create_conversation(None, "当前 Workspace")
@@ -129,7 +129,7 @@ def test_each_workspace_has_one_default_expert_and_derived_conversations(tmp_pat
     assert explicit.workspace_id == first.id
 
 
-def test_legacy_multiple_profiles_keep_one_default_per_workspace(tmp_path):
+def test_legacy_multiple_experts_keep_one_default_per_workspace(tmp_path):
     database = tmp_path / "legacy-many.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_migrations(database_url, "0001_initial")
@@ -137,7 +137,7 @@ def test_legacy_multiple_profiles_keep_one_default_per_workspace(tmp_path):
     workspace.mkdir()
     now = "2026-12-04T00:00:00+00:00"
     with sqlite3.connect(database) as connection:
-        for profile_id, name in (("profile-a", "Syncore Studio"), ("profile-b", "另一个专家")):
+        for profile_id, name in (("legacy-a", "Syncore Studio"), ("legacy-b", "另一个专家")):
             connection.execute(
                 "INSERT INTO agent_profiles "
                 "(id, name, model, prompt, workspace, created_at, updated_at) "
@@ -147,6 +147,6 @@ def test_legacy_multiple_profiles_keep_one_default_per_workspace(tmp_path):
 
     run_migrations(database_url)
     store = WorkbenchStore(database_url, tmp_path / "data-root")
-    profiles = store.list_profiles()
-    assert [profile.kind for profile in profiles] == ["default", "expert"]
-    assert {profile.workspace_id for profile in profiles} == {profiles[0].workspace_id}
+    legacy_profiles = store.list_legacy_profiles()
+    assert [legacy_profile.kind for legacy_profile in legacy_profiles] == ["default", "expert"]
+    assert {legacy_profile.workspace_id for legacy_profile in legacy_profiles} == {legacy_profiles[0].workspace_id}

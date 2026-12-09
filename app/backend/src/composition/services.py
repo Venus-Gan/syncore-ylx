@@ -14,7 +14,7 @@ from application.workbench.use_cases import ArchiveQueries, BootstrapQueries
 from application.workspaces.use_cases import WorkspaceCommands, WorkspaceQueries
 from composition.adapters import (
     ArtifactAdapter,
-    ConversationProfilesAdapter,
+    ConversationExpertsAdapter,
     ConversationRuntimeAdapter,
     ConversationStoreAdapter,
     ExpertRuntimeAdapter,
@@ -64,7 +64,7 @@ def build_services(
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
     expert_store = ExpertStoreAdapter(store)
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
-    conversation_profiles = ConversationProfilesAdapter(store)
+    conversation_experts = ConversationExpertsAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)
     binding = ProviderBindingAdapter(providers)
     provider_catalog = ProviderCatalogAdapter(providers, secret_store)
@@ -101,11 +101,11 @@ def build_services(
             coordinator,
             settings.openai_model,
         ),
-        conversations=ConversationQueries(conversation_store, conversation_profiles, conversation_runtime),
+        conversations=ConversationQueries(conversation_store, conversation_experts, conversation_runtime),
         conversation_commands=ConversationCommands(
             conversation_store,
             conversation_store,
-            conversation_profiles,
+            conversation_experts,
             conversation_runtime,
             binding,
             coordinator,

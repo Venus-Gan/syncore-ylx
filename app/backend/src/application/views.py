@@ -21,25 +21,6 @@ class WorkspaceView:
 
 
 @dataclass(frozen=True)
-class ProfileView:
-    id: str
-    workspace_id: str
-    kind: str
-    name: str
-    model: str
-    provider_id: str | None
-    thinking: bool | None
-    reasoning_level: str | None
-    prompt: str
-    workspace: str
-    agent_home: str
-    created_at: str
-    updated_at: str
-    runtime_revision: int = 1
-    a2ui_enabled: bool = True
-
-
-@dataclass(frozen=True)
 class ExpertView:
     id: str
     kind: str
@@ -88,9 +69,9 @@ class WorkspaceRuntimeConfigView:
 
 
 @dataclass(frozen=True)
-class ProfileSummary:
-    id: str
-    agent_home: str
+class RuntimeHomeSummary:
+    runtime_id: str
+    runtime_home: str
 
 
 @dataclass(frozen=True)
@@ -335,13 +316,13 @@ class ContextUsageView:
 
 @dataclass(frozen=True)
 class HostHome:
-    profile_id: str
+    runtime_id: str
     path: Path
 
 
 @dataclass(frozen=True)
 class HomeFailure:
-    profile_id: str
+    runtime_id: str
     path: Path
     detail: str
 

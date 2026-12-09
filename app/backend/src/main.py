@@ -143,8 +143,9 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     app.add_middleware(LocalApiSecurityMiddleware)
 
     @app.middleware("http")
-    async def removed_profile_api(request: Request, call_next):
-        # 路由已删除；静态前端 mount 会把 PATCH/DELETE 变成 405，这里统一为 404。
+    async def removed_legacy_profile_api(request: Request, call_next):
+        # 07 已删除旧路由；静态前端 mount 会把 PATCH/DELETE 变成 405，这里统一为 404。
+        # 路径字符串是历史迁移契约，保留用于拒绝旧调用方。
         path = request.url.path
         if path == "/api/workbench/profiles" or path.startswith("/api/workbench/profiles/"):
             return JSONResponse(

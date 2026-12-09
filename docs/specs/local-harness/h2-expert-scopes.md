@@ -168,7 +168,7 @@ ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved
 - 按第 7 节验收矩阵完成真实运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练。
 - 验收通过后，删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
 - 未通过历史恢复演练或旧到新映射校验前，不删除旧表或旧运行数据。
-- API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 AgentProfile.workspace_id 推导所有权。
+- API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 `agent_profiles.workspace_id` 推导所有权。
 
 ## 4. RuntimeScope 解析
 

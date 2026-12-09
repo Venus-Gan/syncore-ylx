@@ -154,13 +154,14 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 - default Run 的非空 `runtime_id` 保持不变；后续由 `workspace_runtime_configs.runtime_id` 解析配置和 `runtime_home`。仅对缺失运行快照的历史合成行，按所属 WRC 回填空值，不改已有 ID。
 - 用户 Expert Run 的 `runtime_id` 统一改写为 `experts.id`；后续由 `experts.agent_home` 解析运行 Home。
-- Store/Repository 的 Run 恢复、Context usage、取消和 Artifact 下载统一使用 `RuntimeIdentity` 解析器，不再以 `run.runtime_id` 查旧 AgentProfile。
+- Store/Repository 的 Run 恢复、Context usage、取消和 Artifact 下载统一使用 `RuntimeIdentity` 解析器，不再以 `run.runtime_id` 查旧 `agent_profiles`。
 - 旧 `agent_profiles`、旧 `agents/<profile-id>`、旧 `legacy_profile_expert_map` 全部保留；0017 不复制 checkpoint/memory/Artifact 文件。
 
 过渡期兼容与后续票：
 
 - 05 已把普通 Workspace 的写路径切到 WRC runtime-config；default Profile 只作为旧库冻结快照，不再服务可编辑配置。
 - 07 已上线 `/api/workbench/experts` 的列表/读取/更新，并删除 `/api/workbench/profiles`；Bootstrap 的 `experts`、Snapshot 的 `owner`、Conversation/Artifact 的 `workspace_id|expert_owner_id` 是唯一 HTTP 所有权契约，不再由旧 `profile_id` 推导 Workspace。旧表、旧 Home、旧映射仍保留到 09。
+- 08 已把 application 用例、运行端口、Store/Repository、测试和前端夹具中仍表达专家定义的 Profile 命名收敛为 Expert/Runtime；旧 `agent_profiles` ORM 冻结为 `LegacyProfileRecord`，数据库表/旧列/旧 Home/旧映射未重命名。`scripts/migrate_legacy_workbench.py` 仍只支持 0001，已显式标为遗留导入器，09 再决定删除或重写。
 - 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
 - 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；迁移后备份/恢复见第 11 节。
 

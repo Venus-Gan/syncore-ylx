@@ -151,9 +151,9 @@ class EventBlockingRuntime(FakeRuntime):
         self.release = asyncio.Event()
         self.cancelled = asyncio.Event()
 
-    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+    async def stream(self, legacy_profile, conversation_id, run_id, message, resume_decision):
         if resume_decision:
-            async for event in super().stream(profile, conversation_id, run_id, message, resume_decision):
+            async for event in super().stream(legacy_profile, conversation_id, run_id, message, resume_decision):
                 yield event
             return
         self.entered.set()

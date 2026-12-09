@@ -35,7 +35,8 @@ class WorkspaceRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
-    profiles: Mapped[list[AgentProfileRecord]] = relationship(back_populates="workspace_record")
+    # 旧 agent_profiles 冻结快照；09 删除前只供迁移校验和清理，不是 Expert 列表。
+    legacy_profiles: Mapped[list[LegacyProfileRecord]] = relationship(back_populates="workspace_record")
 
 
 class WorkspaceRetentionRecord(Base):
@@ -47,7 +48,8 @@ class WorkspaceRetentionRecord(Base):
     workspace_id: Mapped[str] = mapped_column(String(32), index=True)
     workspace_name: Mapped[str] = mapped_column(String(120))
     workspace_root: Mapped[str] = mapped_column(Text)
-    profile_id: Mapped[str] = mapped_column(String(32), index=True)
+    # 保留旧列名 profile_id；该记录只描述 09 删除旧 Home 时的诊断信息。
+    legacy_profile_id: Mapped[str] = mapped_column("profile_id", String(32), index=True)
     agent_home: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(String(80))
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -119,7 +121,9 @@ class ProviderConfigImportRecord(Base):
     imported_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
 
-class AgentProfileRecord(Base):
+class LegacyProfileRecord(Base):
+    """冻结的旧 agent_profiles 映射记录；只供迁移校验与 09 清理，不是业务 Expert 类型。"""
+
     __tablename__ = "agent_profiles"
     __table_args__ = (
         Index(
@@ -144,7 +148,7 @@ class AgentProfileRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
-    workspace_record: Mapped[WorkspaceRecord] = relationship(back_populates="profiles", lazy="joined")
+    workspace_record: Mapped[WorkspaceRecord] = relationship(back_populates="legacy_profiles", lazy="joined")
 
     @property
     def workspace(self) -> str:
@@ -183,7 +187,7 @@ class WorkspaceRuntimeConfigRecord(Base):
 
 
 class ExpertRecord(Base):
-    """用户可管理的 Expert；default Profile 不进入本表。"""
+    """用户可管理的 Expert；旧 default Profile 冻结记录不进入本表。"""
 
     __tablename__ = "experts"
 
@@ -204,7 +208,7 @@ class ExpertRecord(Base):
 
 
 class LegacyProfileExpertMapRecord(Base):
-    """迁移期旧 Profile 到新 Expert 的一一映射，只用于校验和回滚。"""
+    """迁移期旧 agent_profiles 记录到新 Expert 的一一映射，只用于校验和回滚。"""
 
     __tablename__ = "legacy_profile_expert_map"
     __table_args__ = (UniqueConstraint("expert_id", name="uq_legacy_profile_expert_map_expert"),)
@@ -220,8 +224,8 @@ class ConversationRecord(Base):
     __tablename__ = "conversations"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    # 0017 起这里是内部所有权事实源；profile_id 只保留给 07 前的 HTTP DTO/迁移校验。
-    profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
+    # 保留旧列名 profile_id；ORM 显式命名 legacy_profile_id，只供迁移校验与 09 清理。
+    legacy_profile_id: Mapped[str] = mapped_column("profile_id", ForeignKey("agent_profiles.id"), index=True)
     workspace_id: Mapped[str | None] = mapped_column(
         ForeignKey("workspaces.id"),
         nullable=True,
@@ -242,7 +246,7 @@ class ConversationRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
-    profile: Mapped[AgentProfileRecord] = relationship(lazy="joined")
+    legacy_profile: Mapped[LegacyProfileRecord] = relationship(lazy="joined")
 
     # 0016 测试与过渡调用方仍使用影子属性名；读写均落到真实所有权列。
     @property
@@ -325,8 +329,8 @@ class ArtifactRecord(Base):
     __tablename__ = "artifacts"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    # 旧 profile_id 继续满足 AgentProfile 外键与 07 前 DTO；所有权看下面两列。
-    profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
+    # 保留旧列名 profile_id 供迁移校验；所有权看 workspace_id / expert_owner_id。
+    legacy_profile_id: Mapped[str] = mapped_column("profile_id", ForeignKey("agent_profiles.id"), index=True)
     workspace_id: Mapped[str | None] = mapped_column(
         ForeignKey("workspaces.id"),
         nullable=True,

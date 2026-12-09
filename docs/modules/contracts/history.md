@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2 命名收敛确认无契约差异
+
+- **类型**：内部命名重构 / 契约一致性
+- **变更内容**：08 删除旧 application Profile 模块、运行端口与组合适配器，统一使用 Expert/Runtime 命名；OpenAPI、SSE Schema、ExpertDTO、Bootstrap/Snapshot owner 与 Workspace runtime-config 字段均未改变。
+- **兼容性**：无新增/删除 HTTP 路径或字段；/api/workbench/profiles 自 07 起继续返回 404；旧 agent_profiles、profile_id 与 legacy_profile_expert_map 不进入对外契约，保留到 09。
+- **迁移与回滚**：Alembic head 仍为 0017；未改历史迁移。回滚只需回退 08 的代码与文档，无生成物回退。
+- **验证**：OpenAPI 快照与 TypeScript 重新生成无差异；contracts 26 项、后端 373 项、前端 tsc/Vitest/build、Playwright 与文档检查通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — Expert API 与 Workspace/Expert 所有权契约
 
 - **类型**：破坏性契约变更 / 生成物

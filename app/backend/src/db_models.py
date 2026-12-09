@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from sqlalchemy import JSON, Boolean, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from domain.execution import DEFAULT_RUN_STATUS
+
 
 def new_id() -> str:
     return uuid.uuid4().hex
@@ -202,7 +204,7 @@ class RunRecord(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
     operation_id: Mapped[str] = mapped_column(String(120))
-    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(32), default=DEFAULT_RUN_STATUS, index=True)
     seq: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     workspace_id: Mapped[str | None] = mapped_column(String(32), nullable=True)

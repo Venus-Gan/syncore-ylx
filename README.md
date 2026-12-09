@@ -90,7 +90,7 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── tests/                                [目录] 前端测试
 │   │   └── package.json                          [文件] 前端依赖与脚本
 │   ├── backend/                                  [目录] 本地 FastAPI 后端
-│   │   ├── src/                                  [目录] 扁平应用模块与 api/ HTTP/SSE 入口
+│   │   ├── src/                                  [目录] 应用模块、domain/ 领域与 api/ HTTP/SSE 入口
 │   │   ├── tests/                                [目录] 后端单元、集成与恢复测试
 │   │   ├── pyproject.toml                        [文件] 后端依赖与 Python 版本条件
 │   │   └── uv.lock                               [文件] 后端固定依赖版本

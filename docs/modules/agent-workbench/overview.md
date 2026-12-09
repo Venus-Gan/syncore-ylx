@@ -182,6 +182,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | A2UI Python SDK | backend → A2UI；运行时 | prompt、流式解析和协议校验 | A2UI v1.0 | 必需 |
 | A2UI React/Web Core | Web → renderer；运行时 | 受信组件渲染与 Surface 状态 | A2UI v1.0 | 必需 |
 | 应用 SQLite | backend → 本地存储；运行时 | 应用资源与 Web 读模型 | 版本化迁移 | 必需 |
+| `persistence/repositories` | WorkbenchStore → 内部持久化；进程内 | 按 Workspace/Conversation/Run/Approval/Event/Artifact 聚合承载查询与写入 | 调用方持有的 SQLAlchemy Session；repository 不自行提交 | 必需 |
 | `contracts` | 双方 → 公共契约；构建时 | 跨端事件和关联 ID | 当前技术 Envelope；工作台 Schema 待定义 | 必需 |
 
 后端内部依赖方向：`RunCoordinator` 直接依赖调用方拥有的 `runtime_port`，不导入具体 Octop adapter；`OctopRuntime` 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。
@@ -268,12 +269,12 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | WorkspaceService | Workspace 创建、切换、重命名、归档、恢复、永久删除和默认专家播种 |
 | ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
-| WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
+| WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
+| persistence/repositories | Workspace、Conversation、Run+Event、Approval、Artifact 的内部持久化、Run 状态投影与快照组成输入；只接收调用方 Session，不自行提交；迁移由既有入口管理 |
 | RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复；只依赖 `runtime_port` |
 | domain/execution.py | RunStatus、ACTIVE/TERMINAL、默认状态与合法迁移的领域事实源 |
 | domain/policy.py | Host 工具安全底线、公共安全快照、SandboxPolicy 收窄与 policy_hash |
 | security_policy.py | 仅把领域安全底线适配为 Octop SecurityPolicy |
-| WorkbenchStore | 应用 SQLite 访问、读模型和版本化迁移 |
 | OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化；ProviderService 与 observability 由 composition root 注入 |
 | Composition root（`main.py`） | 显式创建 Store、SecretStore、ProviderService、observability 与 runtime 并完成注入；保留 `create_runtime` 作为 runtime 装配工厂 |
 | A2UIStreamProjector | assistant 文本与 A2UI 的流式分离、Catalog 校验和错误降级 |
@@ -328,6 +329,8 @@ G0–G4 的本地实施与集成验收已完成：Runtime 隔离/执行快照、
 
 H1-G1 composition root 验证（2026-12-09，Linux）：后端全量 241 项通过；新增回归覆盖 OctopRuntime 缺少 ProviderService/observability 时明确失败、构造不触发迁移/Store/SecretStore、`create_runtime` 必需显式协作者，以及 coordinator 不导入具体 runtime adapter；Ruff、AST 边界和 `pnpm generate:contracts` 重跑无差异通过。真实本地 mock Provider 的 Octop HITL/tool/checkpoint 用例包含在全量套件中。
 
+H1-G3 Store facade 验证（2026-12-09，Linux）：公开 45 个方法签名与 96b1beaa 基线逐一比对无差异；Workspace、Conversation、Run+Event、Approval、Artifact 的持久化迁入 `persistence/repositories`，facade 保留原有事务边界与返回语义，不新增 application God Store port。新增仓储回归覆盖调用方事务回滚、事件序号无洞、Run 条件迁移、审批一次性领取、消息归档可见性与 Artifact 元数据；迁移、并发、快照、审批、事件序号与删除由既有专项和全量套件共同验证。
+
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 
 首个垂直切片的验收范围：
@@ -354,6 +357,7 @@ M1 验收范围：
 - 使用 octop 集成测试覆盖 manager 生命周期、事件映射和资源释放。
 - 使用 A2UI 官方案例/conformance 数据覆盖 parser、Catalog 和 renderer 的兼容组合。
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
+- 使用 repository 集成测试固定调用方事务归属、事件序号回滚、Run 条件迁移、审批一次性领取、消息归档可见性与 Artifact 元数据。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
 最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。

@@ -81,14 +81,18 @@ class ExecutionSnapshot:
     execution_snapshot_id: str
     scope: RuntimeScope
     policy_hash: str
-    runtime_revision: str
+    runtime_revision: int
     config_hash: str
 
     def __post_init__(self) -> None:
-        for field_name in ("execution_snapshot_id", "runtime_revision", "config_hash"):
+        for field_name in ("execution_snapshot_id", "config_hash"):
             value = getattr(self, field_name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"ExecutionSnapshot.{field_name} 必须是非空字符串")
+        if isinstance(self.runtime_revision, bool) or not isinstance(self.runtime_revision, int):
+            raise TypeError("ExecutionSnapshot.runtime_revision 必须是正整数")
+        if self.runtime_revision < 1:
+            raise ValueError("ExecutionSnapshot.runtime_revision 必须从 1 开始")
         if not isinstance(self.scope, RuntimeScope):
             raise TypeError("ExecutionSnapshot.scope 必须是 RuntimeScope")
         expected = _policy_hash(self.scope.policy)
@@ -101,7 +105,7 @@ class ExecutionSnapshot:
         *,
         execution_snapshot_id: str,
         scope: RuntimeScope,
-        runtime_revision: str,
+        runtime_revision: int,
         config_hash: str,
     ) -> ExecutionSnapshot:
         return cls(

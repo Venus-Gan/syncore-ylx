@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from domain.policy import ExecutionLimits, SandboxPolicy
 
 
@@ -134,7 +136,7 @@ def test_execution_snapshot_derives_policy_hash_from_the_scope_policy(tmp_path):
     snapshot = ExecutionSnapshot.create(
         execution_snapshot_id="snapshot-1",
         scope=scope,
-        runtime_revision="runtime-r1",
+        runtime_revision=1,
         config_hash="config-h1",
     )
 
@@ -142,12 +144,12 @@ def test_execution_snapshot_derives_policy_hash_from_the_scope_policy(tmp_path):
     assert snapshot.scope is scope
     assert snapshot.policy_hash == policy_hash(scope.policy)
     assert len(snapshot.policy_hash) == 64
-    assert snapshot.runtime_revision == "runtime-r1"
+    assert snapshot.runtime_revision == 1
     assert snapshot.config_hash == "config-h1"
     with pytest.raises(ValueError, match="policy_hash"):
         replace(snapshot, policy_hash="0" * 64)
     with pytest.raises(FrozenInstanceError):
-        snapshot.runtime_revision = "runtime-r2"
+        snapshot.runtime_revision = 2
 
 
 def _execution_request(tmp_path, **overrides):
@@ -261,3 +263,17 @@ def test_h1_execution_keeps_shell_tools_closed_and_has_no_host_backend():
         source = path.read_text(encoding="utf-8")
         for forbidden in ("subprocess", "create_subprocess", "bwrap"):
             assert forbidden not in source, f"{path.name} 不应包含 Host 执行实现: {forbidden}"
+
+
+@pytest.mark.parametrize("runtime_revision", [True, False, "1", 1.5, 0, -1])
+def test_execution_snapshot_rejects_non_int_or_non_positive_runtime_revision(tmp_path, runtime_revision):
+    from domain.execution import ExecutionSnapshot
+
+    scope = _workspace_scope(tmp_path)
+    with pytest.raises((TypeError, ValueError), match="runtime_revision"):
+        ExecutionSnapshot.create(
+            execution_snapshot_id="snapshot-1",
+            scope=scope,
+            runtime_revision=runtime_revision,
+            config_hash="config-h1",
+        )

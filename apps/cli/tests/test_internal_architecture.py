@@ -405,13 +405,13 @@ def test_baseline_entry_for_hard_denied_edge_is_configuration_error(tmp_path: Pa
 @pytest.mark.parametrize(
     ("base", "current", "expected"),
     [
-        ({("a", "db_models"): 1}, {("a", "db_models"): 2}, ["total", "target"]),
-        ({("a", "db_models"): 1}, {("b", "db_models"): 1}, []),
-        ({("a", "db_models"): 1}, {("a", "db_models"): 1, ("b", "store"): 1}, ["total", "new-target"]),
+        ({("a", "db_models"): 1}, {("a", "db_models"): 2}, ["edge"]),
+        ({("a", "db_models"): 1}, {("a", "db_models"): 1, ("b", "store"): 1}, ["new-edge"]),
         ({("a", "db_models"): 2}, {("a", "db_models"): 1}, []),
+        ({("a", "db_models"): 1, ("b", "store"): 1}, {("a", "db_models"): 1}, []),
     ],
 )
-def test_baseline_growth_is_target_based_and_allows_rekey(
+def test_baseline_growth_is_compared_per_source_and_target(
     base: dict[tuple[str, str], int],
     current: dict[tuple[str, str], int],
     expected: list[str],
@@ -421,6 +421,19 @@ def test_baseline_growth_is_target_based_and_allows_rekey(
     failures = checker.compare_baseline_growth(base, current)
 
     assert [failure.code for failure in failures] == expected
+
+
+def test_same_target_source_rekey_is_rejected_as_a_new_edge() -> None:
+    checker = load_checker()
+
+    failures = checker.compare_baseline_growth(
+        {("app/backend/src/legacy.py", "db_models"): 1},
+        {("app/backend/src/legacy_service.py", "db_models"): 1},
+    )
+
+    assert [failure.code for failure in failures] == ["new-edge"]
+    assert "legacy_service.py" in failures[0].message
+    assert "db_models" in failures[0].message
 
 
 def test_base_ref_comparison_rejects_baseline_expansion(tmp_path: Path) -> None:
@@ -447,7 +460,7 @@ def test_base_ref_comparison_rejects_baseline_expansion(tmp_path: Path) -> None:
 
     failures = checker.check_baseline_against_ref(root, base_ref)
 
-    assert {failure.code for failure in failures} == {"total", "target"}
+    assert {failure.code for failure in failures} == {"new-edge"}
 
 
 def test_repository_scan_is_zero_new_and_zero_stale() -> None:

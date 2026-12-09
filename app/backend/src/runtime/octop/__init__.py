@@ -1,1 +1,1 @@
-"""Octop runtime adapter internals."""
+"""Octop Runtime adapter 的内部实现。"""

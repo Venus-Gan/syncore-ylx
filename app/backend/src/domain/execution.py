@@ -179,10 +179,18 @@ class ExecutionRequest:
         if not isinstance(self.env, Mapping):
             raise TypeError("ExecutionRequest.env 必须映射环境变量名到字符串")
         env: dict[str, str] = {}
+        disallowed: list[str] = []
         for name, value in self.env.items():
             if not isinstance(name, str) or not name or not isinstance(value, str):
                 raise TypeError("ExecutionRequest.env 的键和值必须是非空字符串")
+            if name not in self.scope.policy.env_allowlist:
+                disallowed.append(name)
+                continue
             env[name] = value
+        if disallowed:
+            raise ValueError(
+                "ExecutionRequest.env 含 SandboxPolicy.env_allowlist 之外的变量: " + ", ".join(sorted(disallowed))
+            )
         object.__setattr__(self, "env", MappingProxyType(env))
 
     @property

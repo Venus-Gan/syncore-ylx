@@ -140,6 +140,28 @@ async def test_fake_execution_backend_marks_unconfirmed_cleanup_as_unknown(tmp_p
     assert backend.active_execution_count == 0
 
 
+async def test_fake_execution_backend_marks_forced_cancel_as_unknown(tmp_path):
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    scenario = FakeExecutionScenario(delay_seconds=30.0, ignores_cancel=True)
+    backend = FakeExecutionBackend(scenario)
+    handle = await backend.start(_request(tmp_path))
+    events = handle.events()
+    assert (await anext(events)).type == "started"
+
+    result = await handle.cancel(grace_seconds=0.01)
+    remaining = [event async for event in events]
+
+    assert result.cancelled is True
+    assert result.timed_out is False
+    assert result.exit_code is None
+    assert result.unknown_side_effects is True
+    assert [event.type for event in remaining] == ["exited"]
+    assert remaining[0].cancelled is True
+    assert await handle.wait() is result
+    assert backend.active_execution_count == 0
+
+
 async def test_fake_execution_backend_bounds_output_and_reports_truncation(tmp_path):
     from domain.policy import ExecutionLimits
     from execution.fake import FakeExecutionBackend, FakeExecutionScenario

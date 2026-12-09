@@ -2,6 +2,25 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1 统一 review-fix：策略哈希、AST 基线与准入并发
+
+- **类型**：缺陷修复 / 执行安全 / 架构门禁 / 应用层并发 / 测试 / 文档
+- **状态或版本**：已实现；HTTP、SSE、数据库 schema、OpenAPI/TypeScript 与命令语义不变；未开放 Shell、真实 ExecutionBackend 或 danger_full_access
+- **背景与原因**：H1 review 发现 Runtime config hash 未绑定 Workspace 默认 SandboxPolicy，ExecutionRequest.env 未受 env_allowlist 约束，RunAdmission 在锁外构造 effective_profile，Fake 强制取消未标记未知副作用，内部 AST 基线仍按 target 聚合而允许同 target source rekey，Runbook 单跑内部检查使用系统 Python，Provider 模型读/写 DTO 字段重复。
+- **变更内容**：
+  - `domain.policy.workspace_sandbox_policy` 定义 Workspace 默认不可扩大的 SandboxPolicy：workspace_write、working root 可读写、network disabled、空 env/toolchain 与显式 limits；`ProviderModelAssembly` 将其 `policy_hash` 加入 RuntimeRequest.config_hash canonical payload，审批继续只使用持久 run.config_hash。公共 security_snapshot 与 DB schema 不变。
+  - `ExecutionRequest` 要求 env key 是 scope.policy.env_allowlist 子集；allowlist 外的 SECRET/TOKEN 等键明确失败而非静默过滤，合法键值保留，env 值不进入 policy_hash preimage。
+  - `RunAdmission` 在锁内重读 conversation 后重新 get_profile 并构造 effective_profile；锁 ID 仍可由锁外初始 Profile 决定，但 prepare_request/create_run 不再使用旧快照。
+  - Fake 宽限期后强制 task.cancel 的结算固定 unknown_side_effects=True；协作取消继续沿用 scenario 语义，事件与结果保持同一 cancelled 结算。
+  - `compare_baseline_growth` 改为按 (source,target) 逐项比较，新增 key 或计数增长均拒绝；删除/下调允许收缩，同 target source rekey 必须作为新增被拒绝。
+  - Provider 模型读/写共享单一 `ProviderModelView` 值对象，`ProviderModelInput` 作为兼容别名；HTTP DTO、OpenAPI 与命令语义不变。
+  - Runbook 单跑内部 AST 检查改用 apps/cli locked dev 环境；runtime 两个包级英文 docstring 改为简体中文。
+- **影响模块**：app/backend、apps/cli、scripts、docs；无 DB 迁移、HTTP/SSE 契约、前端字段或工具白名单变化。
+- **兼容性**：新 Run 的 config_hash 会变化，但审批仍绑定持久 run.config_hash；历史 Run 不做重算。内部 AST 只收紧新增/增长判断，已登记 legacy 边不要求批量改造；ProviderModelInput 别名保留全部既有 import。
+- **验证**：Lead 已在 integration 运行前端 typecheck、Vitest 121、Vite build、Playwright 25 passed/1 skipped（设计跳过）；最终 `ylx test` 记录为后端 303、contracts 26、前端 121、CLI 85、AST 16 legacy/0 NEW/0 STALE。本 review-fix 分支新增 8 项后端回归与 1 项 CLI 回归后，本地复跑后端 311、contracts 26、CLI 86；真实外部 Provider 未在本票运行，不能据此宣称通过。
+- **未验证项**：真实外部 Provider、真实 Shell/bwrap、Windows/macOS 平台矩阵未运行；本票无这些语义变化。
+- **关联链接**：[模块总览](overview.md)、[策略领域](../../../app/backend/src/domain/policy.py)、[Runtime 装配](../../../app/backend/src/runtime/octop/provider_assembly.py)、[执行值对象](../../../app/backend/src/domain/execution.py)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[Fake](../../../app/backend/src/execution/fake.py)、[内部检查](../../../scripts/check_internal_architecture.py)。
+
 ## 2026-12-09 — H1-G6b 收紧 domain 与 application shared 白名单
 
 - **类型**：策略收紧 / 架构门禁 / 测试

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from config import Settings
-from domain.policy import ALLOWED_TOOL_NAMES, security_snapshot
+from domain.policy import ALLOWED_TOOL_NAMES, policy_hash, security_snapshot, workspace_sandbox_policy
 from errors import ValidationError
 from providers import ProviderService, normalize_base_url
 from reasoning import resolve_reasoning_level
@@ -135,6 +135,7 @@ class ProviderModelAssembly:
             raise TypeError("已持久化的 RuntimeRequest 不能重新推导 Provider 配置")
         workspace = str(Path(profile.workspace).resolve())
         agent_home = str(Path(profile.agent_home).resolve())
+        sandbox_policy_digest = policy_hash(workspace_sandbox_policy(workspace))
         configs, fingerprints, provider_id, model = self.provider_configs(profile)
         a2ui_enabled = bool(getattr(profile, "a2ui_enabled", True))
         system_prompt = profile.prompt
@@ -154,6 +155,7 @@ class ProviderModelAssembly:
                 "memory_namespace": runtime_memory_namespace(str(profile.id)),
                 "selected_provider": fingerprints.get(provider_id or configs[0].id),
                 "security": security_snapshot(),
+                "policy_hash": sandbox_policy_digest,
                 "allowed_tools": list(ALLOWED_TOOL_NAMES),
                 "a2ui_enabled": a2ui_enabled,
                 "reasoning_level": reasoning_level,

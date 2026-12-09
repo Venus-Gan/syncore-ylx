@@ -5,8 +5,9 @@ providers.yaml、credentials.json、.env、local-api-token 等旁路文件。备
 SQLite Online Backup API，因此源库处于 WAL 模式并有并发写时仍可取得一致快照。
 
 覆盖范围是 Host DB；如调用方显式传入 Octop checkpoint DB，会作为独立 artifact
-逐项列出。它不包含 Octop memory、Artifact 文件或整个 Agent Home，不能把本模块
-的 manifest 解释为运行时全量备份。
+逐项列出。manifest 同时记录迁移基线：schema、表计数、关系、runtime_id 映射、
+Agent Home 文件数/大小/hash 和 checkpoint 覆盖边界。它不包含 Octop memory、
+Artifact 文件或整个 Agent Home，不能把本模块的 manifest 解释为运行时全量备份。
 """
 
 from __future__ import annotations
@@ -31,8 +32,11 @@ from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
-MANIFEST_VERSION: Final = 1
+MANIFEST_VERSION: Final = 2
 MANIFEST_FILENAME: Final = "manifest.json"
+BASELINE_FORMAT: Final = "syncore-h2-migration-baseline"
+BASELINE_VERSION: Final = 1
+BASELINE_FILENAME: Final = "migration-baseline.json"
 HOST_DB_FILENAME: Final = "host.sqlite3"
 BUSY_TIMEOUT_MS: Final = 15_000
 REQUIRED_TABLES: Final = (
@@ -41,6 +45,8 @@ REQUIRED_TABLES: Final = (
     "conversations",
     "runs",
     "messages",
+    "a2ui_messages",
+    "artifacts",
     "run_events",
 )
 SECRET_FILENAMES: Final = frozenset(
@@ -57,6 +63,7 @@ SECRET_FILENAMES: Final = frozenset(
     }
 )
 SECRET_SUFFIXES: Final = (".key", ".p12", ".pem", ".pfx", ".secret", ".token")
+AGENT_HOME_EXCLUDED_PREFIXES: Final = (".octop/_builtin_skills",)
 
 
 class BackupError(RuntimeError):
@@ -89,6 +96,15 @@ class RestoreResult:
     run_statuses_before: dict[str, int]
     run_statuses_after: dict[str, int]
     interrupted_runs: int
+    history_counts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class MigrationBaselineResult:
+    backup: BackupResult
+    baseline: dict[str, Any]
+    baseline_path: Path
+    restore: RestoreResult
 
 
 def _fail(code: str, message: str) -> None:
@@ -168,6 +184,10 @@ def _table_rows(connection: sqlite3.Connection) -> list[str]:
     return [str(row[0]) for row in rows]
 
 
+def _quote_identifier(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
+
+
 def _checkpoint_metadata(source: Path) -> dict[str, Any]:
     connection = _connect(source)
     try:
@@ -220,8 +240,12 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
         counts: dict[str, int] = {}
         for table in REQUIRED_TABLES:
             if table in tables:
-                count_row = connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()
+                count_row = connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()
                 counts[table] = int(count_row[0] or 0) if count_row else 0
+        table_counts: dict[str, int] = {}
+        for table in tables:
+            count_row = connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()
+            table_counts[table] = int(count_row[0] or 0) if count_row else 0
 
         run_statuses: dict[str, int] = {}
         if "runs" in tables:
@@ -239,6 +263,8 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
             "tables": tables,
             "missing_tables": [table for table in REQUIRED_TABLES if table not in tables],
             "key_table_counts": counts,
+            "required_table_counts": counts,
+            "table_counts": table_counts,
             "run_statuses": run_statuses,
             "run_statuses_valid": all(status in RUN_STATUSES for status in run_statuses),
             "active_runs": sum(count for status, count in run_statuses.items() if status in ACTIVE_RUN_STATUSES),
@@ -249,6 +275,408 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
         raise BackupError("sqlite_read_failed", "SQLite 数据库结构或完整性读取失败") from exc
     finally:
         connection.close()
+
+
+def _grouped_counts(connection: sqlite3.Connection, sql: str) -> dict[str, int]:
+    return {str(key): int(count or 0) for key, count in connection.execute(sql)}
+
+
+def _ownership_metadata(database: Path) -> dict[str, Any]:
+    connection = _connect(database)
+    try:
+        tables = _table_rows(connection)
+        missing = [table for table in REQUIRED_TABLES if table not in tables]
+        if missing:
+            _fail("missing_key_tables", "基线数据库缺少关键表")
+
+        orphan_checks = {
+            "profiles_without_workspace": (
+                "SELECT COUNT(*) FROM agent_profiles p "
+                "LEFT JOIN workspaces w ON w.id = p.workspace_id WHERE w.id IS NULL"
+            ),
+            "conversations_without_profile": (
+                "SELECT COUNT(*) FROM conversations c "
+                "LEFT JOIN agent_profiles p ON p.id = c.profile_id WHERE p.id IS NULL"
+            ),
+            "runs_without_conversation": (
+                "SELECT COUNT(*) FROM runs r LEFT JOIN conversations c ON c.id = r.conversation_id WHERE c.id IS NULL"
+            ),
+            "artifacts_without_profile": (
+                "SELECT COUNT(*) FROM artifacts a LEFT JOIN agent_profiles p ON p.id = a.profile_id WHERE p.id IS NULL"
+            ),
+            "artifacts_without_run": (
+                "SELECT COUNT(*) FROM artifacts a LEFT JOIN runs r ON r.id = a.run_id WHERE r.id IS NULL"
+            ),
+            "artifacts_with_owner_mismatch": (
+                "SELECT COUNT(*) FROM artifacts a "
+                "JOIN runs r ON r.id = a.run_id "
+                "JOIN conversations c ON c.id = r.conversation_id "
+                "WHERE a.profile_id != c.profile_id"
+            ),
+            "messages_without_conversation": (
+                "SELECT COUNT(*) FROM messages m "
+                "LEFT JOIN conversations c ON c.id = m.conversation_id WHERE c.id IS NULL"
+            ),
+            "messages_without_run": (
+                "SELECT COUNT(*) FROM messages m "
+                "LEFT JOIN runs r ON r.id = m.run_id WHERE m.run_id IS NOT NULL AND r.id IS NULL"
+            ),
+            "a2ui_without_conversation": (
+                "SELECT COUNT(*) FROM a2ui_messages m "
+                "LEFT JOIN conversations c ON c.id = m.conversation_id WHERE c.id IS NULL"
+            ),
+            "a2ui_without_run": (
+                "SELECT COUNT(*) FROM a2ui_messages m LEFT JOIN runs r ON r.id = m.run_id WHERE r.id IS NULL"
+            ),
+        }
+        orphans = {name: int(connection.execute(sql).fetchone()[0] or 0) for name, sql in orphan_checks.items()}
+        if any(orphans.values()):
+            _fail("relationship_missing", "基线数据库存在无法解析的 Workspace/Profile/Conversation/Run/Artifact 关系")
+
+        profile_ids = {
+            str(row[0]) for row in connection.execute("SELECT id FROM agent_profiles ORDER BY id").fetchall()
+        }
+        runtime_rows = connection.execute(
+            "SELECT r.id, r.conversation_id, c.profile_id, r.runtime_id, "
+            "COALESCE(r.runtime_id, c.profile_id) AS effective_runtime_id "
+            "FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+            "ORDER BY r.created_at, r.id"
+        ).fetchall()
+        runtime_mapping = [
+            {
+                "run_id": str(run_id),
+                "conversation_id": str(conversation_id),
+                "profile_id": str(profile_id),
+                "runtime_id": str(runtime_id) if runtime_id is not None else None,
+                "effective_runtime_id": str(effective_runtime_id),
+            }
+            for run_id, conversation_id, profile_id, runtime_id, effective_runtime_id in runtime_rows
+        ]
+        unmapped_runs = [
+            item["run_id"]
+            for item in runtime_mapping
+            if item["effective_runtime_id"] not in profile_ids or item["effective_runtime_id"] != item["profile_id"]
+        ]
+        if unmapped_runs:
+            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到其旧 AgentProfile")
+
+        return {
+            "workspaces": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] or 0),
+                "by_kind": _grouped_counts(
+                    connection, "SELECT kind, COUNT(*) FROM workspaces GROUP BY kind ORDER BY kind"
+                ),
+            },
+            "profiles": {
+                "total": len(profile_ids),
+                "by_kind": _grouped_counts(
+                    connection,
+                    "SELECT kind, COUNT(*) FROM agent_profiles GROUP BY kind ORDER BY kind",
+                ),
+                "by_workspace": _grouped_counts(
+                    connection,
+                    "SELECT workspace_id, COUNT(*) FROM agent_profiles GROUP BY workspace_id ORDER BY workspace_id",
+                ),
+            },
+            "conversations": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] or 0),
+                "by_profile_kind": _grouped_counts(
+                    connection,
+                    "SELECT p.kind, COUNT(*) FROM conversations c "
+                    "JOIN agent_profiles p ON p.id = c.profile_id GROUP BY p.kind ORDER BY p.kind",
+                ),
+                "by_workspace": _grouped_counts(
+                    connection,
+                    "SELECT p.workspace_id, COUNT(*) FROM conversations c "
+                    "JOIN agent_profiles p ON p.id = c.profile_id "
+                    "GROUP BY p.workspace_id ORDER BY p.workspace_id",
+                ),
+            },
+            "runs": {
+                "total": len(runtime_mapping),
+                "by_status": _grouped_counts(
+                    connection, "SELECT status, COUNT(*) FROM runs GROUP BY status ORDER BY status"
+                ),
+                "with_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is not None),
+                "without_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is None),
+            },
+            "artifacts": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM artifacts").fetchone()[0] or 0),
+                "by_root_kind": _grouped_counts(
+                    connection,
+                    "SELECT root_kind, COUNT(*) FROM artifacts GROUP BY root_kind ORDER BY root_kind",
+                ),
+                "by_profile_kind": _grouped_counts(
+                    connection,
+                    "SELECT p.kind, COUNT(*) FROM artifacts a "
+                    "JOIN agent_profiles p ON p.id = a.profile_id GROUP BY p.kind ORDER BY p.kind",
+                ),
+            },
+            "messages": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] or 0),
+                "with_run": int(
+                    connection.execute("SELECT COUNT(*) FROM messages WHERE run_id IS NOT NULL").fetchone()[0] or 0
+                ),
+                "without_run": int(
+                    connection.execute("SELECT COUNT(*) FROM messages WHERE run_id IS NULL").fetchone()[0] or 0
+                ),
+            },
+            "a2ui_messages": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM a2ui_messages").fetchone()[0] or 0),
+            },
+            "orphans": orphans,
+            "runtime_id_mapping": runtime_mapping,
+        }
+    except sqlite3.DatabaseError as exc:
+        raise BackupError("sqlite_read_failed", "读取基线关系失败") from exc
+    finally:
+        connection.close()
+
+
+def _file_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
+    """统计 Agent Home 文件数、大小和确定性内容 hash；不读取符号链接目标。"""
+    if not str(home).strip():
+        _fail("agent_home_missing", "AgentProfile 未配置 Agent Home")
+    original = Path(home).expanduser()
+    if not original.is_absolute():
+        original = original.absolute()
+    if original.is_symlink():
+        _fail("agent_home_symlink", "Agent Home 不能是符号链接")
+    path = original.resolve()
+    if not path.exists():
+        return {
+            "profile_id": profile_id,
+            "path": str(original),
+            "exists": False,
+            "file_count": 0,
+            "total_bytes": 0,
+            "sha256": "",
+        }
+    if not path.is_dir():
+        _fail("agent_home_not_directory", "Agent Home 不是目录")
+
+    digest = hashlib.sha256()
+    digest.update(b"syncore-agent-home-v1\0")
+    file_count = 0
+    total_bytes = 0
+
+    def walk(directory: Path) -> None:
+        nonlocal file_count, total_bytes
+        try:
+            entries = sorted(directory.iterdir(), key=lambda item: item.name)
+        except OSError as exc:
+            raise BackupError("agent_home_read_failed", "无法读取 Agent Home 目录") from exc
+        for entry in entries:
+            relative = entry.relative_to(path).as_posix()
+            if any(relative == prefix or relative.startswith(f"{prefix}/") for prefix in AGENT_HOME_EXCLUDED_PREFIXES):
+                continue
+            if entry.is_symlink():
+                try:
+                    target = os.readlink(entry)
+                except OSError as exc:
+                    raise BackupError("agent_home_read_failed", "无法读取 Agent Home 符号链接") from exc
+                encoded = target.encode("utf-8", errors="surrogateescape")
+                digest.update(b"L\0")
+                digest.update(relative.encode("utf-8"))
+                digest.update(b"\0")
+                digest.update(encoded)
+                digest.update(b"\0")
+                file_count += 1
+            elif entry.is_dir():
+                walk(entry)
+            elif entry.is_file():
+                try:
+                    size = entry.stat().st_size
+                    content_hash = _file_digest(entry)
+                except OSError as exc:
+                    raise BackupError("agent_home_read_failed", "无法读取 Agent Home 文件") from exc
+                digest.update(b"F\0")
+                digest.update(relative.encode("utf-8"))
+                digest.update(b"\0")
+                digest.update(str(size).encode("ascii"))
+                digest.update(b"\0")
+                digest.update(content_hash.encode("ascii"))
+                digest.update(b"\0")
+                file_count += 1
+                total_bytes += size
+            else:
+                _fail("agent_home_unsupported_file", "Agent Home 包含不支持的文件类型")
+
+    walk(path)
+    return {
+        "profile_id": profile_id,
+        "path": str(original),
+        "exists": True,
+        "file_count": file_count,
+        "total_bytes": total_bytes,
+        "sha256": digest.hexdigest(),
+        "excluded_paths": list(AGENT_HOME_EXCLUDED_PREFIXES),
+    }
+
+
+def _agent_homes_from_database(database: Path) -> list[dict[str, Any]]:
+    connection = _connect(database)
+    try:
+        rows = connection.execute("SELECT id, agent_home FROM agent_profiles ORDER BY created_at, id").fetchall()
+        resolved = [Path(str(agent_home)).expanduser().absolute() for _, agent_home in rows]
+        if len(set(resolved)) != len(resolved):
+            _fail("agent_home_duplicate", "多个 AgentProfile 指向同一个 Agent Home")
+        return [_agent_home_metadata(str(profile_id), str(agent_home)) for profile_id, agent_home in rows]
+    except sqlite3.DatabaseError as exc:
+        raise BackupError("sqlite_read_failed", "读取 Agent Home 路径失败") from exc
+    finally:
+        connection.close()
+
+
+def _assert_agent_homes_complete(agent_homes: Iterable[Mapping[str, Any]]) -> None:
+    missing = [str(home.get("profile_id")) for home in agent_homes if home.get("exists") is not True]
+    if missing:
+        _fail("agent_home_missing", "存在无法读取的 Agent Home，基线不完整")
+
+
+def _baseline_metadata(database: Path, checkpoint_coverage: Mapping[str, Any]) -> dict[str, Any]:
+    schema = _schema_metadata(database)
+    if schema["missing_tables"]:
+        _fail("missing_key_tables", "基线数据库缺少关键表")
+    if schema["integrity_check"] != ["ok"]:
+        _fail("integrity_check_failed", "基线数据库 integrity_check 未通过")
+    if schema["foreign_key_violations"]:
+        _fail("foreign_key_violations", "基线数据库存在外键违规")
+    if not schema["run_statuses_valid"]:
+        _fail("invalid_run_status", "基线数据库包含未知 Run 状态")
+    ownership = _ownership_metadata(database)
+    agent_homes = _agent_homes_from_database(database)
+    _assert_agent_homes_complete(agent_homes)
+    return {
+        "format": BASELINE_FORMAT,
+        "format_version": BASELINE_VERSION,
+        "report_filename": BASELINE_FILENAME,
+        "captured_at": datetime.now(UTC).isoformat(),
+        "schema_version": schema["alembic_version"],
+        "schema": schema,
+        "required_table_counts": schema["required_table_counts"],
+        "ownership": {key: value for key, value in ownership.items() if key != "runtime_id_mapping"},
+        "runtime_id_mapping": ownership["runtime_id_mapping"],
+        "agent_homes": agent_homes,
+        "checkpoint_coverage": dict(checkpoint_coverage),
+    }
+
+
+def _validate_baseline_shape(baseline: object) -> dict[str, Any]:
+    if not isinstance(baseline, dict):
+        _fail("manifest_invalid", "manifest 缺少迁移基线")
+    if baseline.get("format") != BASELINE_FORMAT or baseline.get("format_version") != BASELINE_VERSION:
+        _fail("manifest_invalid", "迁移基线格式或版本不受支持")
+    if baseline.get("report_filename") != BASELINE_FILENAME:
+        _fail("manifest_invalid", "迁移基线报告文件名不合法")
+    if not isinstance(baseline.get("schema_version"), str):
+        _fail("manifest_invalid", "迁移基线缺少 schema 版本")
+    schema = baseline.get("schema")
+    if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
+        _fail("manifest_invalid", "迁移基线缺少 schema 信息")
+    required_counts = baseline.get("required_table_counts")
+    if not isinstance(required_counts, dict) or not all(
+        isinstance(key, str) and isinstance(value, int) and value >= 0 for key, value in required_counts.items()
+    ):
+        _fail("manifest_invalid", "迁移基线缺少必需表计数")
+    ownership = baseline.get("ownership")
+    if not isinstance(ownership, dict):
+        _fail("manifest_invalid", "迁移基线缺少所有权摘要")
+    mapping = baseline.get("runtime_id_mapping")
+    if not isinstance(mapping, list):
+        _fail("manifest_invalid", "迁移基线缺少 runtime_id 映射")
+    for item in mapping:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(field), str)
+            for field in ("run_id", "conversation_id", "profile_id", "effective_runtime_id")
+        ):
+            _fail("manifest_invalid", "runtime_id 映射字段不完整")
+        if item.get("runtime_id") is not None and not isinstance(item.get("runtime_id"), str):
+            _fail("manifest_invalid", "runtime_id 映射字段类型不合法")
+    homes = baseline.get("agent_homes")
+    if not isinstance(homes, list):
+        _fail("manifest_invalid", "迁移基线缺少 Agent Home 清单")
+    for home in homes:
+        if not isinstance(home, dict) or not isinstance(home.get("profile_id"), str):
+            _fail("manifest_invalid", "Agent Home 条目字段不完整")
+        if home.get("exists") is True:
+            if not isinstance(home.get("file_count"), int) or not isinstance(home.get("total_bytes"), int):
+                _fail("manifest_invalid", "Agent Home 统计字段不完整")
+            if not isinstance(home.get("sha256"), str) or len(home["sha256"]) != 64:
+                _fail("manifest_invalid", "Agent Home hash 不合法")
+            excluded = home.get("excluded_paths")
+            if not isinstance(excluded, list) or not all(isinstance(item, str) for item in excluded):
+                _fail("manifest_invalid", "Agent Home 排除范围不合法")
+            if excluded != list(AGENT_HOME_EXCLUDED_PREFIXES):
+                _fail("manifest_invalid", "Agent Home 排除范围与当前基线不一致")
+    coverage = baseline.get("checkpoint_coverage")
+    if not isinstance(coverage, dict):
+        _fail("manifest_invalid", "迁移基线缺少 checkpoint 覆盖边界")
+    if coverage.get("octop_memory") is not False or coverage.get("artifact_files") is not False:
+        _fail("manifest_invalid", "迁移基线不得声称覆盖 memory 或 Artifact 文件")
+    if not isinstance(coverage.get("explicit_databases"), list):
+        _fail("manifest_invalid", "迁移基线缺少显式 checkpoint 列表")
+    return baseline
+
+
+def _assert_baseline_matches_database(database: Path, baseline: Mapping[str, Any]) -> None:
+    schema = _schema_metadata(database)
+    ownership = _ownership_metadata(database)
+    if baseline.get("schema_version") != schema["alembic_version"]:
+        _fail("baseline_mismatch", "manifest 中的 schema 版本与备份数据库不一致")
+    if baseline.get("required_table_counts") != schema["required_table_counts"]:
+        _fail("baseline_mismatch", "manifest 中的必需表计数与备份数据库不一致")
+    if baseline.get("schema", {}).get("tables") != schema["tables"]:
+        _fail("baseline_mismatch", "manifest 中的表清单与备份数据库不一致")
+    baseline_ownership = baseline.get("ownership")
+    if not isinstance(baseline_ownership, Mapping):
+        _fail("baseline_mismatch", "manifest 缺少所有权摘要")
+    for key, value in baseline_ownership.items():
+        if ownership.get(key) != value:
+            _fail("baseline_mismatch", "manifest 中的所有权摘要与备份数据库不一致")
+    if baseline.get("runtime_id_mapping") != ownership["runtime_id_mapping"]:
+        _fail("baseline_mismatch", "manifest 中的 runtime_id 映射与备份数据库不一致")
+
+    connection = _connect(database)
+    try:
+        database_homes = {
+            str(profile_id): str(Path(agent_home).expanduser().absolute())
+            for profile_id, agent_home in connection.execute(
+                "SELECT id, agent_home FROM agent_profiles ORDER BY created_at, id"
+            ).fetchall()
+        }
+    except sqlite3.DatabaseError as exc:
+        raise BackupError("sqlite_read_failed", "读取备份数据库的 Agent Home 路径失败") from exc
+    finally:
+        connection.close()
+    baseline_homes = {
+        str(home["profile_id"]): str(home.get("path"))
+        for home in baseline.get("agent_homes", [])
+        if isinstance(home, dict) and isinstance(home.get("profile_id"), str)
+    }
+    if database_homes != baseline_homes:
+        _fail("baseline_mismatch", "manifest 中的 Agent Home 路径与备份数据库不一致")
+
+
+def _write_baseline_report(directory: Path, baseline: Mapping[str, Any]) -> Path:
+    path = directory / BASELINE_FILENAME
+    temporary_path = directory / ".migration-baseline.json.tmp"
+    temporary_path.write_text(
+        json.dumps(baseline, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(temporary_path, 0o600)
+    temporary_path.replace(path)
+    os.chmod(path, 0o600)
+    return path
 
 
 def _remove_sidecars(database: Path) -> None:
@@ -340,6 +768,8 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
         _fail("manifest_invalid", "manifest 未声明 Host DB 覆盖")
     if coverage.get("octop_memory") is not False or coverage.get("artifact_files") is not False:
         _fail("manifest_invalid", "manifest 不得声称覆盖 memory 或 Artifact 文件")
+    if coverage.get("agent_home_files") is not False:
+        _fail("manifest_invalid", "manifest 不得声称覆盖 Agent Home 文件")
     listed_checkpoints = coverage.get("octop_checkpoint_databases")
     if not isinstance(listed_checkpoints, list) or not all(isinstance(item, str) for item in listed_checkpoints):
         _fail("manifest_invalid", "coverage.octop_checkpoint_databases 必须是字符串列表")
@@ -396,6 +826,15 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
         checkpoint_names.add(filename)
     if set(listed_checkpoints) != checkpoint_names:
         _fail("manifest_invalid", "Octop checkpoint 覆盖声明与 artifacts 不一致")
+
+    baseline = _validate_baseline_shape(payload.get("baseline"))
+    if baseline["report_filename"] not in artifact_names:
+        _fail("manifest_invalid", "迁移基线报告未列入 artifacts")
+    if not any(
+        artifact.get("filename") == baseline["report_filename"] and artifact.get("kind") == "migration_baseline"
+        for artifact in artifacts
+    ):
+        _fail("manifest_invalid", "迁移基线报告 artifact 类型不合法")
     return payload
 
 
@@ -432,7 +871,7 @@ def _validate_contents(directory: Path, manifest: Mapping[str, Any]) -> Path:
 
 
 def verify_backup(backup_dir: str | Path) -> dict[str, Any]:
-    """校验 manifest、文件 hash、路径边界和 SQLite 完整性；只读备份。"""
+    """校验 manifest、文件 hash、路径边界、SQLite 完整性和迁移基线；只读备份。"""
     directory = Path(backup_dir).expanduser().resolve()
     if not directory.is_dir():
         _fail("backup_not_found", "备份目录不存在")
@@ -447,6 +886,10 @@ def verify_backup(backup_dir: str | Path) -> dict[str, Any]:
         _fail("missing_key_tables", "备份数据库缺少关键表")
     if not schema["run_statuses_valid"]:
         _fail("invalid_run_status", "备份数据库包含未知 Run 状态")
+    _assert_baseline_matches_database(database_path, manifest["baseline"])
+    baseline_checkpoints = manifest["baseline"]["checkpoint_coverage"]["explicit_databases"]
+    if baseline_checkpoints != manifest["coverage"]["octop_checkpoint_databases"]:
+        _fail("baseline_mismatch", "迁移基线的 checkpoint 覆盖边界与 artifacts 不一致")
     return manifest
 
 
@@ -457,11 +900,11 @@ def backup_host_database(
     octop_checkpoint_dbs: Iterable[str | Path] = (),
     target_name: str | None = None,
 ) -> BackupResult:
-    """在线备份 Host DB，并生成唯一备份目录和 manifest。
+    """在线备份 Host DB，并生成唯一备份目录、manifest 和迁移基线报告。
 
     target_name 仅用于测试或受控调用；省略时生成时间戳加随机后缀。目标已存在时
     返回 target_exists，不会覆盖。传入的 checkpoint DB 只按数据库逐项备份，不复制
-    其内存数据或 Agent Home 文件。
+    其内存数据或 Agent Home 文件；Agent Home 只记录文件数、大小和 hash。
     """
     source = Path(source_db).expanduser().resolve()
     if not source.is_file():
@@ -524,6 +967,21 @@ def backup_host_database(
             )
             artifacts.append(_artifact(destination, filename, "octop_checkpoint_db"))
 
+        checkpoint_coverage = {
+            "host_database": True,
+            "explicit_databases": [entry["filename"] for entry in checkpoint_entries],
+            "octop_memory": False,
+            "artifact_files": False,
+            "agent_home_files": False,
+            "note": (
+                "仅备份 Host DB 与显式传入的 Octop checkpoint DB；Agent Home 只记录文件数、大小与 hash，"
+                "不复制 memory、Artifact 或 Agent Home 文件。"
+            ),
+        }
+        baseline = _baseline_metadata(host_path, checkpoint_coverage)
+        baseline_path = _write_baseline_report(target, baseline)
+        artifacts.append(_artifact(baseline_path, BASELINE_FILENAME, "migration_baseline"))
+
         manifest: dict[str, Any] = {
             "format": BACKUP_FORMAT,
             "format_version": MANIFEST_VERSION,
@@ -537,13 +995,18 @@ def backup_host_database(
                 "sha256": _file_sha256(host_path),
                 "schema": host_schema,
             },
+            "baseline": baseline,
             "octop_checkpoints": checkpoint_entries,
             "coverage": {
                 "host_database": True,
                 "octop_checkpoint_databases": [entry["filename"] for entry in checkpoint_entries],
                 "octop_memory": False,
                 "artifact_files": False,
-                "note": "仅备份显式传入的 Host DB 与 Octop checkpoint DB；不包含 memory 或 Artifact 全量文件。",
+                "agent_home_files": False,
+                "note": (
+                    "仅备份显式传入的 Host DB 与 Octop checkpoint DB；"
+                    "不包含 memory、Artifact 全量文件或 Agent Home 文件。"
+                ),
             },
             "artifacts": artifacts,
         }
@@ -613,6 +1076,25 @@ def _recover_active_runs(database: Path) -> int:
         connection.close()
 
 
+def _history_counts(database: Path) -> dict[str, int]:
+    """在恢复副本上实际读取历史记录，避免只验证表存在。"""
+    connection = _connect(database)
+    try:
+        counts = {
+            table: int(connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()[0] or 0)
+            for table in ("messages", "a2ui_messages", "runs", "artifacts")
+        }
+        connection.execute("SELECT id, content FROM messages LIMIT 1").fetchall()
+        connection.execute("SELECT id, status FROM runs LIMIT 1").fetchall()
+        connection.execute("SELECT id, relative_path FROM artifacts LIMIT 1").fetchall()
+        connection.execute("SELECT id, payload FROM a2ui_messages LIMIT 1").fetchall()
+        return counts
+    except sqlite3.DatabaseError as exc:
+        raise BackupError("recovery_failed", "恢复副本中的历史消息/Run/Artifact 不可读") from exc
+    finally:
+        connection.close()
+
+
 def restore_backup(
     backup_dir: str | Path,
     *,
@@ -623,8 +1105,9 @@ def restore_backup(
     """把备份恢复到新临时目录并验证；绝不写回 Host DB。
 
     默认在系统临时目录创建独立目录。target_dir 仅允许全新路径，存在即失败。
-    临时副本会执行 integrity_check、foreign_key_check、关键表检查；recover_runs
-    为真时把备份时仍活动的 Run 改为 interrupted，模拟重启恢复，但只改临时副本。
+    临时副本会执行 integrity_check、foreign_key_check、关键表检查和历史记录读取；
+    recover_runs 为真时把备份时仍活动的 Run 改为 interrupted，模拟重启恢复，但只改
+    临时副本。
     """
     directory = Path(backup_dir).expanduser().resolve()
     manifest = verify_backup(directory)
@@ -643,11 +1126,16 @@ def restore_backup(
             _fail("missing_key_tables", "恢复副本缺少关键表")
         if not schema_before["run_statuses_valid"]:
             _fail("invalid_run_status", "恢复副本包含未知 Run 状态")
+        history_counts = _history_counts(destination)
 
         interrupted = _recover_active_runs(destination) if recover_runs else 0
         schema_after = _schema_metadata(destination)
         if schema_after["integrity_check"] != ["ok"] or schema_after["foreign_key_violations"]:
             _fail("integrity_check_failed", "恢复后的临时副本校验失败")
+        if schema_after["table_counts"] != schema_before["table_counts"]:
+            _fail("recovery_failed", "恢复副本的表计数发生变化")
+        if _history_counts(destination) != history_counts:
+            _fail("recovery_failed", "恢复后的历史记录不可读或计数变化")
         return RestoreResult(
             backup_dir=directory,
             restore_dir=target,
@@ -660,10 +1148,83 @@ def restore_backup(
             run_statuses_before=schema_before["run_statuses"],
             run_statuses_after=schema_after["run_statuses"],
             interrupted_runs=interrupted,
+            history_counts=history_counts,
         )
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
         raise
+
+
+def verify_migration_baseline(backup_dir: str | Path) -> dict[str, Any]:
+    """复核备份基线，并重新计算 Agent Home 文件数、大小和内容 hash。"""
+    directory = Path(backup_dir).expanduser().resolve()
+    manifest = verify_backup(directory)
+    baseline = manifest["baseline"]
+    for expected in baseline["agent_homes"]:
+        actual = _agent_home_metadata(str(expected["profile_id"]), str(expected.get("path") or ""))
+        if actual["exists"] is not True:
+            _fail("agent_home_missing", "迁移基线中的 Agent Home 已不存在")
+        if actual["file_count"] != expected.get("file_count"):
+            _fail("agent_home_count_mismatch", "Agent Home 文件数与迁移基线不一致")
+        if actual["total_bytes"] != expected.get("total_bytes"):
+            _fail("agent_home_size_mismatch", "Agent Home 总大小与迁移基线不一致")
+        if actual["sha256"] != expected.get("sha256"):
+            _fail("agent_home_hash_mismatch", "Agent Home 内容 hash 与迁移基线不一致")
+    return baseline
+
+
+def create_migration_baseline(
+    source_db: str | Path,
+    backup_root: str | Path,
+    *,
+    checkpoint_dbs: Iterable[str | Path] = (),
+    target_name: str | None = None,
+    temp_parent: str | Path | None = None,
+) -> MigrationBaselineResult:
+    """在停写窗口建立 Host DB/checkpoint 备份、迁移基线并完成临时恢复验证。
+
+    任何缺表、关系或 runtime_id 映射缺失、Agent Home 不完整、hash 不一致或恢复
+    失败都会抛 BackupError。源数据库只读，不自动回滚；失败的备份目录保留供人工
+    判断，成功返回的临时恢复目录由调用方用 remove_restore 清理。
+    """
+    source = Path(source_db).expanduser().resolve()
+    if not source.is_file():
+        _fail("source_missing", "Host DB 源文件不存在")
+
+    schema = _schema_metadata(source)
+    if schema["missing_tables"]:
+        _fail("missing_key_tables", "Host DB 缺少迁移基线必需表")
+    if schema["integrity_check"] != ["ok"]:
+        _fail("integrity_check_failed", "Host DB integrity_check 未通过")
+    if schema["foreign_key_violations"]:
+        _fail("foreign_key_violations", "Host DB 存在外键违规")
+    if not schema["run_statuses_valid"]:
+        _fail("invalid_run_status", "Host DB 包含未知 Run 状态")
+    if schema["active_runs"]:
+        _fail("active_runs_present", "迁移前必须停止所有活动 Run")
+    _ownership_metadata(source)
+    _assert_agent_homes_complete(_agent_homes_from_database(source))
+
+    backup = backup_host_database(
+        source,
+        backup_root,
+        octop_checkpoint_dbs=checkpoint_dbs,
+        target_name=target_name,
+    )
+    manifest = verify_backup(backup.backup_dir)
+    baseline = verify_migration_baseline(backup.backup_dir)
+    restore = restore_backup(backup.backup_dir, temp_parent=temp_parent)
+    expected_counts = baseline["required_table_counts"]
+    for table, count in restore.history_counts.items():
+        if expected_counts.get(table) != count:
+            remove_restore(restore)
+            _fail("recovery_failed", "恢复副本的历史记录计数与基线不一致")
+    return MigrationBaselineResult(
+        backup=backup,
+        baseline=baseline,
+        baseline_path=backup.backup_dir / str(manifest["baseline"]["report_filename"]),
+        restore=restore,
+    )
 
 
 def remove_restore(result: RestoreResult) -> None:

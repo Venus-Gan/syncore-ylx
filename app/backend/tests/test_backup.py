@@ -13,9 +13,11 @@ import pytest
 from backup import (
     BackupError,
     backup_host_database,
+    create_migration_baseline,
     remove_restore,
     restore_backup,
     verify_backup,
+    verify_migration_baseline,
 )
 from migrations_runner import run_migrations
 from store import WorkbenchStore
@@ -298,6 +300,213 @@ def test_explicit_octop_checkpoint_is_listed_separately(tmp_path):
         assert len(manifest["octop_checkpoints"]) == 1
         assert manifest["octop_checkpoints"][0]["filename"] == "octop-001.sqlite3"
         assert (result.backup_dir / "octop-001.sqlite3").is_file()
+    finally:
+        store.engine.dispose()
+
+
+def _seed_migration_history(store: WorkbenchStore, conversation_id: str):
+    profile = store.get_profile(store.get_conversation(conversation_id).profile_id)
+    run, _ = store.create_run(conversation_id, "baseline-history-01", "迁移前历史消息")
+    store.set_run_status(run.id, "running")
+    run = store.set_run_status(run.id, "succeeded")
+    assistant = store.complete_message(run, "迁移前助手消息")
+    a2ui = store.save_a2ui(run, "surface-1", {"type": "table", "rows": [["value"]]})
+    artifact_file = Path(profile.agent_home) / "artifacts" / "report.txt"
+    artifact_file.parent.mkdir(parents=True, exist_ok=True)
+    artifact_file.write_text("historical artifact", encoding="utf-8")
+    artifact = store.save_artifact(
+        run,
+        profile.id,
+        "report.txt",
+        "artifacts/report.txt",
+        "text/plain",
+        artifact_file.stat().st_size,
+        content_hash=hashlib.sha256(artifact_file.read_bytes()).hexdigest(),
+    )
+    (Path(profile.agent_home) / "checkpoints.sqlite").write_bytes(b"checkpoint-bytes")
+    builtin = Path(profile.agent_home) / ".octop" / "_builtin_skills" / "generated.md"
+    builtin.parent.mkdir(parents=True)
+    builtin.write_text("rebuildable builtin", encoding="utf-8")
+    return profile, run, assistant, a2ui, artifact
+
+
+def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_path):
+    database, store, conversation = _host_database(tmp_path)
+    profile, run, assistant, a2ui, artifact = _seed_migration_history(store, conversation.id)
+    checkpoint = tmp_path / "octop-checkpoint.db"
+    with sqlite3.connect(checkpoint) as connection:
+        connection.execute("CREATE TABLE graph_state (id TEXT PRIMARY KEY)")
+        connection.execute("INSERT INTO graph_state VALUES ('state-1')")
+    try:
+        result = create_migration_baseline(
+            database,
+            tmp_path / "baseline-backups",
+            checkpoint_dbs=[checkpoint],
+            temp_parent=tmp_path / "baseline-restores",
+        )
+        baseline = result.baseline
+        assert baseline["schema"]["alembic_version"] == "0015_reasoning_level"
+        assert baseline["schema"]["missing_tables"] == []
+        assert set(baseline["schema"]["required_table_counts"]) >= {
+            "workspaces",
+            "agent_profiles",
+            "conversations",
+            "runs",
+            "messages",
+            "a2ui_messages",
+            "artifacts",
+            "run_events",
+        }
+        assert baseline["ownership"]["profiles"]["by_kind"] == {"default": 1}
+        assert baseline["ownership"]["conversations"]["total"] == 1
+        assert baseline["ownership"]["runs"]["by_status"] == {"succeeded": 1}
+        assert baseline["ownership"]["artifacts"]["by_root_kind"] == {"agent_home": 1}
+        mapping = {item["run_id"]: item for item in baseline["runtime_id_mapping"]}
+        assert mapping[run.id]["runtime_id"] == profile.id
+        assert mapping[run.id]["profile_id"] == profile.id
+        homes = {item["profile_id"]: item for item in baseline["agent_homes"]}
+        assert homes[profile.id]["exists"] is True
+        assert homes[profile.id]["file_count"] == 2
+        assert len(homes[profile.id]["sha256"]) == 64
+        assert homes[profile.id]["excluded_paths"] == [".octop/_builtin_skills"]
+        assert baseline["checkpoint_coverage"]["explicit_databases"] == ["octop-001.sqlite3"]
+        assert baseline["checkpoint_coverage"]["octop_memory"] is False
+        assert baseline["checkpoint_coverage"]["artifact_files"] is False
+
+        manifest = verify_backup(result.backup.backup_dir)
+        assert manifest["baseline"]["schema_version"] == baseline["schema"]["alembic_version"]
+        assert manifest["baseline"]["required_table_counts"] == baseline["schema"]["required_table_counts"]
+        assert manifest["baseline"]["runtime_id_mapping"] == baseline["runtime_id_mapping"]
+        assert manifest["coverage"]["octop_checkpoint_databases"] == ["octop-001.sqlite3"]
+        assert manifest["coverage"]["agent_home_files"] is False
+
+        with sqlite3.connect(result.restore.database_path) as connection:
+            assert connection.execute("SELECT content FROM messages WHERE id = ?", (assistant.id,)).fetchone() == (
+                "迁移前助手消息",
+            )
+            artifact_path = connection.execute(
+                "SELECT relative_path FROM artifacts WHERE id = ?", (artifact.id,)
+            ).fetchone()
+            assert artifact_path == ("artifacts/report.txt",)
+            assert connection.execute("SELECT run_id FROM a2ui_messages WHERE id = ?", (a2ui.id,)).fetchone() == (
+                run.id,
+            )
+            assert connection.execute("SELECT status FROM runs WHERE id = ?", (run.id,)).fetchone() == ("succeeded",)
+        assert result.restore.integrity_check == "ok"
+        assert result.restore.foreign_key_violations == 0
+        remove_restore(result.restore)
+    finally:
+        store.engine.dispose()
+
+
+def test_migration_baseline_fails_closed_on_agent_home_and_forged_manifest(tmp_path):
+    database, store, conversation = _host_database(tmp_path)
+    profile, *_ = _seed_migration_history(store, conversation.id)
+    try:
+        result = create_migration_baseline(
+            database,
+            tmp_path / "baseline-backups",
+            temp_parent=tmp_path / "baseline-restores",
+        )
+        verify_migration_baseline(result.backup.backup_dir)
+
+        (Path(profile.agent_home) / "artifacts" / "report.txt").write_text("tampered-artifact!!", encoding="utf-8")
+        with pytest.raises(BackupError) as home_error:
+            verify_migration_baseline(result.backup.backup_dir)
+        assert home_error.value.code == "agent_home_hash_mismatch"
+
+        forged = tmp_path / "forged-baseline"
+        shutil.copytree(result.backup.backup_dir, forged)
+
+        def mutate(manifest):
+            manifest["baseline"]["required_table_counts"]["messages"] += 1
+
+        _resign_manifest(forged, mutate)
+        with pytest.raises(BackupError) as manifest_error:
+            verify_backup(forged)
+        assert manifest_error.value.code == "baseline_mismatch"
+
+        forged_mapping = tmp_path / "forged-mapping"
+        shutil.copytree(result.backup.backup_dir, forged_mapping)
+
+        def mutate_mapping(manifest):
+            manifest["baseline"]["runtime_id_mapping"][0]["runtime_id"] = "forged-runtime"
+
+        _resign_manifest(forged_mapping, mutate_mapping)
+        with pytest.raises(BackupError) as mapping_error:
+            verify_backup(forged_mapping)
+        assert mapping_error.value.code == "baseline_mismatch"
+
+        remove_restore(result.restore)
+    finally:
+        store.engine.dispose()
+
+
+def test_migration_baseline_rejects_missing_agent_home_and_active_run(tmp_path):
+    database, store, conversation = _host_database(tmp_path)
+    profile, *_ = _seed_migration_history(store, conversation.id)
+    try:
+        shutil.rmtree(profile.agent_home)
+        with pytest.raises(BackupError) as home_error:
+            create_migration_baseline(
+                database,
+                tmp_path / "missing-home-backups",
+                temp_parent=tmp_path / "missing-home-restores",
+            )
+        assert home_error.value.code == "agent_home_missing"
+
+        profile_home = Path(profile.agent_home)
+        profile_home.mkdir(parents=True)
+        active, _ = store.create_run(conversation.id, "baseline-active-01", "active")
+        with pytest.raises(BackupError) as active_error:
+            create_migration_baseline(
+                database,
+                tmp_path / "active-run-backups",
+                temp_parent=tmp_path / "active-run-restores",
+            )
+        assert active_error.value.code == "active_runs_present"
+        assert not (tmp_path / "active-run-backups").exists()
+        with sqlite3.connect(database) as connection:
+            assert connection.execute("SELECT status FROM runs WHERE id = ?", (active.id,)).fetchone() == ("pending",)
+    finally:
+        store.engine.dispose()
+
+
+def test_migration_baseline_rejects_missing_table_and_runtime_mapping(tmp_path):
+    missing_case = tmp_path / "missing-table"
+    missing_case.mkdir()
+    database, store, _ = _host_database(missing_case)
+    try:
+        with sqlite3.connect(database) as connection:
+            connection.execute("DROP TABLE a2ui_messages")
+            connection.commit()
+        with pytest.raises(BackupError) as table_error:
+            create_migration_baseline(
+                database,
+                missing_case / "backups",
+                temp_parent=missing_case / "restores",
+            )
+        assert table_error.value.code == "missing_key_tables"
+        assert not (missing_case / "backups").exists()
+    finally:
+        store.engine.dispose()
+
+    mapping_case = tmp_path / "runtime-mapping"
+    mapping_case.mkdir()
+    database, store, conversation = _host_database(mapping_case)
+    profile, run, *_ = _seed_migration_history(store, conversation.id)
+    try:
+        with sqlite3.connect(database) as connection:
+            connection.execute("UPDATE runs SET runtime_id = ? WHERE id = ?", ("missing-profile", run.id))
+            connection.commit()
+        with pytest.raises(BackupError) as mapping_error:
+            create_migration_baseline(
+                database,
+                mapping_case / "backups",
+                temp_parent=mapping_case / "restores",
+            )
+        assert mapping_error.value.code == "runtime_mapping_missing"
+        assert not (mapping_case / "backups").exists()
     finally:
         store.engine.dispose()
 

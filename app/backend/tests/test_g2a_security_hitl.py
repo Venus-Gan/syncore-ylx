@@ -23,6 +23,7 @@ from coordinator import RunCoordinator
 from db_models import ApprovalRecord
 from errors import WorkbenchError
 from migrations_runner import downgrade_migrations, run_migrations
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import OctopRuntime
 from store import WorkbenchStore
@@ -482,7 +483,7 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
     run_migrations(store.engine.url.render_as_string(hide_password=False))
     profile, conversation = store.ensure_default("mock-model", settings.workspace_dir)
     store.update_profile(profile.id, None, None, provider_id="local", model="mock-model", provider_id_set=True)
-    runtime = OctopRuntime(settings, service)
+    runtime = OctopRuntime(settings, service, DisabledObservability())
     coordinator = RunCoordinator(store, runtime)
     run, _ = await coordinator.admit_run(conversation.id, f"real-{prompt}-12345678", prompt)
     coordinator.start_run(run.id, prompt)

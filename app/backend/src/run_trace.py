@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-TERMINAL_RUN_STATUSES = {"succeeded", "failed", "cancelled", "interrupted"}
+from domain.execution import TERMINAL_STATUSES as TERMINAL_RUN_STATUSES
 
 
 def build_run_trace(run, events: list[Any]) -> dict[str, Any]:

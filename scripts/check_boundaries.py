@@ -12,6 +12,17 @@ from pathlib import Path
 
 import yaml
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from boundary_ast import (  # noqa: E402
+    ImportRef,
+    candidate_modules,
+    imports_from_tree,
+    module_for_file,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_NAME = "architecture-policy.yaml"
 UNIT_ROOTS = {"apps", "services"}
@@ -137,18 +148,16 @@ def root_for_unit(unit: str) -> str:
     return unit.split("/", 1)[0]
 
 
-def _module_for_file(policy: Policy, path: Path) -> str | None:
+def _source_root_for_file(policy: Policy, path: Path) -> Path | None:
     for source_root in sorted(policy.source_roots, key=lambda item: len(item.parts), reverse=True):
-        try:
-            relative = path.resolve().relative_to(source_root.resolve())
-        except ValueError:
-            continue
-        parts = list(relative.with_suffix("").parts)
-        if parts and parts[-1] == "__init__":
-            parts.pop()
-        if parts:
-            return ".".join(parts)
+        if module_for_file(source_root, path) is not None:
+            return source_root
     return None
+
+
+def _module_for_file(policy: Policy, path: Path) -> str | None:
+    source_root = _source_root_for_file(policy, path)
+    return module_for_file(source_root, path) if source_root else None
 
 
 def _resolve_absolute(policy: Policy, module: str) -> str | None:
@@ -172,38 +181,10 @@ def _resolved_module_units(policy: Policy, module: str) -> set[str]:
     return {unit} if unit else set()
 
 
-def _from_import_candidates(policy: Policy, path: Path, node: ast.ImportFrom) -> list[str]:
-    if node.level == 0:
-        base = node.module or ""
-    else:
-        current_module = _module_for_file(policy, path)
-        if current_module is None:
-            return []
-        parts = current_module.split(".")
-        package_parts = parts if path.name == "__init__.py" else parts[:-1]
-        trim = node.level - 1
-        if trim >= len(package_parts):
-            return []
-        package = package_parts[: len(package_parts) - trim]
-        base_parts = [*package, *(node.module.split(".") if node.module else [])]
-        base = ".".join(base_parts)
-    candidates = [base] if base else []
-    for alias in node.names:
-        if alias.name == "*":
-            continue
-        candidates.append(f"{base}.{alias.name}" if base else alias.name)
-    return candidates
-
-
-def _targets_for_import(policy: Policy, path: Path, node: ast.Import | ast.ImportFrom) -> list[ImportTarget]:
-    modules = (
-        [alias.name for alias in node.names]
-        if isinstance(node, ast.Import)
-        else _from_import_candidates(policy, path, node)
-    )
+def _targets_for_import(policy: Policy, ref: ImportRef) -> list[ImportTarget]:
     targets: list[ImportTarget] = []
     seen: set[tuple[str, str]] = set()
-    for module in modules:
+    for module in candidate_modules(ref):
         for unit in _resolved_module_units(policy, module):
             key = (module, unit)
             if key not in seen:
@@ -220,11 +201,12 @@ def _is_public(policy: Policy, unit: str, module: str) -> bool:
     return any(module == prefix or module.startswith(f"{prefix}.") for prefix in _public_prefixes(policy, unit))
 
 
-def _check_import(policy: Policy, path: Path, node: ast.Import | ast.ImportFrom) -> list[Violation]:
+def _check_import(policy: Policy, ref: ImportRef) -> list[Violation]:
+    path = ref.path
     source_unit = unit_for_path(policy, path)
     if source_unit is None:
         return []
-    targets = _targets_for_import(policy, path, node)
+    targets = _targets_for_import(policy, ref)
     if not targets:
         return []
     violations: list[Violation] = []
@@ -241,7 +223,7 @@ def _check_import(policy: Policy, path: Path, node: ast.Import | ast.ImportFrom)
             violations.append(
                 Violation(
                     path,
-                    node.lineno,
+                    ref.line,
                     f"{source_unit} 不得依赖 {target_unit}（import {modules}；允许 {sorted(allowed_roots)}）",
                 )
             )
@@ -252,7 +234,7 @@ def _check_import(policy: Policy, path: Path, node: ast.Import | ast.ImportFrom)
             violations.append(
                 Violation(
                     path,
-                    node.lineno,
+                    ref.line,
                     f"禁止深层导入 {target_unit}：{modules}；公开入口为 {list(public) or '未声明'}",
                 )
             )
@@ -271,14 +253,16 @@ def check_repository(root: Path, policy_path: Path | None = None) -> list[Violat
     policy = load_policy(root, policy_path)
     violations: list[Violation] = []
     for path in _python_files(policy):
+        source_root = _source_root_for_file(policy, path)
+        if source_root is None:
+            continue
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         except (OSError, SyntaxError) as exc:
             violations.append(Violation(path, getattr(exc, "lineno", 0) or 0, f"无法解析 Python: {exc}"))
             continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                violations.extend(_check_import(policy, path, node))
+        for ref in imports_from_tree(source_root, path, tree):
+            violations.extend(_check_import(policy, ref))
     return violations
 
 

@@ -1,6 +1,6 @@
 # 本地 Harness 总体路线
 
-> 当前阶段：**H1 存量治理与公共内核**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
+> 当前阶段：**H2 专家双作用域（准备与讨论）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
 > 目标模块见[本地 Harness 架构](architecture/local-harness.md)，模块与 spec 闭环规则见[模块设计规范](architecture/module-design.md)，阶段目标见[正式 spec](specs/local-harness/README.md)，完整能力与现状见[能力地图](architecture/local-harness-capabilities.md)，专家执行组合见[ADR-0028](adr/0028-workspace-run-composition-and-memory.md)，能力依赖见[ADR-0029](adr/0029-local-capability-dependency-resolution.md)。
 
 ## 路线原则

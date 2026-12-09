@@ -15,8 +15,8 @@ from db_models import (
     WorkspaceRecord,
     iso_now,
 )
+from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, ValidationError
-from store import ACTIVE_STATUSES
 
 
 class ConversationService:

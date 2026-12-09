@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from config import Settings  # noqa: E402
 from db_models import AgentProfileRecord  # noqa: E402
+from observability import DisabledObservability  # noqa: E402
 from runtime_adapter import OctopRuntime  # noqa: E402
 
 
@@ -24,7 +25,7 @@ async def main() -> None:
         prompt="你是本地工作台连通性检查 Agent，只使用简短中文纯文本回答。",
         workspace=str(workspace),
     )
-    runtime = OctopRuntime(settings)
+    runtime = OctopRuntime(settings, object(), DisabledObservability())
     text = []
     try:
         async for event in runtime.stream(

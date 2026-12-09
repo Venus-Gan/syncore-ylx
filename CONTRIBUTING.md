@@ -85,6 +85,7 @@ docs(architecture): 明确客户端数据边界
 - PR 使用 `.github/PULL_REQUEST_TEMPLATE.md`，完整填写影响范围、验证和兼容性。
 - 评审重点包括领域边界、interface 深度、目录与依赖方向、契约兼容、数据迁移、失败语义及文档同步，不只检查代码风格。
 - CI 配置完成后，要求的检查通过方可合并。
+- 阶段收尾 PR 合并前，必须同步对应 spec 状态、spec 索引和 roadmap 当前阶段，避免实现状态与路线入口不一致。
 - 临时修复和 WIP 提交在合并前整理；具体使用 squash 或 merge commit 由仓库托管策略统一。
 - 发布、破坏性变更和跨模块迁移必须关联项目 changelog；重要技术取舍关联 ADR。
 

@@ -2,6 +2,154 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1 统一 review-fix：策略哈希、AST 基线与准入并发
+
+- **类型**：缺陷修复 / 执行安全 / 架构门禁 / 应用层并发 / 测试 / 文档
+- **状态或版本**：已实现；HTTP、SSE、数据库 schema、OpenAPI/TypeScript 与命令语义不变；未开放 Shell、真实 ExecutionBackend 或 danger_full_access
+- **背景与原因**：H1 review 发现 Runtime config hash 未绑定 Workspace 默认 SandboxPolicy，ExecutionRequest.env 未受 env_allowlist 约束，RunAdmission 在锁外构造 effective_profile，Fake 强制取消未标记未知副作用，内部 AST 基线仍按 target 聚合而允许同 target source rekey，Runbook 单跑内部检查使用系统 Python，Provider 模型读/写 DTO 字段重复。
+- **变更内容**：
+  - `domain.policy.workspace_sandbox_policy` 定义 Workspace 默认不可扩大的 SandboxPolicy：workspace_write、working root 可读写、network disabled、空 env/toolchain 与显式 limits；`ProviderModelAssembly` 将其 `policy_hash` 加入 RuntimeRequest.config_hash canonical payload，审批继续只使用持久 run.config_hash。公共 security_snapshot 与 DB schema 不变。
+  - `ExecutionRequest` 要求 env key 是 scope.policy.env_allowlist 子集；allowlist 外的 SECRET/TOKEN 等键明确失败而非静默过滤，合法键值保留，env 值不进入 policy_hash preimage。
+  - `RunAdmission` 在锁内重读 conversation 后重新 get_profile 并构造 effective_profile；锁 ID 仍可由锁外初始 Profile 决定，但 prepare_request/create_run 不再使用旧快照。
+  - Fake 宽限期后强制 task.cancel 的结算固定 unknown_side_effects=True；协作取消继续沿用 scenario 语义，事件与结果保持同一 cancelled 结算。
+  - `compare_baseline_growth` 改为按 (source,target) 逐项比较，新增 key 或计数增长均拒绝；删除/下调允许收缩，同 target source rekey 必须作为新增被拒绝。
+  - Provider 模型读/写共享单一 `ProviderModelView` 值对象，`ProviderModelInput` 作为兼容别名；HTTP DTO、OpenAPI 与命令语义不变。
+  - Runbook 单跑内部 AST 检查改用 apps/cli locked dev 环境；runtime 两个包级英文 docstring 改为简体中文。
+- **影响模块**：app/backend、apps/cli、scripts、docs；无 DB 迁移、HTTP/SSE 契约、前端字段或工具白名单变化。
+- **兼容性**：新 Run 的 config_hash 会变化，但审批仍绑定持久 run.config_hash；历史 Run 不做重算。内部 AST 只收紧新增/增长判断，已登记 legacy 边不要求批量改造；ProviderModelInput 别名保留全部既有 import。
+- **验证**：Lead 已在 integration 运行前端 typecheck、Vitest 121、Vite build、Playwright 25 passed/1 skipped（设计跳过）；最终 `ylx test` 记录为后端 303、contracts 26、前端 121、CLI 85、AST 16 legacy/0 NEW/0 STALE。本 review-fix 分支新增 8 项后端回归与 1 项 CLI 回归后，本地复跑后端 311、contracts 26、CLI 86；真实外部 Provider 未在本票运行，不能据此宣称通过。
+- **未验证项**：真实外部 Provider、真实 Shell/bwrap、Windows/macOS 平台矩阵未运行；本票无这些语义变化。
+- **关联链接**：[模块总览](overview.md)、[策略领域](../../../app/backend/src/domain/policy.py)、[Runtime 装配](../../../app/backend/src/runtime/octop/provider_assembly.py)、[执行值对象](../../../app/backend/src/domain/execution.py)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[Fake](../../../app/backend/src/execution/fake.py)、[内部检查](../../../scripts/check_internal_architecture.py)。
+
+## 2026-12-09 — H1-G6b 收紧 domain 与 application shared 白名单
+
+- **类型**：策略收紧 / 架构门禁 / 测试
+- **状态或版本**：已实现；domain 仅依赖自身，application 不再允许 artifacts/system_open 具体 adapter；未改业务代码
+- **背景与原因**：Lead 验收发现两处白名单比 module-design 和 G6a 纯净性测试更宽：domain 可导入 shared/config，application 可经 shared 导入 artifacts/system_open 具体本地 adapter。继续保留会让新 AST 门禁弱于既有测试。
+- **变更内容**：`domain.may_import` 从 `[shared, domain]` 收缩为 `[domain]`，并在 hard deny 增加 domain→shared；application hard deny 增加 `artifacts`、`system_open`，保留 errors/config/reasoning 等纯 shared 辅助。测试增加 domain 内部正向依赖、domain→config 负向依赖，以及 application→artifacts/system_open 负向依赖；测试夹具同步声明这些模块与 hard deny。
+- **影响模块**：app/backend 内部策略与 apps/cli 架构测试；baseline 仍为 16 条，无业务代码、HTTP、DB 或前端变化。
+- **兼容性**：当前仓库不存在 domain→shared/config 或 application→artifacts/system_open 依赖，因此真实扫描无需新增 baseline；后续同类依赖直接被 hard deny 拒绝。
+- **验证**：CLI 85 项通过；内部测试 44 项通过；真实仓库扫描 16 条 legacy、0 新增、0 过期；交付根、文档与内部策略检查通过。未重复后端全量、前端、浏览器或真实 Provider 矩阵，因为只改策略与测试。
+- **关联链接**：[内部策略](../../../app/backend/architecture-policy.yaml)、[策略测试](../../../apps/cli/tests/test_internal_architecture.py)。
+
+## 2026-12-09 — H1-G6b 后端内部 AST 门禁与可收缩基线
+
+- **类型**：重构 / 架构门禁 / 工程治理 / CI / 测试
+- **状态或版本**：已实现；内部层方向、hard deny、重复 port 与 legacy baseline 纳入 `ylx test` 和 CI；未改变 HTTP、SSE、数据库、Runtime 或前端行为
+- **背景与原因**：G6a 已把 API、application 用例与 composition 分层，但 app/backend 内部仍缺少可执行方向门禁；G1–G5 遗留 facade 与少量 adapter 交叉依赖没有逐项登记，后续新增跨层 import 只能靠评审发现。预研基于 G6a 之前的 HEAD，不能直接作为当前基线。
+- **变更内容**：抽取 `scripts/boundary_ast.py` 作为交付根与内部检查共用的唯一 AST 解析能力，覆盖绝对/相对/别名/`from pkg import submodule`/`__init__`/深层 import，越级相对导入显式失败；新增 `app/backend/architecture-policy.yaml` 声明 shared/domain/application/legacy/persistence/runtime/execution/approval/api/composition/root 方向与 hard deny；新增 `app/backend/architecture-baseline.yaml` 逐项登记 16 条真实 legacy edge（source + 归一化 target + import 语句数 + reason/owner/remove_by），新增同 target、条目消失或计数下降均失败；新增 `scripts/check_internal_architecture.py` 检查未分类模块、未解析 import、重复 Protocol port、hard deny 与 baseline 漂移，并支持 `--baseline-base-ref` 按 target 净增长拒绝扩张。`ylx test` 与 CI CLI 作业均执行当前扫描；CI 使用 PR base / push before，缺少 base 的本地或手动运行仍执行当前扫描。
+- **影响模块**：app/backend、scripts、apps/cli、.github/workflows/checks.yml、docs；不新增 backend 运行时依赖，检查器复用 CLI 开发环境的 PyYAML。
+- **兼容性**：只拒绝新增依赖和未收缩基线，不改变已登记 legacy 的运行行为；baseline 首次引入时允许 base 无文件并明确提示，不把无 base 当作全局 allow。既有交付根 `check_boundaries.py` 的错误文本与退出码保持，6 项原有测试全部保留。
+- **验证**：后端全量 303 项、公共契约 26 项、前端 121 项、CLI 82 项通过；`ylx test` 完整通过 backend/contracts/frontend/typecheck/UI/文档/工具链/交付根/内部 AST。新增 20 项共享 AST 解析测试与 41 项内部策略/baseline 测试；真实仓库扫描为 16 条 legacy edge、0 NEW、0 STALE。Ruff check、文档检查和 `pnpm generate:contracts` 零 diff 通过；`ruff format --check` 仍只命中既有 `0015_reasoning_level.py`。未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无外部行为变化；最终浏览器/前端验收由 Lead 独立执行。
+- **关联链接**：[内部策略](../../../app/backend/architecture-policy.yaml)、[legacy 基线](../../../app/backend/architecture-baseline.yaml)、[共享 AST 解析](../../../scripts/boundary_ast.py)、[内部检查](../../../scripts/check_internal_architecture.py)、[解析测试](../../../apps/cli/tests/test_boundary_ast.py)、[策略测试](../../../apps/cli/tests/test_internal_architecture.py)、[CI checks](../../../.github/workflows/checks.yml)。
+
+## 2026-12-09 — H1-G6a API routes 与 application DTO 边界
+
+- **类型**：重构 / API 边界 / 应用层用例 / 测试
+- **状态或版本**：已实现；URL、方法、operation ID、鉴权、本地请求校验、状态码、响应字段与 OpenAPI/SSE 契约保持等价
+- **背景与原因**：扁平 `api.py` 同时承担全部资源路由、records/session 查询、`effective_profile` 解析和 `coordinator.runtime` 私有调用；后续 Workspace/Provider/Conversation/Run/Artifact 变化会持续集中冲击同一传输文件，也无法阻止路由绕过 application。
+- **变更内容**：`api.py` 改为 `api/` 包，按 system、profiles、workspaces、conversations、providers、runs、artifacts 拆分 routers，并按原注册顺序聚合以保持路径优先级和 OpenAPI 路径/字段顺序；SSE 帧编码留在 `api/sse.py`。新增 `application/workspaces`、`conversations`、`profiles`、`providers`、`runs/api_use_cases`、`artifacts`、`workbench` 查询/命令用例，所有返回值使用 `application/views.py` 的显式 DTO；每个用例按能力定义窄 ports，未引入跨资源 God application service 或 God Store port。新增 `composition/` 外层 facade，唯一负责把 WorkbenchStore、WorkspaceService、ConversationService、ProviderService、RunCoordinator、Artifact resolver 适配为 application ports；`main.py` 创建 `app.state.services` 并注入。路由不再访问 Store、Session、ArtifactRecord、effective_profile 或 coordinator.runtime；G5 admission/loop 改用 application 内纯 profile 解析，删除对 `profile_view` adapter 的依赖。保留 `app.state.store/coordinator/providers/workspaces/conversations/secret_store` 兼容入口，但业务事实唯一走 application；目录选择器测试桩已迁到 composition adapter seam。
+- **影响模块**：app/backend、docs；未修改数据库 schema、前端、SSE payload、工具白名单或 Run 状态语义。
+- **兼容性**：HTTP 路由/方法/响应和 OpenAPI 生成物字节一致；Directory picker 现有测试桩迁移到 composition adapter seam；SecretStore 状态适配器读取当前外层状态，支持既有测试替换。兼容入口只用于迁移/测试装配，不形成第二条业务路径。
+- **验证**：后端全量 303 项通过；新增 API routes 去 records、application 纯净性（禁止 store/persistence/db_models、runtime/provider/approval 具体 adapter、FastAPI/Starlette/API schemas）、OpenAPI 字节一致、artifact 授权视图、Profile/Provider 更新与 Run 准入回归。既有 API 集成、A2UI 开关、HITL、取消、恢复、provider 密钥状态与进程删除竞争用例通过；Ruff check/format、交付根边界、文档检查和 `pnpm generate:contracts` 连续两次生成一致（OpenAPI 与 TS 产物无 diff）。
+- **未验证项**：未重复浏览器 E2E、前端构建和真实外部 Provider 矩阵，因为本票保持 OpenAPI/HTTP 响应与 SSE payload 不变；G6b 内部 AST 门禁与 legacy 基线仍由后续工作包落地。
+- **关联链接**：[模块总览](overview.md)、[API 聚合入口](../../../app/backend/src/api/__init__.py)、[Workspace 路由](../../../app/backend/src/api/routes/workspaces.py)、[应用读模型](../../../app/backend/src/application/views.py)、[组合 facade](../../../app/backend/src/composition/services.py)、[G6a 测试](../../../app/backend/tests/test_h1_g6_api_application.py)。
+
+## 2026-12-09 — H1-G5 收口 approvals adapter 依赖
+
+- **类型**：重构 / 依赖方向 / HITL / 测试
+- **状态或版本**：已修正；HITL 重放 hash、审批日志与终态行为不变
+- **背景与原因**：ExecutionLoop 仍直接导入 `approval_actions.normalize_hitl_event`，而该模块属于 G2 的 approvals adapter；application 不应依赖 adapter 实现。
+- **变更内容**：ExecutionLoop 新增调用方拥有的 `HitlNormalizer` Callable 端口，构造时由 RunCoordinator 注入 `normalize_hitl_event`；重放事件仍走原规范化逻辑与 action_hash 校验。application 纯净性 forbidden roots 增加 `approval_actions`，G5 测试增加装配身份断言。
+- **影响模块**：app/backend、docs；未修改 approval_actions 实现、Store、Runtime、Execution Fake、API routes、HTTP/SSE 或数据库语义。
+- **兼容性**：RunCoordinator 公开行为与装配路径不变；ExecutionLoop 只在内部接收规范化 Callable，HITL 重放与日志分支保持原样。
+- **验证**：G5、G2a/G2b HITL 工具与 G3a 事件持久化共 44 项通过；Ruff check 与本票文件格式检查通过。
+- **未验证项**：未重复全量、浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本次仅收口一个内部 Callable 依赖，相关 HITL/G5 链路已覆盖。
+- **关联链接**：[模块总览](overview.md)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[Coordinator 装配](../../../app/backend/src/coordinator.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
+## 2026-12-09 — H1-G5 修正 application 持久化依赖方向
+
+- **类型**：重构 / 依赖方向 / 应用层 ports / 测试
+- **状态或版本**：已修正；RunCoordinator 公开行为、事务边界与 durable/live 事件语义不变
+- **背景与原因**：G5 初次抽离后，`application/runs/admission.py`、`loop.py`、`journal.py` 仍直接导入 `store.WorkbenchStore/WorkbenchError`，把具体 persistence facade 变成 application 依赖；G6b 不应把本票新增依赖登记为 legacy。
+- **变更内容**：按调用方用例分别定义 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 三个最小持久化 Protocol；不新增 God Store，也不要求 WorkbenchStore 显式继承，实例仍由 RunCoordinator facade 注入并结构化满足。EventJournal 的 reset 快照改为必填 snapshot provider，不再回退读取 Store.snapshot；WorkbenchError 统一从 errors 导入。纯净性测试扩展为禁止 application 导入 store、persistence、db_models、runtime 实现模块、FastAPI/Starlette 或 API schemas。
+- **影响模块**：app/backend、docs；未修改 Store 实现、Runtime internals、Execution Fake、API routes、数据库、HTTP/SSE 契约、前端或工具白名单。
+- **兼容性**：WorkbenchStore 无需继承或改动即满足三个 Protocol；facade 注入路径不变，事务仍由 Store facade 承担。EventJournal 构造要求调用方提供 snapshot provider，当前唯一装配方 RunCoordinator 已满足。
+- **验证**：新增 1 项持久化 Protocol 结构测试并扩展纯净性扫描，覆盖 3 个用例端口与禁止依赖根；后端全量 296 项通过；G5 专项及 G3a 事件持久化、慢订阅者/QueueFull、reset、100k delta、断连、终态 replay、取消、HITL、恢复与并发回归通过；Ruff check 与本票文件格式检查通过。
+- **未验证项**：未重复浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本修正无 HTTP/SSE 契约、数据库、前端或工具语义变化；G6b 内部 AST 门禁仍由后续工作包落地。
+- **关联链接**：[模块总览](overview.md)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[EventJournal](../../../app/backend/src/application/runs/journal.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
+## 2026-12-09 — H1-G5 RunCoordinator facade 与 EventJournal/SSE 分离
+
+- **类型**：重构 / 应用层边界 / 事件与 SSE / 测试
+- **状态或版本**：已实现；RunCoordinator 对外准入、启动、取消、审批和事件接口保持兼容，HTTP/SSE/DB/事件语义不变
+- **背景与原因**：coordinator 约 560 行，同时承担准入锁、后台执行、draft、取消/HITL 结算、durable event 写入、live buffer 和 SSE 订阅；应用层还导入 API Pydantic schema 生成 reset 快照，后续 RunAttempt、恢复和事件契约变化会继续集中冲击同一文件。
+- **变更内容**：保留 `RunCoordinator` 作为迁移兼容 facade，新增 `application/runs/admission.py` 的 RunAdmission、`application/runs/loop.py` 的 ExecutionLoop 与 `application/runs/journal.py` 的 EventJournal。RunAdmission 拥有 Profile 临界区与准入；ExecutionLoop 拥有后台任务、draft、pending tool、runtime 流消费和终态结算；EventJournal 拥有 durable 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 和终态 replay。durable event 仍由 `store.append_event` 单事务作为事实源，facade 只通过注入的 snapshot provider 为 reset 提供公开快照，因此 application 不导入 FastAPI/StreamingResponse 或 API schemas。合并 integration tip `a3519872`，保留并行 Execution Fake 的 `application/runs/execution.py`、执行值对象与文档事实。
+- **影响模块**：app/backend、docs；无 HTTP/OpenAPI、SSE envelope、数据库迁移、前端、工具白名单或 Run 状态语义变化。未修改 Store repository、Runtime internals、Execution Fake 或 API routes。
+- **兼容性**：`RunCoordinator` 的公开方法与既有可观察属性继续可用；测试可直接通过 facade 访问 tasks、drafts、buffers、subscribers 与 pending tool。draft/live buffer/durable event 各归单一所有者；`events()` 直接返回 journal 生成器以保留 `aclose()` 时的订阅清理。慢订阅者 QueueFull 只断开该订阅者，不影响 Run 执行。
+- **验证**：新增 2 项结构/应用层纯净性测试，固定 facade 委托与状态所有权，并递归禁止 `application/` 导入 FastAPI、Starlette 或 API schemas。合并 Execution tip 后后端全量 295 项通过；G3a 事件持久化、reset、慢订阅者、100k delta、QueueFull、断连、终态 replay、取消、HITL、崩溃恢复与跨会话并发专项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。
+- **未验证项**：未重复浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本票无 HTTP/SSE 契约、数据库、前端或工具语义变化；真实持久 RunAttempt 与公开 attempt_id 仍留到 H2。
+- **关联链接**：[模块总览](overview.md)、[Coordinator facade](../../../app/backend/src/coordinator.py)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[EventJournal](../../../app/backend/src/application/runs/journal.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
+## 2026-12-09 — H1 Execution 值对象、调用方 port 与 Fake 契约
+
+- **类型**：契约 / 领域边界 / 测试 / 执行安全
+- **状态或版本**：已实现 H1 契约；真实 Shell、bwrap、Coordinator 接入与 H3 沙箱仍未实施
+- **背景与原因**：Run 能力已具备领域状态和 SandboxPolicy，但缺少执行请求、进程事件、结算结果与可替换 adapter 的稳定 seam；若直接在 Coordinator 或 runtime 中定义执行契约，会形成第二事实源并提前绑定 Host subprocess。
+- **变更内容**：新增 `domain/ownership.py`，定义 Workspace/WorkspaceExpert/Expert 三类 RuntimeScope，受控解析 working_root/runtime_home，并由所有权派生 memory namespace；WorkspaceExpert 显式共享所属 Workspace namespace。新增 `domain/execution.py` 的 ExecutionSnapshot、ExecutionRequest、ProcessEvent、ProcessResult：request 必须携带 attempt_id，policy/limits 只从 scope 读取，snapshot 的 policy_hash 由 scope policy 派生并在构造时校验。新增 `application/runs/execution.py`，由调用方拥有 ExecutionBackend/ExecutionHandle port；`execution/fake.py` 只实现有界 Fake，覆盖启动、stdout/stderr、退出、取消宽限、超时、未知副作用、截断和资源释放。新增可复用的共享 port 契约 harness。
+- **影响模块**：app/backend、docs；不新增 HTTP/SSE、数据库迁移、OpenAPI、前端或工具白名单变化。
+- **兼容性**：RuntimeScope、ExecutionSnapshot/Request 与 ProcessEvent/Result 是新增内部契约；不改变现有 Run 状态机、审批、runtime 或 Store 行为。`bash/execute` 仍未进入 ALLOWED_TOOL_NAMES，`danger_full_access` 仍只是显式风险模式，Fake 不调用宿主进程 API。
+- **验证**：新增 18 项执行领域/port/Fake 测试；后端全量 275 项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异通过。全仓 `ruff format --check` 仍命中既有的 `0015_reasoning_level.py`，不在本票修改范围。
+- **未验证项**：未重复前端、浏览器 E2E、真实 Provider 或平台矩阵，因为本票无这些语义变化；未实现真实 bwrap、Host subprocess、OutputStore 持久化、Shell 工具开放或 Coordinator 接入。
+- **关联链接**：[模块总览](overview.md)、[RuntimeScope](../../../app/backend/src/domain/ownership.py)、[执行值对象](../../../app/backend/src/domain/execution.py)、[调用方 port](../../../app/backend/src/application/runs/execution.py)、[Fake](../../../app/backend/src/execution/fake.py)、[共享契约](../../../app/backend/tests/execution_contract.py)。
+
+## 2026-12-09 — H1-G4 OctopRuntime facade 内部装配与投影抽离
+
+- **类型**：重构 / 运行时边界 / 迁移兼容 / 测试
+- **状态或版本**：已实现；HTTP、SSE、数据库、工具白名单、HITL、取消和 checkpoint 行为保持等价
+- **背景与原因**：OctopRuntime 同时承担 Provider/模型装配、manager 与 Agent 生命周期、流事件投影、checkpoint 删除和 Octop 私有属性校正；公开 RuntimeAdapter port 又位于 runtime 兼容模块，adapter 与 port 的归属不清，升级 Octop 时私有访问范围容易扩散。
+- **变更内容**：公开 RuntimeAdapter port 移到 application/runs，runtime_port 只作兼容重导出，RunCoordinator 直接依赖调用方端口；OctopRuntime 保留为兼容 facade，内部拆为 ProviderModelAssembly、AgentFactory、StreamProjector、CheckpointStore 与 OctopPrivateAccess，实际实现位于 runtime/octop，runtime_adapter 只做迁移兼容导出。RuntimeRequest 新增可选 attempt_id，并允许 run_context 显式携带 attempt_id；StreamProjector 只在调用方显式提供时附加 attempt_id，不从 run_id 推导，也不改变 SSE 契约。runtime 增加 Host records 禁入和私有属性单 adapter 边界测试。
+- **影响模块**：app/backend、docs；无数据库迁移、OpenAPI、SSE、前端、工具白名单或 Run 状态语义变化。
+- **兼容性**：旧 import 路径 runtime_port、runtime_adapter、ToolEventProjector、UsageEventProjector 与 _RuntimeEntry 保持可用；H1 不新增持久 RunAttempt，真实 attempt_id 来源留到 H2。runtime_adapter 继续兼容传入 Profile 或 RuntimeRequest，但内部执行只消费 RuntimeRequest。
+- **验证**：后端全量 264 项通过；runtime_request/adapter/backend、G1 隔离、G2a/G2b HITL 与工具、G3b checkpoint 删除和 Langfuse 取消结算定向回归 100 项通过；Ruff check、交付根边界、文档检查和 pnpm generate:contracts 重跑无差异。新增回归覆盖 port 单一来源、attempt_id 字段与 run_context 透传/缺省语义、三协议 Provider 映射、runtime 不导入 Host records、私有访问单 adapter。
+- **未验证项**：未执行浏览器 E2E、前端和真实外部 Provider 三协议矩阵，本票无 HTTP/SSE/前端变化且环境未配置真实凭据；ruff format --check 仍报既有 0015_reasoning_level.py 基线格式差异，本票未改动该迁移；H2 才会落持久 RunAttempt 与公开 attempt_id。
+- **关联链接**：[模块总览](overview.md)、[Runtime port](../../../app/backend/src/application/runs/ports.py)、[Octop facade](../../../app/backend/src/runtime/octop/adapter.py)、[私有访问 adapter](../../../app/backend/src/runtime/octop/private_access.py)、[G4 测试](../../../app/backend/tests/test_h1_g4_runtime_facade.py)。
+
+## 2026-12-09 — H1-G3 WorkbenchStore facade 与聚合仓储
+
+- **类型**：重构 / 持久化边界 / 测试
+- **状态或版本**：已实现；WorkbenchStore 公开签名、事务与返回语义保持兼容，数据库 schema 与迁移结果不变
+- **背景与原因**：`store.py` 约 1033 行，同时承载连接、Workspace/Conversation/Run/Approval/Event/Artifact 查询、状态迁移、审批领取和快照组装；H2 需要继续演进 Workspace/Conversation/Run，却不应让调用方学习新的 God Store 或依赖 ORM 细节。
+- **变更内容**：新增 `persistence/repositories`，按 Workspace（含默认 Profile）、Conversation（含消息/A2UI）、Run+Event、Approval、Artifact 内聚持久化；repository 只接收调用方持有的 Session，不自行 commit。WorkbenchStore 保留全部 45 个公开方法作为迁移兼容 facade，负责事务边界、跨聚合用例编排和返回语义。未新增 `ports/store.py` 或每类一个 Protocol；当前没有 application 用例需要小 port，故不预建 seam。
+- **影响模块**：app/backend、docs；无 HTTP、SSE、数据库 schema、迁移结果、工具白名单或前端变化。
+- **兼容性**：公开方法参数与返回注解与 96b1beaa 基线逐一比对无差异；`create_run` 幂等、Run 条件迁移、审批一次性领取与过期提交、事件序号单事务、快照投影和删除行为不变。SQLAlchemy records 仍由 facade 按原样返回，API 直访 records 的 DTO seam 留给 G6a，本票不扩大 API 修改面。
+- **验证**：新增 5 项 repository 集成测试，覆盖调用方事务回滚、事件序号无洞、Run 条件迁移、审批一次性领取、消息归档可见性与 Artifact 元数据；公开签名 AST 比对 0 差异；后端全量 262 项通过，包含迁移、并发、快照、审批、事件序号与删除专项；Ruff check 和本票文件格式检查通过。
+- **未验证项**：未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无前端、HTTP、SSE 或数据库语义变化；application DTO 与 API 去 records 化属于 G6a；H1 仍不开放 Shell/ExecutionBackend。
+- **关联链接**：[模块总览](overview.md)、[Store facade](../../../app/backend/src/store.py)、[Workspace 仓储](../../../app/backend/src/persistence/repositories/workspace.py)、[Conversation 仓储](../../../app/backend/src/persistence/repositories/conversation.py)、[Run 与 Event 仓储](../../../app/backend/src/persistence/repositories/run.py)、[Approval 仓储](../../../app/backend/src/persistence/repositories/approval.py)、[Artifact 仓储](../../../app/backend/src/persistence/repositories/artifact.py)、[仓储回归测试](../../../app/backend/tests/test_h1_g3_store_repositories.py)。
+
+## 2026-12-09 — H1-G2 Run 领域状态与安全策略归属
+
+- **类型**：重构 / 领域边界 / 安全策略 / 测试
+- **状态或版本**：已实现；HTTP、SSE、数据库、工具白名单与审批行为保持等价
+- **背景与原因**：Run 状态常量、默认值和迁移表与 Store 混在一起，Coordinator 与读模型各自依赖旧导出；Octop SecurityPolicy 构造、公共安全快照和审批 DTO 适配也集中在 approval_actions，无法形成单一领域事实源。
+- **变更内容**：新增 `domain/execution.py`，集中 RunStatus、ACTIVE/TERMINAL、默认 `pending` 状态与合法迁移；Store 只调用领域迁移来源集合执行原子条件更新，其余模块直接消费领域常量。新增 `domain/policy.py`，承载工具/文件/HITL 安全底线、公共安全快照、SandboxPolicy/ExecutionLimits、权限收窄校验和稳定 `policy_hash`；Octop `SecurityPolicy` 构造移到 `security_policy.py` 适配器，`approval_actions` 保留脱敏、HITL normalize、resume 与旧 import 兼容导出。
+- **影响模块**：app/backend、docs；无迁移、OpenAPI、SSE、前端或运行时事件变化。
+- **兼容性**：`store` 仍导出旧状态常量，`approval_actions` 仍导出工具/策略函数；公共 `security_snapshot` 规范化内容与 9f4aa3e 基线逐字段一致（内容哈希 `cb7ea0ad1e1eef47ad7862facec1d3cb3b37f19f376754e4e8ea1946f93f0032`）。新增领域/策略导出不改变审批 action_hash 输入中已脱敏的 payload。
+- **验证**：新增 16 项领域/策略测试；G2a/G2b/HITL/path/action_hash/Store 专项 86 项通过；后端全量 257 项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 无差异。真实 Octop + 本地 mock Provider 的 HITL/tool 用例包含在全量套件中。
+- **未验证项**：未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无前端、HTTP、SSE 或数据库语义变化；H1 仍不开放 Shell/ExecutionBackend。
+- **关联链接**：[模块总览](overview.md)、[Run 领域](../../../app/backend/src/domain/execution.py)、[策略领域](../../../app/backend/src/domain/policy.py)、[Octop 策略适配](../../../app/backend/src/security_policy.py)、[审批适配](../../../app/backend/src/approval_actions.py)、[领域测试](../../../app/backend/tests/test_h1_g2_domain_policy.py)。
+
+## 2026-12-09 — H1-G1 显式 composition root 与 Runtime 依赖方向
+
+- **类型**：重构 / 依赖方向 / 运行时装配 / 测试
+- **状态或版本**：已实现；不改变 HTTP、SSE、数据库、工具白名单或专家模型
+- **背景与原因**：`RunCoordinator` 通过 `runtime_adapter` 间接获得 runtime port，`OctopRuntime` 在缺少 ProviderService 时又自行迁移数据库并创建 Store/SecretStore，导致应用层依赖具体 adapter、运行时构造带隐式持久化副作用。
+- **变更内容**：coordinator 改为直接导入 `runtime_port.RuntimeAdapter`；`OctopRuntime` 构造函数要求显式注入 ProviderService 与 observability，删除迁移、Store 和 SecretStore 自举路径；`main.py` 继续作为 composition root 创建并注入全部协作者；`create_runtime` 保留为 runtime 选择与装配工厂，但同样要求显式协作者。新增缺少依赖明确失败、构造不创建数据库/凭据存储和 coordinator 不导入具体 adapter 的回归测试。
+- **影响模块**：app/backend、docs；无公共契约、数据库、API、工具白名单或专家模型变化。
+- **兼容性**：直接构造 `OctopRuntime` 的测试和 smoke 脚本需显式传入 ProviderService/observability；正常应用启动路径仍由 `main.py` 装配，Run 行为不变。
+- **验证**：后端全量 241 项通过；Ruff check/format、交付根 AST 边界检查和 `pnpm generate:contracts` 重跑无差异通过。真实本地 mock Provider 的 Octop HITL/tool/checkpoint 用例包含在全量套件中。
+- **关联链接**：[模块总览](overview.md)、[RunCoordinator](../../../app/backend/src/coordinator.py)、[OctopRuntime](../../../app/backend/src/runtime_adapter.py)、[composition root](../../../app/backend/src/main.py)。
+
 ## 2026-12-09 — 模块设计规范、共享 H1–H8 spec 与需求追踪
 
 - **类型**：设计治理 / 目录与 interface / 跨阶段执行契约 / 文档单源化
@@ -136,7 +284,7 @@
 - **兼容性**：无数据库或存储迁移。新路由是增量契约，OpenAPI 与 TypeScript 已重生成；前端创建流程不再在创建前单独填写名称，创建后可用既有重命名菜单调整。
 - **验证**：后端 218 项、前端 115 项、TypeScript、Vite 构建、Ruff 与文档检查通过。新增用例覆盖目录选择成功、取消不创建、选择器失败映射、选择接口超时豁免、Linux Zenity 参数与取消/错误分支，以及 App/侧栏从按钮直接创建并展示失败。
 - **未验证项**：当前 Linux 环境只验证了选择器命令装配与接口逻辑，未实际操作 Zenity 对话框；macOS/Windows 分支未在对应平台执行。
-- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
+- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api/routes/workspaces.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
 
 ## 2026-12-08 — 修复模型发现 500 与预设切换表单滞留
 

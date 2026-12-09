@@ -12,6 +12,7 @@ from artifacts import build_artifact_events, resolve_artifact_path
 from config import Settings
 from coordinator import RunCoordinator
 from migrations_runner import run_migrations
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, ToolEventProjector, UsageEventProjector, _RuntimeEntry
 from runtime_backend import RuntimeWorkspaceBackend
@@ -48,7 +49,11 @@ def make_runtime(tmp_path: Path) -> OctopRuntime:
         ),
         "test-key",
     )
-    return OctopRuntime(Settings(_env_file=None, runtime="octop", data_dir=tmp_path / "agent"), service)
+    return OctopRuntime(
+        Settings(_env_file=None, runtime="octop", data_dir=tmp_path / "agent"),
+        service,
+        DisabledObservability(),
+    )
 
 
 def profile(tmp_path: Path, *, a2ui_enabled: bool = True) -> SimpleNamespace:

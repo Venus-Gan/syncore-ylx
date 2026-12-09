@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+from sqlalchemy import desc, select, update
+from sqlalchemy.orm import Session
+
+from db_models import (
+    A2UIMessageRecord,
+    AgentProfileRecord,
+    ConversationRecord,
+    MessageRecord,
+    WorkspaceRecord,
+    iso_now,
+)
+from errors import WorkbenchError
+
+
+class ConversationRepository:
+    """Conversation、消息与 A2UI 消息的持久化细节；事务由调用方持有。"""
+
+    def get(self, session: Session, conversation_id: str) -> ConversationRecord:
+        conversation = session.get(ConversationRecord, conversation_id)
+        if conversation is None:
+            raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
+        return conversation
+
+    def create(self, session: Session, profile_id: str, title: str) -> ConversationRecord:
+        profile = session.get(AgentProfileRecord, profile_id)
+        if profile is None:
+            raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
+        conversation = ConversationRecord(profile=profile, profile_id=profile.id, title=title)
+        session.add(conversation)
+        session.flush()
+        return conversation
+
+    def list_for_profile(
+        self,
+        session: Session,
+        profile_id: str | None = None,
+        *,
+        archived: bool = False,
+    ) -> list[ConversationRecord]:
+        query = (
+            select(ConversationRecord)
+            .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
+            .join(WorkspaceRecord, WorkspaceRecord.id == AgentProfileRecord.workspace_id)
+            .where(WorkspaceRecord.archived_at.is_(None))
+        )
+        query = query.where(
+            ConversationRecord.archived_at.is_not(None) if archived else ConversationRecord.archived_at.is_(None)
+        )
+        if profile_id:
+            query = query.where(ConversationRecord.profile_id == profile_id)
+        return list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
+
+    def default_for_profile(self, session: Session, profile_id: str) -> ConversationRecord | None:
+        return session.scalar(
+            select(ConversationRecord)
+            .where(
+                ConversationRecord.profile_id == profile_id,
+                ConversationRecord.archived_at.is_(None),
+            )
+            .order_by(ConversationRecord.created_at)
+        )
+
+    def add_message(
+        self,
+        session: Session,
+        conversation_id: str,
+        run_id: str | None,
+        role: str,
+        content: str,
+    ) -> MessageRecord:
+        message = MessageRecord(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            role=role,
+            content=content,
+        )
+        session.add(message)
+        session.flush()
+        return message
+
+    def add_a2ui(
+        self,
+        session: Session,
+        conversation_id: str,
+        run_id: str,
+        surface_id: str,
+        payload: dict,
+    ) -> A2UIMessageRecord:
+        message = A2UIMessageRecord(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            surface_id=surface_id,
+            payload=payload,
+        )
+        session.add(message)
+        session.flush()
+        return message
+
+    def messages(self, session: Session, conversation_id: str) -> list[MessageRecord]:
+        return list(
+            session.scalars(
+                select(MessageRecord)
+                .where(MessageRecord.conversation_id == conversation_id)
+                .order_by(MessageRecord.created_at)
+            )
+        )
+
+    def a2ui_messages(self, session: Session, conversation_id: str) -> list[A2UIMessageRecord]:
+        return list(
+            session.scalars(
+                select(A2UIMessageRecord)
+                .where(A2UIMessageRecord.conversation_id == conversation_id)
+                .order_by(A2UIMessageRecord.created_at)
+            )
+        )
+
+    def user_message_for_run(self, session: Session, run_id: str) -> MessageRecord | None:
+        return session.scalar(
+            select(MessageRecord).where(
+                MessageRecord.run_id == run_id,
+                MessageRecord.role == "user",
+            )
+        )
+
+    def touch_for_new_run(self, session: Session, conversation_id: str, message: str) -> None:
+        conversation = session.get(ConversationRecord, conversation_id)
+        if conversation is None:
+            return
+        if conversation.title_source == "auto":
+            conversation.title = message.strip().splitlines()[0][:72]
+        conversation.updated_at = iso_now()
+
+    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(
+            session.scalars(select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id))
+        )
+
+    def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(session.scalars(select(ConversationRecord.id).where(ConversationRecord.provider_id == provider_id)))
+
+    def detach_provider(self, session: Session, provider_id: str) -> set[str]:
+        profile_ids = self.profile_ids_for_provider(session, provider_id)
+        session.execute(
+            update(ConversationRecord)
+            .where(ConversationRecord.provider_id == provider_id)
+            .values(provider_id=None, model=None, thinking=None, reasoning_level=None, updated_at=iso_now())
+        )
+        return profile_ids

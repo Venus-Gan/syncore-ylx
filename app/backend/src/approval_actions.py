@@ -1,4 +1,8 @@
-"""G2a 审批动作规范化、脱敏与 Octop 安全策略。"""
+"""G2a 审批动作规范化、脱敏与 HITL resume 适配。
+
+安全策略与快照事实源已移到 domain.policy；本模块只保留审批 DTO 适配，并
+为旧调用方 re-export 策略常量与 adapter。
+"""
 
 from __future__ import annotations
 
@@ -8,80 +12,19 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from octop_harness.security.models import (
-    FilesystemPolicy,
-    FilesystemRule,
-    HitlPolicy,
-    PiiPolicy,
-    SecurityPolicy,
-    SkillScanPolicy,
-    ToolGuardPolicy,
+from domain.policy import (  # noqa: F401 - 兼容旧调用方 re-export
+    ALLOWED_TOOL_NAMES,
+    DISABLED_TOOL_NAMES,
+    HITL_TOOL_NAMES,
+    SENSITIVE_PATH_PATTERNS,
+    security_snapshot,
 )
+from security_policy import security_policy  # noqa: F401 - 兼容旧调用方 re-export
 
-ALLOWED_TOOL_NAMES: tuple[str, ...] = (
-    "ls",
-    "read_file",
-    "write_file",
-    "edit_file",
-    "delete",
-    "glob",
-    "grep",
-    "ask_user_question",
-)
-
-HITL_TOOL_NAMES: tuple[str, ...] = ("write_file", "edit_file", "delete")
 QUESTION_TOOL = "ask_user_question"
 APPROVAL_TTL = timedelta(minutes=15)
 MAX_PUBLIC_VALUE_CHARS = 500
 MAX_CONTENT_SUMMARY_CHARS = 4000
-
-DISABLED_TOOL_NAMES: tuple[str, ...] = (
-    "bash",
-    "execute",
-    "task",
-    "web_fetch",
-    "web_search",
-    "browser_use",
-    "browser_click",
-    "browser_type",
-    "browser_screenshot",
-    "desktop_screenshot",
-    "send_file_to_user",
-    "generate_image",
-    "generate_video",
-    "generate_3d",
-    "read_env_file",
-    "write_env_file",
-    "agent_list",
-    "ask_agent",
-)
-
-SENSITIVE_PATH_PATTERNS: tuple[str, ...] = (
-    "/etc/**",
-    "/root/**",
-    "/var/run/**",
-    "/home/*/.ssh/**",
-    "/home/*/.aws/**",
-    "/.octop",
-    "/.octop/**",
-    "/**/.octop",
-    "/**/.octop/**",
-    "/.env",
-    "/.env.*",
-    "/**/.env",
-    "/**/.env.*",
-    "/**/id_rsa",
-    "/**/id_rsa.*",
-    "/**/*.pem",
-    "/**/*.key",
-    "/**/credentials.json",
-    "/**/providers.yaml",
-    "/**/providers.yml",
-    "/**/secrets.json",
-    "/**/secrets.json.bak",
-    "/**/providers.yaml.import-*.bak",
-    "/**/providers.yml.import-*.bak",
-)
 
 _SECRET_KEY = re.compile(
     r"(?i)(?:^|[_-])(api[_-]?key|authorization|auth|token|secret|password|passwd|credential|cookie|session)(?:$|[_-])"
@@ -100,45 +43,6 @@ _RISK_TOOLS = {
     "delete": ("high", ["destructive_write"]),
     "ask_user_question": ("low", ["human_decision"]),
 }
-
-
-def security_policy() -> SecurityPolicy:
-    """返回 Host 唯一安全事实源：文件工具、危险写审批与敏感路径。"""
-    return SecurityPolicy(
-        hitl=HitlPolicy(enabled=True, tools=list(HITL_TOOL_NAMES), allowed_decisions=["approve", "reject"]),
-        filesystem=FilesystemPolicy(
-            enabled=True,
-            rules=[
-                FilesystemRule(
-                    operations=["read", "write"],
-                    paths=list(SENSITIVE_PATH_PATTERNS),
-                    mode="deny",
-                )
-            ],
-        ),
-        pii=PiiPolicy(enabled=True, strategy="mask"),
-        skill_scan=SkillScanPolicy(mode="block"),
-        tool_guard=ToolGuardPolicy(enabled=True, mode="warn"),
-    )
-
-
-def security_snapshot() -> dict[str, Any]:
-    """可审计的实际策略摘要；不把它描述为操作系统级强沙箱。"""
-    policy = security_policy()
-    interrupt_on = policy.resolve_interrupt_on() or {}
-    return {
-        "allowed_tools": list(ALLOWED_TOOL_NAMES),
-        "disabled_tools": list(DISABLED_TOOL_NAMES),
-        "hitl_tools": sorted(interrupt_on),
-        "allowed_decisions": list(policy.hitl.allowed_decisions),
-        "tool_guard_enabled": policy.tool_guard.enabled,
-        "tool_guard_mode": policy.tool_guard.mode,
-        "filesystem_deny": list(SENSITIVE_PATH_PATTERNS),
-        "pii_enabled": policy.pii.enabled,
-        "pii_strategy": policy.pii.strategy,
-        "os_jail": False,
-        "workspace_boundary": "runtime_workspace_backend_root",
-    }
 
 
 def _scrub_text(value: str) -> str:

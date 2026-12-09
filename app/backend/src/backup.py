@@ -27,23 +27,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
+from domain.execution import RUN_STATUSES
+
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
 MANIFEST_VERSION: Final = 1
 MANIFEST_FILENAME: Final = "manifest.json"
 HOST_DB_FILENAME: Final = "host.sqlite3"
 BUSY_TIMEOUT_MS: Final = 15_000
-
-ACTIVE_RUN_STATUSES: Final = ("pending", "running", "waiting_for_approval", "cancelling")
-RUN_STATUSES: Final = (
-    "pending",
-    "running",
-    "waiting_for_approval",
-    "cancelling",
-    "succeeded",
-    "failed",
-    "cancelled",
-    "interrupted",
-)
 REQUIRED_TABLES: Final = (
     "workspaces",
     "agent_profiles",

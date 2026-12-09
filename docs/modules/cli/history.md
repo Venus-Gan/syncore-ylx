@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — ylx test 接入后端内部 AST 门禁
+
+- **类型**：功能 / 工程治理 / CI
+- **状态或版本**：已实现；`ylx test` 在交付根边界之后执行 `scripts/check_internal_architecture.py`
+- **背景与原因**：后端内部 layer 与 legacy baseline 需要和既有交付根检查一样成为本地统一入口；只靠 CI 会让开发者在提交前看不到新增跨层依赖。
+- **变更内容**：`test()` 追加内部检查步骤并保留非零退出码传播；命令编排测试改为断言交付根与内部检查两个尾部步骤，避免把后续文档检查误当边界入口；CLI 总览同步内部检查语义。
+- **影响模块**：apps/cli、CI CLI 作业、app/backend 内部门禁；不改变 CLI 既有命令参数。
+- **兼容性**：新增一个子步骤；现有 `ylx test` 调用方式与退出码约定不变。
+- **验证**：CLI 全量 82 项通过；`ylx test` 完整执行 backend 303、contracts 26、frontend 121、typecheck、UI、文档、工具链、交付根与内部 AST，内部检查 16 条 legacy、0 新增、0 过期。
+- **关联链接**：[命令编排](../../../apps/cli/src/syncore_ylx_cli/commands/workbench.py)、[内部检查](../../../scripts/check_internal_architecture.py)、[编排测试](../../../apps/cli/tests/test_workbench_commands.py)。
+
 ## 2026-12-03 — 接入工作台 P0 开发命令
 
 - **类型**：功能

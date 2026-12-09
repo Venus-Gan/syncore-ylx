@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from typing import Any, Protocol
+
+from application.runs.ports import RuntimeAdapter
+from application.runs.profile import effective_profile
+from errors import ConflictError
+
+
+class AdmissionStore(Protocol):
+    """Run 准入所需的最小持久化能力；由外层 facade 注入具体实现。"""
+
+    def get_conversation(self, conversation_id: str) -> Any: ...
+
+    def get_profile(self, profile_id: str) -> Any: ...
+
+    def get_workspace(self, workspace_id: str) -> Any: ...
+
+    def find_run_by_operation(self, conversation_id: str, operation_id: str) -> Any | None: ...
+
+    def create_run(
+        self,
+        conversation_id: str,
+        operation_id: str,
+        message: str,
+        runtime_request: Any = None,
+    ) -> tuple[Any, bool]: ...
+
+
+class RunAdmission:
+    """Run 准入：在 Profile 临界区内解析执行配置并持久化 Run。"""
+
+    def __init__(self, store: AdmissionStore, runtime: RuntimeAdapter):
+        self.store = store
+        self.runtime = runtime
+        self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    @asynccontextmanager
+    async def locked_profiles(self, profile_ids):
+        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
+        ordered = [self.profile_locks[profile_id] for profile_id in sorted(set(profile_ids))]
+        for lock in ordered:
+            await lock.acquire()
+        try:
+            yield
+        finally:
+            for lock in reversed(ordered):
+                lock.release()
+
+    async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
+        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        conversation = self.store.get_conversation(conversation_id)
+        initial_profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        async with self.locked_profiles({initial_profile.id}):
+            current = self.store.get_conversation(conversation_id)
+            if current.archived_at is not None:
+                raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
+            # 锁外到锁内的等待窗口里 Profile 可能已更新；锁 ID 可以使用初始 Profile，
+            # 但进入临界区后必须重新读取并重建 effective_profile，不能复用旧快照。
+            profile = effective_profile(self.store.get_profile(current.profile_id), current)
+            workspace = self.store.get_workspace(current.profile.workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+                return self.store.create_run(conversation_id, operation_id, message)
+            runtime_request = await self.runtime.prepare_request(profile)
+            return self.store.create_run(
+                conversation_id,
+                operation_id,
+                message,
+                runtime_request=runtime_request,
+            )

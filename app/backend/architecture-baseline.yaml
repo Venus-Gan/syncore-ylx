@@ -1,0 +1,118 @@
+version: 1
+policy: architecture-policy.yaml
+
+# 只登记当前真实存量；每项以 source + 归一化 target + import 语句数计。
+# 条目只能删除或下调计数；新增依赖必须修复，不得扩张本文件。
+entries:
+  - id: legacy-001
+    source: app/backend/src/approval_actions.py
+    target: security_policy
+    count: 1
+    reason: "HITL 归一化仍导出 Octop security_policy adapter；策略事实源已迁 domain.policy，兼容入口待消费者迁移"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-002
+    source: app/backend/src/conversations.py
+    target: db_models
+    count: 1
+    reason: "ConversationService legacy facade 仍直接使用 SQLAlchemy records；H2 拆 repository 后移除"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-003
+    source: app/backend/src/coordinator.py
+    target: approval_actions
+    count: 1
+    reason: "RunCoordinator facade 仍直接归一化 HITL 事件；后续由 approvals port 注入"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-004
+    source: app/backend/src/coordinator.py
+    target: schemas
+    count: 1
+    reason: "RunCoordinator facade 仍使用 API DTO；后续由 application view 取代"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-005
+    source: app/backend/src/coordinator.py
+    target: store
+    count: 1
+    reason: "RunCoordinator facade 仍注入 WorkbenchStore；迁移兼容阶段保留"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-006
+    source: app/backend/src/persistence/repositories/approval.py
+    target: approval_actions
+    count: 1
+    reason: "Approval repository 仍复用 approval_actions 的事件/审批辅助；后续下沉为持久化 DTO"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-007
+    source: app/backend/src/providers.py
+    target: db_models
+    count: 1
+    reason: "ProviderService legacy facade 仍直接使用 SQLAlchemy records；H2 拆仓储后移除"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-008
+    source: app/backend/src/providers.py
+    target: secret_store
+    count: 1
+    reason: "ProviderService 仍直接持有 SecretStore adapter；后续经 application port 注入"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-009
+    source: app/backend/src/providers.py
+    target: store
+    count: 1
+    reason: "ProviderService 的 TYPE_CHECKING 仍表达具体 WorkbenchStore 依赖；后续收敛为 port"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-010
+    source: app/backend/src/runtime/octop/adapter.py
+    target: providers
+    count: 1
+    reason: "Octop adapter 仍接收注入的 ProviderService 具体类型；H2 定义 provider port 后移除"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-011
+    source: app/backend/src/runtime/octop/provider_assembly.py
+    target: providers
+    count: 1
+    reason: "Provider/Model 装配仍依赖 ProviderService 具体类型；H2 定义 provider port 后移除"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-012
+    source: app/backend/src/runtime/octop/stream.py
+    target: approval_actions
+    count: 1
+    reason: "Runtime stream 投影仍复用 HITL normalize 辅助；后续经 approvals port 注入"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-013
+    source: app/backend/src/runtime_events.py
+    target: approval_actions
+    count: 1
+    reason: "Runtime 事件投影仍复用 HITL normalize 辅助；后续经 approvals port 注入"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-014
+    source: app/backend/src/runtime_fake.py
+    target: approval_actions
+    count: 1
+    reason: "Fake runtime 仍复用 HITL normalize 辅助；后续经 approvals port 注入"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-015
+    source: app/backend/src/workspaces.py
+    target: db_models
+    count: 1
+    reason: "WorkspaceService legacy facade 仍直接使用 SQLAlchemy records；H2 拆 repository 后移除"
+    owner: H1-G6b
+    remove_by: H2
+  - id: legacy-016
+    source: app/backend/src/workspaces.py
+    target: store
+    count: 1
+    reason: "WorkspaceService legacy facade 仍引用默认 Profile 常量；后续下沉 domain"
+    owner: H1-G6b
+    remove_by: H2

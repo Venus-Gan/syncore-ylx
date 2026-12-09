@@ -1,1 +1,1 @@
-"""应用层：用例与调用方拥有的 ports。"""
+"""应用层：用例与调用方拥有的 execution/runtime ports。"""

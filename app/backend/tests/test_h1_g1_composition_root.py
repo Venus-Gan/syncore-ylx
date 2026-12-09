@@ -55,12 +55,12 @@ def test_octop_runtime_constructor_does_not_bootstrap_database(tmp_path, monkeyp
     assert not data_dir.exists()
 
 
-def test_coordinator_imports_runtime_port_not_concrete_adapter():
+def test_coordinator_imports_application_runtime_port_not_concrete_adapter():
     coordinator = Path(__file__).resolve().parents[1] / "src" / "coordinator.py"
     tree = ast.parse(coordinator.read_text(encoding="utf-8"))
     imported_modules = {
         node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
     }
 
-    assert "runtime_port" in imported_modules
+    assert "application.runs.ports" in imported_modules
     assert "runtime_adapter" not in imported_modules

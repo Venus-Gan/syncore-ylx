@@ -4,7 +4,7 @@
 > 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-07
+> 最后核对：2026-12-09
 > 目标决策：产品根 `app/`，领域模型 Workspace → Conversation → Run；已完成目录迁移，Profile 为过渡内部模型
 
 ## 1. 功能与目标
@@ -71,7 +71,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端仍以扁平应用模块为主，`domain/` 已承载 Run 状态、安全/沙箱策略与执行作用域，`application/runs/` 拥有执行 port，`execution/` 只放 Fake/真实 adapter 实现，`api/` 是 HTTP/SSE 入口包；其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端仍以扁平应用模块为主，`domain/` 已承载 Run 状态、安全/沙箱策略与执行作用域；`application/runs/` 拥有 execution port 与公开 RuntimeAdapter port，`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出；`api/` 是 HTTP/SSE 入口包；其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **目标领域模型**：见[ADR-0017](../../adr/0017-workspace-conversation-run.md)。
@@ -109,16 +109,21 @@ flowchart LR
     Routes["HTTP / SSE Routes"] --> Service["WorkbenchService"]
     Service --> Coordinator["RunCoordinator"]
     Service --> Store
-    Coordinator --> Port["RuntimeAdapter port"]
-    Port -.-> Runtime
-    Runtime --> Manager["HarnessAgentManager"]
-    Runtime --> Projector["事件投影器"]
+    Coordinator --> Port["application/runs/ports.py<br/>RuntimeAdapter"]
+    Port -.-> Runtime["OctopRuntime facade"]
+    Runtime --> Assembly["ProviderModelAssembly"]
+    Runtime --> Factory["AgentFactory"]
+    Runtime --> Stream["StreamProjector"]
+    Runtime --> Checkpoints["CheckpointStore"]
+    Runtime --> Private["OctopPrivateAccess"]
+    Factory --> Manager["HarnessAgentManager"]
+    Stream --> Projector["事件投影器"]
     Projector --> A2UI["A2UIStreamProjector"]
     Projector --> Events["WorkbenchEvent"]
     A2UI --> Events
 ```
 
-`main.py` 是唯一 composition root，显式创建并注入 Store、ProviderService、SecretStore、observability 和 runtime。`RunCoordinator` 只依赖 `runtime_port`；`OctopRuntime` 只消费注入的 ProviderService 与观测协作者，构造时不再迁移数据库或创建 Store/SecretStore。`create_runtime` 保留为 runtime 选择与装配工厂。Routes 和 Web 仍只使用工作台模型与事件。
+`main.py` 是唯一 composition root，显式创建并注入 Store、ProviderService、SecretStore、observability 和 runtime。`RunCoordinator` 只依赖 `application/runs/ports.py`；`OctopRuntime` 是可替换的兼容 facade，只消费注入的 ProviderService 与观测协作者，构造时不再迁移数据库或创建 Store/SecretStore。内部装配、Agent 生命周期、流事件投影和 checkpoint 删除分别由 `runtime/octop/` 的实现模块承担；`runtime_port` 与 `runtime_adapter` 只保留迁移兼容导出。`create_runtime` 保留为 runtime 选择与装配工厂。Routes 和 Web 仍只使用工作台模型与事件。
 
 ### 3.3 Run 状态机
 
@@ -186,7 +191,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | `persistence/repositories` | WorkbenchStore → 内部持久化；进程内 | 按 Workspace/Conversation/Run/Approval/Event/Artifact 聚合承载查询与写入 | 调用方持有的 SQLAlchemy Session；repository 不自行提交 | 必需 |
 | `contracts` | 双方 → 公共契约；构建时 | 跨端事件和关联 ID | 当前技术 Envelope；工作台 Schema 待定义 | 必需 |
 
-后端内部依赖方向：`RunCoordinator` 直接依赖调用方拥有的 `runtime_port`，不导入具体 Octop adapter；`OctopRuntime` 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。
+后端内部依赖方向：`RunCoordinator` 直接依赖 application/runs 拥有的 `RuntimeAdapter` port，不导入具体 Octop adapter；`runtime_port` 仅作兼容入口。`OctopRuntime` facade 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 同样由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。Octop 1.0.14 的 `_file_capture` / `_workspace` 私有访问只允许出现在 `runtime/octop/private_access.py`，升级重证范围不扩散。
 
 ### 4.2 直接被依赖方
 
@@ -230,7 +235,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - `a2ui.message`。
 - `artifact.available`。
 
-原始 LangGraph state、内部 configurable 和未筛选 runtime chunk 不属于对外接口。
+原始 LangGraph state、内部 configurable 和未筛选 runtime chunk 不属于对外接口。H1 不新增持久 RunAttempt，也不改变 SSE：内部 `RuntimeRequest.attempt_id` 或 `run_context.attempt_id` 只透传调用方显式提供的关联值，缺省时不伪造 `attempt_id`，也不从 `run_id` 推导；真实 Attempt 的创建与持久来源留到 H2。
 
 ## 6. 数据结构与存储
 
@@ -273,14 +278,19 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
 | persistence/repositories | Workspace、Conversation、Run+Event、Approval、Artifact 的内部持久化、Run 状态投影与快照组成输入；只接收调用方 Session，不自行提交；迁移由既有入口管理 |
-| RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复；只依赖 `runtime_port` |
+| RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复；只依赖 application/runs 的 RuntimeAdapter port |
 | domain/execution.py | RunStatus、ACTIVE/TERMINAL、默认状态与合法迁移；ExecutionSnapshot/ExecutionRequest/ProcessEvent/ProcessResult 执行值对象 |
 | domain/ownership.py | RuntimeScope 的 Workspace/WorkspaceExpert/Expert 稳定身份、受控路径与 memory namespace |
 | domain/policy.py | Host 工具安全底线、公共安全快照、SandboxPolicy 收窄与 policy_hash |
 | application/runs/execution.py | 调用方拥有的 ExecutionBackend/ExecutionHandle port；不依赖 FastAPI、Octop 或具体 adapter |
 | execution/fake.py | 有界 FakeExecutionBackend，按 scope limits 结算退出、取消、超时、未知、截断与资源释放 |
 | security_policy.py | 仅把领域安全底线适配为 Octop SecurityPolicy |
-| OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化；ProviderService 与 observability 由 composition root 注入 |
+| OctopRuntime facade | 兼容 RuntimeAdapter 的装配入口；ProviderService 与 observability 由 composition root 注入，内部职责委托给 runtime/octop 模块 |
+| ProviderModelAssembly | Provider/模型配置、协议映射、Reasoning 解析与不可变 RuntimeRequest 构建 |
+| AgentFactory | HarnessAgentManager 生命周期、Agent 配置与重建、按 runtime 隔离的 Agent 注册表 |
+| StreamProjector | Octop chunk 到文本/reasoning/tool/usage/HITL/artifact 事件的投影，并保留取消与失败结算 |
+| CheckpointStore | 在线与离线 checkpoint 删除、错误归一和 Host 记录保留语义 |
+| OctopPrivateAccess | 集中封装 Octop 1.0.14 私有文件捕获属性访问 |
 | Composition root（`main.py`） | 显式创建 Store、SecretStore、ProviderService、observability 与 runtime 并完成注入；保留 `create_runtime` 作为 runtime 装配工厂 |
 | A2UIStreamProjector | assistant 文本与 A2UI 的流式分离、Catalog 校验和错误降级 |
 | React renderer | Conversation/Run 视图、HITL、A2UI Surface 和 Artifact 展示 |
@@ -295,6 +305,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - `cancel` 先进入 `cancelling`，等待上游停止后进入 `cancelled`。
 - HITL resume 延续原 Run 和事件序号。
 - Agent 配置变更只在相关 Agent 空闲时重建。
+- 内部 runtime 事件只在调用方显式提供 `attempt_id` 时附加该关联；H1 没有持久 Attempt，不能用 `run_id` 冒充公开 `attempt_id`，也不改变 SSE 契约。
 - 后端启动时将历史非终态 Run 标记为 `interrupted`，不自动续跑。
 
 ## 8. 失败与安全边界
@@ -372,6 +383,8 @@ M1 验收范围：
 H1-G2 验证（2026-12-09，Linux）：后端全量 257 项通过；新增领域状态、迁移表、策略收窄、非法 root、policy_hash 与 sensitive preimage 测试，G2a/G2b/HITL/path/action_hash/Store 回归 86 项通过；Ruff、交付边界和文档检查通过；`pnpm generate:contracts` 重跑无差异。本票无前端、HTTP、SSE 或数据库语义变化，未重复浏览器 E2E。
 
 H1-Execution 验证（2026-12-09，Linux）：后端全量 275 项通过；新增 RuntimeScope 三类 namespace/路径约束、ExecutionSnapshot/Request 单一 policy 来源、ProcessEvent/Result 值对象和 Fake adapter 共享契约测试，覆盖启动、stdout/stderr、退出、取消、超时、未知副作用、截断与资源释放；Ruff、交付边界、文档检查和 `pnpm generate:contracts` 重跑无差异通过。全仓 `ruff format --check` 仍命中既有 `0015_reasoning_level.py`，非本票改动。本票无前端、HTTP、SSE、数据库或工具白名单变化，未重复浏览器 E2E。
+
+H1-G4 验证（2026-12-09，Linux）：后端全量 264 项通过；runtime_request/adapter/backend、G1 隔离、G2a/G2b HITL 与工具、G3b checkpoint 删除和 Langfuse 取消结算的定向回归 100 项通过；Ruff check、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。新增回归覆盖 application 拥有 RuntimeAdapter port、显式 attempt_id 透传且缺省不伪造、三协议 Provider 映射、runtime 不导入 Host records，以及 Octop 私有 `_file_capture`/`_workspace` 访问只存在于单一 adapter。合并 G3 integration tip 后，后端全量 269 项与 runtime+G3 Store 专项 46 项通过。`ruff format --check` 仍受既有 `0015_reasoning_level.py` 基线格式差异影响，本票未改动该迁移。
 
 前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
 

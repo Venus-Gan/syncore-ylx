@@ -356,6 +356,7 @@ E4 验收报告：
 - E0 目录存在，`manifest.json` 自摘要、文件 hash、SQLite integrity/外键和迁移基线全部通过；
 - 基线 `schema_version` 为 0017，备份数据库仍含 `agent_profiles` 与 `legacy_profile_expert_map`；
 - 基线 Agent Home 已位于 `experts/<id>` 与 `workspaces/<id>/runtime`，且与当前文件 hash 一致（E0 后不得继续写入）；
+- 当前 `workbench.db` 与 E0 备份中六张稳定旧表（`agent_profiles`、`conversations`、`runs`、`messages`、`artifacts`、`legacy_profile_expert_map`）的列结构、行数和内容摘要一致；E0 后新增/删除/修改任一稳定旧表即失败，提示重新停写并重做 E0。04 只改 WRC/Expert 运行数据，不参与该比较，因此新 Home 复制不会误报；
 - E4 报告格式/版本正确，`status=passed`，`p0=0`、`p1=0`，`e0_backup_id` 与 manifest 的 `backup_id` 一致，六个验收项全部 passed；
 - 恢复报告引用同一 `backup_id`，恢复 schema 为 0017，`integrity_check=ok`、外键违规 0，历史与 checkpoint/memory 均已验证。
 
@@ -375,6 +376,6 @@ E4 验收报告：
 
 验证入口：
 
-- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；缺映射/活动 Run 时 0018 不留下半删结构。
-- `test_h2_ticket09_acceptance.py`：默认启动停在 0017 且不删旧 Home、缺证据/无效 manifest/P0 报告在 DDL 前失败、有效证据才升级并清理、cleanup pending 无闸门不重试、Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
+- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；缺映射/活动 Run 时 0018 不留下半删结构；在多次表重建后注入 DDL 失败，断言 revision 仍为 0017、旧表/旧列/旧 Home 完整且临时表不残留。
+- `test_h2_ticket09_acceptance.py`：直接调用 `h2_contract_apply.py --prepare` 成功；默认启动停在 0017 且不删旧 Home；缺证据/无效 manifest/P0 报告在 DDL 前失败；E0 后新增 Message 或删除映射行触发 `h2_contract_current_db_changed`，恢复稳定旧表后才通过；有效证据才升级并清理；cleanup pending 无闸门不重试、清理失败可重试且不重跑 DDL；Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
 - `test_backup.py`：0017 E0 备份与 post-09 必需表、manifest 所有权摘要、缺表、外键与恢复一致性。

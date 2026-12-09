@@ -4,6 +4,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import Connection
 
 from migrations_runner import run_migrations
 
@@ -162,3 +163,42 @@ def test_active_run_aborts_0018_before_contract_ddl(tmp_path):
         )
         assert "agent_profiles" in _tables(connection)
         assert "profile_id" in _columns(connection, "artifacts")
+
+
+def test_0018_midway_failure_after_table_rebuilds_rolls_back_everything(tmp_path, monkeypatch):
+    database, database_url = _database(tmp_path)
+    data_root = tmp_path / "data-root"
+    run_migrations(database_url, "0015_reasoning_level")
+    with sqlite3.connect(database) as connection:
+        _insert_base(connection, data_root)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        mapping_count = connection.execute("SELECT COUNT(*) FROM legacy_profile_expert_map").fetchone()[0]
+
+    original = Connection.exec_driver_sql
+
+    def fail_on_old_table_drop(self, statement, *args, **kwargs):
+        if "DROP TABLE agent_profiles" in str(statement):
+            raise RuntimeError("injected_0018_failure")
+        return original(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Connection, "exec_driver_sql", fail_on_old_table_drop)
+    with pytest.raises(RuntimeError, match="injected_0018_failure"):
+        run_migrations(database_url)
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "0017_h2_rewrite_history_ownership",
+        )
+        tables = _tables(connection)
+        assert {"agent_profiles", "legacy_profile_expert_map"} <= tables
+        assert "conversations_new" not in tables
+        assert "artifacts_new" not in tables
+        assert "workspace_runtime_configs_new" not in tables
+        assert "profile_id" in _columns(connection, "conversations")
+        assert "profile_id" in _columns(connection, "artifacts")
+        assert {"legacy_profile_id", "legacy_agent_home"} <= _columns(connection, "workspace_runtime_configs")
+        assert "runtime_id" not in _columns(connection, "workspace_retention_records")
+        assert connection.execute("SELECT COUNT(*) FROM legacy_profile_expert_map").fetchone()[0] == mapping_count
+    assert (data_root / "agents" / "legacy-default").is_dir()
+    assert (data_root / "agents" / "legacy-expert").is_dir()

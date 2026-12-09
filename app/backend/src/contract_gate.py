@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -34,6 +35,14 @@ REVISION_0017 = "0017_h2_rewrite_history_ownership"
 REVISION_0018 = "0018_h2_contract_cleanup"
 ACCEPTANCE_FORMAT = "syncore-h2-acceptance-report"
 RECOVERY_FORMAT = "syncore-h2-recovery-drill"
+STABLE_TABLES = (
+    "agent_profiles",
+    "conversations",
+    "runs",
+    "messages",
+    "artifacts",
+    "legacy_profile_expert_map",
+)
 ACCEPTANCE_CHECKS = (
     "workspace_history",
     "expert_history",
@@ -82,6 +91,51 @@ def _load_json(path: Path, *, code: str, label: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ContractGateError(code, f"{label}必须是 JSON 对象: {path}")
     return payload
+
+
+def _sqlite_path(database_url: str, *, code: str) -> Path:
+    if not database_url.startswith("sqlite:///"):
+        raise ContractGateError(code, "contract 闸门只支持 SQLite Host DB")
+    return Path(database_url.removeprefix("sqlite:///")).expanduser().resolve()
+
+
+def _stable_table_signature(connection: sqlite3.Connection, table: str) -> dict[str, Any]:
+    columns = [
+        [str(row[1]), str(row[2]), int(row[3]), row[4], int(row[5])]
+        for row in connection.execute(f'PRAGMA table_info("{table}")')
+    ]
+    rows = connection.execute(f'SELECT * FROM "{table}" ORDER BY rowid').fetchall()
+    digest = hashlib.sha256()
+    for row in rows:
+        digest.update(repr(tuple(row)).encode("utf-8"))
+        digest.update(b"\n")
+    return {"columns": columns, "rows": len(rows), "sha256": digest.hexdigest()}
+
+
+def _stable_signatures(database: Path, *, code: str) -> dict[str, dict[str, Any]]:
+    try:
+        with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
+            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            missing = [table for table in STABLE_TABLES if table not in tables]
+            if missing:
+                raise ContractGateError(code, f"稳定旧表缺失: {', '.join(missing)}")
+            return {table: _stable_table_signature(connection, table) for table in STABLE_TABLES}
+    except sqlite3.DatabaseError as exc:
+        raise ContractGateError(code, f"稳定旧表无法读取: {exc}") from exc
+
+
+def _assert_current_database_matches_e0(evidence: ContractEvidence, database_url: str) -> None:
+    code = "h2_contract_current_db_changed"
+    current = _stable_signatures(_sqlite_path(database_url, code=code), code=code)
+    backup = _stable_signatures(evidence.backup_dir / HOST_DB_FILENAME, code="h2_contract_backup_invalid")
+    changed = [table for table in STABLE_TABLES if current[table] != backup[table]]
+    if changed:
+        raise ContractGateError(
+            code,
+            "E0 后当前 Host DB 的稳定旧表已变化，不能应用 0018: "
+            + ", ".join(changed)
+            + "。请重新停写 Host、重做 E0 备份与证据。",
+        )
 
 
 def _require_zero(payload: dict[str, Any], key: str, *, code: str, label: str) -> None:
@@ -134,8 +188,15 @@ def _validate_recovery(payload: dict[str, Any], backup_id: str) -> None:
         raise ContractGateError(code, "恢复演练未验证 checkpoint/memory")
 
 
-def verify_contract_evidence(evidence: ContractEvidence) -> dict[str, Any]:
-    """校验三类证据；返回可用于日志/命令输出的摘要。"""
+def verify_contract_evidence(
+    evidence: ContractEvidence,
+    *,
+    database_url: str | None = None,
+) -> dict[str, Any]:
+    """校验三类证据；返回可用于日志/命令输出的摘要。
+
+    database_url 仅在 0017 应用 0018 前传入，用于确认 E0 后稳定旧表没有写入。
+    """
     try:
         manifest = verify_backup(evidence.backup_dir)
         baseline = verify_migration_baseline(evidence.backup_dir)
@@ -186,6 +247,8 @@ def verify_contract_evidence(evidence: ContractEvidence) -> dict[str, Any]:
         raise ContractGateError("h2_contract_backup_invalid", "E0 备份 manifest 缺少 backup_id")
     _validate_acceptance(acceptance, backup_id)
     _validate_recovery(recovery, backup_id)
+    if database_url is not None:
+        _assert_current_database_matches_e0(evidence, database_url)
     return {
         "backup_id": backup_id,
         "schema_version": baseline["schema_version"],
@@ -295,7 +358,10 @@ def apply_contract_upgrade(
     if require_evidence:
         if evidence is None:
             raise ContractGateError("h2_contract_evidence_missing", "缺少 E0 备份、验收报告或恢复演练报告")
-        summary["evidence"] = verify_contract_evidence(evidence)
+        summary["evidence"] = verify_contract_evidence(
+            evidence,
+            database_url=database_url if revision == REVISION_0017 else None,
+        )
 
     if revision == REVISION_0018:
         deleted = cleanup_pending(data_root)

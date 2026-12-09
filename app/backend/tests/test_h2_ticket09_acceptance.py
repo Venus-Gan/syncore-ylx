@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -400,6 +403,88 @@ def test_cleanup_failure_keeps_manifest_and_retries_without_ddl(tmp_path):
     assert result["ddl_applied"] is False
     assert not old_home.exists()
     assert not (data_dir / CLEANUP_MANIFEST).exists()
+
+
+def test_e0_binding_rejects_stable_table_writes_and_mapping_delete(tmp_path):
+    data_dir, _workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    prepare_runtime_migration(database_url, data_dir)
+    backup_dir, acceptance, recovery, _backup_id = create_contract_evidence(tmp_path, database, database_url, data_dir)
+    evidence = ContractEvidence.from_paths(backup_dir, acceptance, recovery)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO messages (id, conversation_id, run_id, role, content, status, created_at) "
+            "VALUES ('post-e0-message', 'conversation-default', NULL, 'user', '写入', 'completed', ?)",
+            (NOW,),
+        )
+        connection.commit()
+    with pytest.raises(ContractGateError) as changed:
+        apply_contract_upgrade(database_url, data_dir, evidence)
+    assert changed.value.code == "h2_contract_current_db_changed"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+
+    with sqlite3.connect(database) as connection:
+        mapping = connection.execute(
+            "SELECT legacy_profile_id, expert_id, source_workspace_id, legacy_agent_home, created_at "
+            "FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert'"
+        ).fetchone()
+        assert mapping is not None
+        connection.execute("DELETE FROM messages WHERE id = 'post-e0-message'")
+        connection.execute("DELETE FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert'")
+        connection.commit()
+    with pytest.raises(ContractGateError) as deleted_mapping:
+        apply_contract_upgrade(database_url, data_dir, evidence)
+    assert deleted_mapping.value.code == "h2_contract_current_db_changed"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO legacy_profile_expert_map "
+            "(legacy_profile_id, expert_id, source_workspace_id, legacy_agent_home, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            mapping,
+        )
+        connection.commit()
+    result = apply_contract_upgrade(database_url, data_dir, evidence)
+    assert result["ddl_applied"] is True
+    assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+    assert "agent_profiles" not in _tables(database)
+
+
+def test_contract_cli_prepare_is_invokable_directly(tmp_path):
+    data_dir, _workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    repo_root = Path(__file__).resolve().parents[3]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root / "app" / "backend" / "src")
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "h2_contract_apply.py"),
+            "--data-dir",
+            str(data_dir),
+            "--prepare",
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "prepared"
+    assert payload["revision"] == "0017_h2_rewrite_history_ownership"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert'").fetchone()[0]
+    assert (data_dir / "experts" / expert_id / "MEMORY.md").is_file()
+    assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
 
 
 def _write_manifest(data_root: Path, homes: list[str]) -> None:

@@ -39,8 +39,8 @@ def main() -> int:
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     database = data_dir / "workbench.db"
-    if not args.apply:
-        print("未提供 --apply；未修改任何数据。")
+    if not args.apply and not args.prepare:
+        print("未提供 --prepare 或 --apply；未修改任何数据。")
         return 2
     if not database.is_file():
         print(f"数据库不存在: {database}", file=sys.stderr)

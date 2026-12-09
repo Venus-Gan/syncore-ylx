@@ -75,7 +75,12 @@ def ensure_private_dir_within(path: Path, data_root: Path, *, create: bool = Tru
             continue
         if not create:
             raise RuntimeHomeError("路径不存在")
-        current.mkdir(mode=0o700)
+        try:
+            current.mkdir(mode=0o700)
+        except FileExistsError:
+            # 并发建目录时另一个线程可能已创建；symlink 仍需失败关闭。
+            if current.is_symlink() or not current.is_dir():
+                raise RuntimeHomeError("路径祖先不是目录") from None
     resolved = candidate.resolve()
     try:
         resolved.relative_to(root)

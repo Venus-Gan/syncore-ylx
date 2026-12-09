@@ -1,0 +1,301 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from sqlalchemy import desc, select, update
+from sqlalchemy.orm import Session
+
+from db_models import ApprovalRecord, ConversationRecord, RunEventRecord, RunRecord, iso_now
+from domain.execution import (
+    ACTIVE_STATUSES,
+    DEFAULT_RUN_STATUS,
+    RUN_STATUSES,
+    RUN_TRANSITIONS,
+    TERMINAL_STATUSES,
+    run_transition_sources,
+)
+from errors import ConflictError, WorkbenchError
+
+
+@dataclass(frozen=True)
+class ConversationRunStatus:
+    active_run_status: str | None
+    latest_run_status: str | None
+
+
+def project_conversation_run_status(statuses: Iterable[str]) -> ConversationRunStatus:
+    """从按 created_at 倒序排列的 Run 状态中投影活动状态与最近终态。"""
+    ordered = tuple(statuses)
+    active = next((status for status in ordered if status in ACTIVE_STATUSES), None)
+    latest_terminal = next((status for status in ordered if status in TERMINAL_STATUSES), None)
+    return ConversationRunStatus(active_run_status=active, latest_run_status=latest_terminal)
+
+
+class RunRepository:
+    """Run 聚合的持久化与状态迁移细节；事务由调用方持有。"""
+
+    def get(self, session: Session, run_id: str) -> RunRecord:
+        run = session.get(RunRecord, run_id)
+        if run is None:
+            raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        return run
+
+    def find_by_operation(self, session: Session, conversation_id: str, operation_id: str) -> RunRecord | None:
+        return session.scalar(
+            select(RunRecord).where(
+                RunRecord.conversation_id == conversation_id,
+                RunRecord.operation_id == operation_id,
+            )
+        )
+
+    def active_for_conversation(self, session: Session, conversation_id: str) -> RunRecord | None:
+        return session.scalar(
+            select(RunRecord).where(
+                RunRecord.conversation_id == conversation_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
+        )
+
+    def create(
+        self,
+        session: Session,
+        conversation_id: str,
+        operation_id: str,
+        snapshot: dict,
+        status: str = DEFAULT_RUN_STATUS,
+    ) -> RunRecord:
+        run = RunRecord(
+            conversation_id=conversation_id,
+            operation_id=operation_id,
+            status=status,
+            **snapshot,
+        )
+        session.add(run)
+        session.flush()
+        return run
+
+    def has_active_for_profile(self, session: Session, profile_id: str) -> bool:
+        run = session.scalar(
+            select(RunRecord)
+            .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+            .where(ConversationRecord.profile_id == profile_id, RunRecord.status.in_(ACTIVE_STATUSES))
+        )
+        return run is not None
+
+    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(
+            session.scalars(
+                select(ConversationRecord.profile_id)
+                .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+                .where(RunRecord.provider_id == provider_id)
+            )
+        )
+
+    def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(session.scalars(select(RunRecord.id).where(RunRecord.provider_id == provider_id)))
+
+    def active_run_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(
+            session.scalars(
+                select(RunRecord.id).where(
+                    RunRecord.provider_id == provider_id,
+                    RunRecord.status.in_(ACTIVE_STATUSES),
+                )
+            )
+        )
+
+    def active_profile_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
+        query = (
+            select(ConversationRecord.profile_id)
+            .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+            .where(RunRecord.status.in_(ACTIVE_STATUSES))
+        )
+        if profile_ids is not None:
+            query = query.where(ConversationRecord.profile_id.in_(profile_ids))
+        return set(session.scalars(query))
+
+    def attach_conversation_statuses(
+        self,
+        session: Session,
+        conversations: list[ConversationRecord],
+    ) -> list[ConversationRecord]:
+        """一次批量查询为整页 Conversation 附加真实 Run 投影与待处理审批类型。"""
+        if not conversations:
+            return conversations
+        conversation_ids = [conversation.id for conversation in conversations]
+        # 相关子查询与 Run 状态同属一条语句，保持列表接口的批量查询预算不变。
+        pending_kind = (
+            select(ApprovalRecord.kind)
+            .where(
+                ApprovalRecord.conversation_id == RunRecord.conversation_id,
+                ApprovalRecord.status == "pending",
+            )
+            .order_by(desc(ApprovalRecord.created_at))
+            .limit(1)
+            .scalar_subquery()
+        )
+        rows = session.execute(
+            select(RunRecord.conversation_id, RunRecord.status, pending_kind.label("pending_approval_kind"))
+            .where(RunRecord.conversation_id.in_(conversation_ids))
+            .order_by(
+                RunRecord.conversation_id,
+                desc(RunRecord.created_at),
+                desc(RunRecord.id),
+            )
+        )
+        grouped: dict[str, list[str]] = {conversation_id: [] for conversation_id in conversation_ids}
+        kinds: dict[str, str] = {}
+        for conversation_id, status, kind in rows:
+            grouped[conversation_id].append(status)
+            if kind is not None:
+                kinds.setdefault(conversation_id, kind)
+        for conversation in conversations:
+            projection = project_conversation_run_status(grouped[conversation.id])
+            conversation._active_run_status = projection.active_run_status
+            conversation._latest_run_status = projection.latest_run_status
+            # 只有真正停在等待审批时才暴露类型，避免残留 pending 记录误导调用方。
+            conversation._pending_approval_kind = (
+                kinds.get(conversation.id) if projection.active_run_status == "waiting_for_approval" else None
+            )
+        return conversations
+
+    def list_for_conversation(self, session: Session, conversation_id: str) -> list[RunRecord]:
+        return list(
+            session.scalars(
+                select(RunRecord)
+                .where(RunRecord.conversation_id == conversation_id)
+                .order_by(desc(RunRecord.created_at), desc(RunRecord.id))
+            )
+        )
+
+    def transition(
+        self,
+        session: Session,
+        run_id: str,
+        expected: str | tuple[str, ...] | list[str] | set[str],
+        target: str,
+        error: str | None = None,
+    ) -> RunRecord:
+        """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
+        if target not in RUN_STATUSES:
+            raise ValueError(f"未知 Run 状态: {target}")
+        expected_statuses = {expected} if isinstance(expected, str) else set(expected)
+        allowed_sources = run_transition_sources(target) & expected_statuses
+        run = session.get(RunRecord, run_id)
+        if run is None:
+            raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        if run.status == target:
+            # 重复取消/重复终态回调是幂等 no-op，不制造第二个终态事件。
+            return run
+        updated = session.execute(
+            update(RunRecord)
+            .where(RunRecord.id == run_id, RunRecord.status.in_(allowed_sources))
+            .values(status=target, error=error, updated_at=iso_now())
+            .execution_options(synchronize_session=False)
+        )
+        if updated.rowcount == 1:
+            session.refresh(run)
+            return run
+        session.refresh(run)
+        if run.status == target:
+            return run
+        current = run.status
+        raise ConflictError(
+            "run_status_conflict",
+            f"Run 状态不能从 {current} 迁移到 {target}",
+        )
+
+    def record_usage(
+        self,
+        session: Session,
+        run_id: str,
+        usage: dict,
+        call_id: str | None = None,
+    ) -> RunRecord:
+        """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
+        run = session.get(RunRecord, run_id)
+        if run is None:
+            raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        current = dict(run.usage or {})
+        call_ids = list(current.get("call_ids") or [])
+        if call_id:
+            if call_id in call_ids:
+                return run
+            call_ids.append(call_id)
+        for key in (
+            "input_tokens",
+            "uncached_input_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+            "reasoning_tokens",
+            "total_tokens",
+        ):
+            value = usage.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                current[key] = int(current.get(key, 0)) + value
+        current["calls"] = int(current.get("calls", 0)) + 1
+        if call_ids:
+            current["call_ids"] = call_ids[-128:]
+        run.usage = current
+        run.updated_at = iso_now()
+        return run
+
+    def interrupt_active(self, session: Session) -> list[RunRecord]:
+        now = iso_now()
+        runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))
+        for run in runs:
+            if "interrupted" not in RUN_TRANSITIONS[run.status]:
+                raise ConflictError(
+                    "run_status_conflict",
+                    f"Run 状态不能从 {run.status} 迁移到 interrupted",
+                )
+            run.status = "interrupted"
+            run.error = "后端重启，运行已中断"
+            run.updated_at = now
+        return runs
+
+
+class EventRepository:
+    """Run 事件序号与持久事件同事务分配；事务由调用方持有。"""
+
+    def append(
+        self,
+        session: Session,
+        run_id: str,
+        event_type: str,
+        payload: dict,
+        durable: bool = True,
+    ) -> tuple[int, str, str]:
+        row = session.execute(
+            update(RunRecord)
+            .where(RunRecord.id == run_id)
+            .values(seq=RunRecord.seq + 1, updated_at=iso_now())
+            .returning(RunRecord.seq, RunRecord.conversation_id, RunRecord.operation_id)
+        ).one_or_none()
+        if row is None:
+            raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        seq, conversation_id, operation_id = row
+        if durable:
+            session.add(
+                RunEventRecord(
+                    run_id=run_id,
+                    seq=seq,
+                    conversation_id=conversation_id,
+                    operation_id=operation_id,
+                    type=event_type,
+                    payload=payload,
+                )
+            )
+            session.flush()
+        return seq, conversation_id, operation_id
+
+    def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
+        return list(
+            session.scalars(
+                select(RunEventRecord)
+                .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
+                .order_by(RunEventRecord.seq)
+            )
+        )

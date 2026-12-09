@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G3 WorkbenchStore facade 与聚合仓储
+
+- **类型**：重构 / 持久化边界 / 测试
+- **状态或版本**：已实现；WorkbenchStore 公开签名、事务与返回语义保持兼容，数据库 schema 与迁移结果不变
+- **背景与原因**：`store.py` 约 1033 行，同时承载连接、Workspace/Conversation/Run/Approval/Event/Artifact 查询、状态迁移、审批领取和快照组装；H2 需要继续演进 Workspace/Conversation/Run，却不应让调用方学习新的 God Store 或依赖 ORM 细节。
+- **变更内容**：新增 `persistence/repositories`，按 Workspace（含默认 Profile）、Conversation（含消息/A2UI）、Run+Event、Approval、Artifact 内聚持久化；repository 只接收调用方持有的 Session，不自行 commit。WorkbenchStore 保留全部 45 个公开方法作为迁移兼容 facade，负责事务边界、跨聚合用例编排和返回语义。未新增 `ports/store.py` 或每类一个 Protocol；当前没有 application 用例需要小 port，故不预建 seam。
+- **影响模块**：app/backend、docs；无 HTTP、SSE、数据库 schema、迁移结果、工具白名单或前端变化。
+- **兼容性**：公开方法参数与返回注解与 96b1beaa 基线逐一比对无差异；`create_run` 幂等、Run 条件迁移、审批一次性领取与过期提交、事件序号单事务、快照投影和删除行为不变。SQLAlchemy records 仍由 facade 按原样返回，API 直访 records 的 DTO seam 留给 G6a，本票不扩大 API 修改面。
+- **验证**：新增 5 项 repository 集成测试，覆盖调用方事务回滚、事件序号无洞、Run 条件迁移、审批一次性领取、消息归档可见性与 Artifact 元数据；公开签名 AST 比对 0 差异；后端全量 262 项通过，包含迁移、并发、快照、审批、事件序号与删除专项；Ruff check 和本票文件格式检查通过。
+- **未验证项**：未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无前端、HTTP、SSE 或数据库语义变化；application DTO 与 API 去 records 化属于 G6a；H1 仍不开放 Shell/ExecutionBackend。
+- **关联链接**：[模块总览](overview.md)、[Store facade](../../../app/backend/src/store.py)、[Workspace 仓储](../../../app/backend/src/persistence/repositories/workspace.py)、[Conversation 仓储](../../../app/backend/src/persistence/repositories/conversation.py)、[Run 与 Event 仓储](../../../app/backend/src/persistence/repositories/run.py)、[Approval 仓储](../../../app/backend/src/persistence/repositories/approval.py)、[Artifact 仓储](../../../app/backend/src/persistence/repositories/artifact.py)、[仓储回归测试](../../../app/backend/tests/test_h1_g3_store_repositories.py)。
+
 ## 2026-12-09 — H1-G2 Run 领域状态与安全策略归属
 
 - **类型**：重构 / 领域边界 / 安全策略 / 测试

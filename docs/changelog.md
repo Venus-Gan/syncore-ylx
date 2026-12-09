@@ -6,7 +6,13 @@
 
 - 新增 `GET/PATCH /api/workbench/workspaces/{id}/runtime-config`，普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 改由 WRC 读写；default 不再出现在专家列表，旧 `/profiles` 更新 default 返回 409。
 - 活动 Run 阻止 material change，归档 Workspace 拒绝读写，陈旧 revision 返回冲突；新 Run 使用 WRC，历史 Run 快照不变，旧 Profile 不再反向覆盖 WRC。Provider 删除增加 Profile/WRC 当前绑定保护。
-- 前端设置新增“工作区运行配置”，模型回退从 default Profile 切到 WRC；同步 OpenAPI 与 TypeScript。`/profiles` 路由硬切、备份白名单和旧结构删除仍由 06/07/09 完成。详见[工作台历史](modules/agent-workbench/history.md)。
+- 前端设置新增“工作区运行配置”，模型回退从 default Profile 切到 WRC；同步 OpenAPI 与 TypeScript。`/profiles` 路由硬切、旧结构删除仍由 07/09 完成。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-09 — H2 迁移后备份白名单与恢复链路
+
+- 备份必需表切到迁移后新结构：`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`、Conversation/Run/消息/Artifact/事件等；`agent_profiles` 不再参与必需表或 runtime_id 映射。
+- manifest 升到 v3，记录新表计数、WRC/Expert 所有权摘要与 Run runtime_id 映射，并按 WRC/Expert 运行 Home 生成 hash 证据；恢复后复核所有者与映射。v2 以 `legacy_backup_incompatible` 明确拒绝，迁移前 E0 需用旧版本代码。
+- 覆盖边界不变：仍只备份 Host DB 与显式 checkpoint DB，不包含 memory、Artifact 文件或运行 Home 文件本体。详见[工作台历史](modules/agent-workbench/history.md)、[数据库 Runbook](runbooks/database-migrations.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-09 — H2 运行数据复制与新 Home 恢复
 

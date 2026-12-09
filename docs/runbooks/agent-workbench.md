@@ -163,7 +163,7 @@ mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/mi
 
 不要执行会删除未跟踪本地数据的 `git clean -xfd`。备份和恢复操作前同时考虑应用 SQLite 与 Agent Home，不用 Git 回滚替代数据恢复。
 
-H2 Expert 迁移前必须在停写窗口建立基线：备份 Host DB 和显式 checkpoint DB，记录 schema、表计数、关系与 runtime_id 映射、Agent Home 文件 hash，并在新目录完成恢复验证。步骤、失败停止和人工恢复入口见[H2 Expert 迁移前基线与恢复手册](h2-expert-migration.md)。
+H2 Expert 迁移前必须在停写窗口建立基线：备份 Host DB 和显式 checkpoint DB，记录 schema、表计数、关系与 runtime_id 映射、Agent Home 文件 hash，并在新目录完成恢复验证。06 起备份 manifest 为 v3，只接受迁移后 WRC/Expert 新表与新所有权，v2 迁移前备份需用旧版本代码复核。步骤、失败停止和人工恢复入口见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
 ## 8. 排障
 

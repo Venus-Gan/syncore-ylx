@@ -1,14 +1,14 @@
-# H2 Expert 迁移前基线与恢复手册
+# H2 Expert 迁移与恢复手册
 
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写和 04 运行数据复制已覆盖升级、失败回滚、降级重升、Host 读取与 SQLite 解析，尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-04`
+> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制和 06 迁移后备份白名单已覆盖升级、失败回滚、降级重升、Host 读取、SQLite 解析与备份恢复，尚未在真实用户数据根执行
+> 对应版本或提交：`feat/h2-ticket-06`
 
 ## 1. 目的与边界
 
-本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节。
+本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节，E4 的 06 迁移后备份白名单与恢复见第 11 节。
 
 本步骤只建立证据、恢复基线并执行受控数据身份切换，不改写 Agent Home 文件。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
 
@@ -31,7 +31,9 @@
 
 停写后到基线完成前发生任何 Host 写入，都必须丢弃本次基线并重新执行本手册。基线 hash、行数或映射与当前数据不一致时不能继续迁移。
 
-## 3. 执行基线备份
+## 3. 执行迁移前基线备份（E0，升级到 06 前）
+
+> 06 起当前代码只创建/校验迁移后 v3 备份，并明确拒绝 v2。因此本节 E0 命令必须在部署 06 之前、使用 01/04 版本的代码执行；升级后仍可作为迁移后备份验证入口，但不能再对迁移前旧 schema 建基线。
 
 在仓库根执行。`--checkpoint-db` 可重复传入；每一个需要作为迁移恢复依据的 Octop checkpoint DB 都必须显式列出，不能依赖目录扫描。
 
@@ -59,9 +61,9 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 | 检查 | 失败 code 示例 | 含义 |
 | --- | --- | --- |
-| 必需表与 schema | `missing_key_tables`、`baseline_mismatch` | 缺少 Workspace/Profile/Conversation/Run/message/A2UI/Artifact/event 表，或 manifest 与库不一致 |
-| 关系完整性 | `relationship_missing`、`foreign_key_violations` | Profile、Conversation、Run、Artifact、消息或 A2UI 存在悬空引用 |
-| runtime_id 映射 | `runtime_mapping_missing`、`baseline_mismatch` | Run 的有效 runtime_id 无法映射到旧 AgentProfile，或 manifest 映射被篡改 |
+| 必需表与 schema | `missing_key_tables`、`baseline_mismatch` | 缺少 Workspace/WRC/Expert/映射/Conversation/Run/message/A2UI/Artifact/event 等新表，或 manifest 与库不一致 |
+| 关系完整性 | `relationship_missing`、`foreign_key_violations` | WRC/Expert/Conversation/Run/Artifact/消息/A2UI 存在悬空或所有权不一致 |
+| runtime_id 映射 | `runtime_mapping_missing`、`baseline_mismatch` | Run runtime_id 无法映射到 WRC/Expert，或 manifest 映射被篡改 |
 | Agent Home | `agent_home_missing`、`agent_home_hash_mismatch` | Agent Home 缺失、内容改变或 hash 与基线不一致 |
 | 活动 Run | `active_runs_present` | 停写未完成，必须回到第 2 节 |
 | 备份完整性 | `artifact_hash_mismatch`、`database_hash_mismatch`、`integrity_check_failed` | 文件 hash、SQLite integrity 或 manifest 自身校验失败 |
@@ -70,9 +72,9 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 人工核对 `migration-baseline.json` 至少包含：
 
 - `schema_version` 与全部表计数；必需表计数与当前 Alembic revision。
-- Workspace、Profile `kind`、Conversation、Run 状态、Artifact 归属、消息和 A2UI 的计数与分组。
-- 每个 Run 的 `run_id`、`conversation_id`、`profile_id`、原始 `runtime_id` 和有效 runtime_id。
-- 每个 Profile 的 Agent Home 文件数、总大小、SHA-256 与 `.octop/_builtin_skills` 排除范围。
+- Workspace、WorkspaceRuntimeConfig、Expert、迁移映射、Conversation、Run 状态、Artifact 归属、消息和 A2UI 的计数与分组。
+- 每个 Run 的 `run_id`、`conversation_id`、`runtime_id`、运行身份类型/所有者与会话所有权类型/所有者。
+- 每个 WRC/Expert 运行 Home 的文件数、总大小、SHA-256 与 `.octop/_builtin_skills` 排除范围。
 - 显式 checkpoint DB 列表和 memory/Artifact/Agent Home 文件的排除边界。
 
 记录本次 `backup_id`、`manifest_sha256`、`baseline_report` hash、schema revision 和恢复结果，作为迁移前证据。
@@ -108,6 +110,8 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 恢复命令只创建新目录，目标已存在时失败，不会替换当前 Host DB。活动 Run 只在恢复副本中标为 `interrupted`，源库和备份不变。核对恢复结果后再由人工决定是否停掉 Host、保留原库并手工切换；本手册不提供自动回滚、自动替换或自动启动。
 
 Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们需要按迁移 Runbook 的冻结/复制步骤单独保留和校验，不能声称已由本备份完整恢复。
+
+06 起 `verify_backup` / `restore_backup` 只接受 manifest v3 迁移后备份；v2 以 `legacy_backup_incompatible` 明确拒绝，不静默跳过新表校验。需要恢复迁移前 v2 备份时，使用创建该备份的 01/04 版本代码，并按本节只恢复到新目录。
 
 
 ## 7. 关联资料
@@ -158,7 +162,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - 旧 Profile 写 API 在 05 前仍工作，default Profile 新建/更新/解绑会过渡镜像到 WRC；05 切换 WRC runtime-config 写路径后删除镜像。
 - Bootstrap、Conversation/Artifact DTO 与 `/api/workbench/profiles` 仍是旧 Profile 投影，07 才做 Expert API/DTO 硬切；这些字段不参与内部运行/Artifact 解析。
 - 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
-- 06 负责把备份必需表和 manifest 的 runtime 映射从 `profile_id` 更新到 WRC/Expert；在此之前，新身份数据库的迁移基线仍会按旧 Profile 映射检查。
+- 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；迁移后备份/恢复见第 11 节。
 
 降级与重升级：
 
@@ -208,3 +212,52 @@ journal、幂等与失败边界：
 
 - `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、memory 无 checkpoint 加独立 checkpoint 库、workspaces/journal 父级 symlink、目标内 symlink、journal 并发注册与新建 Workspace 失败补偿、重复启动与 fresh Workspace 真实 checkpoint。
 - 后端全量、Ruff、交付边界和内部架构检查必须通过；真实用户数据根停写复制与真实 Octop 继续会话仍需按 E0 备份后人工执行。
+
+## 11. E4 迁移后备份白名单与恢复（06）
+
+06 把备份必需的 schema 与 manifest 从 H2 前结构切到迁移后新结构。它不移动文件，也不扩大备份边界；备份仍只包含 Host DB 和显式 checkpoint DB。
+
+必需表：
+
+- `workspaces`、`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`。
+- `conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`。
+- `agent_profiles` 不再是必需表，也不参与 runtime_id 映射或运行 Home 统计。
+
+manifest v3 与基线：
+
+- 顶层 `format_version=3`、`schema_phase=h2-post-migration`；基线格式版本同步升到 2。
+- `required_table_counts` 记录上述新表；`ownership` 记录 WRC/Expert/映射/Conversation/Run/Artifact 的计数与分组。
+- `runtime_id_mapping` 为每个 Run 记录 `runtime_id`、`runtime_kind`（workspace/expert）、`runtime_owner_id`、会话所有权类型与所有者；恢复前后必须一致。
+- `agent_homes` 改为按 WRC（`runtime_home`）与 Expert（`agent_home`）统计文件数、总大小和 SHA-256；仍排除 `.octop/_builtin_skills`。这只是 hash 证据，不代表备份包含 Home 文件。
+- `coverage.octop_memory`、`coverage.artifact_files`、`coverage.agent_home_files` 必须为 false；manifest 不得声称 memory、Artifact 文件或完整 Agent Home 已备份。
+
+v2 兼容语义：
+
+- v2 是 01 引入的 H2 迁移前备份，按旧 `agent_profiles` 与旧 Home 解释数据；06 起 `verify_backup` 和 `restore_backup` 以 `legacy_backup_incompatible` 明确拒绝 v2，不静默降级读取，也不按缺新表继续恢复。
+- 需要恢复 E0 v2 备份时，使用创建该备份的 01/04 版本代码并只恢复到全新目录；升级到 06 前必须已完成 E0 基线。
+- 06 起新建的备份均为 v3；旧备份目录不要原地改为 v3 或手工重签 manifest。
+
+迁移后备份与恢复演练：
+
+```bash
+mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_migration_baseline.py \
+  --database ~/.syncore-ylx/workbench.db \
+  --backup-root ~/.syncore-ylx/migration-baselines \
+  --checkpoint-db ~/.syncore-ylx/workspaces/<workspace-id>/runtime/.octop/checkpoints.sqlite \
+  --checkpoint-db ~/.syncore-ylx/experts/<expert-id>/.octop/checkpoints.sqlite
+```
+
+恢复会复制 Host DB 与 manifest 显式列出的 checkpoint DB，但仍只写全新目录：
+
+```bash
+mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_migration_baseline.py \
+  --restore-from ~/.syncore-ylx/migration-baselines/<backup-id> \
+  --restore-to ~/.syncore-ylx/manual-restores/<restore-id>
+```
+
+门禁与验证：
+
+- 缺任一必需新表、manifest/hash 不一致、SQLite integrity/外键违规、Run runtime_id 无法映射到 WRC/Expert、Artifact 与所属会话所有权不一致时失败关闭。
+- 恢复副本必须能读取历史消息、Run、Artifact 和 A2UI，重算的所有者与 runtime_id 映射保持一致；活动 Run 只在副本中改为 `interrupted`。
+- 备份不复制 memory、Artifact 文件或运行 Home 文件；需要它们继续可解析时，依赖 04 的受控复制与校验，不能把本备份当作全量运行数据备份。
+- `app/backend/tests/test_backup.py` 覆盖迁移后 Workspace/Expert 双所有权、新表白名单、WRC/Expert 运行 Home、v2 拒绝、缺表、外键和 hash 篡改。

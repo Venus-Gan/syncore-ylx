@@ -5,7 +5,7 @@
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
 > 最后核对：2026-12-09
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已完成 0016 expand、0017 历史 Run 身份重写、04 运行数据复制与 05 普通 Workspace runtime-config 写路径切换，内部运行/Artifact 已按 WRC/Expert 解析，旧 `/profiles` HTTP DTO 仍是 07 前过渡
+> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已完成 0016 expand、0017 历史 Run 身份重写、04 运行数据复制、05 普通 Workspace runtime-config 写路径切换与 06 迁移后备份白名单，内部运行/Artifact 已按 WRC/Expert 解析，HTTP DTO 仍是 07 前过渡
 
 ## 1. 功能与目标
 
@@ -32,7 +32,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 当前明确缺口（下一批）：
 
 - Provider 配置已接通 GUI，三种协议已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证，Linux/Windows 系统凭据库已验收；异常服务形态仍未完整覆盖。
-- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs`、旧 Profile 映射与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`，default 不再出现在 `/profiles` 专家列表，旧 Profile 无法再修改该配置。`/profiles` 路由与 DTO 硬切仍需 07。
+- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs`、旧 Profile 映射与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`，default 不再出现在 `/profiles` 专家列表，旧 Profile 无法再修改该配置；06 已把备份必需表与 runtime Home 校验切到 WRC/Expert 新结构。`/profiles` 路由与 DTO 硬切仍需 07。
 - H2 目标在真实运行验收后删除 `agent_profiles`、`/api/workbench/profiles` 与 `agents/<profile-id>`；用户 Expert 换新 ID，default Profile 迁入 `workspace_runtime_configs`，历史运行数据复制校验后随旧结构同批清理。
 - Skills/MCP 管理与记忆编辑器尚未开始；完整能力地图已建立，Web Search/Fetch/Browser、附件/Office/本地知识、自动化、Headless 与本地专家团均按 H5–H8 实施，不把上游功能登记为已实现。
 - 上下文用量依赖 runtime 返回；不可用时界面明确显示未知，不做 token 估算。
@@ -267,7 +267,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 当前内部运行关系为：一个 Conversation 恰好归属一个 Workspace 或一个 Expert，并拥有多个 Run；default Run 保留旧 runtime_id 并由 WorkspaceRuntimeConfig 解析，用户 Expert Run 使用 `experts.id`；一个 Run 产生有序工作台事件和 A2UI 消息。Artifact 继承所属 Conversation 所有权，下载按 Run 的 WRC/Expert 身份解析 Home。07 前 HTTP DTO 仍投影旧 Profile，旧 `profile_id` 不参与新所有权或运行解析。目标关系继续为：Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
 
-H2 E0 迁移前基线由 `backup.py` 的 `create_migration_baseline` 生成：manifest v2 记录 schema、必需表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射、Agent Home 文件数/大小/hash 与 checkpoint 覆盖边界，并在临时目录验证历史消息、Run、Artifact 和 A2UI 可读。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
+H2 E0 迁移前基线由 01/04 版本的 `backup.py` 生成 manifest v2，记录旧 Profile/旧 Home 关系。06 起 `backup.py` 只创建和校验 manifest v3：必需表切到 `workspace_runtime_configs`、`experts`、映射、Conversation/Run/Artifact 等新表，所有权摘要按 WRC/Expert 运行身份记录，运行 Home 只记录文件数/大小/hash；v2 以 `legacy_backup_incompatible` 明确拒绝。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
 
 0016 expand 完成 E1 的结构与身份映射：default Profile 写入 `workspace_runtime_configs` 并保留原 `runtime_id`/`runtime_revision`/旧 Home，用户 Expert 生成新 ID 并建立一一映射，Conversation/Artifact 回填所有权列。0017 完成历史身份重写：用户 Expert Run 的 `runtime_id` 改为新 Expert ID，default Run 的非空 `runtime_id` 保持不变；所有权、映射、外键或活动 Run 门禁失败时整批回滚。05 完成普通 Workspace 写路径切换：runtime-config API 是唯一可编辑入口，default 从专家列表移除，Provider 删除保护 WRC 绑定；旧表、旧列、旧 API、旧 Home 与映射仍保留到 07/09。
 
@@ -406,6 +406,8 @@ H2 ticket 01 基线门禁验证（2026-12-09，Linux）：新增 4 项备份基�
 H2 ticket 03 运行身份验证（2026-12-09，Linux）：新增 4 项 Host application boundary 回归，覆盖 default Run 从 WRC 的 `runtime_home` 读取、单/多 Workspace 与 Expert 历史消息/Run/Artifact、用户 Expert Run 重写为新 ID、新 Expert 会话 Run 执行完成，以及缺失映射/所有权不一致/活动 Run 的整批回滚与 0017 降级重升级。后端全量 324 项、Ruff check/format、交付边界和内部架构（16 legacy / 0 NEW / 0 STALE）通过；文件复制由 04 接续。
 
 H2 ticket 04 运行数据复制验证（2026-12-09，Linux）：新增 22 项 Host application boundary/文件系统回归，覆盖 default 与单/多 Expert、多 Workspace 的新 Home、白名单复制、Artifact 下载、旧 Home 原样保留、表级 namespace 映射与 FTS 查询、checkpoint metadata 回填、LangGraph SqliteSaver 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、memory 无 checkpoint 加独立 checkpoint 库、workspaces/journal 父级 symlink、目标内 symlink、journal 并发注册与新建 Workspace 失败补偿、重复启动幂等与 fresh Workspace 真实 checkpoint。后端全量 346 项通过；Ruff、交付边界和内部架构检查见提交验证记录。
+
+H2 ticket 06 备份白名单验证（2026-12-09，Linux）：`test_backup.py` 改为通过 WRC/新所有权夹具建立 Host，旧 Profile Home 故意不创建；18 项覆盖 manifest v3、新表必需计数、WRC/Expert runtime_id 映射、Workspace/Expert 双所有权恢复、显式 checkpoint 复制、v2 明确拒绝、缺新表、外键违规、运行 Home hash 篡改、活动 Run 与恢复后所有者一致性。后端全量 349 项、Ruff、文档、交付边界与内部架构检查通过；备份仍不包含 memory、Artifact 文件或运行 Home 文件本体。
 
 最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。
 

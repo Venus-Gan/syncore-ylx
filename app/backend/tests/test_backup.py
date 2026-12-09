@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -19,17 +20,104 @@ from backup import (
     verify_backup,
     verify_migration_baseline,
 )
+from db_models import (
+    AgentProfileRecord,
+    ConversationRecord,
+    ExpertRecord,
+    LegacyProfileExpertMapRecord,
+    WorkspaceRuntimeConfigRecord,
+    new_id,
+)
 from migrations_runner import run_migrations
 from store import WorkbenchStore
 
 
-def _host_database(tmp_path: Path):
+@dataclass(frozen=True)
+class HostFixture:
+    database: Path
+    store: WorkbenchStore
+    conversation: ConversationRecord
+    workspace_id: str
+    runtime_id: str
+    runtime_home: Path
+    legacy_profile_id: str
+
+    def __iter__(self):
+        # 保留既有测试的 (database, store, conversation) 解包方式。
+        yield self.database
+        yield self.store
+        yield self.conversation
+
+
+@dataclass(frozen=True)
+class ExpertFixture:
+    expert_id: str
+    conversation_id: str
+    runtime_home: Path
+    run_id: str
+    artifact_id: str
+
+
+def _host_database(tmp_path: Path) -> HostFixture:
+    """以当前 WRC/所有权路径构造 Host，不依赖 ensure_default 的旧 Profile 写入口。
+
+    legacy Profile 行只作为 07 前 Conversation/Artifact 外键的冻结快照，旧 Home
+    故意不创建；备份若仍读取旧 Profile 或旧 Agent Home，会直接失败。
+    """
     database = tmp_path / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_migrations(database_url)
     store = WorkbenchStore(database_url, data_dir=tmp_path / "data")
-    _, conversation = store.ensure_default("deepseek-chat", tmp_path / "workspace")
-    return database, store, conversation
+    workspace = store.ensure_workspace(tmp_path / "workspace", "测试工作区")
+    runtime_id = new_id()
+    legacy_home = store.data_dir / "agents" / runtime_id
+    runtime_home = store.data_dir / "workspaces" / workspace.id / "runtime"
+    runtime_home.mkdir(mode=0o700, parents=True)
+    with store.sessions.begin() as session:
+        session.add(
+            AgentProfileRecord(
+                id=runtime_id,
+                workspace_id=workspace.id,
+                kind="default",
+                name="默认 Agent",
+                model="deepseek-chat",
+                prompt="",
+                agent_home=str(legacy_home),
+            )
+        )
+        session.add(
+            WorkspaceRuntimeConfigRecord(
+                id=new_id(),
+                workspace_id=workspace.id,
+                legacy_profile_id=runtime_id,
+                runtime_id=runtime_id,
+                name="默认 Agent",
+                model="deepseek-chat",
+                prompt="",
+                runtime_home=str(runtime_home),
+                legacy_agent_home=str(legacy_home),
+            )
+        )
+        session.flush()
+        conversation = ConversationRecord(
+            id=new_id(),
+            profile_id=runtime_id,
+            workspace_id=workspace.id,
+            title="历史会话",
+        )
+        session.add(conversation)
+        session.flush()
+        conversation_id = conversation.id
+    conversation = store.get_conversation(conversation_id)
+    return HostFixture(
+        database=database,
+        store=store,
+        conversation=conversation,
+        workspace_id=workspace.id,
+        runtime_id=runtime_id,
+        runtime_home=runtime_home,
+        legacy_profile_id=runtime_id,
+    )
 
 
 def _make_running_run(store: WorkbenchStore, conversation_id: str, operation_id: str) -> str:
@@ -79,7 +167,13 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
 
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
+        assert manifest["format_version"] == 3
+        assert manifest["schema_phase"] == "h2-post-migration"
         assert manifest["database"]["schema"]["alembic_version"] == "0017_h2_rewrite_history_ownership"
+        assert {"experts", "workspace_runtime_configs", "artifacts"} <= set(
+            manifest["database"]["schema"]["required_table_counts"]
+        )
+        assert "agent_profiles" not in manifest["database"]["schema"]["required_table_counts"]
         assert manifest["checkpoint"]["journal_mode"] == "wal"
         assert manifest["coverage"]["host_database"] is True
         assert manifest["coverage"]["octop_memory"] is False
@@ -300,46 +394,157 @@ def test_explicit_octop_checkpoint_is_listed_separately(tmp_path):
         assert len(manifest["octop_checkpoints"]) == 1
         assert manifest["octop_checkpoints"][0]["filename"] == "octop-001.sqlite3"
         assert (result.backup_dir / "octop-001.sqlite3").is_file()
+
+        forged = tmp_path / "forged-checkpoint-manifest"
+        shutil.copytree(result.backup_dir, forged)
+
+        def mutate(payload):
+            payload["octop_checkpoints"][0]["size"] += 1
+
+        _resign_manifest(forged, mutate)
+        with pytest.raises(BackupError) as error:
+            verify_backup(forged)
+        assert error.value.code == "manifest_invalid"
     finally:
         store.engine.dispose()
 
 
-def _seed_migration_history(store: WorkbenchStore, conversation_id: str):
-    profile = store.get_profile(store.get_conversation(conversation_id).profile_id)
-    run, _ = store.create_run(conversation_id, "baseline-history-01", "迁移前历史消息")
-    store.set_run_status(run.id, "running")
-    run = store.set_run_status(run.id, "succeeded")
-    assistant = store.complete_message(run, "迁移前助手消息")
-    a2ui = store.save_a2ui(run, "surface-1", {"type": "table", "rows": [["value"]]})
-    artifact_file = Path(profile.agent_home) / "artifacts" / "report.txt"
+def test_restore_copies_explicit_checkpoint_databases(tmp_path):
+    fixture = _host_database(tmp_path)
+    checkpoint = tmp_path / "octop-checkpoint.db"
+    with sqlite3.connect(checkpoint) as connection:
+        connection.execute("CREATE TABLE graph_state (id TEXT PRIMARY KEY)")
+        connection.execute("INSERT INTO graph_state VALUES ('state-1')")
+    try:
+        result = backup_host_database(
+            fixture.database,
+            tmp_path / "backups",
+            octop_checkpoint_dbs=[checkpoint],
+        )
+        restored = restore_backup(result.backup_dir, temp_parent=tmp_path / "restores")
+        try:
+            assert len(restored.checkpoint_paths) == 1
+            checkpoint_copy = restored.checkpoint_paths[0]
+            assert checkpoint_copy.name == "octop-001.sqlite3"
+            assert checkpoint_copy.parent == restored.restore_dir
+            with sqlite3.connect(checkpoint_copy) as connection:
+                assert connection.execute("SELECT id FROM graph_state").fetchall() == [("state-1",)]
+                assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        finally:
+            remove_restore(restored)
+    finally:
+        fixture.store.engine.dispose()
+
+
+def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
+    """追加一个 Expert 所有权的历史 Run/消息/Artifact，验证恢复后所有者不串。"""
+    expert_id = new_id()
+    legacy_profile_id = new_id()
+    legacy_home = fixture.store.data_dir / "agents" / legacy_profile_id
+    expert_home = fixture.store.data_dir / "experts" / expert_id
+    expert_home.mkdir(mode=0o700, parents=True)
+    with fixture.store.sessions.begin() as session:
+        session.add(
+            AgentProfileRecord(
+                id=legacy_profile_id,
+                workspace_id=fixture.workspace_id,
+                kind="expert",
+                name="历史专家",
+                model="deepseek-chat",
+                prompt="",
+                agent_home=str(legacy_home),
+            )
+        )
+        session.add(
+            ExpertRecord(
+                id=expert_id,
+                kind="custom",
+                name="历史专家",
+                prompt="",
+                model="deepseek-chat",
+                agent_home=str(expert_home),
+            )
+        )
+        session.flush()
+        session.add(
+            LegacyProfileExpertMapRecord(
+                legacy_profile_id=legacy_profile_id,
+                expert_id=expert_id,
+                source_workspace_id=fixture.workspace_id,
+                legacy_agent_home=str(legacy_home),
+            )
+        )
+        conversation = ConversationRecord(
+            id=new_id(),
+            profile_id=legacy_profile_id,
+            workspace_id=None,
+            expert_owner_id=expert_id,
+            title="专家历史会话",
+        )
+        session.add(conversation)
+        session.flush()
+        conversation_id = conversation.id
+
+    run, _ = fixture.store.create_run(conversation_id, "expert-history-01", "专家历史消息")
+    fixture.store.set_run_status(run.id, "running")
+    run = fixture.store.set_run_status(run.id, "succeeded")
+    fixture.store.complete_message(run, "专家历史助手消息")
+    artifact_file = expert_home / "artifacts" / "expert-report.txt"
+    artifact_file.parent.mkdir(parents=True, exist_ok=True)
+    artifact_file.write_text("expert historical artifact", encoding="utf-8")
+    artifact = fixture.store.save_artifact(
+        run,
+        legacy_profile_id,
+        "expert-report.txt",
+        "artifacts/expert-report.txt",
+        "text/plain",
+        artifact_file.stat().st_size,
+        content_hash=hashlib.sha256(artifact_file.read_bytes()).hexdigest(),
+    )
+    return ExpertFixture(
+        expert_id=expert_id,
+        conversation_id=conversation_id,
+        runtime_home=expert_home,
+        run_id=run.id,
+        artifact_id=artifact.id,
+    )
+
+
+def _seed_migration_history(fixture: HostFixture):
+    run, _ = fixture.store.create_run(fixture.conversation.id, "baseline-history-01", "迁移前历史消息")
+    fixture.store.set_run_status(run.id, "running")
+    run = fixture.store.set_run_status(run.id, "succeeded")
+    assistant = fixture.store.complete_message(run, "迁移前助手消息")
+    a2ui = fixture.store.save_a2ui(run, "surface-1", {"type": "table", "rows": [["value"]]})
+    artifact_file = fixture.runtime_home / "artifacts" / "report.txt"
     artifact_file.parent.mkdir(parents=True, exist_ok=True)
     artifact_file.write_text("historical artifact", encoding="utf-8")
-    artifact = store.save_artifact(
+    artifact = fixture.store.save_artifact(
         run,
-        profile.id,
+        fixture.runtime_id,
         "report.txt",
         "artifacts/report.txt",
         "text/plain",
         artifact_file.stat().st_size,
         content_hash=hashlib.sha256(artifact_file.read_bytes()).hexdigest(),
     )
-    (Path(profile.agent_home) / "checkpoints.sqlite").write_bytes(b"checkpoint-bytes")
-    builtin = Path(profile.agent_home) / ".octop" / "_builtin_skills" / "generated.md"
+    (fixture.runtime_home / "checkpoints.sqlite").write_bytes(b"checkpoint-bytes")
+    builtin = fixture.runtime_home / ".octop" / "_builtin_skills" / "generated.md"
     builtin.parent.mkdir(parents=True)
     builtin.write_text("rebuildable builtin", encoding="utf-8")
-    return profile, run, assistant, a2ui, artifact
+    return run, assistant, a2ui, artifact
 
 
-def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_path):
-    database, store, conversation = _host_database(tmp_path)
-    profile, run, assistant, a2ui, artifact = _seed_migration_history(store, conversation.id)
+def test_post_migration_baseline_records_new_tables_ownership_and_runtime_home(tmp_path):
+    fixture = _host_database(tmp_path)
+    run, assistant, a2ui, artifact = _seed_migration_history(fixture)
     checkpoint = tmp_path / "octop-checkpoint.db"
     with sqlite3.connect(checkpoint) as connection:
         connection.execute("CREATE TABLE graph_state (id TEXT PRIMARY KEY)")
         connection.execute("INSERT INTO graph_state VALUES ('state-1')")
     try:
         result = create_migration_baseline(
-            database,
+            fixture.database,
             tmp_path / "baseline-backups",
             checkpoint_dbs=[checkpoint],
             temp_parent=tmp_path / "baseline-restores",
@@ -349,7 +554,9 @@ def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_pat
         assert baseline["schema"]["missing_tables"] == []
         assert set(baseline["schema"]["required_table_counts"]) >= {
             "workspaces",
-            "agent_profiles",
+            "workspace_runtime_configs",
+            "experts",
+            "legacy_profile_expert_map",
             "conversations",
             "runs",
             "messages",
@@ -357,37 +564,48 @@ def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_pat
             "artifacts",
             "run_events",
         }
-        assert baseline["ownership"]["profiles"]["by_kind"] == {"default": 1}
-        assert baseline["ownership"]["conversations"]["total"] == 1
+        assert "agent_profiles" not in baseline["schema"]["required_table_counts"]
+        assert baseline["ownership"]["workspace_runtime_configs"]["total"] == 1
+        assert baseline["ownership"]["experts"]["total"] == 0
+        assert baseline["ownership"]["conversations"]["by_owner_kind"] == {"workspace": 1}
         assert baseline["ownership"]["runs"]["by_status"] == {"succeeded": 1}
+        assert baseline["ownership"]["runs"]["by_runtime_kind"] == {"workspace": 1}
         assert baseline["ownership"]["artifacts"]["by_root_kind"] == {"agent_home": 1}
+        assert baseline["ownership"]["artifacts"]["by_owner_kind"] == {"workspace": 1}
         mapping = {item["run_id"]: item for item in baseline["runtime_id_mapping"]}
-        assert mapping[run.id]["runtime_id"] == profile.id
-        assert mapping[run.id]["profile_id"] == profile.id
-        homes = {item["profile_id"]: item for item in baseline["agent_homes"]}
-        assert homes[profile.id]["exists"] is True
-        assert homes[profile.id]["file_count"] == 2
-        assert len(homes[profile.id]["sha256"]) == 64
-        assert homes[profile.id]["excluded_paths"] == [".octop/_builtin_skills"]
+        assert mapping[run.id]["runtime_id"] == fixture.runtime_id
+        assert mapping[run.id]["runtime_kind"] == "workspace"
+        assert mapping[run.id]["runtime_owner_id"] == fixture.workspace_id
+        assert mapping[run.id]["conversation_owner_kind"] == "workspace"
+        assert mapping[run.id]["conversation_owner_id"] == fixture.workspace_id
+        homes = {item["owner_id"]: item for item in baseline["agent_homes"]}
+        assert homes[fixture.runtime_id]["owner_kind"] == "workspace"
+        assert homes[fixture.runtime_id]["exists"] is True
+        assert homes[fixture.runtime_id]["file_count"] == 2
+        assert len(homes[fixture.runtime_id]["sha256"]) == 64
+        assert homes[fixture.runtime_id]["excluded_paths"] == [".octop/_builtin_skills"]
         assert baseline["checkpoint_coverage"]["explicit_databases"] == ["octop-001.sqlite3"]
         assert baseline["checkpoint_coverage"]["octop_memory"] is False
         assert baseline["checkpoint_coverage"]["artifact_files"] is False
 
         manifest = verify_backup(result.backup.backup_dir)
+        assert manifest["format_version"] == 3
+        assert manifest["schema_phase"] == "h2-post-migration"
         assert manifest["baseline"]["schema_version"] == baseline["schema"]["alembic_version"]
         assert manifest["baseline"]["required_table_counts"] == baseline["schema"]["required_table_counts"]
         assert manifest["baseline"]["runtime_id_mapping"] == baseline["runtime_id_mapping"]
         assert manifest["coverage"]["octop_checkpoint_databases"] == ["octop-001.sqlite3"]
         assert manifest["coverage"]["agent_home_files"] is False
+        assert "memory" in manifest["coverage"]["note"]
 
         with sqlite3.connect(result.restore.database_path) as connection:
             assert connection.execute("SELECT content FROM messages WHERE id = ?", (assistant.id,)).fetchone() == (
                 "迁移前助手消息",
             )
-            artifact_path = connection.execute(
-                "SELECT relative_path FROM artifacts WHERE id = ?", (artifact.id,)
+            artifact_row = connection.execute(
+                "SELECT relative_path, workspace_id, expert_owner_id FROM artifacts WHERE id = ?", (artifact.id,)
             ).fetchone()
-            assert artifact_path == ("artifacts/report.txt",)
+            assert artifact_row == ("artifacts/report.txt", fixture.workspace_id, None)
             assert connection.execute("SELECT run_id FROM a2ui_messages WHERE id = ?", (a2ui.id,)).fetchone() == (
                 run.id,
             )
@@ -396,21 +614,100 @@ def test_migration_baseline_records_relationships_runtime_and_agent_home(tmp_pat
         assert result.restore.foreign_key_violations == 0
         remove_restore(result.restore)
     finally:
-        store.engine.dispose()
+        fixture.store.engine.dispose()
 
 
-def test_migration_baseline_fails_closed_on_agent_home_and_forged_manifest(tmp_path):
-    database, store, conversation = _host_database(tmp_path)
-    profile, *_ = _seed_migration_history(store, conversation.id)
+def test_post_migration_backup_restores_workspace_and_expert_ownership(tmp_path):
+    fixture = _host_database(tmp_path)
+    workspace_run, assistant, _, artifact = _seed_migration_history(fixture)
+    expert = _add_expert_history(fixture)
+    try:
+        result = backup_host_database(fixture.database, tmp_path / "backups")
+        manifest = verify_backup(result.backup_dir)
+        assert manifest["format_version"] == 3
+        assert manifest["database"]["schema"]["missing_tables"] == []
+        assert manifest["database"]["schema"]["required_table_counts"]["experts"] == 1
+        assert manifest["database"]["schema"]["required_table_counts"]["workspace_runtime_configs"] == 1
+        assert manifest["baseline"]["ownership"]["experts"]["total"] == 1
+        assert manifest["baseline"]["ownership"]["experts"]["mapped"] == 1
+        assert manifest["baseline"]["ownership"]["conversations"]["by_owner_kind"] == {
+            "expert": 1,
+            "workspace": 1,
+        }
+        assert manifest["baseline"]["ownership"]["artifacts"]["by_owner_kind"] == {
+            "expert": 1,
+            "workspace": 1,
+        }
+        mapping = {item["run_id"]: item for item in manifest["baseline"]["runtime_id_mapping"]}
+        assert mapping[workspace_run.id]["runtime_kind"] == "workspace"
+        assert mapping[workspace_run.id]["runtime_owner_id"] == fixture.workspace_id
+        assert mapping[expert.run_id]["runtime_kind"] == "expert"
+        assert mapping[expert.run_id]["runtime_owner_id"] == expert.expert_id
+        assert mapping[expert.run_id]["conversation_owner_kind"] == "expert"
+        assert mapping[expert.run_id]["conversation_owner_id"] == expert.expert_id
+
+        restored = restore_backup(result.backup_dir, temp_parent=tmp_path / "restores")
+        try:
+            with sqlite3.connect(restored.database_path) as connection:
+                assert connection.execute("SELECT content FROM messages WHERE id = ?", (assistant.id,)).fetchone() == (
+                    "迁移前助手消息",
+                )
+                assert connection.execute(
+                    "SELECT relative_path, workspace_id, expert_owner_id FROM artifacts WHERE id = ?",
+                    (artifact.id,),
+                ).fetchone() == ("artifacts/report.txt", fixture.workspace_id, None)
+                assert connection.execute(
+                    "SELECT relative_path, workspace_id, expert_owner_id FROM artifacts WHERE id = ?",
+                    (expert.artifact_id,),
+                ).fetchone() == ("artifacts/expert-report.txt", None, expert.expert_id)
+                assert connection.execute("SELECT runtime_id FROM runs WHERE id = ?", (expert.run_id,)).fetchone() == (
+                    expert.expert_id,
+                )
+                assert connection.execute(
+                    "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = ?",
+                    (expert.conversation_id,),
+                ).fetchone() == (None, expert.expert_id)
+            assert restored.integrity_check == "ok"
+            assert restored.foreign_key_violations == 0
+        finally:
+            remove_restore(restored)
+    finally:
+        fixture.store.engine.dispose()
+
+
+def test_manifest_v2_is_explicitly_incompatible(tmp_path):
+    fixture = _host_database(tmp_path)
+    try:
+        result = backup_host_database(fixture.database, tmp_path / "backups")
+        legacy = tmp_path / "legacy-v2"
+        shutil.copytree(result.backup_dir, legacy)
+
+        def mutate(manifest):
+            manifest["format_version"] = 2
+            manifest.pop("schema_phase", None)
+            manifest["baseline"].pop("schema_phase", None)
+
+        _resign_manifest(legacy, mutate)
+        with pytest.raises(BackupError) as error:
+            verify_backup(legacy)
+        assert error.value.code == "legacy_backup_incompatible"
+        assert "v2" in str(error.value)
+    finally:
+        fixture.store.engine.dispose()
+
+
+def test_post_migration_baseline_fails_closed_on_runtime_home_and_forged_manifest(tmp_path):
+    fixture = _host_database(tmp_path)
+    _seed_migration_history(fixture)
     try:
         result = create_migration_baseline(
-            database,
+            fixture.database,
             tmp_path / "baseline-backups",
             temp_parent=tmp_path / "baseline-restores",
         )
         verify_migration_baseline(result.backup.backup_dir)
 
-        (Path(profile.agent_home) / "artifacts" / "report.txt").write_text("tampered-artifact!!", encoding="utf-8")
+        (fixture.runtime_home / "artifacts" / "report.txt").write_text("tampered-artifact!!", encoding="utf-8")
         with pytest.raises(BackupError) as home_error:
             verify_migration_baseline(result.backup.backup_dir)
         assert home_error.value.code == "agent_home_hash_mismatch"
@@ -439,76 +736,75 @@ def test_migration_baseline_fails_closed_on_agent_home_and_forged_manifest(tmp_p
 
         remove_restore(result.restore)
     finally:
-        store.engine.dispose()
+        fixture.store.engine.dispose()
 
 
-def test_migration_baseline_rejects_missing_agent_home_and_active_run(tmp_path):
-    database, store, conversation = _host_database(tmp_path)
-    profile, *_ = _seed_migration_history(store, conversation.id)
+def test_post_migration_baseline_rejects_missing_agent_home_and_active_run(tmp_path):
+    fixture = _host_database(tmp_path)
+    _seed_migration_history(fixture)
     try:
-        shutil.rmtree(profile.agent_home)
+        shutil.rmtree(fixture.runtime_home)
         with pytest.raises(BackupError) as home_error:
             create_migration_baseline(
-                database,
+                fixture.database,
                 tmp_path / "missing-home-backups",
                 temp_parent=tmp_path / "missing-home-restores",
             )
         assert home_error.value.code == "agent_home_missing"
 
-        profile_home = Path(profile.agent_home)
-        profile_home.mkdir(parents=True)
-        active, _ = store.create_run(conversation.id, "baseline-active-01", "active")
+        fixture.runtime_home.mkdir(mode=0o700, parents=True)
+        active, _ = fixture.store.create_run(fixture.conversation.id, "baseline-active-01", "active")
         with pytest.raises(BackupError) as active_error:
             create_migration_baseline(
-                database,
+                fixture.database,
                 tmp_path / "active-run-backups",
                 temp_parent=tmp_path / "active-run-restores",
             )
         assert active_error.value.code == "active_runs_present"
         assert not (tmp_path / "active-run-backups").exists()
-        with sqlite3.connect(database) as connection:
+        with sqlite3.connect(fixture.database) as connection:
             assert connection.execute("SELECT status FROM runs WHERE id = ?", (active.id,)).fetchone() == ("pending",)
     finally:
-        store.engine.dispose()
+        fixture.store.engine.dispose()
 
 
-def test_migration_baseline_rejects_missing_table_and_runtime_mapping(tmp_path):
+def test_post_migration_baseline_rejects_missing_table_and_runtime_mapping(tmp_path):
     missing_case = tmp_path / "missing-table"
     missing_case.mkdir()
-    database, store, _ = _host_database(missing_case)
+    fixture = _host_database(missing_case)
     try:
-        with sqlite3.connect(database) as connection:
+        with sqlite3.connect(fixture.database) as connection:
             connection.execute("DROP TABLE a2ui_messages")
             connection.commit()
         with pytest.raises(BackupError) as table_error:
             create_migration_baseline(
-                database,
+                fixture.database,
                 missing_case / "backups",
                 temp_parent=missing_case / "restores",
             )
         assert table_error.value.code == "missing_key_tables"
         assert not (missing_case / "backups").exists()
     finally:
-        store.engine.dispose()
+        fixture.store.engine.dispose()
 
     mapping_case = tmp_path / "runtime-mapping"
     mapping_case.mkdir()
-    database, store, conversation = _host_database(mapping_case)
-    profile, run, *_ = _seed_migration_history(store, conversation.id)
+    fixture = _host_database(mapping_case)
+    run, *_ = _seed_migration_history(fixture)
     try:
-        with sqlite3.connect(database) as connection:
-            connection.execute("UPDATE runs SET runtime_id = ? WHERE id = ?", ("missing-profile", run.id))
+        with sqlite3.connect(fixture.database) as connection:
+            connection.execute("UPDATE runs SET runtime_id = ? WHERE id = ?", ("missing-runtime", run.id))
             connection.commit()
         with pytest.raises(BackupError) as mapping_error:
             create_migration_baseline(
-                database,
+                fixture.database,
                 mapping_case / "backups",
                 temp_parent=mapping_case / "restores",
             )
         assert mapping_error.value.code == "runtime_mapping_missing"
         assert not (mapping_case / "backups").exists()
     finally:
-        store.engine.dispose()
+        fixture.store.engine.dispose()
 
 
 def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
@@ -531,14 +827,15 @@ def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
             verify_backup(foreign_key_copy)
         assert error.value.code == "foreign_key_violations"
 
-        missing_table_copy = tmp_path / "missing-table"
-        shutil.copytree(result.backup_dir, missing_table_copy)
-        with sqlite3.connect(missing_table_copy / "host.sqlite3") as connection:
-            connection.execute("DROP TABLE run_events")
-            connection.commit()
-        _resign_manifest(missing_table_copy, _refresh_database_artifact(missing_table_copy))
-        with pytest.raises(BackupError) as missing_error:
-            verify_backup(missing_table_copy)
-        assert missing_error.value.code == "missing_key_tables"
+        for table in ("run_events", "workspace_runtime_configs", "legacy_profile_expert_map"):
+            missing_table_copy = tmp_path / f"missing-{table}"
+            shutil.copytree(result.backup_dir, missing_table_copy)
+            with sqlite3.connect(missing_table_copy / "host.sqlite3") as connection:
+                connection.execute(f'DROP TABLE "{table}"')
+                connection.commit()
+            _resign_manifest(missing_table_copy, _refresh_database_artifact(missing_table_copy))
+            with pytest.raises(BackupError) as missing_error:
+                verify_backup(missing_table_copy)
+            assert missing_error.value.code == "missing_key_tables", table
     finally:
         store.engine.dispose()

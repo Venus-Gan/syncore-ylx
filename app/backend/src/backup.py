@@ -32,21 +32,27 @@ from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
-MANIFEST_VERSION: Final = 2
+# v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 起仅接受迁移后的新表与
+# WRC/Expert 运行身份。v2 不会被静默降级读取，见 _read_manifest。
+MANIFEST_VERSION: Final = 3
+SCHEMA_PHASE: Final = "h2-post-migration"
 MANIFEST_FILENAME: Final = "manifest.json"
 BASELINE_FORMAT: Final = "syncore-h2-migration-baseline"
-BASELINE_VERSION: Final = 1
+BASELINE_VERSION: Final = 2
 BASELINE_FILENAME: Final = "migration-baseline.json"
 HOST_DB_FILENAME: Final = "host.sqlite3"
 BUSY_TIMEOUT_MS: Final = 15_000
 REQUIRED_TABLES: Final = (
     "workspaces",
-    "agent_profiles",
+    "workspace_runtime_configs",
+    "experts",
+    "legacy_profile_expert_map",
     "conversations",
     "runs",
     "messages",
     "a2ui_messages",
     "artifacts",
+    "approvals",
     "run_events",
 )
 SECRET_FILENAMES: Final = frozenset(
@@ -97,6 +103,7 @@ class RestoreResult:
     run_statuses_after: dict[str, int]
     interrupted_runs: int
     history_counts: dict[str, int]
+    checkpoint_paths: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -282,6 +289,7 @@ def _grouped_counts(connection: sqlite3.Connection, sql: str) -> dict[str, int]:
 
 
 def _ownership_metadata(database: Path) -> dict[str, Any]:
+    """读取迁移后新表的所有权与 runtime_id 映射；不依赖旧 Profile 表。"""
     connection = _connect(database)
     try:
         tables = _table_rows(connection)
@@ -290,28 +298,69 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
             _fail("missing_key_tables", "基线数据库缺少关键表")
 
         orphan_checks = {
-            "profiles_without_workspace": (
-                "SELECT COUNT(*) FROM agent_profiles p "
-                "LEFT JOIN workspaces w ON w.id = p.workspace_id WHERE w.id IS NULL"
+            "workspace_runtime_configs_without_workspace": (
+                "SELECT COUNT(*) FROM workspace_runtime_configs c "
+                "LEFT JOIN workspaces w ON w.id = c.workspace_id WHERE w.id IS NULL"
             ),
-            "conversations_without_profile": (
+            "conversations_without_exactly_one_owner": (
                 "SELECT COUNT(*) FROM conversations c "
-                "LEFT JOIN agent_profiles p ON p.id = c.profile_id WHERE p.id IS NULL"
+                "LEFT JOIN workspaces w ON w.id = c.workspace_id "
+                "LEFT JOIN experts e ON e.id = c.expert_owner_id "
+                "WHERE (c.workspace_id IS NULL AND c.expert_owner_id IS NULL) "
+                "OR (c.workspace_id IS NOT NULL AND c.expert_owner_id IS NOT NULL) "
+                "OR (c.workspace_id IS NOT NULL AND w.id IS NULL) "
+                "OR (c.expert_owner_id IS NOT NULL AND e.id IS NULL)"
             ),
             "runs_without_conversation": (
                 "SELECT COUNT(*) FROM runs r LEFT JOIN conversations c ON c.id = r.conversation_id WHERE c.id IS NULL"
             ),
-            "artifacts_without_profile": (
-                "SELECT COUNT(*) FROM artifacts a LEFT JOIN agent_profiles p ON p.id = a.profile_id WHERE p.id IS NULL"
+            "runs_without_resolvable_runtime": (
+                "SELECT COUNT(*) FROM runs r "
+                "JOIN conversations c ON c.id = r.conversation_id "
+                "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
+                "LEFT JOIN experts e ON e.id = r.runtime_id "
+                "WHERE r.runtime_id IS NULL OR (wrc.id IS NULL AND e.id IS NULL)"
+            ),
+            "workspace_runs_without_matching_config": (
+                "SELECT COUNT(*) FROM runs r "
+                "JOIN conversations c ON c.id = r.conversation_id "
+                "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
+                "WHERE c.workspace_id IS NOT NULL AND "
+                "(wrc.id IS NULL OR wrc.workspace_id IS NOT c.workspace_id)"
+            ),
+            "expert_runs_without_matching_expert": (
+                "SELECT COUNT(*) FROM runs r "
+                "JOIN conversations c ON c.id = r.conversation_id "
+                "LEFT JOIN experts e ON e.id = r.runtime_id "
+                "WHERE c.expert_owner_id IS NOT NULL AND "
+                "(e.id IS NULL OR r.runtime_id IS NOT c.expert_owner_id)"
             ),
             "artifacts_without_run": (
                 "SELECT COUNT(*) FROM artifacts a LEFT JOIN runs r ON r.id = a.run_id WHERE r.id IS NULL"
+            ),
+            "artifacts_without_exactly_one_owner": (
+                "SELECT COUNT(*) FROM artifacts a "
+                "LEFT JOIN workspaces w ON w.id = a.workspace_id "
+                "LEFT JOIN experts e ON e.id = a.expert_owner_id "
+                "WHERE (a.workspace_id IS NULL AND a.expert_owner_id IS NULL) "
+                "OR (a.workspace_id IS NOT NULL AND a.expert_owner_id IS NOT NULL) "
+                "OR (a.workspace_id IS NOT NULL AND w.id IS NULL) "
+                "OR (a.expert_owner_id IS NOT NULL AND e.id IS NULL)"
             ),
             "artifacts_with_owner_mismatch": (
                 "SELECT COUNT(*) FROM artifacts a "
                 "JOIN runs r ON r.id = a.run_id "
                 "JOIN conversations c ON c.id = r.conversation_id "
-                "WHERE a.profile_id != c.profile_id"
+                "WHERE a.workspace_id IS NOT c.workspace_id "
+                "OR a.expert_owner_id IS NOT c.expert_owner_id"
+            ),
+            "legacy_mappings_without_expert": (
+                "SELECT COUNT(*) FROM legacy_profile_expert_map m "
+                "LEFT JOIN experts e ON e.id = m.expert_id WHERE e.id IS NULL"
+            ),
+            "legacy_mappings_without_workspace": (
+                "SELECT COUNT(*) FROM legacy_profile_expert_map m "
+                "LEFT JOIN workspaces w ON w.id = m.source_workspace_id WHERE w.id IS NULL"
             ),
             "messages_without_conversation": (
                 "SELECT COUNT(*) FROM messages m "
@@ -330,35 +379,53 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
             ),
         }
         orphans = {name: int(connection.execute(sql).fetchone()[0] or 0) for name, sql in orphan_checks.items()}
-        if any(orphans.values()):
-            _fail("relationship_missing", "基线数据库存在无法解析的 Workspace/Profile/Conversation/Run/Artifact 关系")
-
-        profile_ids = {
-            str(row[0]) for row in connection.execute("SELECT id FROM agent_profiles ORDER BY id").fetchall()
+        runtime_orphans = {
+            "runs_without_resolvable_runtime",
+            "workspace_runs_without_matching_config",
+            "expert_runs_without_matching_expert",
         }
+        if any(orphans[name] for name in runtime_orphans):
+            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到 WRC/Expert")
+        if any(orphans.values()):
+            _fail(
+                "relationship_missing",
+                "基线数据库存在无法解析的 Workspace/RuntimeConfig/Expert/Conversation/Run/Artifact 关系",
+            )
+
         runtime_rows = connection.execute(
-            "SELECT r.id, r.conversation_id, c.profile_id, r.runtime_id, "
-            "COALESCE(r.runtime_id, c.profile_id) AS effective_runtime_id "
+            "SELECT r.id, r.conversation_id, r.runtime_id, "
+            "CASE WHEN wrc.id IS NOT NULL THEN 'workspace' ELSE 'expert' END AS runtime_kind, "
+            "CASE WHEN wrc.id IS NOT NULL THEN wrc.workspace_id ELSE e.id END AS runtime_owner_id, "
+            "CASE WHEN c.workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END AS conversation_owner_kind, "
+            "COALESCE(c.workspace_id, c.expert_owner_id) AS conversation_owner_id "
             "FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+            "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
+            "LEFT JOIN experts e ON e.id = r.runtime_id "
             "ORDER BY r.created_at, r.id"
         ).fetchall()
         runtime_mapping = [
             {
                 "run_id": str(run_id),
                 "conversation_id": str(conversation_id),
-                "profile_id": str(profile_id),
-                "runtime_id": str(runtime_id) if runtime_id is not None else None,
-                "effective_runtime_id": str(effective_runtime_id),
+                "runtime_id": str(runtime_id),
+                "runtime_kind": str(runtime_kind),
+                "runtime_owner_id": str(runtime_owner_id),
+                "conversation_owner_kind": str(conversation_owner_kind),
+                "conversation_owner_id": str(conversation_owner_id),
             }
-            for run_id, conversation_id, profile_id, runtime_id, effective_runtime_id in runtime_rows
+            for (
+                run_id,
+                conversation_id,
+                runtime_id,
+                runtime_kind,
+                runtime_owner_id,
+                conversation_owner_kind,
+                conversation_owner_id,
+            ) in runtime_rows
         ]
-        unmapped_runs = [
-            item["run_id"]
-            for item in runtime_mapping
-            if item["effective_runtime_id"] not in profile_ids or item["effective_runtime_id"] != item["profile_id"]
-        ]
+        unmapped_runs = [item["run_id"] for item in runtime_mapping if not item["runtime_id"]]
         if unmapped_runs:
-            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到其旧 AgentProfile")
+            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到 WRC/Expert")
 
         return {
             "workspaces": {
@@ -367,29 +434,61 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                     connection, "SELECT kind, COUNT(*) FROM workspaces GROUP BY kind ORDER BY kind"
                 ),
             },
-            "profiles": {
-                "total": len(profile_ids),
-                "by_kind": _grouped_counts(
-                    connection,
-                    "SELECT kind, COUNT(*) FROM agent_profiles GROUP BY kind ORDER BY kind",
-                ),
+            "workspace_runtime_configs": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone()[0] or 0),
                 "by_workspace": _grouped_counts(
                     connection,
-                    "SELECT workspace_id, COUNT(*) FROM agent_profiles GROUP BY workspace_id ORDER BY workspace_id",
+                    "SELECT workspace_id, COUNT(*) FROM workspace_runtime_configs "
+                    "GROUP BY workspace_id ORDER BY workspace_id",
+                ),
+            },
+            "experts": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM experts").fetchone()[0] or 0),
+                "archived": int(
+                    connection.execute("SELECT COUNT(*) FROM experts WHERE archived_at IS NOT NULL").fetchone()[0] or 0
+                ),
+                "by_kind": _grouped_counts(
+                    connection, "SELECT kind, COUNT(*) FROM experts GROUP BY kind ORDER BY kind"
+                ),
+                "mapped": int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM experts e JOIN legacy_profile_expert_map m ON m.expert_id = e.id"
+                    ).fetchone()[0]
+                    or 0
+                ),
+                "unmapped": int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM experts e "
+                        "LEFT JOIN legacy_profile_expert_map m ON m.expert_id = e.id "
+                        "WHERE m.expert_id IS NULL"
+                    ).fetchone()[0]
+                    or 0
+                ),
+            },
+            "legacy_mappings": {
+                "total": int(connection.execute("SELECT COUNT(*) FROM legacy_profile_expert_map").fetchone()[0] or 0),
+                "by_source_workspace": _grouped_counts(
+                    connection,
+                    "SELECT source_workspace_id, COUNT(*) FROM legacy_profile_expert_map "
+                    "GROUP BY source_workspace_id ORDER BY source_workspace_id",
                 ),
             },
             "conversations": {
                 "total": int(connection.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] or 0),
-                "by_profile_kind": _grouped_counts(
+                "by_owner_kind": _grouped_counts(
                     connection,
-                    "SELECT p.kind, COUNT(*) FROM conversations c "
-                    "JOIN agent_profiles p ON p.id = c.profile_id GROUP BY p.kind ORDER BY p.kind",
+                    "SELECT CASE WHEN workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END, COUNT(*) "
+                    "FROM conversations GROUP BY 1 ORDER BY 1",
                 ),
                 "by_workspace": _grouped_counts(
                     connection,
-                    "SELECT p.workspace_id, COUNT(*) FROM conversations c "
-                    "JOIN agent_profiles p ON p.id = c.profile_id "
-                    "GROUP BY p.workspace_id ORDER BY p.workspace_id",
+                    "SELECT workspace_id, COUNT(*) FROM conversations "
+                    "WHERE workspace_id IS NOT NULL GROUP BY workspace_id ORDER BY workspace_id",
+                ),
+                "by_expert_owner": _grouped_counts(
+                    connection,
+                    "SELECT expert_owner_id, COUNT(*) FROM conversations "
+                    "WHERE expert_owner_id IS NOT NULL GROUP BY expert_owner_id ORDER BY expert_owner_id",
                 ),
             },
             "runs": {
@@ -399,6 +498,12 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 ),
                 "with_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is not None),
                 "without_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is None),
+                "by_runtime_kind": _grouped_counts(
+                    connection,
+                    "SELECT CASE WHEN wrc.id IS NOT NULL THEN 'workspace' ELSE 'expert' END, COUNT(*) "
+                    "FROM runs r LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
+                    "GROUP BY 1 ORDER BY 1",
+                ),
             },
             "artifacts": {
                 "total": int(connection.execute("SELECT COUNT(*) FROM artifacts").fetchone()[0] or 0),
@@ -406,10 +511,10 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                     connection,
                     "SELECT root_kind, COUNT(*) FROM artifacts GROUP BY root_kind ORDER BY root_kind",
                 ),
-                "by_profile_kind": _grouped_counts(
+                "by_owner_kind": _grouped_counts(
                     connection,
-                    "SELECT p.kind, COUNT(*) FROM artifacts a "
-                    "JOIN agent_profiles p ON p.id = a.profile_id GROUP BY p.kind ORDER BY p.kind",
+                    "SELECT CASE WHEN workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END, COUNT(*) "
+                    "FROM artifacts GROUP BY 1 ORDER BY 1",
                 ),
             },
             "messages": {
@@ -441,19 +546,20 @@ def _file_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
-    """统计 Agent Home 文件数、大小和确定性内容 hash；不读取符号链接目标。"""
+def _agent_home_metadata(owner_kind: str, owner_id: str, home: str | Path) -> dict[str, Any]:
+    """统计 Workspace/Expert 运行 Home 的文件数、大小和确定性内容 hash。"""
     if not str(home).strip():
-        _fail("agent_home_missing", "AgentProfile 未配置 Agent Home")
+        _fail("agent_home_missing", f"{owner_kind} {owner_id} 未配置运行 Home")
     original = Path(home).expanduser()
     if not original.is_absolute():
         original = original.absolute()
     if original.is_symlink():
-        _fail("agent_home_symlink", "Agent Home 不能是符号链接")
+        _fail("agent_home_symlink", "运行 Home 不能是符号链接")
     path = original.resolve()
     if not path.exists():
         return {
-            "profile_id": profile_id,
+            "owner_kind": owner_kind,
+            "owner_id": owner_id,
             "path": str(original),
             "exists": False,
             "file_count": 0,
@@ -461,7 +567,7 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
             "sha256": "",
         }
     if not path.is_dir():
-        _fail("agent_home_not_directory", "Agent Home 不是目录")
+        _fail("agent_home_not_directory", "运行 Home 不是目录")
 
     digest = hashlib.sha256()
     digest.update(b"syncore-agent-home-v1\0")
@@ -473,7 +579,7 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
         try:
             entries = sorted(directory.iterdir(), key=lambda item: item.name)
         except OSError as exc:
-            raise BackupError("agent_home_read_failed", "无法读取 Agent Home 目录") from exc
+            raise BackupError("agent_home_read_failed", "无法读取运行 Home 目录") from exc
         for entry in entries:
             relative = entry.relative_to(path).as_posix()
             if any(relative == prefix or relative.startswith(f"{prefix}/") for prefix in AGENT_HOME_EXCLUDED_PREFIXES):
@@ -482,7 +588,7 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
                 try:
                     target = os.readlink(entry)
                 except OSError as exc:
-                    raise BackupError("agent_home_read_failed", "无法读取 Agent Home 符号链接") from exc
+                    raise BackupError("agent_home_read_failed", "无法读取运行 Home 符号链接") from exc
                 encoded = target.encode("utf-8", errors="surrogateescape")
                 digest.update(b"L\0")
                 digest.update(relative.encode("utf-8"))
@@ -497,7 +603,7 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
                     size = entry.stat().st_size
                     content_hash = _file_digest(entry)
                 except OSError as exc:
-                    raise BackupError("agent_home_read_failed", "无法读取 Agent Home 文件") from exc
+                    raise BackupError("agent_home_read_failed", "无法读取运行 Home 文件") from exc
                 digest.update(b"F\0")
                 digest.update(relative.encode("utf-8"))
                 digest.update(b"\0")
@@ -508,11 +614,12 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
                 file_count += 1
                 total_bytes += size
             else:
-                _fail("agent_home_unsupported_file", "Agent Home 包含不支持的文件类型")
+                _fail("agent_home_unsupported_file", "运行 Home 包含不支持的文件类型")
 
     walk(path)
     return {
-        "profile_id": profile_id,
+        "owner_kind": owner_kind,
+        "owner_id": owner_id,
         "path": str(original),
         "exists": True,
         "file_count": file_count,
@@ -525,21 +632,30 @@ def _agent_home_metadata(profile_id: str, home: str | Path) -> dict[str, Any]:
 def _agent_homes_from_database(database: Path) -> list[dict[str, Any]]:
     connection = _connect(database)
     try:
-        rows = connection.execute("SELECT id, agent_home FROM agent_profiles ORDER BY created_at, id").fetchall()
-        resolved = [Path(str(agent_home)).expanduser().absolute() for _, agent_home in rows]
+        rows = connection.execute(
+            "SELECT 'workspace' AS owner_kind, runtime_id AS owner_id, runtime_home AS home "
+            "FROM workspace_runtime_configs "
+            "UNION ALL "
+            "SELECT 'expert' AS owner_kind, e.id AS owner_id, e.agent_home AS home "
+            "FROM experts e "
+            "ORDER BY owner_kind, owner_id"
+        ).fetchall()
+        resolved = [Path(str(home)).expanduser().absolute() for _, _, home in rows]
         if len(set(resolved)) != len(resolved):
-            _fail("agent_home_duplicate", "多个 AgentProfile 指向同一个 Agent Home")
-        return [_agent_home_metadata(str(profile_id), str(agent_home)) for profile_id, agent_home in rows]
+            _fail("agent_home_duplicate", "多个 Workspace/Expert 指向同一个运行 Home")
+        return [_agent_home_metadata(str(owner_kind), str(owner_id), str(home)) for owner_kind, owner_id, home in rows]
     except sqlite3.DatabaseError as exc:
-        raise BackupError("sqlite_read_failed", "读取 Agent Home 路径失败") from exc
+        raise BackupError("sqlite_read_failed", "读取运行 Home 路径失败") from exc
     finally:
         connection.close()
 
 
 def _assert_agent_homes_complete(agent_homes: Iterable[Mapping[str, Any]]) -> None:
-    missing = [str(home.get("profile_id")) for home in agent_homes if home.get("exists") is not True]
+    missing = [
+        f"{home.get('owner_kind')}:{home.get('owner_id')}" for home in agent_homes if home.get("exists") is not True
+    ]
     if missing:
-        _fail("agent_home_missing", "存在无法读取的 Agent Home，基线不完整")
+        _fail("agent_home_missing", "存在无法读取的运行 Home，基线不完整")
 
 
 def _baseline_metadata(database: Path, checkpoint_coverage: Mapping[str, Any]) -> dict[str, Any]:
@@ -558,6 +674,7 @@ def _baseline_metadata(database: Path, checkpoint_coverage: Mapping[str, Any]) -
     return {
         "format": BASELINE_FORMAT,
         "format_version": BASELINE_VERSION,
+        "schema_phase": SCHEMA_PHASE,
         "report_filename": BASELINE_FILENAME,
         "captured_at": datetime.now(UTC).isoformat(),
         "schema_version": schema["alembic_version"],
@@ -575,6 +692,8 @@ def _validate_baseline_shape(baseline: object) -> dict[str, Any]:
         _fail("manifest_invalid", "manifest 缺少迁移基线")
     if baseline.get("format") != BASELINE_FORMAT or baseline.get("format_version") != BASELINE_VERSION:
         _fail("manifest_invalid", "迁移基线格式或版本不受支持")
+    if baseline.get("schema_phase") != SCHEMA_PHASE:
+        _fail("manifest_invalid", "迁移基线不是迁移后新 schema 阶段")
     if baseline.get("report_filename") != BASELINE_FILENAME:
         _fail("manifest_invalid", "迁移基线报告文件名不合法")
     if not isinstance(baseline.get("schema_version"), str):
@@ -596,17 +715,29 @@ def _validate_baseline_shape(baseline: object) -> dict[str, Any]:
     for item in mapping:
         if not isinstance(item, dict) or not all(
             isinstance(item.get(field), str)
-            for field in ("run_id", "conversation_id", "profile_id", "effective_runtime_id")
+            for field in (
+                "run_id",
+                "conversation_id",
+                "runtime_id",
+                "runtime_kind",
+                "runtime_owner_id",
+                "conversation_owner_kind",
+                "conversation_owner_id",
+            )
         ):
             _fail("manifest_invalid", "runtime_id 映射字段不完整")
-        if item.get("runtime_id") is not None and not isinstance(item.get("runtime_id"), str):
-            _fail("manifest_invalid", "runtime_id 映射字段类型不合法")
+        if item["runtime_kind"] not in {"workspace", "expert"}:
+            _fail("manifest_invalid", "runtime_id 映射缺少有效运行身份类型")
+        if item["conversation_owner_kind"] not in {"workspace", "expert"}:
+            _fail("manifest_invalid", "runtime_id 映射缺少有效会话所有权类型")
     homes = baseline.get("agent_homes")
     if not isinstance(homes, list):
         _fail("manifest_invalid", "迁移基线缺少 Agent Home 清单")
     for home in homes:
-        if not isinstance(home, dict) or not isinstance(home.get("profile_id"), str):
-            _fail("manifest_invalid", "Agent Home 条目字段不完整")
+        if not isinstance(home, dict) or not isinstance(home.get("owner_kind"), str):
+            _fail("manifest_invalid", "运行 Home 条目字段不完整")
+        if home.get("owner_kind") not in {"workspace", "expert"} or not isinstance(home.get("owner_id"), str):
+            _fail("manifest_invalid", "运行 Home 所有者字段不合法")
         if home.get("exists") is True:
             if not isinstance(home.get("file_count"), int) or not isinstance(home.get("total_bytes"), int):
                 _fail("manifest_invalid", "Agent Home 统计字段不完整")
@@ -648,22 +779,25 @@ def _assert_baseline_matches_database(database: Path, baseline: Mapping[str, Any
     connection = _connect(database)
     try:
         database_homes = {
-            str(profile_id): str(Path(agent_home).expanduser().absolute())
-            for profile_id, agent_home in connection.execute(
-                "SELECT id, agent_home FROM agent_profiles ORDER BY created_at, id"
+            f"{owner_kind}:{owner_id}": str(Path(home).expanduser().absolute())
+            for owner_kind, owner_id, home in connection.execute(
+                "SELECT 'workspace', runtime_id, runtime_home FROM workspace_runtime_configs "
+                "UNION ALL "
+                "SELECT 'expert', id, agent_home FROM experts "
+                "ORDER BY 1, 2"
             ).fetchall()
         }
     except sqlite3.DatabaseError as exc:
-        raise BackupError("sqlite_read_failed", "读取备份数据库的 Agent Home 路径失败") from exc
+        raise BackupError("sqlite_read_failed", "读取备份数据库的运行 Home 路径失败") from exc
     finally:
         connection.close()
     baseline_homes = {
-        str(home["profile_id"]): str(home.get("path"))
+        f"{home['owner_kind']}:{home['owner_id']}": str(home.get("path"))
         for home in baseline.get("agent_homes", [])
-        if isinstance(home, dict) and isinstance(home.get("profile_id"), str)
+        if isinstance(home, dict) and isinstance(home.get("owner_kind"), str) and isinstance(home.get("owner_id"), str)
     }
     if database_homes != baseline_homes:
-        _fail("baseline_mismatch", "manifest 中的 Agent Home 路径与备份数据库不一致")
+        _fail("baseline_mismatch", "manifest 中的运行 Home 路径与备份数据库不一致")
 
 
 def _write_baseline_report(directory: Path, baseline: Mapping[str, Any]) -> Path:
@@ -752,8 +886,17 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
     stored_digest = payload.get("manifest_sha256")
     if not isinstance(stored_digest, str) or not hmac.compare_digest(stored_digest, _manifest_digest(payload)):
         _fail("manifest_hash_mismatch", "manifest 自身校验失败")
-    if payload.get("format") != BACKUP_FORMAT or payload.get("format_version") != MANIFEST_VERSION:
-        _fail("manifest_invalid", "manifest 格式或版本不受支持")
+    if payload.get("format") != BACKUP_FORMAT:
+        _fail("manifest_invalid", "manifest 格式不受支持")
+    if payload.get("format_version") == 2:
+        _fail(
+            "legacy_backup_incompatible",
+            "manifest v2 是 H2 迁移前备份，当前代码只接受 v3 迁移后备份；请用迁移前版本复核或重新创建 v3 备份",
+        )
+    if payload.get("format_version") != MANIFEST_VERSION:
+        _fail("manifest_invalid", "manifest 版本不受支持")
+    if payload.get("schema_phase") != SCHEMA_PHASE:
+        _fail("manifest_invalid", "manifest 不是 H2 迁移后新 schema 备份")
     _safe_component(payload.get("backup_id"), "backup_id")
     created_at = payload.get("created_at")
     if not isinstance(created_at, str):
@@ -816,6 +959,7 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
     checkpoints = payload.get("octop_checkpoints")
     if not isinstance(checkpoints, list):
         _fail("manifest_invalid", "manifest 缺少 octop_checkpoints")
+    artifacts_by_name = {str(artifact["filename"]): artifact for artifact in artifacts}
     checkpoint_names: set[str] = set()
     for checkpoint in checkpoints:
         if not isinstance(checkpoint, dict):
@@ -823,6 +967,13 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
         filename = _safe_component(checkpoint.get("filename"), "octop_checkpoint.filename")
         if filename not in artifact_names:
             _fail("manifest_invalid", "Octop checkpoint 未列入 artifacts")
+        if not isinstance(checkpoint.get("size"), int) or checkpoint["size"] < 0:
+            _fail("manifest_invalid", "Octop checkpoint 缺少有效 size")
+        if not isinstance(checkpoint.get("sha256"), str) or len(checkpoint["sha256"]) != 64:
+            _fail("manifest_invalid", "Octop checkpoint 缺少有效 sha256")
+        artifact = artifacts_by_name[filename]
+        if checkpoint["size"] != artifact["size"] or checkpoint["sha256"] != artifact["sha256"]:
+            _fail("manifest_invalid", "Octop checkpoint 摘要与 artifacts 不一致")
         checkpoint_names.add(filename)
     if set(listed_checkpoints) != checkpoint_names:
         _fail("manifest_invalid", "Octop checkpoint 覆盖声明与 artifacts 不一致")
@@ -985,6 +1136,7 @@ def backup_host_database(
         manifest: dict[str, Any] = {
             "format": BACKUP_FORMAT,
             "format_version": MANIFEST_VERSION,
+            "schema_phase": SCHEMA_PHASE,
             "backup_id": target_name,
             "created_at": datetime.now(UTC).isoformat(),
             "source": {"database_filename": source.name},
@@ -1095,6 +1247,43 @@ def _history_counts(database: Path) -> dict[str, int]:
         connection.close()
 
 
+def _restore_checkpoints(
+    directory: Path,
+    manifest: Mapping[str, Any],
+    target: Path,
+) -> tuple[Path, ...]:
+    """把显式备份的 checkpoint DB 复制到恢复目录并重新校验完整性与 hash。"""
+    restored: list[Path] = []
+    for entry in manifest["octop_checkpoints"]:
+        filename = _safe_component(entry.get("filename"), "octop_checkpoint.filename")
+        source = _safe_join(directory, filename, "octop_checkpoint.filename")
+        destination = _safe_join(target, filename, "octop_checkpoint.filename")
+        if destination.exists():
+            _fail("target_exists", "恢复目标已包含同名 checkpoint DB")
+        if not source.is_file():
+            _fail("artifact_missing", "manifest 声明的 Octop checkpoint DB 不存在")
+        if source.stat().st_size != int(entry["size"]) or _file_sha256(source) != entry["sha256"]:
+            _fail("artifact_hash_mismatch", "Octop checkpoint DB 与 manifest 不一致")
+        shutil.copyfile(source, destination)
+        os.chmod(destination, 0o600)
+        if _file_sha256(destination) != entry["sha256"]:
+            _fail("artifact_hash_mismatch", "恢复后的 Octop checkpoint DB hash 不一致")
+        connection = _connect(destination)
+        try:
+            integrity = [str(row[0]) for row in connection.execute("PRAGMA integrity_check").fetchall()]
+            foreign_keys = connection.execute("PRAGMA foreign_key_check").fetchall()
+        except sqlite3.DatabaseError as exc:
+            raise BackupError("integrity_check_failed", "恢复后的 Octop checkpoint DB 不可读") from exc
+        finally:
+            connection.close()
+        if integrity != ["ok"]:
+            _fail("integrity_check_failed", "恢复后的 Octop checkpoint DB integrity_check 未通过")
+        if foreign_keys:
+            _fail("foreign_key_violations", "恢复后的 Octop checkpoint DB 存在外键违规")
+        restored.append(destination)
+    return tuple(restored)
+
+
 def restore_backup(
     backup_dir: str | Path,
     *,
@@ -1105,9 +1294,10 @@ def restore_backup(
     """把备份恢复到新临时目录并验证；绝不写回 Host DB。
 
     默认在系统临时目录创建独立目录。target_dir 仅允许全新路径，存在即失败。
-    临时副本会执行 integrity_check、foreign_key_check、关键表检查和历史记录读取；
-    recover_runs 为真时把备份时仍活动的 Run 改为 interrupted，模拟重启恢复，但只改
-    临时副本。
+    复制 Host DB 与 manifest 显式列出的 checkpoint DB；Host DB 会执行
+    integrity_check、foreign_key_check、关键表检查、所有权/历史读取，checkpoint
+    DB 会重新校验 hash 与完整性。recover_runs 为真时把备份时仍活动的 Run 改为
+    interrupted，模拟重启恢复，但只改临时 Host DB 副本。
     """
     directory = Path(backup_dir).expanduser().resolve()
     manifest = verify_backup(directory)
@@ -1126,6 +1316,7 @@ def restore_backup(
             _fail("missing_key_tables", "恢复副本缺少关键表")
         if not schema_before["run_statuses_valid"]:
             _fail("invalid_run_status", "恢复副本包含未知 Run 状态")
+        ownership_before = _ownership_metadata(destination)
         history_counts = _history_counts(destination)
 
         interrupted = _recover_active_runs(destination) if recover_runs else 0
@@ -1134,8 +1325,12 @@ def restore_backup(
             _fail("integrity_check_failed", "恢复后的临时副本校验失败")
         if schema_after["table_counts"] != schema_before["table_counts"]:
             _fail("recovery_failed", "恢复副本的表计数发生变化")
+        ownership_after = _ownership_metadata(destination)
+        if ownership_after["runtime_id_mapping"] != ownership_before["runtime_id_mapping"]:
+            _fail("recovery_failed", "恢复后的 Run runtime_id 或所有权映射变化")
         if _history_counts(destination) != history_counts:
             _fail("recovery_failed", "恢复后的历史记录不可读或计数变化")
+        checkpoint_paths = _restore_checkpoints(directory, manifest, target)
         return RestoreResult(
             backup_dir=directory,
             restore_dir=target,
@@ -1149,6 +1344,7 @@ def restore_backup(
             run_statuses_after=schema_after["run_statuses"],
             interrupted_runs=interrupted,
             history_counts=history_counts,
+            checkpoint_paths=checkpoint_paths,
         )
     except Exception:
         shutil.rmtree(target, ignore_errors=True)
@@ -1161,7 +1357,11 @@ def verify_migration_baseline(backup_dir: str | Path) -> dict[str, Any]:
     manifest = verify_backup(directory)
     baseline = manifest["baseline"]
     for expected in baseline["agent_homes"]:
-        actual = _agent_home_metadata(str(expected["profile_id"]), str(expected.get("path") or ""))
+        actual = _agent_home_metadata(
+            str(expected.get("owner_kind") or ""),
+            str(expected.get("owner_id") or ""),
+            str(expected.get("path") or ""),
+        )
         if actual["exists"] is not True:
             _fail("agent_home_missing", "迁移基线中的 Agent Home 已不存在")
         if actual["file_count"] != expected.get("file_count"):
@@ -1181,11 +1381,12 @@ def create_migration_baseline(
     target_name: str | None = None,
     temp_parent: str | Path | None = None,
 ) -> MigrationBaselineResult:
-    """在停写窗口建立 Host DB/checkpoint 备份、迁移基线并完成临时恢复验证。
+    """为迁移后的新 schema 建立 Host DB/checkpoint 备份并完成临时恢复验证。
 
-    任何缺表、关系或 runtime_id 映射缺失、Agent Home 不完整、hash 不一致或恢复
-    失败都会抛 BackupError。源数据库只读，不自动回滚；失败的备份目录保留供人工
-    判断，成功返回的临时恢复目录由调用方用 remove_restore 清理。
+    调用要求数据库已处于 H2 迁移后的新表阶段；任何缺表、关系或 runtime_id 映射
+    缺失、运行 Home 不完整、hash 不一致或恢复失败都会抛 BackupError。源数据库
+    只读，不自动回滚；失败备份目录保留供人工判断，成功返回的临时恢复目录由
+    调用方用 remove_restore 清理。迁移前 v2 基线必须由迁移前版本创建和复核。
     """
     source = Path(source_db).expanduser().resolve()
     if not source.is_file():
@@ -1201,7 +1402,7 @@ def create_migration_baseline(
     if not schema["run_statuses_valid"]:
         _fail("invalid_run_status", "Host DB 包含未知 Run 状态")
     if schema["active_runs"]:
-        _fail("active_runs_present", "迁移前必须停止所有活动 Run")
+        _fail("active_runs_present", "备份前必须停止所有活动 Run")
     _ownership_metadata(source)
     _assert_agent_homes_complete(_agent_homes_from_database(source))
 

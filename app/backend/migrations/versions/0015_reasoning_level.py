@@ -1,4 +1,5 @@
 """0015：Profile、Conversation 与 Run 支持不可变 Reasoning 档位快照。"""
+
 from __future__ import annotations
 
 import sqlalchemy as sa

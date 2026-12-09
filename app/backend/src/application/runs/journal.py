@@ -4,15 +4,31 @@ import asyncio
 import contextlib
 import logging
 from collections import defaultdict, deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
+from typing import Any, Protocol
 
 from domain.execution import TERMINAL_STATUSES
-from store import WorkbenchStore
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning"}
 TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
 SUBSCRIBER_CLOSED = object()
 logger = logging.getLogger("syncore.workbench.coordinator")
+
+
+class JournalStore(Protocol):
+    """EventJournal 所需的 durable event 能力；live buffer 不回流 Store。"""
+
+    def get_run(self, run_id: str) -> Any: ...
+
+    def append_event(
+        self,
+        run_id: str,
+        event_type: str,
+        payload: dict,
+        durable: bool = True,
+    ) -> tuple[int, str, str]: ...
+
+    def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
 
 
 class EventJournal:
@@ -25,17 +41,18 @@ class EventJournal:
 
     def __init__(
         self,
-        store: WorkbenchStore,
+        store: JournalStore,
         buffer_size: int = 2048,
         heartbeat_seconds: float = 15.0,
-        snapshot_provider: Callable[[str], dict] | None = None,
+        *,
+        snapshot_provider: Callable[[str], dict],
     ):
         self.store = store
         self.buffer_size = buffer_size
         self.heartbeat_seconds = heartbeat_seconds
         self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
-        self.snapshot_provider = snapshot_provider or self.store.snapshot
+        self.snapshot_provider = snapshot_provider
 
     async def emit(self, run, event_type: str, payload: dict) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS

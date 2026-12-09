@@ -3,17 +3,37 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from typing import Any, Protocol
 
 from application.runs.ports import RuntimeAdapter
 from errors import ConflictError
 from profile_view import effective_profile
-from store import WorkbenchStore
+
+
+class AdmissionStore(Protocol):
+    """Run 准入所需的最小持久化能力；由外层 facade 注入具体实现。"""
+
+    def get_conversation(self, conversation_id: str) -> Any: ...
+
+    def get_profile(self, profile_id: str) -> Any: ...
+
+    def get_workspace(self, workspace_id: str) -> Any: ...
+
+    def find_run_by_operation(self, conversation_id: str, operation_id: str) -> Any | None: ...
+
+    def create_run(
+        self,
+        conversation_id: str,
+        operation_id: str,
+        message: str,
+        runtime_request: Any = None,
+    ) -> tuple[Any, bool]: ...
 
 
 class RunAdmission:
     """Run 准入：在 Profile 临界区内解析执行配置并持久化 Run。"""
 
-    def __init__(self, store: WorkbenchStore, runtime: RuntimeAdapter):
+    def __init__(self, store: AdmissionStore, runtime: RuntimeAdapter):
         self.store = store
         self.runtime = runtime
         self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)

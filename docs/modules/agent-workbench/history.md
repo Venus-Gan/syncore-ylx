@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G5 修正 application 持久化依赖方向
+
+- **类型**：重构 / 依赖方向 / 应用层 ports / 测试
+- **状态或版本**：已修正；RunCoordinator 公开行为、事务边界与 durable/live 事件语义不变
+- **背景与原因**：G5 初次抽离后，`application/runs/admission.py`、`loop.py`、`journal.py` 仍直接导入 `store.WorkbenchStore/WorkbenchError`，把具体 persistence facade 变成 application 依赖；G6b 不应把本票新增依赖登记为 legacy。
+- **变更内容**：按调用方用例分别定义 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 三个最小持久化 Protocol；不新增 God Store，也不要求 WorkbenchStore 显式继承，实例仍由 RunCoordinator facade 注入并结构化满足。EventJournal 的 reset 快照改为必填 snapshot provider，不再回退读取 Store.snapshot；WorkbenchError 统一从 errors 导入。纯净性测试扩展为禁止 application 导入 store、persistence、db_models、runtime 实现模块、FastAPI/Starlette 或 API schemas。
+- **影响模块**：app/backend、docs；未修改 Store 实现、Runtime internals、Execution Fake、API routes、数据库、HTTP/SSE 契约、前端或工具白名单。
+- **兼容性**：WorkbenchStore 无需继承或改动即满足三个 Protocol；facade 注入路径不变，事务仍由 Store facade 承担。EventJournal 构造要求调用方提供 snapshot provider，当前唯一装配方 RunCoordinator 已满足。
+- **验证**：新增 1 项持久化 Protocol 结构测试并扩展纯净性扫描，覆盖 3 个用例端口与禁止依赖根；后端全量 296 项通过；G5 专项及 G3a 事件持久化、慢订阅者/QueueFull、reset、100k delta、断连、终态 replay、取消、HITL、恢复与并发回归通过；Ruff check 与本票文件格式检查通过。
+- **未验证项**：未重复浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本修正无 HTTP/SSE 契约、数据库、前端或工具语义变化；G6b 内部 AST 门禁仍由后续工作包落地。
+- **关联链接**：[模块总览](overview.md)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[EventJournal](../../../app/backend/src/application/runs/journal.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
 ## 2026-12-09 — H1-G5 RunCoordinator facade 与 EventJournal/SSE 分离
 
 - **类型**：重构 / 应用层边界 / 事件与 SSE / 测试

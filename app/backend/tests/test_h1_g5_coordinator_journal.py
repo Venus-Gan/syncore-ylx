@@ -36,6 +36,21 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert coordinator.subscribers is coordinator.journal.subscribers
 
 
+def test_application_ports_are_use_case_owned_and_store_satisfies_them(tmp_path):
+    from typing import get_protocol_members
+
+    from application.runs.admission import AdmissionStore
+    from application.runs.journal import JournalStore
+    from application.runs.loop import ExecutionLoopStore
+
+    store, _coordinator = make_coordinator(tmp_path)
+    protocols = (AdmissionStore, ExecutionLoopStore, JournalStore)
+    assert len(set(protocols)) == 3
+    for protocol in protocols:
+        missing = set(get_protocol_members(protocol)) - set(dir(store))
+        assert missing == set(), f"{protocol.__name__} missing {sorted(missing)}"
+
+
 def test_application_runs_core_does_not_import_http_or_api_schemas():
     source_root = Path(__file__).resolve().parents[1] / "src"
     expected = {
@@ -47,7 +62,20 @@ def test_application_runs_core_does_not_import_http_or_api_schemas():
     application_root = source_root / "application"
     assert expected <= {path.name for path in (application_root / "runs").glob("*.py")}
 
-    forbidden_roots = {"fastapi", "starlette", "schemas"}
+    forbidden_roots = {
+        "db_models",
+        "fastapi",
+        "persistence",
+        "runtime",
+        "runtime_adapter",
+        "runtime_backend",
+        "runtime_events",
+        "runtime_fake",
+        "runtime_port",
+        "schemas",
+        "starlette",
+        "store",
+    }
     violations: list[str] = []
     for path in application_root.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))

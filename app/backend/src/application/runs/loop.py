@@ -6,14 +6,70 @@ import logging
 import re
 import time
 from collections import defaultdict
+from typing import Any, Protocol
 
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
 from approval_actions import normalize_hitl_event
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
+from errors import WorkbenchError
 from logging_setup import log_context
 from profile_view import effective_profile
-from store import WorkbenchError, WorkbenchStore
+
+
+class ExecutionLoopStore(Protocol):
+    """一次 Run 执行循环所需的最小持久化能力；事务边界由注入实现负责。"""
+
+    def get_run(self, run_id: str) -> Any: ...
+
+    def get_profile(self, profile_id: str) -> Any: ...
+
+    def get_conversation(self, conversation_id: str) -> Any: ...
+
+    def transition(
+        self,
+        run_id: str,
+        expected: str | tuple[str, ...] | list[str] | set[str],
+        target: str,
+        error: str | None = None,
+    ) -> Any: ...
+
+    def save_a2ui(self, run: Any, surface_id: str, payload: dict) -> Any: ...
+
+    def create_pending_approval(self, run: Any, event: dict) -> dict: ...
+
+    def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> Any | None: ...
+
+    def approval_action_hash(
+        self,
+        run_id: str,
+        interrupt_id: str,
+        action_payload: dict,
+        config_hash: str,
+        runtime_revision: int,
+    ) -> str: ...
+
+    def save_artifact(
+        self,
+        run: Any,
+        profile_id: str,
+        name: str,
+        relative_path: str,
+        content_type: str,
+        size: int,
+        *,
+        root_kind: str = "agent_home",
+        content_hash: str | None = None,
+    ) -> Any: ...
+
+    def record_usage(self, run_id: str, usage: dict, call_id: str | None = None) -> Any: ...
+
+    def complete_message(self, run: Any, content: str) -> Any: ...
+
+    def cancel_pending_approvals(self, run_id: str) -> None: ...
+
+    def resolve_approval(self, run_id: str, success: bool) -> None: ...
+
 
 logger = logging.getLogger("syncore.workbench.coordinator")
 
@@ -34,7 +90,7 @@ class ExecutionLoop:
 
     def __init__(
         self,
-        store: WorkbenchStore,
+        store: ExecutionLoopStore,
         runtime: RuntimeAdapter,
         journal: EventJournal,
         cancel_timeout_seconds: float = 1.0,

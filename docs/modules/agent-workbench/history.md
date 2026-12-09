@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G5 RunCoordinator facade 与 EventJournal/SSE 分离
+
+- **类型**：重构 / 应用层边界 / 事件与 SSE / 测试
+- **状态或版本**：已实现；RunCoordinator 对外准入、启动、取消、审批和事件接口保持兼容，HTTP/SSE/DB/事件语义不变
+- **背景与原因**：coordinator 约 560 行，同时承担准入锁、后台执行、draft、取消/HITL 结算、durable event 写入、live buffer 和 SSE 订阅；应用层还导入 API Pydantic schema 生成 reset 快照，后续 RunAttempt、恢复和事件契约变化会继续集中冲击同一文件。
+- **变更内容**：保留 `RunCoordinator` 作为迁移兼容 facade，新增 `application/runs/admission.py` 的 RunAdmission、`application/runs/loop.py` 的 ExecutionLoop 与 `application/runs/journal.py` 的 EventJournal。RunAdmission 拥有 Profile 临界区与准入；ExecutionLoop 拥有后台任务、draft、pending tool、runtime 流消费和终态结算；EventJournal 拥有 durable 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 和终态 replay。durable event 仍由 `store.append_event` 单事务作为事实源，facade 只通过注入的 snapshot provider 为 reset 提供公开快照，因此 application 不导入 FastAPI/StreamingResponse 或 API schemas。合并 integration tip `a3519872`，保留并行 Execution Fake 的 `application/runs/execution.py`、执行值对象与文档事实。
+- **影响模块**：app/backend、docs；无 HTTP/OpenAPI、SSE envelope、数据库迁移、前端、工具白名单或 Run 状态语义变化。未修改 Store repository、Runtime internals、Execution Fake 或 API routes。
+- **兼容性**：`RunCoordinator` 的公开方法与既有可观察属性继续可用；测试可直接通过 facade 访问 tasks、drafts、buffers、subscribers 与 pending tool。draft/live buffer/durable event 各归单一所有者；`events()` 直接返回 journal 生成器以保留 `aclose()` 时的订阅清理。慢订阅者 QueueFull 只断开该订阅者，不影响 Run 执行。
+- **验证**：新增 2 项结构/应用层纯净性测试，固定 facade 委托与状态所有权，并递归禁止 `application/` 导入 FastAPI、Starlette 或 API schemas。合并 Execution tip 后后端全量 295 项通过；G3a 事件持久化、reset、慢订阅者、100k delta、QueueFull、断连、终态 replay、取消、HITL、崩溃恢复与跨会话并发专项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。
+- **未验证项**：未重复浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本票无 HTTP/SSE 契约、数据库、前端或工具语义变化；真实持久 RunAttempt 与公开 attempt_id 仍留到 H2。
+- **关联链接**：[模块总览](overview.md)、[Coordinator facade](../../../app/backend/src/coordinator.py)、[RunAdmission](../../../app/backend/src/application/runs/admission.py)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[EventJournal](../../../app/backend/src/application/runs/journal.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
 ## 2026-12-09 — H1 Execution 值对象、调用方 port 与 Fake 契约
 
 - **类型**：契约 / 领域边界 / 测试 / 执行安全

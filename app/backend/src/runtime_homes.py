@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import threading
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+try:  # pragma: no cover - Windows 走线程锁；测试与真实发布 Linux 走 flock。
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 JOURNAL_DIR = ".h2-runtime-migration"
 JOURNAL_NAME = "journal.json"
 JOURNAL_VERSION = 1
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+_JOURNAL_THREAD_LOCK = threading.Lock()
 
 
 class RuntimeHomeError(ValueError):
@@ -41,6 +50,43 @@ def ensure_private_dir(path: Path) -> Path:
     return path
 
 
+def ensure_private_dir_within(path: Path, data_root: Path, *, create: bool = True) -> Path:
+    """逐级校验 data_root -> path 的祖先，拒绝 symlink/逃逸；创建后再次 resolve。"""
+    root = Path(data_root).expanduser().resolve()
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeHomeError("路径超出应用数据根") from exc
+    if any(part == ".." for part in relative.parts):
+        raise RuntimeHomeError("路径包含父级跳转")
+    current = root
+    for part in relative.parts:
+        if part in ("", "."):
+            continue
+        current = current / part
+        if current.is_symlink():
+            raise RuntimeHomeError("路径祖先包含符号链接")
+        if current.exists():
+            if not current.is_dir():
+                raise RuntimeHomeError("路径祖先不是目录")
+            continue
+        if not create:
+            raise RuntimeHomeError("路径不存在")
+        current.mkdir(mode=0o700)
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeHomeError("路径解析后超出应用数据根") from exc
+    if not candidate.is_dir():
+        raise RuntimeHomeError("路径不是目录")
+    os.chmod(candidate, 0o700)
+    return candidate
+
+
 def workspace_runtime_home(data_dir: Path, workspace_id: str) -> Path:
     return Path(data_dir).resolve() / "workspaces" / require_component(workspace_id, "workspace_id") / "runtime"
 
@@ -50,8 +96,30 @@ def expert_runtime_home(data_dir: Path, expert_id: str) -> Path:
 
 
 def journal_path(data_dir: Path) -> Path:
-    ensure_private_dir(Path(data_dir).resolve() / JOURNAL_DIR)
-    return Path(data_dir).resolve() / JOURNAL_DIR / JOURNAL_NAME
+    root = Path(data_dir).resolve()
+    directory = ensure_private_dir_within(root / JOURNAL_DIR, root, create=True)
+    path = directory / JOURNAL_NAME
+    if path.is_symlink():
+        raise RuntimeHomeError("迁移 journal 不能是符号链接")
+    return path
+
+
+@contextlib.contextmanager
+def journal_lock(data_dir: Path) -> Iterator[None]:
+    root = Path(data_dir).resolve()
+    directory = ensure_private_dir_within(root / JOURNAL_DIR, root, create=True)
+    lock_path = directory / ".journal.lock"
+    if lock_path.is_symlink():
+        raise RuntimeHomeError("迁移 journal 锁不能是符号链接")
+    with _JOURNAL_THREAD_LOCK, lock_path.open("a+", encoding="utf-8") as handle:
+        os.chmod(lock_path, 0o600)
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def load_journal(data_dir: Path) -> tuple[Path, dict[str, Any]]:
@@ -67,8 +135,10 @@ def load_journal(data_dir: Path) -> tuple[Path, dict[str, Any]]:
     return path, payload
 
 
-def write_journal(path: Path, payload: dict[str, Any]) -> None:
-    ensure_private_dir(path.parent)
+def write_journal(path: Path, payload: dict[str, Any], data_root: Path) -> None:
+    ensure_private_dir_within(path.parent, data_root, create=True)
+    if path.is_symlink():
+        raise RuntimeHomeError("迁移 journal 不能是符号链接")
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     temporary.write_text(
         json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
@@ -93,32 +163,42 @@ def register_new_runtime_home(
         target = expert_runtime_home(data_dir, owner_id)
     else:
         raise RuntimeHomeError("未知 runtime Home 类型")
+    root = Path(data_dir).resolve()
     key = f"{kind}-{owner_id}"
-    path, journal = load_journal(data_dir)
-    targets = journal.get("targets", {})
-    if key in targets:
-        raise RuntimeHomeError("该运行作用域已登记迁移 journal")
-    if target.exists() or target.is_symlink():
-        raise RuntimeHomeError("新运行 Home 已存在")
-    ensure_private_dir(target)
     try:
-        targets[key] = {
-            "key": key,
-            "kind": kind,
-            "owner_id": owner_id,
-            "runtime_id": runtime_id,
-            "legacy_runtime_id": runtime_id,
-            "source_home": str(source_home),
-            "target_home": str(target),
-            "origin": "created",
-            "files": {},
-            "databases": {},
-            "completed_at": datetime.now(UTC).isoformat(),
-        }
-        journal["targets"] = targets
-        journal["updated_at"] = datetime.now(UTC).isoformat()
-        write_journal(path, journal)
-    except Exception:
-        shutil.rmtree(target, ignore_errors=True)
+        with journal_lock(root):
+            path, journal = load_journal(root)
+            targets = journal.get("targets", {})
+            if key in targets:
+                raise RuntimeHomeError("该运行作用域已登记迁移 journal")
+            if target.exists() or target.is_symlink():
+                raise RuntimeHomeError("新运行 Home 已存在")
+            ensure_private_dir_within(target, root, create=True)
+            try:
+                targets[key] = {
+                    "key": key,
+                    "kind": kind,
+                    "owner_id": owner_id,
+                    "runtime_id": runtime_id,
+                    "legacy_runtime_id": runtime_id,
+                    "source_home": str(source_home),
+                    "target_home": str(target),
+                    "origin": "created",
+                    "files": {},
+                    "databases": {},
+                    "completed_at": datetime.now(UTC).isoformat(),
+                }
+                journal["targets"] = targets
+                journal["updated_at"] = datetime.now(UTC).isoformat()
+                write_journal(path, journal, root)
+            except Exception:
+                shutil.rmtree(target, ignore_errors=True)
+                if kind == "workspace":
+                    with contextlib.suppress(OSError):
+                        target.parent.rmdir()
+                raise
+    except RuntimeHomeError:
         raise
+    except OSError as exc:
+        raise RuntimeHomeError(f"新运行 Home 注册失败: {exc}") from exc
     return target

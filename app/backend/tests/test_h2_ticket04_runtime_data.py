@@ -5,6 +5,7 @@ import json
 import shutil
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -14,9 +15,11 @@ from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from config import Settings
+from errors import WorkbenchError
 from main import create_app
 from migrations_runner import run_migrations
 from runtime_data_migration import migrate_runtime_data
+from runtime_homes import load_journal, register_new_runtime_home
 from runtime_request import runtime_memory_namespace
 
 NOW = "2026-12-09T00:00:00+00:00"
@@ -671,6 +674,24 @@ def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path
     assert journal.is_file()
 
 
+def test_symlink_in_journaled_target_fails_closed(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+    expert_home = data_dir / "experts" / expert_id
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+    outside = tmp_path / "outside-journaled"
+    outside.mkdir()
+    (expert_home / "escape").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="符号链接"), authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+
+
 def test_corrupted_target_after_copy_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
@@ -796,6 +817,158 @@ def test_bootstrap_defers_target_creation_until_migration(tmp_path):
         assert target.stat().st_mode & 0o777 == 0o700
     finally:
         store.engine.dispose()
+
+
+def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_two = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+        ).fetchone()[0]
+    old_memory = data_dir / "agents" / "profile-expert-2" / ".octop" / "memory.sqlite"
+    with sqlite3.connect(old_memory) as connection:
+        connection.execute("DROP TABLE checkpoints")
+        connection.commit()
+
+    settings = _settings(tmp_path, data_dir)
+    with authorized_client(create_app(settings)):
+        pass
+    home = data_dir / "experts" / expert_two
+    memory = home / ".octop" / "memory.sqlite"
+    checkpoints = home / ".octop" / "checkpoints.sqlite"
+    assert "checkpoints" not in _table_names(memory)
+    assert "checkpoints" in _table_names(checkpoints)
+
+    # 第二次启动必须只在独立 checkpoints.sqlite 上做 checkpoint 校验。
+    with authorized_client(create_app(settings)):
+        pass
+    with sqlite3.connect(checkpoints) as connection:
+        checkpoint_tuple = SqliteSaver(connection).get_tuple(
+            {"configurable": {"thread_id": "conversation-expert-2", "checkpoint_ns": ""}}
+        )
+    assert checkpoint_tuple is not None
+    assert memory.is_file()
+
+
+def test_workspaces_parent_symlink_is_rejected(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    outside = tmp_path / "outside-workspaces"
+    outside.mkdir()
+    (data_dir / "workspaces").symlink_to(outside, target_is_directory=True)
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="符号链接"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (outside / "workspace-1" / "runtime").exists()
+
+
+def test_journal_parent_symlink_is_rejected(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    outside = tmp_path / "outside-journal"
+    outside.mkdir()
+    (data_dir / ".h2-runtime-migration").symlink_to(outside, target_is_directory=True)
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="符号链接"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (outside / "journal.json").exists()
+
+
+def test_no_journal_target_with_symlink_is_rejected(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    target = data_dir / "experts" / expert_id
+    target.mkdir(mode=0o700, parents=True)
+    outside = tmp_path / "outside-target"
+    outside.mkdir()
+    (target / "escape").symlink_to(outside, target_is_directory=True)
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="符号链接"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert (target / "escape").is_symlink()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_new_workspace_journal_registration_is_concurrency_safe(tmp_path):
+    data_dir = tmp_path / "journal-data"
+    data_dir.mkdir(mode=0o700)
+    source = tmp_path / "source-home"
+
+    def register(index: int) -> Path:
+        return register_new_runtime_home(
+            data_dir,
+            kind="workspace",
+            owner_id=f"concurrent-{index}",
+            runtime_id=f"runtime-{index}",
+            source_home=source,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        targets = list(executor.map(register, range(16)))
+    _path, journal = load_journal(data_dir)
+    assert len(journal["targets"]) == 16
+    assert all(target.is_dir() for target in targets)
+
+
+def test_workspace_registration_failure_compensates_database_and_journal(tmp_path, monkeypatch):
+    data_dir = tmp_path / "app-data"
+    settings = Settings(
+        data_dir=data_dir,
+        workspace_dir=tmp_path / "compensation-workspace",
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0.001,
+    )
+    app = create_app(settings)
+    with authorized_client(app):
+        with sqlite3.connect(data_dir / "workbench.db") as connection:
+            before = tuple(
+                connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("workspaces", "agent_profiles", "workspace_runtime_configs")
+            )
+        _journal_path, before_journal = load_journal(data_dir)
+        before_targets = set((data_dir / "workspaces").iterdir())
+
+        def fail_journal_write(*_args, **_kwargs):
+            raise OSError("forced journal write failure")
+
+        monkeypatch.setattr("runtime_homes.write_journal", fail_journal_write)
+        with pytest.raises(WorkbenchError, match="运行目录初始化失败"):
+            app.state.workspaces.create(str(tmp_path / "compensated-workspace"), "compensated")
+
+        with sqlite3.connect(data_dir / "workbench.db") as connection:
+            after = tuple(
+                connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("workspaces", "agent_profiles", "workspace_runtime_configs")
+            )
+        _journal_path, after_journal = load_journal(data_dir)
+        assert after == before
+        assert set(after_journal["targets"]) == set(before_journal["targets"])
+        assert set((data_dir / "workspaces").iterdir()) == before_targets
 
 
 def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path):

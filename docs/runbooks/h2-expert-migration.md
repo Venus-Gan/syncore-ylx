@@ -179,7 +179,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - Expert：`<data_dir>/experts/<expert-id>/`，`0700`。
 - Workspace：`<data_dir>/workspaces/<workspace-id>/runtime/`，`0700`。
 - 迁移 journal 与 staging：`<data_dir>/.h2-runtime-migration/`，`0700`；journal 文件 `0600`。
-- 目标路径由 ID 重新派生，不信任数据库中的任意 `agent_home` 字符串；旧 Home 必须在应用数据根内，符号链接或路径逃逸直接失败。
+- 目标路径由 ID 重新派生，不信任数据库中的任意 `agent_home` 字符串；旧 Home 必须在应用数据根内。目标、staging、journal 的整条祖先路径逐级基于数据根校验并再次 resolve，任何 symlink、父级跳转或逃逸都失败。
 
 复制白名单：
 
@@ -194,16 +194,17 @@ namespace 与恢复规则：
 - default 的 runtime_id 不变，因此 namespace 不变；WRC 只把 `runtime_home` 从旧 `agents/<profile-id>` 切到 `workspaces/<workspace-id>/runtime`。
 - 用户 Expert 的新 runtime_id 是 `experts.id`。`memory.sqlite` 先通过 SQLite backup 复制，再把旧 `syncore_<sha24(old_profile_id)>` 前缀下的普通表、FTS 虚拟表、FTS 影子表、显式索引和 trigger 映射到新前缀；FTS 影子表按索引字节复制而不是重建，避免改变分词结果。
 - `checkpoints` 的 `thread_id` 必须能关联到该运行作用域的 Conversation；若 thread 已属于其他 Workspace/Expert 则失败。`metadata.agent_id` 与 `lc_agent_name` 回填为新 Expert ID，其他 checkpoint 字段与 writes 不做改写。
-- 每个 SQLite 校验 `integrity_check`、`foreign_key_check`、FTS `integrity-check`、namespace 表集合与行摘要；checkpoint thread 集合和非 metadata 摘要必须与复制前一致。
+- 每个 SQLite 校验 `integrity_check`、`foreign_key_check`、FTS `integrity-check`、namespace 表集合与行摘要；只有实际存在 `checkpoints` 表的数据库才校验 checkpoint thread 集合与 checkpoint_ns，memory 无 checkpoint 而 checkpoint 位于独立库时只校验 memory 自身 namespace/integrity。
 
 journal、幂等与失败边界：
 
 - 每个目标先复制到 `.h2-runtime-migration/staging/`，完成文件 SHA-256、数据库行摘要和 checkpoint 证据后才 `rename` 到最终路径。
 - `.h2-runtime-migration/journal.json` 记录每个目标的路径、源/目标文件大小与 SHA-256、数据库 hash/行摘要、namespace 与 checkpoint thread；首次复制完成后重新读取 staging 核对目标 size/hash。重复启动校验不可变文件的 size/hash，数据库校验 integrity/namespace/checkpoint 证据；`.octop/agents/**` 与 `.octop/sessions/**` 作为运行期可变状态只查存在。
-- 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home。目标目录已存在但无 journal 时必须先按同一白名单复制到 staging 并与目标逐文件一致，才允许接管；空目标、部分目标或不一致目标一律失败。有历史 Run 的作用域缺少旧 Home、`memory.sqlite` 或可解析 checkpoint 时失败，不生成空目标后切换指针。
+- 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home。目标目录已存在但无 journal 时必须先按同一白名单复制到 staging 并与目标逐文件一致，才允许接管；空目标、部分目标、不一致目标或目标内任意 symlink 一律失败。有历史 Run 的作用域缺少旧 Home、`memory.sqlite` 或可解析 checkpoint 时失败，不生成空目标后切换指针。
+- 启动后新建 Workspace 的 journal 注册使用进程锁、跨进程文件锁和原子 journal 写；注册失败会删除刚创建的目标并补偿已提交的 Workspace/Profile/WRC 记录，避免 DB 已提交但 journal 缺失的半套状态。
 - 旧 `agents/<profile-id>`、旧 memory/checkpoint、旧映射和旧 API 全部保留到 09；本步骤不删除、不改写旧 Home。手工恢复仍按第 5/6 节执行，不自动回滚。
 
 验证入口：
 
-- `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、重复启动与 fresh Workspace 真实 checkpoint。
+- `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、memory 无 checkpoint 加独立 checkpoint 库、workspaces/journal 父级 symlink、目标内 symlink、journal 并发注册与新建 Workspace 失败补偿、重复启动与 fresh Workspace 真实 checkpoint。
 - 后端全量、Ruff、交付边界和内部架构检查必须通过；真实用户数据根停写复制与真实 Octop 继续会话仍需按 E0 备份后人工执行。

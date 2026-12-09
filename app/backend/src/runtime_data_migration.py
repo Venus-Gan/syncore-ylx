@@ -25,6 +25,7 @@ from runtime_homes import (
     JOURNAL_DIR,
     RuntimeHomeError,
     ensure_private_dir,
+    ensure_private_dir_within,
     expert_runtime_home,
     load_journal,
     workspace_runtime_home,
@@ -230,12 +231,20 @@ def _verify_staged_files(staging: Path) -> None:
             _fail(f"staging 包含符号链接: {path.relative_to(staging).as_posix()}")
 
 
+def _reject_symlinks(root: Path) -> None:
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            _fail(f"目标 Home 包含符号链接: {path.relative_to(root).as_posix()}")
+
+
 def _files_map(root: Path) -> dict[str, tuple[int, str]]:
     result: dict[str, tuple[int, str]] = {}
     for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            _fail(f"目标 Home 包含符号链接: {path.relative_to(root).as_posix()}")
         if path.is_dir():
             continue
-        if path.is_symlink() or not path.is_file():
+        if not path.is_file():
             _fail(f"目标 Home 包含不支持的路径: {path.relative_to(root).as_posix()}")
         result[path.relative_to(root).as_posix()] = (path.stat().st_size, _sha256_file(path))
     return result
@@ -258,7 +267,7 @@ def _prepare_target(
     data_root: Path,
     owner_by_thread: dict[str, str],
 ) -> dict[str, Any]:
-    ensure_private_dir(staging)
+    ensure_private_dir_within(staging, data_root, create=True)
     manifest: dict[str, dict[str, Any]] = {}
     databases: dict[str, dict[str, Any]] = {}
     source_home = target.source_home
@@ -338,9 +347,17 @@ def _prepare_target(
     }
 
 
+def _has_table(connection: sqlite3.Connection, table: str) -> bool:
+    return (
+        connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        is not None
+    )
+
+
 def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
     if entry.get("target_home") != str(target.target_home):
         _fail("迁移 journal 的目标 Home 与当前配置不一致")
+    _reject_symlinks(target.target_home)
     for relative, metadata in entry.get("files", {}).items():
         path = target.target_home.joinpath(*PurePosixPath(relative).parts)
         if path.is_symlink() or not path.is_file():
@@ -371,6 +388,8 @@ def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
                 expected_tables = {f"{namespace}_{suffix}" for suffix in metadata.get("namespace_tables", [])}
                 if not expected_tables.issubset(current_tables):
                     _fail(f"迁移 journal 记录的 namespace 表缺失: {relative}")
+            if not _has_table(connection, "checkpoints"):
+                continue
             legacy_runtime_id = str(entry.get("legacy_runtime_id") or "")
             legacy_namespace = runtime_memory_namespace(legacy_runtime_id) if legacy_runtime_id else ""
             if legacy_runtime_id:
@@ -390,11 +409,9 @@ def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
             connection.close()
 
 
-def _verify_existing(target: RuntimeTarget, entry: dict[str, Any]) -> dict[str, Any]:
+def _verify_existing(target: RuntimeTarget, entry: dict[str, Any], data_root: Path) -> dict[str, Any]:
     home = target.target_home
-    if home.is_symlink() or not home.is_dir():
-        _fail("目标 Home 已存在但不是受控目录")
-    ensure_private_dir(home)
+    ensure_private_dir_within(home, data_root, create=False)
     _verify_entry(entry, target)
     return entry
 
@@ -527,9 +544,9 @@ def _load_journal(data_root: Path) -> tuple[Path, dict[str, Any]]:
         _fail(str(exc))
 
 
-def _write_journal(path: Path, payload: dict[str, Any]) -> None:
+def _write_journal(path: Path, payload: dict[str, Any], data_root: Path) -> None:
     try:
-        write_journal(path, payload)
+        write_journal(path, payload, data_root)
     except RuntimeHomeError as exc:
         _fail(str(exc))
 
@@ -544,7 +561,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
     journal_targets: dict[str, Any] = dict(journal.get("targets", {}))
     prepared: list[_PreparedTarget] = []
     staging_root = data_root / JOURNAL_DIR / "staging"
-    ensure_private_dir(staging_root)
+    ensure_private_dir_within(staging_root, data_root, create=True)
     for stale in staging_root.iterdir():
         if stale.is_dir() and not stale.is_symlink():
             shutil.rmtree(stale)
@@ -565,6 +582,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
             existing = journal_targets.get(target.key)
             if target.target_home.exists() or target.target_home.is_symlink():
                 if existing is None:
+                    ensure_private_dir_within(target.target_home, data_root, create=False)
                     staging = staging_root / f"{target.key}-{uuid.uuid4().hex}"
                     entry = _prepare_target(
                         target,
@@ -575,9 +593,9 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
                     _assert_target_matches_staging(staging, target.target_home)
                     journal_targets[target.key] = entry
                     shutil.rmtree(staging, ignore_errors=True)
-                    ensure_private_dir(target.target_home)
+                    ensure_private_dir_within(target.target_home, data_root, create=False)
                 else:
-                    journal_targets[target.key] = _verify_existing(target, existing)
+                    journal_targets[target.key] = _verify_existing(target, existing, data_root)
                 continue
             if existing is not None:
                 _fail(f"迁移 journal 记录的目标 Home 已消失: {target.target_home}")
@@ -591,16 +609,16 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
             prepared.append(_PreparedTarget(target=target, staging=staging, entry=entry))
 
         for item in prepared:
-            ensure_private_dir(item.target.target_home.parent)
+            ensure_private_dir_within(item.target.target_home.parent, data_root, create=True)
             if item.target.target_home.exists() or item.target.target_home.is_symlink():
                 _fail(f"目标 Home 在迁移期间出现: {item.target.target_home}")
             os.replace(item.staging, item.target.target_home)
-            ensure_private_dir(item.target.target_home)
+            ensure_private_dir_within(item.target.target_home, data_root, create=False)
             journal_targets[item.target.key] = item.entry
 
         journal["targets"] = {key: journal_targets[key] for key in sorted(journal_targets)}
         journal["updated_at"] = _iso_now()
-        _write_journal(journal_path, journal)
+        _write_journal(journal_path, journal, data_root)
 
         with engine.begin() as connection:
             for target in targets:
@@ -627,6 +645,15 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
                             "expert_id": target.owner_id,
                         },
                     )
+    except RuntimeHomeError as exc:
+        logger.exception(
+            "runtime data migration failed",
+            extra={
+                "event": "runtime_data_migration.failed",
+                "context": {"data_dir": str(data_root), "target_count": len(targets)},
+            },
+        )
+        raise RuntimeDataMigrationError(str(exc)) from exc
     except Exception:
         logger.exception(
             "runtime data migration failed",

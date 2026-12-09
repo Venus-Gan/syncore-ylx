@@ -6,7 +6,7 @@
 
 - 新增 Host 启动期受控迁移：为 Expert 建 `experts/<expert-id>`、为 Workspace 建 `workspaces/<workspace-id>/runtime`，复制 checkpoint、memory、Artifact 和白名单运行状态；`.octop/_builtin_skills` 等可重建/未登记内容不迁。
 - 用户 Expert 的 memory 做 SQLite 表级 namespace 映射（含 FTS 影子表、索引与 trigger），checkpoint metadata 回填新 ID 并校验 thread/作用域；default 保留原 runtime_id/namespace。
-- 使用 staging、SHA-256/行摘要、SQLite/FTS integrity 与 journal 保证幂等和失败不覆盖旧数据；全部通过后才切换 WRC/Expert Home。目标已存在但无 journal 时必须与源复制结果逐文件一致才可接管；旧 Home 或必要 memory/checkpoint 缺失直接失败。旧 `agents/<profile-id>`、checkpoint/memory 与映射保留到 09。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+- 使用 staging、SHA-256/行摘要、SQLite/FTS integrity 与 journal 保证幂等和失败不覆盖旧数据；全部通过后才切换 WRC/Expert Home。目标已存在但无 journal 时必须与源复制结果逐文件一致才可接管；旧 Home 或必要 memory/checkpoint 缺失直接失败。目标/staging/journal 逐级拒绝 symlink；新建 Workspace 的 journal 注册加锁并带 DB 失败补偿。旧 `agents/<profile-id>`、checkpoint/memory 与映射保留到 09。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-09 — H2 历史所有权与 Run 运行身份重写
 

@@ -286,7 +286,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
         row = connection.execute(
             "SELECT decision_kind,runtime_revision,action_payload,risk FROM approvals WHERE id='a1'"
         ).fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0016_h2_expert_runtime_expand"
     assert row[:2] == ("approval", 1)
     assert row[2] is None and row[3] is None
     downgrade_migrations(url, "0007_approvals")
@@ -343,7 +343,7 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
         row = connection.execute(
             "SELECT action_payload,risk,status,error_code,resolved_at FROM approvals WHERE id='a-raw'"
         ).fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0016_h2_expert_runtime_expand"
     assert row[0] is None and row[1] is None
     assert row[2] == "cancelled"
     assert row[3] == "approval_payload_redacted"

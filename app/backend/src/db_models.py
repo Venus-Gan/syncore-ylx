@@ -155,11 +155,74 @@ class AgentProfileRecord(Base):
         return bool(self.workspace_record.a2ui_enabled)
 
 
+class WorkspaceRuntimeConfigRecord(Base):
+    """普通 Workspace 主 Agent 的内部执行配置，不属于 Expert。"""
+
+    __tablename__ = "workspace_runtime_configs"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", name="uq_workspace_runtime_configs_workspace"),
+        UniqueConstraint("runtime_id", name="uq_workspace_runtime_configs_runtime_id"),
+        UniqueConstraint("legacy_profile_id", name="uq_workspace_runtime_configs_legacy_profile"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    legacy_profile_id: Mapped[str] = mapped_column(String(32))
+    runtime_id: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(120))
+    model: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    runtime_home: Mapped[str] = mapped_column(Text)
+    legacy_agent_home: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class ExpertRecord(Base):
+    """用户可管理的 Expert；default Profile 不进入本表。"""
+
+    __tablename__ = "experts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(16), default="custom", server_default="custom")
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prompt: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model: Mapped[str] = mapped_column(String(200))
+    thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    agent_home: Mapped[str] = mapped_column(Text)
+    archived_at: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class LegacyProfileExpertMapRecord(Base):
+    """迁移期旧 Profile 到新 Expert 的一一映射，只用于校验和回滚。"""
+
+    __tablename__ = "legacy_profile_expert_map"
+    __table_args__ = (UniqueConstraint("expert_id", name="uq_legacy_profile_expert_map_expert"),)
+
+    legacy_profile_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expert_id: Mapped[str] = mapped_column(ForeignKey("experts.id"), index=True)
+    source_workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    legacy_agent_home: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
 class ConversationRecord(Base):
     __tablename__ = "conversations"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
+    workspace_id: Mapped[str | None] = mapped_column(ForeignKey("workspaces.id"), nullable=True, index=True)
+    expert_owner_id: Mapped[str | None] = mapped_column(ForeignKey("experts.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(200), default="新的会话")
     title_source: Mapped[str] = mapped_column(String(16), default="auto")
     provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -171,10 +234,6 @@ class ConversationRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
     profile: Mapped[AgentProfileRecord] = relationship(lazy="joined")
-
-    @property
-    def workspace_id(self) -> str:
-        return self.profile.workspace_id
 
     @property
     def active_run_status(self) -> str | None:
@@ -249,6 +308,8 @@ class ArtifactRecord(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
+    workspace_id: Mapped[str | None] = mapped_column(ForeignKey("workspaces.id"), nullable=True, index=True)
+    expert_owner_id: Mapped[str | None] = mapped_column(ForeignKey("experts.id"), nullable=True, index=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")

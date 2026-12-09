@@ -4,12 +4,12 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：draft  
-> 最后验证：2026-12-09，临时数据库自动化测试；H2 基线尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-01`
+> 最后验证：2026-12-09，临时数据库自动化测试；H2 0016 expand 已覆盖升级/回滚测试，真实用户数据根尚未执行
+> 对应版本或提交：`feat/h2-ticket-02`
 
 ## 1. 当前可用范围
 
-本地工作台已有 Alembic 执行器、0001–0015 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 迁移前基线与恢复演练见[H2 Expert 迁移前基线与恢复手册](h2-expert-migration.md)。
+本地工作台已有 Alembic 执行器、0001–0016 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand 已建立新 Expert/WorkspaceRuntimeConfig 结构并回填历史所有权，但运行路径切换与旧结构删除仍未完成；迁移前基线与恢复演练见[H2 Expert 迁移前基线与恢复手册](h2-expert-migration.md)。
 
 Git 回退只恢复迁移源码，不会撤销已经应用的数据库变化。生产恢复不能默认依赖 `downgrade`。
 

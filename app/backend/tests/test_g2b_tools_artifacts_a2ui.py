@@ -293,7 +293,7 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
         workspace = connection.execute("SELECT a2ui_enabled FROM workspaces WHERE id='w1'").fetchone()
         run = connection.execute("SELECT usage,a2ui_enabled FROM runs WHERE id='r1'").fetchone()
         artifact = connection.execute("SELECT root_kind,content_hash FROM artifacts WHERE id='a1'").fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0016_h2_expert_runtime_expand"
     assert workspace == (1,)
     assert run == (None, 1)
     assert artifact == ("agent_home", None)

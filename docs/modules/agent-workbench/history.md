@@ -2,6 +2,22 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-02 Expand Expert 与 WorkspaceRuntimeConfig 结构
+
+- **类型**：数据迁移 / Schema / 持久化 / 测试 / 文档
+- **状态或版本**：已实现 0016 expand；旧表、旧列、旧 API、旧目录和运行解析保持不变，未开始 03/04/05 的写路径切换
+- **背景与原因**：H2 需要先把用户 Expert、Workspace 默认执行配置和历史所有权从单一 AgentProfile 中拆出，才能继续重写 Run 身份和复制运行数据；如果直接 rename 或在同一批删除旧结构，会让旧 Conversation/Artifact 和历史恢复失去回退依据。
+- **变更内容**：
+  - 新增 0016 迁移、`ExpertRecord`、`WorkspaceRuntimeConfigRecord`、`LegacyProfileExpertMapRecord`，以及 Conversation/Artifact 的 `workspace_id`、`expert_owner_id` 增量列。
+  - 每个 default Profile 生成一条 WorkspaceRuntimeConfig，保留原 `runtime_id`、`runtime_revision`、模型/提示词和旧 Home；每个 kind=expert Profile 分配新不透明 ID，写入 `experts` 与一一映射，目标 Home 设为 `experts/<expert-id>` 但不创建或移动文件。
+  - 历史 Conversation/Artifact 按旧 Profile kind 回填 Workspace 或新 Expert 所有权；旧 `profile_id`、旧表、旧 Agent Home 全部保留。旧写路径继续可用，并在新建 Conversation/Artifact 时填充新所有权列。
+  - 迁移内显式开启 SQLite 事务，建表、回填与映射同批提交；未知 kind、缺失映射或所有权不一致时整批回滚，不留下半套结构。
+- **影响模块**：`app/backend/src/db_models.py`、`app/backend/migrations/versions/0016_h2_expert_runtime_expand.py`、`persistence/repositories`、backend tests、工作台 overview 与迁移 Runbook；无 HTTP/OpenAPI/TS、前端、Agent Home 文件或旧 API 行为变化。
+- **兼容性**：纯 expand，新表和新列可空/有唯一约束，旧 `agent_profiles`、`/api/workbench/profiles`、Bootstrap 和 Conversation 读写继续工作；0016 将 Alembic head 前推到 `0016_h2_expert_runtime_expand`。迁移后启动仍可能走旧 default Profile 写路径，这是本票刻意保留的边界，不在本票切换事实源。
+- **验证**：新增 5 项回归，覆盖 default 迁移与旧 Home 追溯、多 Workspace/多用户 Expert 新 ID 与幂等、缺失映射整批回滚、旧 API/Bootstrap/Conversation 兼容、旧写路径所有权列；后端全量 320 项通过；Ruff check/format 通过；0016 降级到 0015 后重新升级通过。
+- **未验证项**：未切换 Expert API、Profile 写路径、Run `runtime_id` 或 checkpoint/memory 文件；未创建 `experts/<expert-id>` 目录；真实用户数据根迁移与备份恢复演练仍属于后续票。
+- **关联链接**：[0016 迁移](../../../app/backend/migrations/versions/0016_h2_expert_runtime_expand.py)、[Schema 模型](../../../app/backend/src/db_models.py)、[迁移测试](../../../app/backend/tests/test_h2_ticket02_expand.py)、[H2 Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-01 迁移前基线、备份与恢复闸门
 
 - **类型**：数据迁移 / 备份恢复 / 运维入口 / 测试 / 文档

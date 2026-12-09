@@ -3,14 +3,14 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库自动化测试；尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-01`
+> 最后验证：2026-12-09，临时数据库自动化测试；0016 expand 已覆盖升级、幂等、失败回滚与降级重升，尚未在真实用户数据根执行
+> 对应版本或提交：`feat/h2-ticket-02`
 
 ## 1. 目的与边界
 
 本手册用于 H2 Expert 命名与身份迁移的 E0 阶段：在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证。
 
-本步骤只建立证据和恢复基线，不执行 H2 结构迁移、不修改数据库 schema、HTTP 契约、运行行为或前端。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
+本步骤只建立证据和恢复基线，不执行 H2 结构迁移、不修改数据库 schema、HTTP 契约、运行行为或前端。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。E1 的 0016 增量结构映射见第 8 节；E2 历史运行身份重写与文件复制不属于本手册当前自动化范围。
 
 覆盖边界：
 
@@ -109,8 +109,28 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们需要按迁移 Runbook 的冻结/复制步骤单独保留和校验，不能声称已由本备份完整恢复。
 
+
 ## 7. 关联资料
 
 - [数据库迁移与恢复手册](database-migrations.md)
 - [Agent 工作台使用手册](agent-workbench.md)
 - [ADR-0030：H2 Expert 命名与身份迁移](../adr/0030-h2-expert-naming-and-identity-migration.md)
+
+## 8. E1 结构 Expand（0016）
+
+0016 `h2_expert_runtime_expand` 是本阶段唯一的 schema 扩展步骤。它在同一次 Alembic 迁移中完成以下动作：
+
+- 新增 `experts`、`workspace_runtime_configs` 和 `legacy_profile_expert_map`。
+- 每个 default Profile 生成一条 WorkspaceRuntimeConfig，保留原 `runtime_id`、`runtime_revision`、模型/提示词和旧 Home；default 不进入 `experts`。
+- 每个 `kind=expert` Profile 生成新的不透明 Expert ID，写入 `experts` 和一一映射；`experts.agent_home` 只记录 `experts/<expert-id>` 目标路径，不创建目录、不复制文件。
+- 为 Conversation 和 Artifact 增加 `workspace_id`、`expert_owner_id` 并回填历史行；旧 `profile_id`、旧表、旧列和旧 Home 继续保留。
+- 迁移内显式开启 SQLite 事务；未知 Profile kind、缺失映射或所有权不一致时整批回滚，Alembic 版本不前进。
+
+执行边界：
+
+- 0016 不修改 `/profiles`、Bootstrap、Conversation 读写和 Run `runtime_id`；这些切换属于后续票。
+- 迁移后启动仍可能通过旧 default Profile 写路径创建记录；本票不实现长期双写，也不提前切换 03/05 的运行事实源。
+- 旧 `agents/<profile-id>`、checkpoint 和 memory 不移动；E2 的复制与校验尚未执行。
+- 迁移失败时不要手工删除新表或重签版本；保留库和日志，按第 5 节停止，并在确认原库未被改写后重新执行完整迁移。
+
+本步骤的自动化验证包括：旧库 0015 升级、default 多 Workspace、单/多用户 Expert、重复运行、缺失映射整批回滚、旧 API/Bootstrap/Conversation 兼容、旧写路径所有权列、降级到 0015 后重新升级。真实 Host DB 仍需在 E0 备份完成后按发布流程执行，不能仅凭临时数据库测试宣称完成。

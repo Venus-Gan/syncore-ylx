@@ -262,6 +262,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 当前关系为：一个 Workspace 拥有一个默认 AgentProfile；一个 Conversation 通过 Profile 派生所属 Workspace，并拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。目标关系改为：Conversation 恰好归属一个 Workspace 或一个 Expert；Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
 
+H2 E0 迁移前基线由 `backup.py` 的 `create_migration_baseline` 生成：manifest v2 记录 schema、必需表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射、Agent Home 文件数/大小/hash 与 checkpoint 覆盖边界，并在临时目录验证历史消息、Run、Artifact 和 A2UI 可读。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
+
 `AgentProfile.model` 是默认值，只在创建默认专家时由环境变量播种，启动不再覆盖数据库已有值；M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
 
 ### 6.2 本地目录原则
@@ -389,6 +391,8 @@ M1 验收范围：
 - 使用 repository 集成测试固定调用方事务归属、事件序号回滚、Run 条件迁移、审批一次性领取、消息归档可见性与 Artifact 元数据。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 - 使用表驱动 AST 解析正反例、hard deny 方向例、baseline 新增/收缩/stale 与 base-ref 净增长用例验证内部门禁；真实仓库扫描同时断言 NEW=0、STALE=0。
+
+H2 ticket 01 基线门禁验证（2026-12-09，Linux）：新增 4 项备份基线回归，覆盖 schema/表计数、Profile kind、Conversation/Run/Artifact/消息/A2UI 关系、runtime_id 映射、Agent Home 文件 hash、显式 checkpoint 覆盖、临时恢复历史可读，以及缺表、缺 runtime_id 映射、伪造 manifest、Agent Home 变更、缺 Home 和活动 Run 的失败关闭；`test_backup.py` 全量通过，未在真实用户数据根执行迁移或恢复演练。
 
 最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。
 

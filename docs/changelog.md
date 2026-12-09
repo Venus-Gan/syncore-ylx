@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 迁移前基线与恢复闸门
+
+- 备份 manifest 升级 v2，新增迁移基线报告：schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射、Agent Home 文件 hash 与 checkpoint 覆盖边界。
+- 新增迁移闸门和操作脚本，缺表、映射缺失、Agent Home hash 变化、伪造 manifest、活动 Run 或恢复失败均停止且不写回原库；人工恢复只允许新目录。
+- 新增 H2 迁移 Runbook；不改运行行为、HTTP 契约、数据库 schema 或前端。详见[工作台历史](modules/agent-workbench/history.md)与[H2 基线 Runbook](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H1-G6b 后端内部 AST 门禁
 
 - 后端内部依赖方向成为 `ylx test` 与 CI 的可执行门禁：共享 AST 解析器覆盖绝对/相对/别名/深层 import，hard deny 禁止 application→具体 adapter、api→records/session、runtime→persistence、domain/shared 反向依赖和重复 port。

@@ -2,6 +2,22 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-01 迁移前基线、备份与恢复闸门
+
+- **类型**：数据迁移 / 备份恢复 / 运维入口 / 测试 / 文档
+- **状态或版本**：已实现；只建立 E0 基线与恢复验证，未改运行行为、HTTP 契约、数据库 schema 或前端
+- **背景与原因**：H2 会重写 Expert 身份、Conversation/Artifact 所有权和 Run runtime_id；如果迁移前没有 schema、行数、关系、映射和 Agent Home hash 的冻结证据，也没有可复核的备份恢复，失败时无法判断历史数据是否完整。
+- **变更内容**：
+  - `backup.py` manifest 升级为 v2，新增独立 `migration-baseline.json`，记录 schema revision、全部/必需表计数、Workspace/Profile kind/Conversation/Run/Artifact/消息/A2UI 关系、runtime_id 映射、Agent Home 文件数/大小/SHA-256（排除可重建的 `.octop/_builtin_skills`）和 checkpoint 覆盖边界。
+  - `verify_backup` 用备份内数据库交叉校验 manifest 的 schema、表清单、必需表计数、所有权摘要和 runtime_id 映射；篡改后重新签名仍以 `baseline_mismatch` 失败。`restore_backup` 额外读取历史消息/Run/Artifact/A2UI 并确认表计数不变。
+  - 新增 `create_migration_baseline` / `verify_migration_baseline` 与 `scripts/h2_migration_baseline.py`。活动 Run、缺必需表、悬空关系、runtime_id 未映射、Agent Home 缺失/变化、恢复失败均失败关闭；原 Host DB 不写回。
+  - 新增 H2 迁移 Runbook，写明停写、活动 Run 处理、失败停止、人工只恢复到新目录和不可自动回滚；同步数据库 Runbook 与工作台手册。
+- **影响模块**：`app/backend/src/backup.py`、`app/backend/tests/test_backup.py`、`scripts/h2_migration_baseline.py`、`docs/runbooks`、工作台文档；无 HTTP/OpenAPI、SSE、数据库 schema、前端或运行目录变化。
+- **兼容性**：备份目录格式从 v1 升级为 v2，旧 v1 备份不再被当前 `verify_backup` 接受；普通备份现在也会生成基线报告并计算 Agent Home hash，但不复制 Agent Home、memory 或 Artifact 文件。源数据库只读，恢复只写新临时目录。
+- **验证**：新增 4 项 H2 基线回归，覆盖报告字段与临时恢复、缺表、缺 runtime_id 映射、Agent Home hash 变化、伪造 manifest、缺 Home 和活动 Run；`test_backup.py` 全量通过；Ruff check/format 通过。
+- **未验证项**：真实用户数据根的 E0 停写演练、真实 Octop checkpoint/memory 恢复、Agent Home 大目录性能和真实迁移后备份白名单切换尚未执行；memory/Artifact 文件本身不在备份范围。
+- **关联链接**：[H2 基线 Runbook](../../runbooks/h2-expert-migration.md)、[备份实现](../../../app/backend/src/backup.py)、[基线测试](../../../app/backend/tests/test_backup.py)、[操作脚本](../../../scripts/h2_migration_baseline.py)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2 Expert 命名与身份迁移决策
 
 - **类型**：架构决策 / 数据迁移 / 契约 / 文档

@@ -3,12 +3,12 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库自动化测试；0016 expand 与 0017 历史身份重写已覆盖升级、失败回滚、降级重升和 Host 读取，尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-03`
+> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写和 04 运行数据复制已覆盖升级、失败回滚、降级重升、Host 读取与 SQLite 解析，尚未在真实用户数据根执行
+> 对应版本或提交：`feat/h2-ticket-04`
 
 ## 1. 目的与边界
 
-本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节。文件复制仍属于后续 04，不在本手册当前自动化范围。
+本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节。
 
 本步骤只建立证据、恢复基线并执行受控数据身份切换，不改写 Agent Home 文件。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
 
@@ -131,7 +131,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 - 0016 不修改 `/profiles`、Bootstrap、Conversation 读写和 Run `runtime_id`；这些切换属于后续票。
 - 迁移后启动仍可能通过旧 default Profile 写路径创建记录；本票不实现长期双写，也不提前切换 03/05 的运行事实源。
-- 旧 `agents/<profile-id>`、checkpoint 和 memory 不移动；0017 只切换运行身份，文件复制与校验属于 04。
+- 旧 `agents/<profile-id>`、checkpoint 和 memory 不在 0017 移动；0017 只切换运行身份，文件复制与校验由第 10 节接续。
 - 迁移失败时不要手工删除新表或重签版本；保留库和日志，按第 5 节停止，并在确认原库未被改写后重新执行完整迁移。
 
 本步骤的自动化验证包括：旧库 0015 升级、default 多 Workspace、单/多用户 Expert、重复运行、缺失映射整批回滚、expert Conversation 经旧 Bootstrap 过滤/Conversation DTO/`create_run` 默认快照仍归属原 Workspace、旧 API/Conversation 兼容、旧写路径影子列、降级到 0015 后重新升级。真实 Host DB 仍需在 E0 备份完成后按发布流程执行，不能仅凭临时数据库测试宣称完成。
@@ -157,7 +157,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 - 旧 Profile 写 API 在 05 前仍工作，default Profile 新建/更新/解绑会过渡镜像到 WRC；05 切换 WRC runtime-config 写路径后删除镜像。
 - Bootstrap、Conversation/Artifact DTO 与 `/api/workbench/profiles` 仍是旧 Profile 投影，07 才做 Expert API/DTO 硬切；这些字段不参与内部运行/Artifact 解析。
-- 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；本步骤只证明 DB 身份已指向新 Home。
+- 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
 - 06 负责把备份必需表和 manifest 的 runtime 映射从 `profile_id` 更新到 WRC/Expert；在此之前，新身份数据库的迁移基线仍会按旧 Profile 映射检查。
 
 降级与重升级：
@@ -168,4 +168,42 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 验证入口：
 
 - `app/backend/tests/test_h2_ticket03_history_ownership.py` 覆盖 default/Expert/Multi-Workspace、Host Artifact/消息/Run 读取、缺失映射/所有权/活动 Run 回滚和 0017 降级重升。
-- 后端全量、Ruff、交付边界与内部架构检查必须通过；真实用户数据根的文件复制与恢复演练仍属于 04。
+- 后端全量、Ruff、交付边界与内部架构检查必须通过；真实用户数据根的文件复制与恢复演练见第 10 节边界。
+
+## 10. E3 运行数据复制与 namespace 映射（04 受控步骤）
+
+04 不新增 Alembic revision。文件复制不能用 SQLite 事务回滚，因此采用 Host 启动期受控步骤：Alembic head 保持 0017，`create_app` 在 `run_migrations`、`ensure_bootstrap` 之后、开始服务之前调用 `migrate_runtime_data`。失败时 Host 不进入服务状态，旧 Home 和旧 WRC 指针保持原样。
+
+目标目录与权限：
+
+- Expert：`<data_dir>/experts/<expert-id>/`，`0700`。
+- Workspace：`<data_dir>/workspaces/<workspace-id>/runtime/`，`0700`。
+- 迁移 journal 与 staging：`<data_dir>/.h2-runtime-migration/`，`0700`；journal 文件 `0600`。
+- 目标路径由 ID 重新派生，不信任数据库中的任意 `agent_home` 字符串；旧 Home 必须在应用数据根内，符号链接或路径逃逸直接失败。
+
+复制白名单：
+
+- 顶部 `AGENTS.md`、`BOOTSTRAP.md`、`MEMORY.md`、`USER.md`、`PROACTIVE.md`。
+- `.octop/*.sqlite`（包含 `memory.sqlite` 与存在的 `checkpoints.sqlite`）。
+- `.octop/agents/**` 与 `.octop/sessions/**`。
+- Host Artifact 行中 `root_kind=agent_home` 且属于该 Workspace/Expert 的 relative path 文件。
+- 不复制 `.octop/_builtin_skills`、SQLite WAL/SHM、未登记目录或未归属的 Artifact；后者继续按旧边界处理，不扩大备份范围。
+
+namespace 与恢复规则：
+
+- default 的 runtime_id 不变，因此 namespace 不变；WRC 只把 `runtime_home` 从旧 `agents/<profile-id>` 切到 `workspaces/<workspace-id>/runtime`。
+- 用户 Expert 的新 runtime_id 是 `experts.id`。`memory.sqlite` 先通过 SQLite backup 复制，再把旧 `syncore_<sha24(old_profile_id)>` 前缀下的普通表、FTS 虚拟表、FTS 影子表、显式索引和 trigger 映射到新前缀；FTS 影子表按索引字节复制而不是重建，避免改变分词结果。
+- `checkpoints` 的 `thread_id` 必须能关联到该运行作用域的 Conversation；若 thread 已属于其他 Workspace/Expert 则失败。`metadata.agent_id` 与 `lc_agent_name` 回填为新 Expert ID，其他 checkpoint 字段与 writes 不做改写。
+- 每个 SQLite 校验 `integrity_check`、`foreign_key_check`、FTS `integrity-check`、namespace 表集合与行摘要；checkpoint thread 集合和非 metadata 摘要必须与复制前一致。
+
+journal、幂等与失败边界：
+
+- 每个目标先复制到 `.h2-runtime-migration/staging/`，完成文件 SHA-256、数据库行摘要和 checkpoint 证据后才 `rename` 到最终路径。
+- `.h2-runtime-migration/journal.json` 记录每个目标的路径、文件大小/hash、数据库 hash/行摘要、namespace 与 checkpoint thread；重复启动先校验 journal、目标文件存在性与可打开数据库的 SQLite 完整性，不重复复制。运行期 Home 可变，因此 copy-time hash 只作为复制证据，不在后续启动中强制重比。
+- 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home；目标目录已存在但无 journal 时保留既有内容并登记为 pre-existing，不覆盖。
+- 旧 `agents/<profile-id>`、旧 memory/checkpoint、旧映射和旧 API 全部保留到 09；本步骤不删除、不改写旧 Home。手工恢复仍按第 5/6 节执行，不自动回滚。
+
+验证入口：
+
+- `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、重复启动、复制失败回滚与 fresh Workspace 新路径。
+- 后端全量、Ruff、交付边界和内部架构检查必须通过；真实用户数据根停写复制与真实 Octop 继续会话仍需按 E0 备份后人工执行。

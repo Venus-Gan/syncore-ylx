@@ -14,6 +14,7 @@ layers:
       - logging_setup
       - observability
       - runtime_request
+      - runtime_homes
       - artifacts
       - system_open
       - reasoning
@@ -50,6 +51,8 @@ layers:
       - secret_store
       - sqlite_config
       - migrations_runner
+      - runtime_data_migration
+      - runtime_sqlite_migration
       - backup
     may_import: [shared, domain, persistence]
 

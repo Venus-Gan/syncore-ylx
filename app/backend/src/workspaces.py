@@ -54,7 +54,7 @@ def create_default_profile(
     session.flush()
     private_dir(Path(profile.agent_home))
     # 过渡镜像：05 切换 WRC 写路径前，新 Workspace 也必须能解析 default Run。
-    ensure_workspace_runtime_config(session, profile)
+    ensure_workspace_runtime_config(session, profile, data_dir=data_dir)
     return profile
 
 

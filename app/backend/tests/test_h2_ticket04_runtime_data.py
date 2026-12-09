@@ -1,0 +1,608 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+from conftest import authorized_client
+from langgraph.checkpoint.base import empty_checkpoint
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+from config import Settings
+from main import create_app
+from migrations_runner import run_migrations
+from runtime_data_migration import migrate_runtime_data
+from runtime_request import runtime_memory_namespace
+
+NOW = "2026-12-09T00:00:00+00:00"
+
+
+def _database(tmp_path: Path) -> tuple[Path, str, Path]:
+    data_dir = tmp_path / "app-data"
+    data_dir.mkdir(mode=0o700)
+    path = data_dir / "workbench.db"
+    return path, f"sqlite:///{path.as_posix()}", data_dir
+
+
+def _insert_workspace(connection: sqlite3.Connection, workspace_id: str, root: Path) -> None:
+    connection.execute(
+        "INSERT INTO workspaces (id, name, root_path, kind, last_opened_at, created_at, updated_at) "
+        "VALUES (?, ?, ?, 'user', ?, ?, ?)",
+        (workspace_id, root.name, str(root), NOW, NOW, NOW),
+    )
+
+
+def _insert_profile(
+    connection: sqlite3.Connection,
+    profile_id: str,
+    workspace_id: str,
+    *,
+    kind: str,
+    agent_home: Path,
+) -> None:
+    connection.execute(
+        "INSERT INTO agent_profiles "
+        "(id, workspace_id, kind, name, model, prompt, agent_home, created_at, updated_at, "
+        "provider_id, thinking, runtime_revision, reasoning_level) "
+        "VALUES (?, ?, ?, ?, 'deepseek-chat', ?, ?, ?, ?, NULL, NULL, 1, NULL)",
+        (
+            profile_id,
+            workspace_id,
+            kind,
+            f"名称-{profile_id}",
+            f"提示词-{profile_id}",
+            str(agent_home),
+            NOW,
+            NOW,
+        ),
+    )
+
+
+def _insert_conversation(connection: sqlite3.Connection, conversation_id: str, profile_id: str) -> None:
+    connection.execute(
+        "INSERT INTO conversations "
+        "(id, profile_id, title, created_at, updated_at, title_source, archived_at) "
+        "VALUES (?, ?, ?, ?, ?, 'auto', NULL)",
+        (conversation_id, profile_id, f"会话-{conversation_id}", NOW, NOW),
+    )
+
+
+def _insert_run_with_artifact(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    conversation_id: str,
+    profile_id: str,
+    workspace_id: str,
+    artifact_id: str,
+    relative_path: str,
+) -> None:
+    connection.execute(
+        "INSERT INTO runs "
+        "(id, conversation_id, operation_id, status, seq, created_at, updated_at, workspace_id, runtime_id, "
+        "provider_id, model, thinking, runtime_revision, config_hash, reasoning_level) "
+        "VALUES (?, ?, ?, 'succeeded', 1, ?, ?, ?, ?, NULL, NULL, NULL, 1, '', NULL)",
+        (run_id, conversation_id, f"operation-{run_id}", NOW, NOW, workspace_id, profile_id),
+    )
+    connection.execute(
+        "INSERT INTO messages (id, conversation_id, run_id, role, content, status, created_at) "
+        "VALUES (?, ?, ?, 'user', ?, 'completed', ?)",
+        (f"message-{run_id}", conversation_id, run_id, f"历史消息-{run_id}", NOW),
+    )
+    connection.execute(
+        "INSERT INTO artifacts "
+        "(id, profile_id, run_id, name, relative_path, content_type, size, created_at, root_kind, content_hash) "
+        "VALUES (?, ?, ?, ?, ?, 'text/plain', 1, ?, 'agent_home', NULL)",
+        (artifact_id, profile_id, run_id, f"{artifact_id}.txt", relative_path, NOW),
+    )
+
+
+def _write_checkpoint(database: Path, thread_id: str, runtime_id: str) -> None:
+    database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    connection = sqlite3.connect(database, check_same_thread=False)
+    try:
+        saver = SqliteSaver(connection)
+        saver.setup()
+        saver.put(
+            {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}},
+            empty_checkpoint(),
+            {"source": "loop", "step": 0, "agent_id": runtime_id, "lc_agent_name": runtime_id},
+            {},
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _write_legacy_home(
+    home: Path,
+    runtime_id: str,
+    conversation_id: str,
+    *,
+    artifact_text: str,
+) -> None:
+    home.mkdir(mode=0o700, parents=True)
+    (home / "MEMORY.md").write_text(f"memory-{runtime_id}", encoding="utf-8")
+    artifact = home / "artifacts" / "history.txt"
+    artifact.parent.mkdir(mode=0o700)
+    artifact.write_text(artifact_text, encoding="utf-8")
+    builtin = home / ".octop" / "_builtin_skills" / "SKILL.md"
+    builtin.parent.mkdir(mode=0o700, parents=True)
+    builtin.write_text("可重建技能，不得复制", encoding="utf-8")
+
+    namespace = runtime_memory_namespace(runtime_id)
+    database = home / ".octop" / "memory.sqlite"
+    database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute(f'CREATE TABLE "{namespace}_meta" (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+        connection.execute(
+            f'CREATE TABLE "{namespace}_memory_nodes" '
+            "(rowid INTEGER PRIMARY KEY, content TEXT NOT NULL, topic TEXT NOT NULL)"
+        )
+        connection.execute(
+            f'CREATE VIRTUAL TABLE "{namespace}_memory_fts" USING fts5('
+            "content, topic, "
+            f"content='{namespace}_memory_nodes', content_rowid='rowid', tokenize='unicode61')"
+        )
+        connection.execute(
+            f'CREATE TRIGGER "{namespace}_memory_ai" AFTER INSERT ON "{namespace}_memory_nodes" '
+            f'BEGIN INSERT INTO "{namespace}_memory_fts"(rowid, content, topic) '
+            "VALUES (new.rowid, new.content, new.topic); END"
+        )
+        connection.execute(
+            f'INSERT INTO "{namespace}_meta" (key, value) VALUES (?, ?)',
+            ("runtime_id", runtime_id),
+        )
+        connection.execute(
+            f'INSERT INTO "{namespace}_memory_nodes" (content, topic) VALUES (?, ?)',
+            (f"长期记忆-{runtime_id}", "迁移"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    _write_checkpoint(database, conversation_id, runtime_id)
+
+
+def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: str) -> dict[str, Path]:
+    run_migrations(database_url, "0015_reasoning_level")
+    data_dir = database.parent
+    first_root = tmp_path / "workspace-one"
+    second_root = tmp_path / "workspace-two"
+    first_root.mkdir()
+    second_root.mkdir()
+    old_homes = {
+        "profile-default-1": data_dir / "agents" / "profile-default-1",
+        "profile-expert-1": data_dir / "agents" / "profile-expert-1",
+        "profile-default-2": data_dir / "agents" / "profile-default-2",
+        "profile-expert-2": data_dir / "agents" / "profile-expert-2",
+    }
+    conversations = {
+        "profile-default-1": "conversation-default-1",
+        "profile-expert-1": "conversation-expert-1",
+        "profile-default-2": "conversation-default-2",
+        "profile-expert-2": "conversation-expert-2",
+    }
+    for profile_id, home in old_homes.items():
+        _write_legacy_home(
+            home,
+            profile_id,
+            conversations[profile_id],
+            artifact_text=f"artifact-{profile_id}",
+        )
+    # 第二个 Expert 的 checkpoint 位于独立 checkpoints.sqlite，覆盖双库读取路径。
+    (old_homes["profile-expert-2"] / ".octop" / "memory.sqlite").unlink(missing_ok=True)
+    _write_checkpoint(
+        old_homes["profile-expert-2"] / ".octop" / "checkpoints.sqlite",
+        "conversation-expert-2",
+        "profile-expert-2",
+    )
+    with sqlite3.connect(database) as connection:
+        _insert_workspace(connection, "workspace-1", first_root)
+        _insert_workspace(connection, "workspace-2", second_root)
+        for workspace_id, profile_id in (
+            ("workspace-1", "profile-default-1"),
+            ("workspace-1", "profile-expert-1"),
+            ("workspace-2", "profile-default-2"),
+            ("workspace-2", "profile-expert-2"),
+        ):
+            _insert_profile(
+                connection,
+                profile_id,
+                workspace_id,
+                kind="default" if "default" in profile_id else "expert",
+                agent_home=old_homes[profile_id],
+            )
+        _insert_conversation(connection, "conversation-default-1", "profile-default-1")
+        _insert_conversation(connection, "conversation-expert-1", "profile-expert-1")
+        _insert_conversation(connection, "conversation-expert-2", "profile-expert-2")
+        _insert_conversation(connection, "conversation-default-2", "profile-default-2")
+        _insert_run_with_artifact(
+            connection,
+            run_id="run-default-1",
+            conversation_id="conversation-default-1",
+            profile_id="profile-default-1",
+            workspace_id="workspace-1",
+            artifact_id="artifact-default-1",
+            relative_path="artifacts/history.txt",
+        )
+        _insert_run_with_artifact(
+            connection,
+            run_id="run-expert-1",
+            conversation_id="conversation-expert-1",
+            profile_id="profile-expert-1",
+            workspace_id="workspace-1",
+            artifact_id="artifact-expert-1",
+            relative_path="artifacts/history.txt",
+        )
+        _insert_run_with_artifact(
+            connection,
+            run_id="run-expert-2",
+            conversation_id="conversation-expert-2",
+            profile_id="profile-expert-2",
+            workspace_id="workspace-2",
+            artifact_id="artifact-expert-2",
+            relative_path="artifacts/history.txt",
+        )
+        _insert_run_with_artifact(
+            connection,
+            run_id="run-default-2",
+            conversation_id="conversation-default-2",
+            profile_id="profile-default-2",
+            workspace_id="workspace-2",
+            artifact_id="artifact-default-2",
+            relative_path="artifacts/history.txt",
+        )
+    return old_homes
+
+
+def _tree_digest(root: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not root.exists():
+        return result
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not path.is_symlink() and path.suffix not in {".wal", ".shm", "-journal"}:
+            if path.name.endswith(("-wal", "-shm", "-journal")):
+                continue
+            result[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def _settings(tmp_path: Path, data_dir: Path) -> Settings:
+    return Settings(
+        data_dir=data_dir,
+        workspace_dir=tmp_path / "workspace-one",
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0.001,
+    )
+
+
+def _wait_terminal(client, run_id: str) -> dict:
+    for _ in range(300):
+        response = client.get(f"/api/workbench/runs/{run_id}")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        if payload["status"] in {"succeeded", "failed", "cancelled", "interrupted"}:
+            return payload
+        time.sleep(0.01)
+    raise AssertionError(f"run {run_id} 未进入终态")
+
+
+def _mapped_rows(database: Path, namespace: str, table: str) -> list[tuple]:
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        return list(connection.execute(f'SELECT * FROM "{namespace}_{table}" ORDER BY rowid'))
+    finally:
+        connection.close()
+
+
+def _table_names(database: Path) -> set[str]:
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        return {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        connection.close()
+
+
+def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    old_before = {key: _tree_digest(path) for key, path in old_homes.items()}
+    # 最后一个迁移本身只改 DB；真正的文件复制由 04 的受控步骤完成。
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        expert_home = Path(
+            connection.execute("SELECT agent_home FROM experts WHERE id = ?", (expert_id,)).fetchone()[0]
+        )
+        default_runtime_id, default_home = connection.execute(
+            "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()
+        assert expert_home == data_dir / "experts" / expert_id
+        assert default_runtime_id == "profile-default-1"
+        assert Path(default_home) == old_homes["profile-default-1"]
+
+    app = create_app(_settings(tmp_path, data_dir))
+    with authorized_client(app) as client:
+        artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
+        assert artifact.status_code == 200, artifact.text
+        assert artifact.text == "artifact-profile-expert-1"
+
+        for run_id in ("run-default-1", "run-expert-1", "run-expert-2", "run-default-2"):
+            run = client.get(f"/api/workbench/runs/{run_id}")
+            assert run.status_code == 200, run.text
+            assert run.json()["status"] == "succeeded"
+
+        # 普通 Workspace 与 Expert 直属都继续一轮，证明新 Home 被运行路径采用。
+        for conversation_id in (
+            "conversation-default-1",
+            "conversation-default-2",
+            "conversation-expert-1",
+            "conversation-expert-2",
+        ):
+            created = client.post(
+                f"/api/workbench/conversations/{conversation_id}/runs",
+                json={"operation_id": f"continue-{conversation_id}", "message": "继续历史会话"},
+            )
+            assert created.status_code == 202, created.text
+            assert _wait_terminal(client, created.json()["run"]["id"])["status"] == "succeeded"
+
+    assert not (expert_home / ".octop" / "_builtin_skills").exists()
+    assert (expert_home / "MEMORY.md").read_text(encoding="utf-8") == "memory-profile-expert-1"
+    assert (expert_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-profile-expert-1")
+    assert (expert_home.stat().st_mode & 0o777) == 0o700
+
+    new_namespace = runtime_memory_namespace(expert_id)
+    old_namespace = runtime_memory_namespace("profile-expert-1")
+    memory = expert_home / ".octop" / "memory.sqlite"
+    assert _mapped_rows(memory, new_namespace, "meta") == [("runtime_id", "profile-expert-1")]
+    assert _mapped_rows(memory, new_namespace, "memory_nodes")[0][1] == "长期记忆-profile-expert-1"
+    with sqlite3.connect(f"file:{memory}?mode=ro", uri=True) as connection:
+        names = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        assert f"{old_namespace}_meta" not in names
+        assert f"{new_namespace}_meta" in names
+        assert f"{new_namespace}_memory_fts" in names
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        checkpoint = connection.execute("SELECT thread_id, metadata FROM checkpoints").fetchone()
+        assert checkpoint[0] == "conversation-expert-1"
+        metadata = json.loads(checkpoint[1])
+        assert metadata["agent_id"] == expert_id
+        assert metadata["lc_agent_name"] == expert_id
+        assert (
+            connection.execute(
+                f'SELECT rowid FROM "{new_namespace}_memory_fts" WHERE "{new_namespace}_memory_fts" MATCH ?',
+                ("profile",),
+            ).fetchone()
+            is not None
+        )
+
+    # 不用 FakeRuntime 自证恢复：用 LangGraph 真实 SqliteSaver 解析新 Home 的 checkpoint。
+    parsed = sqlite3.connect(memory)
+    try:
+        checkpoint_tuple = SqliteSaver(parsed).get_tuple(
+            {"configurable": {"thread_id": "conversation-expert-1", "checkpoint_ns": ""}}
+        )
+    finally:
+        parsed.close()
+    assert checkpoint_tuple is not None
+    assert checkpoint_tuple.metadata["agent_id"] == expert_id
+
+    with sqlite3.connect(database) as connection:
+        expert_two_home = (
+            data_dir
+            / "experts"
+            / connection.execute(
+                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+            ).fetchone()[0]
+        )
+    parsed = sqlite3.connect(expert_two_home / ".octop" / "checkpoints.sqlite")
+    try:
+        checkpoint_tuple = SqliteSaver(parsed).get_tuple(
+            {"configurable": {"thread_id": "conversation-expert-2", "checkpoint_ns": ""}}
+        )
+    finally:
+        parsed.close()
+    assert checkpoint_tuple is not None
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (
+            "profile-default-1",
+            str(data_dir / "workspaces" / "workspace-1" / "runtime"),
+        )
+    default_home = data_dir / "workspaces" / "workspace-1" / "runtime"
+    assert default_home.is_dir()
+    assert (default_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-profile-default-1")
+    default_namespace = runtime_memory_namespace("profile-default-1")
+    assert _mapped_rows(default_home / ".octop" / "memory.sqlite", default_namespace, "meta") == [
+        ("runtime_id", "profile-default-1")
+    ]
+
+    # 旧 Home 原样保留，完成前的旧数据没有被改写。
+    assert {key: _tree_digest(path) for key, path in old_homes.items()} == old_before
+
+
+def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+    expert_home = data_dir / "experts" / expert_id
+
+    with authorized_client(create_app(_settings(tmp_path, data_dir))) as client:
+        assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
+    first = _tree_digest(expert_home)
+    journal = data_dir / ".h2-runtime-migration" / "journal.json"
+    first_journal = json.loads(journal.read_text(encoding="utf-8"))
+
+    with authorized_client(create_app(_settings(tmp_path, data_dir))) as client:
+        assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
+    assert _tree_digest(expert_home) == first
+    assert json.loads(journal.read_text(encoding="utf-8"))["targets"] == first_journal["targets"]
+    assert journal.stat().st_mode & 0o077 == 0
+    for path in old_homes.values():
+        assert path.is_dir()
+
+
+def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+    expert_home = data_dir / "experts" / expert_id
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+
+    namespace = runtime_memory_namespace(expert_id)
+    with sqlite3.connect(expert_home / ".octop" / "memory.sqlite") as connection:
+        connection.execute(
+            f'INSERT INTO "{namespace}_meta" (key, value) VALUES (?, ?)',
+            ("post_migration", "runtime-write"),
+        )
+        connection.commit()
+
+    # 新 Home 已被真实运行写入后，重复启动不得因 copy-time hash 变化而失败或重复制。
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+    assert _mapped_rows(expert_home / ".octop" / "memory.sqlite", namespace, "meta") == [
+        ("runtime_id", "profile-expert-1"),
+        ("post_migration", "runtime-write"),
+    ]
+
+
+def test_copy_failure_leaves_old_home_and_database_pointer_unchanged(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    (old_homes["profile-expert-1"] / "artifacts" / "history.txt").unlink()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    (old_homes["profile-expert-1"] / "artifacts" / "history.txt").symlink_to(outside)
+
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="h2_runtime_migration"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert (old_homes["profile-expert-1"] / "artifacts" / "history.txt").is_symlink()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+        assert connection.execute("SELECT agent_home FROM experts WHERE id = ?", (expert_id,)).fetchone() == (
+            str(data_dir / "experts" / expert_id),
+        )
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+
+
+def test_checkpoint_thread_from_another_scope_fails_closed(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    with sqlite3.connect(old_homes["profile-expert-1"] / ".octop" / "memory.sqlite") as connection:
+        connection.execute("UPDATE checkpoints SET thread_id = 'conversation-default-1'")
+        connection.commit()
+
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="checkpoint thread conversation-default-1"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_expert_and_workspace_homes_are_isolated(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_one = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        expert_two = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+        ).fetchone()[0]
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+
+    namespaces = {
+        "expert-1": runtime_memory_namespace(expert_one),
+        "expert-2": runtime_memory_namespace(expert_two),
+        "workspace-1": runtime_memory_namespace("profile-default-1"),
+        "workspace-2": runtime_memory_namespace("profile-default-2"),
+    }
+    assert len(set(namespaces.values())) == 4
+    homes = {
+        "expert-1": data_dir / "experts" / expert_one,
+        "expert-2": data_dir / "experts" / expert_two,
+        "workspace-1": data_dir / "workspaces" / "workspace-1" / "runtime",
+        "workspace-2": data_dir / "workspaces" / "workspace-2" / "runtime",
+    }
+    for key, home in homes.items():
+        for other_key, namespace in namespaces.items():
+            present = any(
+                (home / ".octop" / filename).exists()
+                and f"{namespace}_meta" in _table_names(home / ".octop" / filename)
+                for filename in ("memory.sqlite", "checkpoints.sqlite")
+            )
+            assert not (present and key != other_key), f"{key} 不应包含 {other_key} 的 namespace"
+        assert (home / ".octop" / "memory.sqlite").exists() or (home / ".octop" / "checkpoints.sqlite").exists()
+
+
+def test_fresh_workspace_uses_new_runtime_home(tmp_path):
+    data_dir = tmp_path / "app-data"
+    settings = Settings(
+        data_dir=data_dir,
+        workspace_dir=tmp_path / "fresh-workspace",
+        runtime="fake",
+        secret_store="file",
+        stream_delay=0.001,
+    )
+    with authorized_client(create_app(settings)):
+        pass
+    with sqlite3.connect(data_dir / "workbench.db") as connection:
+        workspace_id = connection.execute("SELECT id FROM workspaces").fetchone()[0]
+        runtime_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = ?", (workspace_id,)
+        ).fetchone()[0]
+    assert Path(runtime_home) == data_dir / "workspaces" / workspace_id / "runtime"
+    assert Path(runtime_home).is_dir()
+    assert Path(runtime_home).stat().st_mode & 0o777 == 0o700

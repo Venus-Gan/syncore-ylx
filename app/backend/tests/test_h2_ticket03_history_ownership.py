@@ -182,7 +182,7 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
 
         # 04 才会复制文件；这里先把新归属根准备好，验证 Host 读路径确实使用新身份，
         # 而不是继续回退到旧 Profile Home。
-        default_new_home = tmp_path / "new-homes" / "default-1"
+        default_new_home = tmp_path / "app-data" / "workspaces" / "workspace-1" / "runtime"
         (default_new_home / "artifacts").mkdir(parents=True)
         (default_new_home / "artifacts" / "history.txt").write_text("default-from-wrc", encoding="utf-8")
         (old_homes["profile-default-1"] / "artifacts").mkdir(parents=True)

@@ -66,7 +66,7 @@ def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue
 
 def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     run_migrations(url)
-    store = WorkbenchStore(url)
+    store = WorkbenchStore(url, tmp_path)
     store.ensure_default("model-a", workspace)
     return store
 

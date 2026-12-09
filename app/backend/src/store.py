@@ -77,6 +77,8 @@ class WorkbenchStore:
         install_sqlite_pragmas(self.engine)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
+        # 直接构造 Store（未声明数据根）的兼容路径继续使用旧 Home；Host 启动显式传入数据根。
+        self._runtime_data_dir = self.data_dir if data_dir is not None else None
         self._workspaces = WorkspaceRepository()
         self._conversations = ConversationRepository()
         self._runs = RunRepository()
@@ -130,7 +132,7 @@ class WorkbenchStore:
                 self._ensure_private_dir(Path(profile.agent_home))
                 # 过渡镜像：旧 Profile 仍是写入口，但 default Run 已按 WRC 解析；
                 # 05 切换写路径后删除这里和 update_profile 的同步。
-                self._workspaces.ensure_default_runtime_config(session, profile)
+                self._workspaces.ensure_default_runtime_config(session, profile, data_dir=self._runtime_data_dir)
 
             current = session.get(WorkspaceRecord, current.id)
             if current is None or current.archived_at is not None:
@@ -271,7 +273,7 @@ class WorkbenchStore:
                 profile.reasoning_level = reasoning_level
             profile.updated_at = iso_now()
             # 过渡镜像：05 后由 WRC 自己承担写入口。
-            ensure_workspace_runtime_config(session, profile)
+            ensure_workspace_runtime_config(session, profile, data_dir=self._runtime_data_dir)
             return profile
 
     def create_run(

@@ -147,7 +147,7 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 
 默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个 WorkspaceRuntimeConfig；Conversation 直接保存 `workspace_id` 或 `expert_owner_id`，09 后不再有 `profile_id`。
 
-09 已删除旧 Profile 表与旧 `agents/<profile-id>`，不再提供自动旧数据导入。旧开发数据只能先按 [H2 迁移手册](h2-expert-migration.md) 使用迁移前备份恢复到全新目录，再由当前 Host 启动升级。`scripts/migrate_legacy_workbench.py` 现在只做只读检查并输出恢复指引，不会写目标库或复制旧目录；`--dry-run` 仅用于检查。
+09 的 0018 只能由显式 contract 命令应用：普通 Host 启动检测到旧 Profile/映射数据时会停在 0017 并失败，不自动迁移、不删除旧 Home。先按 [H2 迁移手册](h2-expert-migration.md) 执行 `scripts/h2_contract_apply.py --prepare`、创建 E0 备份与 E4/恢复演练报告，再用 `--apply` 完成受控删除。旧开发数据不再提供自动导入；`scripts/migrate_legacy_workbench.py` 只做只读检查并输出恢复指引，不会写目标库或复制旧目录。
 
 后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
 

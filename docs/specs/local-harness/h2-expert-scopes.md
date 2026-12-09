@@ -167,10 +167,11 @@ ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved
 - 备份工具的必需表白名单切换到新表；旧 `agent_profiles` 不再作为运行路径。
 - 所有新 Run 保存 scope_kind/scope_id 和配置快照。
 
-### E4：真实验收与删除旧结构
+### E4：Host 边界验收与受控删除旧结构
 
-- 按第 7 节验收矩阵完成真实运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练。
-- 验收通过后，删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
+- 按第 7 节验收矩阵完成 Host 边界运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练；09 自动化证据来自临时数据根与 Fake/受控 Provider，不替代真实用户数据根或真实外部模型验收。
+- 普通 Host 启动只升到 0017。0018 只能由显式 contract 命令应用，且在 DDL 前校验 E0 备份、E4 报告无 P0/P1、恢复演练与当前 Home hash；任一缺失或无效即失败关闭。
+- 闸门通过后才删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
 - 未通过历史恢复演练或旧到新映射校验前，不删除旧表或旧运行数据。
 - API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 `agent_profiles.workspace_id` 推导所有权。
 

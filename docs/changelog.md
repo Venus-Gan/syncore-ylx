@@ -2,10 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
-## 2026-12-09 — H2 出口：真实验收并删除旧 Profile 结构
+## 2026-12-09 — H2 出口：临时数据根 Host 边界验收与受控删除
 
 - 新增 0018 contract 迁移：Expert 落稳定 `source_workspace_id/working_root`，删除 `agent_profiles`、`legacy_profile_expert_map`、Conversation/Artifact `profile_id`、WRC legacy 列与 WorkspaceRetention 旧 profile 字段；SQLite 表重建期间关闭外键并在末尾校验，失败整批回滚，契约降级不可逆。
-- Host 启动改为先升级到 0017、复制运行数据与采集旧 Home，再应用 0018 并安全删除登记旧 Home；新建 Workspace/启动只写 WRC/Expert，不再写旧 Profile 镜像。`RuntimeIdentity` 不再依赖旧映射，Expert 更新 revision 只随执行配置变化。
+- 普通 Host 启动只升级到 0017；检测到旧 Profile/映射数据时在服务前失败并输出人工 contract 指引，不应用 0018、不复制、不删旧 Home。新增显式 `scripts/h2_contract_apply.py`：`--prepare` 只复制运行数据，`--apply` 在 DDL 前校验 E0 v3 manifest、E4 报告无 P0/P1、恢复演练与当前 Home hash，通过后才应用 0018 并清理登记旧 Home。新建 Workspace/启动只写 WRC/Expert，不再写旧 Profile 镜像。`RuntimeIdentity` 不再依赖旧映射，Expert 更新 revision 只随执行配置变化。
 - 备份必需表移除旧映射，新增 post-09 备份/临时恢复与缺表/坏路径/活动 Run 失败门禁；`scripts/migrate_legacy_workbench.py` 改为只读检查与备份恢复指引。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-09 — H2 Profile 到 Expert 命名收敛

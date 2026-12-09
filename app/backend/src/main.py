@@ -15,10 +15,17 @@ from fastapi.staticfiles import StaticFiles
 from api import WORKSPACE_PICK_PATH, router
 from composition import build_services
 from config import Settings, get_settings
+from contract_gate import (
+    ContractGateError,
+    apply_contract_upgrade,
+    cleanup_guidance,
+    cleanup_manifest_exists,
+    contract_guidance,
+    legacy_data_present,
+)
 from conversations import ConversationService
 from coordinator import RunCoordinator
 from errors import WorkbenchError
-from legacy_contract import cleanup_pending_legacy_agent_homes, collect_legacy_agent_homes
 from local_security import (
     LocalApiSecurityMiddleware,
     LocalSecurityState,
@@ -31,7 +38,6 @@ from migrations_runner import current_migration_revision, run_migrations
 from observability import create_observability
 from providers import ProviderService
 from runtime_adapter import create_runtime
-from runtime_data_migration import migrate_runtime_data
 from secret_store import SecretStore
 from store import WorkbenchStore
 from workspaces import WorkspaceService
@@ -77,13 +83,18 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             revision = "0017_h2_rewrite_history_ownership"
         if revision < "0018_h2_contract_cleanup":
             precontract_store = WorkbenchStore(database_url, settings.data_dir)
-            migrate_runtime_data(precontract_store.engine, settings.data_dir)
-            collect_legacy_agent_homes(precontract_store.engine, settings.data_dir)
-            run_migrations(database_url)
-            cleanup_pending_legacy_agent_homes(settings.data_dir)
-        else:
-            # 契约迁移已应用；只重试上次未完成的旧 Home 清理，不重新读取旧表。
-            cleanup_pending_legacy_agent_homes(settings.data_dir)
+            try:
+                has_legacy_data = legacy_data_present(precontract_store.engine)
+            finally:
+                precontract_store.engine.dispose()
+            if has_legacy_data:
+                # 旧 Profile/映射/旧 Home 仍存在：0018 只能由显式 contract 命令应用。
+                raise ContractGateError("h2_contract_approval_required", contract_guidance(settings.data_dir))
+            # 全新空库没有旧数据可破坏，直接初始化到 0018；不是旧库自动删除路径。
+            apply_contract_upgrade(database_url, settings.data_dir, require_evidence=False)
+        elif cleanup_manifest_exists(settings.data_dir):
+            # 0018 已完成但上次旧 Home 清理未完成；无同一闸门时不得自动重试。
+            raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
         settings.secure_database_file()
         store = WorkbenchStore(database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)

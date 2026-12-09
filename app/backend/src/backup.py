@@ -32,8 +32,8 @@ from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
-# v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 起仅接受迁移后的新表与
-# WRC/Expert 运行身份。v2 不会被静默降级读取，见 _read_manifest。
+# v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 接受 0017 旧结构 E0 备份
+# 和 post-09 新结构。v2 不会被静默降级读取，见 _read_manifest。
 MANIFEST_VERSION: Final = 3
 SCHEMA_PHASE: Final = "h2-post-migration"
 MANIFEST_FILENAME: Final = "manifest.json"
@@ -295,6 +295,8 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
         missing = [table for table in REQUIRED_TABLES if table not in tables]
         if missing:
             _fail("missing_key_tables", "基线数据库缺少关键表")
+        expert_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(experts)")}
+        has_expert_source = "source_workspace_id" in expert_columns
 
         orphan_checks = {
             "workspace_runtime_configs_without_workspace": (
@@ -374,6 +376,9 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "SELECT COUNT(*) FROM a2ui_messages m LEFT JOIN runs r ON r.id = m.run_id WHERE r.id IS NULL"
             ),
         }
+        if not has_expert_source:
+            # 0017 E0 备份仍是 contract 前结构；来源 Workspace 由 0018 preflight 校验。
+            orphan_checks.pop("experts_without_valid_source_workspace", None)
         orphans = {name: int(connection.execute(sql).fetchone()[0] or 0) for name, sql in orphan_checks.items()}
         runtime_orphans = {
             "runs_without_resolvable_runtime",
@@ -446,9 +451,13 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "by_kind": _grouped_counts(
                     connection, "SELECT kind, COUNT(*) FROM experts GROUP BY kind ORDER BY kind"
                 ),
-                "by_source_workspace": _grouped_counts(
-                    connection,
-                    "SELECT COALESCE(source_workspace_id, ''), COUNT(*) FROM experts GROUP BY 1 ORDER BY 1",
+                "by_source_workspace": (
+                    _grouped_counts(
+                        connection,
+                        "SELECT COALESCE(source_workspace_id, ''), COUNT(*) FROM experts GROUP BY 1 ORDER BY 1",
+                    )
+                    if has_expert_source
+                    else {}
                 ),
             },
             "conversations": {
@@ -1359,12 +1368,13 @@ def create_migration_baseline(
     target_name: str | None = None,
     temp_parent: str | Path | None = None,
 ) -> MigrationBaselineResult:
-    """为迁移后的新 schema 建立 Host DB/checkpoint 备份并完成临时恢复验证。
+    """为 0017 E0 或 post-09 新 schema 建立 Host DB/checkpoint 备份并完成临时恢复验证。
 
-    调用要求数据库已处于 H2 迁移后的新表阶段；任何缺表、关系或 runtime_id 映射
-    缺失、运行 Home 不完整、hash 不一致或恢复失败都会抛 BackupError。源数据库
-    只读，不自动回滚；失败备份目录保留供人工判断，成功返回的临时恢复目录由
-    调用方用 remove_restore 清理。迁移前 v2 基线必须由迁移前版本创建和复核。
+    调用要求数据库至少处于 0017：0017 E0 备份仍含旧 Profile 表与映射，post-09
+    备份不再包含它们；任何缺表、关系或 runtime_id 映射缺失、运行 Home 不完整、
+    hash 不一致或恢复失败都会抛 BackupError。源数据库只读，不自动回滚；失败备份
+    目录保留供人工判断，成功返回的临时恢复目录由调用方用 remove_restore 清理。
+    迁移前 v2 基线必须由迁移前版本创建和复核。
     """
     source = Path(source_db).expanduser().resolve()
     if not source.is_file():

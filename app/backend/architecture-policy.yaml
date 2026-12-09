@@ -53,6 +53,7 @@ layers:
       - runtime_data_migration
       - runtime_sqlite_migration
       - legacy_contract
+      - contract_gate
       - backup
     may_import: [shared, domain, persistence]
 

@@ -6,18 +6,25 @@ from pathlib import Path
 
 import pytest
 from conftest import authorized_client
+from h2_contract_evidence import create_contract_evidence, write_acceptance_report
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from backup import create_migration_baseline, remove_restore
 from config import Settings
+from contract_gate import (
+    ContractEvidence,
+    ContractGateError,
+    apply_contract_upgrade,
+    prepare_runtime_migration,
+)
 from legacy_contract import (
     CLEANUP_MANIFEST,
     LegacyHomeCleanupError,
     cleanup_pending_legacy_agent_homes,
 )
 from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import current_migration_revision, run_migrations
 from runtime_request import runtime_memory_namespace
 
 NOW = "2026-12-09T00:00:00+00:00"
@@ -133,6 +140,20 @@ def _app(data_dir: Path, workspace_root: Path):
     )
 
 
+def _apply_with_evidence(tmp_path: Path, data_dir: Path) -> dict:
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    revision = current_migration_revision(database_url)
+    if revision is None or revision < "0017_h2_rewrite_history_ownership":
+        run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    backup_dir, acceptance, recovery, _backup_id = create_contract_evidence(tmp_path, database, database_url, data_dir)
+    return apply_contract_upgrade(
+        database_url,
+        data_dir,
+        ContractEvidence.from_paths(backup_dir, acceptance, recovery),
+    )
+
+
 def _tables(database: Path) -> set[str]:
     with sqlite3.connect(database) as connection:
         return {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -144,6 +165,21 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
     unregistered.mkdir(parents=True)
     (unregistered / "keep.txt").write_text("keep", encoding="utf-8")
     database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+
+    # 默认启动只到 0017：有旧结构时失败关闭，不应用 0018，也不删除旧 Home。
+    with pytest.raises(ContractGateError) as blocked, authorized_client(_app(data_dir, workspace_root)):
+        pass
+    assert blocked.value.code == "h2_contract_approval_required"
+    assert "h2_contract_apply.py" in blocked.value.message
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert (data_dir / "agents" / "legacy-default" / "MEMORY.md").is_file()
+    assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
+    assert not (data_dir / "experts").exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    assert "agent_profiles" in _tables(database)
+
+    _apply_with_evidence(tmp_path, data_dir)
     app = _app(data_dir, workspace_root)
     with authorized_client(app) as client:
         bootstrap = client.get("/api/workbench/bootstrap")
@@ -246,6 +282,126 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
             remove_restore(result.restore)
 
 
+def test_contract_gate_rejects_missing_or_invalid_evidence_before_0018(tmp_path):
+    data_dir, _workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+
+    with pytest.raises(ContractGateError) as missing:
+        apply_contract_upgrade(database_url, data_dir, None)
+    assert missing.value.code == "h2_contract_evidence_missing"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
+    assert "agent_profiles" in _tables(database)
+
+    with pytest.raises(ContractGateError) as missing_backup:
+        apply_contract_upgrade(
+            database_url,
+            data_dir,
+            ContractEvidence.from_paths(tmp_path / "missing-backup", tmp_path / "a.json", tmp_path / "r.json"),
+        )
+    assert missing_backup.value.code == "h2_contract_backup_invalid"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+
+    backup_dir, acceptance, recovery, backup_id = create_contract_evidence(tmp_path, database, database_url, data_dir)
+    with pytest.raises(ContractGateError) as missing_acceptance:
+        apply_contract_upgrade(
+            database_url,
+            data_dir,
+            ContractEvidence.from_paths(backup_dir, tmp_path / "missing-acceptance.json", recovery),
+        )
+    assert missing_acceptance.value.code == "h2_contract_acceptance_missing"
+    with pytest.raises(ContractGateError) as missing_recovery:
+        apply_contract_upgrade(
+            database_url,
+            data_dir,
+            ContractEvidence.from_paths(backup_dir, acceptance, tmp_path / "missing-recovery.json"),
+        )
+    assert missing_recovery.value.code == "h2_contract_recovery_missing"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    write_acceptance_report(acceptance, backup_id, p0=1)
+    with pytest.raises(ContractGateError) as p0:
+        apply_contract_upgrade(database_url, data_dir, ContractEvidence.from_paths(backup_dir, acceptance, recovery))
+    assert p0.value.code == "h2_contract_acceptance_invalid"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+
+    manifest_path = backup_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["backup_id"] = "tampered"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ContractGateError) as invalid:
+        apply_contract_upgrade(database_url, data_dir, ContractEvidence.from_paths(backup_dir, acceptance, recovery))
+    assert invalid.value.code == "h2_contract_backup_invalid"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert "agent_profiles" in _tables(database)
+
+
+def test_pending_cleanup_is_not_retried_without_evidence(tmp_path):
+    data_dir, workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    run_migrations(database_url)
+    old_home = data_dir / "agents" / "legacy-expert"
+    _write_manifest(data_dir, [str(old_home)])
+
+    with pytest.raises(ContractGateError) as no_evidence:
+        apply_contract_upgrade(database_url, data_dir, None)
+    assert no_evidence.value.code == "h2_contract_evidence_missing"
+    assert old_home.is_dir()
+
+    with pytest.raises(ContractGateError) as blocked, authorized_client(_app(data_dir, workspace_root)):
+        pass
+    assert blocked.value.code == "h2_contract_cleanup_pending"
+    assert old_home.is_dir()
+    assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+
+
+def test_prepare_copies_runtime_data_without_applying_0018(tmp_path):
+    data_dir, _workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+
+    result = prepare_runtime_migration(database_url, data_dir)
+
+    assert result["prepared"] is True
+    assert result["revision"] == "0017_h2_rewrite_history_ownership"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+    assert "agent_profiles" in _tables(database)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert'").fetchone()[0]
+    assert (data_dir / "experts" / expert_id / "MEMORY.md").is_file()
+    assert (data_dir / "workspaces" / "workspace-1" / "runtime" / "MEMORY.md").is_file()
+    assert (data_dir / "agents" / "legacy-expert" / "MEMORY.md").is_file()
+
+
+def test_cleanup_failure_keeps_manifest_and_retries_without_ddl(tmp_path):
+    data_dir, _workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    prepare_runtime_migration(database_url, data_dir)
+    backup_dir, acceptance, recovery, _backup_id = create_contract_evidence(tmp_path, database, database_url, data_dir)
+    evidence = ContractEvidence.from_paths(backup_dir, acceptance, recovery)
+    run_migrations(database_url)
+    old_home = data_dir / "agents" / "legacy-expert"
+    _write_manifest(data_dir, [str(old_home) + "/"])
+
+    with pytest.raises(LegacyHomeCleanupError):
+        apply_contract_upgrade(database_url, data_dir, evidence)
+    assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+    assert old_home.is_dir()
+    assert (data_dir / CLEANUP_MANIFEST).is_file()
+
+    _write_manifest(data_dir, [str(old_home)])
+    result = apply_contract_upgrade(database_url, data_dir, evidence)
+    assert result["ddl_applied"] is False
+    assert not old_home.exists()
+    assert not (data_dir / CLEANUP_MANIFEST).exists()
+
+
 def _write_manifest(data_root: Path, homes: list[str]) -> None:
     (data_root / CLEANUP_MANIFEST).write_text(
         json.dumps({"version": 1, "homes": homes}, ensure_ascii=False),
@@ -287,6 +443,7 @@ def test_legacy_home_cleanup_fails_closed_for_abnormal_or_missing_paths(tmp_path
 def test_workspace_delete_guard_reads_expert_source_without_mapping(tmp_path):
     data_dir, workspace_root = _seed_pre_h2(tmp_path)
     database = data_dir / "workbench.db"
+    _apply_with_evidence(tmp_path, data_dir)
     app = _app(data_dir, workspace_root)
     with authorized_client(app) as client:
         second = client.post(

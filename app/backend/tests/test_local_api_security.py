@@ -219,10 +219,16 @@ def test_directory_picker_is_not_cut_by_general_request_timeout(tmp_path, monkey
     settings = make_settings(tmp_path, request_timeout_seconds=0.2)
     monkeypatch.setattr(api_module, "choose_directory", lambda: (time.sleep(0.5), picked)[1])
 
-    with authorized_client(create_app(settings)) as client:
+    # 先落盘令牌再直接带头发请求：authorized_client 取 token 也走 0.2s 超时中间件，
+    # 在慢 runner 上会让"取 token"本身 504，从而误报。被测的 pick 请求仍只发一次，
+    # 0.2s 阈值不变，只是不再依赖一次与主题无关的 HTTP 往返。
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    token = load_or_create_local_token(settings.data_dir)
+    with TestClient(create_app(settings), base_url=LOCAL_BASE_URL, client=LOCAL_CLIENT) as client:
+        client.headers[TOKEN_HEADER_NAME] = token
         response = client.post("/api/workbench/workspaces/pick")
-        assert response.status_code == 201, response.text
-        assert response.json()["root_path"] == str(picked.resolve())
+    assert response.status_code == 201, response.text
+    assert response.json()["root_path"] == str(picked.resolve())
 
 
 def test_restart_reuses_token_file(tmp_path):

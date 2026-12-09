@@ -2,6 +2,181 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — 模块设计规范与共享 H1–H8 spec
+
+- 新增模块设计规范，统一深模块、调用方 ports、目录聚合、spec 闭环和 interface 测试；Facade 仅作迁移兼容，AST 负责实际依赖门禁。
+- 正式 spec 从 .local 单源提升到 docs/specs/local-harness，补执行模型、H8 本地交付和需求追踪；H6/H7 拆分为依赖、自动化与专家团 spec，修正 policy 双源、可变 SkillVersion、Browser generation 和自动化 owner/attempt 关联。
+- 同步模块模板、测试策略、契约说明、CONTRIBUTING、术语、路线和模块地图。目标设计已接受不代表实现完成，市场仍为平台暂停。详见[工作台历史](modules/agent-workbench/history.md)和[正式 spec 索引](specs/local-harness/README.md)。
+
+## 2026-12-09 — 专家执行组合与统一能力依赖
+
+- 新增 ADR-0028：普通主 Agent、单专家与团队通过 RunComposition 在 Run 边界切换，RunAttempt 固化执行；Workspace 内只有共享长期记忆，WorkspaceExpert 不再拥有私有长期记忆，命名团队采用 TeamDefinition → WorkspaceTeam。
+- 新增 ADR-0029：Expert/Team/Skill/MCP 共用依赖声明、绑定、readiness 与设置流程，Skill 使用共享不可变版本；本地依赖完整时离线运行，设置或恢复通过新 Attempt 继续。
+- 市场专家包、依赖锁、离线 bundle、来源与商业授权仅形成[平台暂停目标设计](architecture/marketplace-capability-distribution.md)，不新增市场实现或当前验收承诺。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-08 — 补齐完整本地 Harness 能力地图
+
+- 新增完整能力地图，明确 Web Search/Fetch、CDP Browser、附件/Office/本地知识、Skills/MCP、BackgroundJob、ScheduledTask、Goal、PTY、LSP、Headless 和本地专家团的目标模块与验收；当前这些能力多数仍被 Host 禁用，不能按上游 README 登记为已实现。
+- 路线扩展为 H0–H8：H5 信息获取与内容理解、H6 Skills/MCP 与可信扩展、H7 自动化/Headless/本地专家团、H8 本地交付。模块表新增 integration、content、automation、headless。
+- 平台级用户、云同步、Kafka/Worker、远程控制和市场继续暂停；本地调度、MCP、插件和专家团不视为平台开放。详见[工作台历史](modules/agent-workbench/history.md)和[完整能力地图](architecture/local-harness-capabilities.md)。
+
+## 2026-12-08 — 本地 Harness 总体架构与专家双作用域
+
+- 新增 ADR-0027，明确 Expert 独立定义、WorkspaceExpert 参与实例、两类 Conversation 所有权、三类记忆和互不级联的删除边界；ADR-0017/0018 由新决策替代，固定数据根与普通无专家对话保留。
+- 新增本地 Harness 模块与执行作用域架构，路线图调整为 H0–H6：先治理存量后端，再迁移专家模型，随后交付 Linux 安全 Shell、长任务可靠性和外部能力。Shell 失败关闭，不以宿主机回退或 Job Object 冒充完整沙箱。
+- 本次只有架构、术语与路线文档，未实施数据库、API、Runtime 或沙箱代码迁移。详见[工作台历史](modules/agent-workbench/history.md)、[本地 Harness 架构](architecture/local-harness.md)和[ADR-0027](adr/0027-expert-workspace-runtime-scopes.md)。
+
+## 2026-12-08 — Provider 解绑删除与历史保留
+
+- Provider 删除不再把历史 Run 当成当前使用：仅活动 Run 阻止删除，无活动 Run 时解除当前绑定、清理凭据并使旧 Runtime 失效。
+- 历史 Run 的 provider、模型、Reasoning、消息与 Artifact 保留，浏览器验证删除后当前绑定清除且历史消息可读。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0026](adr/0026-provider-delete-detach-history.md)。
+
+## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
+
+- 新增受控 adapter，支持 OpenAI Chat/Responses/Anthropic 的统一 Reasoning 映射和非法档位拒绝；0015 为 Profile/Conversation/Run 增加 `reasoning_level` 不可变快照。
+- Composer 支持按模型能力选档，切换模型回到默认档；OpenAPI/TypeScript 同步。off/low/high 九例真实矩阵、high 档三协议工具审批与真实 UI 快照均通过。
+- 后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0025](adr/0025-reasoning-level-adapter.md)。
+
+## 2026-12-08 — 三协议真实 UI 与目录选择器验收
+
+- OpenAI Responses 与 Anthropic Messages 已通过设置页完成模型发现、选择、保存、真实对话和刷新恢复；结合此前 OpenAI Chat，三种协议的真实 UI 主链路全部覆盖。
+- Linux 原生目录选择器已由用户实机确认；macOS/Windows 分支仍待对应平台验证。真实外部网络/浏览器工具的授权与副作用继续单独评审。详见[工作台历史](modules/agent-workbench/history.md)与[验收手册](runbooks/agent-workbench-acceptance.md)。
+
+## 2026-12-08 — 真实用户 UX 验收与失败反馈
+
+- 完成真实 UI 配置 Provider、模型选择、成功/失败对话、取消恢复、HITL 和归档验收；补齐此前仅脚本/fake-runtime 覆盖不足的用户路径证据。
+- 失败/中断 Run 现在展示 `run.error`、排查建议和 Provider 设置入口；Provider 保存后显示成功反馈与“返回对话并选择模型”按钮。
+- 新增确定性 Provider 401、保存引导和错误跳转回归；后端 227 项、前端 118 项、浏览器 E2E 23 项通过（1 项按设计跳过）。详见[工作台历史](modules/agent-workbench/history.md)与[验收手册](runbooks/agent-workbench-acceptance.md)。
+
+## 2026-12-08 — 真实 Provider 与 Langfuse 全场景验收
+
+- 修复环境 Provider 根路径未补 `/v1` 导致的真实 `live_smoke.py` 无生成结果；保留已有 `/v1` 和自定义路径，并补直接运行导入路径。
+- Langfuse smoke 使用唯一 session 并强制检查观测已启用；新增取消真实验收，成功与取消均确认 root trace/session 入库，取消 metadata 含 operation/run/conversation/workspace。
+- 更新目录选择器与归档语义 E2E，覆盖归档后永久删除和用户目录保留；后端 227 项、前端 117 项、浏览器 E2E 22 项通过（1 项按设计跳过）。
+- Reasoning S0 实测仍受 Octop 1.0.14 契约限制，未接入对话级 8 档选择。详见[工作台历史](modules/agent-workbench/history.md)与[Langfuse Runbook](runbooks/langfuse-local.md)。
+
+## 2026-12-08 — 工作区与会话改为归档优先
+
+- Workspace 和 Conversation 增加归档状态；默认列表与 Bootstrap 只显示活跃项，侧栏新增独立“已归档”入口，支持恢复与永久删除。
+- 正常菜单的删除改为归档；永久删除仅允许已归档对象，后端强制校验。工作区永久删除清理应用与 runtime 数据，但用户工作区目录和文件始终保留。
+- 新增 0014 迁移、归档/恢复与归档视图接口，OpenAPI/TypeScript 已同步；删除弹窗移除 Agent Home、运行目录和名称输入。
+- 验证：后端 223 项、前端 117 项、TypeScript、Vite 构建、Ruff 与生成一致性通过。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0024](adr/0024-archive-and-permanent-delete.md)。
+
+## 2026-12-08 — 全屏设置、供应商能力字段与 RunTrace
+
+- 设置从 Provider 抽屉提升为全屏 `#/settings/*` 路由；顶栏移除模型/主题重复入口，只保留当前 Run 状态；外观收进设置页。
+- Provider 改为服务预设（含本地厂商图标），模型新增 8 档 Reasoning、默认档与逐字段来源；0013 迁移、发现默认值与 OpenAPI/TypeScript 已同步。
+- 新增 RunTrace 双态展示与 `GET /runs/{id}/trace`；费用无真实来源时不展示。
+- 验证：前端 typecheck、Vitest 111 项、Vite 构建、后端 209 项、浏览器 E2E 22 项（1 项按设计跳过）与 Ruff 通过；8 档运行时映射受 Octop 能力 gate。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-07 — 工作台前端重做与审批种类契约增量
+
+- 工作台前端按新设计重做：侧栏（工作区范围、状态 chips、分组/排序）、检查器四页签、审批卡接管输入区、顶栏待处理铃铛、明亮主题与玻璃分层，并拆分 `App.tsx`。
+- 后端 `ConversationDTO` 新增可选字段 `pending_approval_kind`（`approval` / `question` / null），用于区分待确认与待回答；OpenAPI 快照与 TypeScript 类型已同步重生成，向后兼容。
+- 验证：前端 typecheck、Vite 构建与 vitest 111 项通过，后端全量套件 200 项通过；浏览器 E2E 22 项通过、1 项按设计跳过；人工视觉验收未执行。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse
+
+- 新增 HTTP/SSE 三协议真实矩阵，覆盖 Provider API、Run API、SSE、RunCoordinator 和 SQLite；三协议均返回正文与 usage。
+- 新增本地 Langfuse Docker compose、运行手册和真实 trace smoke；Langfuse 4.94.0 成功 Run 的 trace、session 与 run metadata 已入库；成功 Run 与 HITL approve/reject trace、失败 Run 和不可用隔离已验证；取消上报仍未完成。
+- 修复 `RuntimeWorkspaceBackend` 虚拟根缺失导致的真实文件工具嵌套路径问题；approve 只写一次、reject 不写。
+- 增加真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试；合并后后端 200 项通过。详见[工作台历史](modules/agent-workbench/history.md)和[Langfuse Runbook](runbooks/langfuse-local.md)。
+
+## 2026-12-07 — Linux 复验、三协议与 Keychain 验收
+
+- Provider/Runtime 层的 OpenAI Chat、OpenAI Responses、Anthropic Messages 三协议真实矩阵通过，均返回正文与 usage；新增 `app/backend/tests/live_protocol_matrix.py` 作为可复现入口。该矩阵不覆盖 HTTP/SSE/UI 全链路。
+- Linux Secret Service Keychain set/get/delete 往返通过；E2E 固定使用文件 SecretStore，避免测试污染系统钥匙串。
+- 当前验收范围收敛到 Linux/Windows：移除 macOS Keychain 验收要求，工作台 CI 矩阵移除 macOS，macOS 实现代码保留但不作支持承诺。详见[工作台历史](modules/agent-workbench/history.md)和[路线图](roadmap.md)。
+
+## 2026-12-06 — 沉淀换设备验收与架构参考
+
+- 新增换设备验收手册与同类实现参考，并补充 Octop 升级专项约束。
+- 路线图更新为三协议、真实恢复、macOS/Linux Keychain 和 Langfuse 四项后续验收；桌面、安装器和平台能力继续后置。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — 全链路实施与最终集成验收
+
+- 既定非后置实施序列全部完成：Runtime/事件/HITL/Artifact/取消删除、本地 API 安全、前端恢复与交互、app 迁移、Eval/备份/边界、Provider SQLite/SecretStore 和 Langfuse。
+- CLI 21 项、contracts 26 项、前端 82 项、默认 proxy Playwright 22 项、后端完整套件及真实 LLM smoke 通过；AST、生成物和文档检查通过。
+- 真实 API key 未进入 Git；macOS/Linux Keychain、真实上报、外部工具副作用和真实崩溃/多进程竞争未验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — 默认关闭的 Langfuse 观测接入
+
+- 复用 Octop Langfuse callback，补 Run/session/metadata 对齐及成功/异常/取消/close flush；本地 JSONL 审计独立，故障不改变 Run 终态。
+- observability 为独立可选依赖组，默认零上报且不读取凭据；11 项专项、完整后端和真实 smoke 通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — Provider SQLite 与独立 SecretStore
+
+- 0012 将 Provider/模型权威配置迁入 Host SQLite，一次性导入旧 YAML 并校验引用；密钥与敏感 header 由 OS Keychain、受限文件回退或 Env 管理，DB 只保存 secret_ref。
+- 未知模型能力不再伪造 512K/128K，DTO 只显示 secret_configured；OpenAPI/TypeScript 同步。
+- 后端 184 项、前端 82 项、contracts 26 项和完整浏览器 22 项通过；Windows 原生钥匙串与真实 LLM smoke 通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — Runtime 最小拆分与 AST 边界
+
+- Runtime 拆出 Port/Fake/Event projection 并保留兼容 re-export；新增 architecture-policy.yaml 和 AST 检查，接入 ylx test 与 CI。
+- 后端 161 项、CLI 21 项通过，非法跨单元/深层 import 有真实失败用例。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — SQLite 在线备份与恢复验证
+
+- 新增 Host DB Online Backup、manifest/hash 校验、显式 Octop checkpoint 和临时恢复；活动 Run 仅在副本标 interrupted，不覆盖生产数据。
+- 不包含 memory、Artifact 或完整 Agent Home，不复制旁路凭据文件；11 项专项及完整后端通过。详见[工作台历史](modules/agent-workbench/history.md)和[数据库手册](runbooks/database-migrations.md)。
+
+## 2026-12-06 — 本地确定性 Eval 基线
+
+- 新增独立 JSONL Eval runner、11 个 scorer、阈值门禁和 bad case 版本晋升；核心 10 个安全/恢复/Artifact/长上下文/注入案例全部通过。
+- 11 项测试通过，报告可重复且禁止覆盖旧证据，network_calls=0；未接 Langfuse 或真实 LLM judge。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — 完成 app 产品根迁移
+
+- 125 个 tracked 文件从 apps/web 独立迁移到 app/frontend、app/backend、app/scripts；pnpm、CLI、CI、生成链、静态资源和正式文档同步。
+- 后端 139 项、前端 81 项、CLI 15 项、契约与文档检查通过；默认 proxy Playwright 22 项干净退出，新路径真实 LLM smoke 通过。
+- 修复 Windows E2E 解释器 re-exec 导致的 teardown 挂起；没有功能行为变化或凭据进入 Git。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — 前端恢复、真实审批与授权下载
+
+- run.reset 原子恢复快照并重建 A2UI；HITL 支持完整动作/respond/防双击，Artifact 使用授权 Blob 下载，Workspace A2UI 可持久化开关。
+- 本地 token 内存接入所有 REST/SSE/Blob，侧栏展示 active ?? latest 的八态 Run badge。
+- Vitest 81 项、默认 Vite proxy Playwright 21 项通过；HITL/Artifact/A2UI disabled 有真实截图。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — Conversation Run 状态投影
+
+- Conversation 列表、Bootstrap 与 snapshot 新增 active/latest Run 状态投影，批量查询避免 N+1；OpenAPI/TypeScript 同步。
+- contracts 26 项及后端多场景测试通过；前端 badge 在独立切片接入。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — 本地 API token 与请求防护
+
+- 新增回环/Host/Origin 校验、随机本地 token、X-Syncore-Token 授权、请求大小/速率/超时限制及 no-store token 获取端点。
+- OpenAPI/TypeScript 同步；后端 137 项、contracts 25 项通过。浏览器授权接入在独立前端切片验收。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — G3b 状态机、取消与 checkpoint 删除
+
+- Run 状态改为条件迁移；取消有界等待上游并区分 cancelled/interrupted，Host close 复用结算。
+- Conversation/Workspace 在 checkpoint 全部删除后才移除 Host；0011 持久化 Agent Home 保留诊断，全部 G0 strict xfail 已消除。
+- G3b 22 项、后端 126 项通过，真实 Octop checkpoint 与外部 smoke 均验证。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — G2b 工具、用量与 Workspace Artifact
+
+- 新增真实 tool chunk/result 聚合、Run usage 持久化、Workspace 条件化 A2UI，以及带 root_kind/hash 的 Artifact 投影与安全下载。
+- OpenAPI/TypeScript 同步；真实 Octop 本地链路完成文件产生、事件、刷新和下载，旧 Agent Home Artifact 保持兼容。
+- 后端 104 项 exit 0，contracts 24 项通过；外部 smoke 收到 usage，未触发真实外部工具。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — G2a 真实工具审批与安全策略
+
+- 明确文件工具白名单、危险写 interrupt 和敏感路径 deny；Approval 支持脱敏动作快照、过期及 approve/reject/respond。
+- OpenAPI/TypeScript 已同步；真实 Octop 本地集成验证审批副作用，SQLite 不保存密钥、原始 request 或正文。
+- 后端 87 passed、2 skipped、1 xfailed，contracts 23 项通过；真实环境 Provider smoke 保持通过。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-06 — G3a 事件可靠性与审批持久化
+
+- 工作台 EventJournal 改为序号/Run.seq/持久事件单事务，SSE 支持终态即停、heartbeat、慢订阅者断开和 run.reset 快照恢复。
+- 0007 新增 Approval 持久化与一次性领取；RunEvent Schema/TypeScript 同步，公共契约 23 项通过。
+- 完整后端 75 passed、2 skipped、1 xfailed；100k delta 保持有界 buffer。详见[工作台历史](modules/agent-workbench/history.md)与[契约历史](modules/contracts/history.md)。
+
+## 2026-12-06 — 替代本地工作台关键架构决策
+
+- 新增 ADR-0016 至 ADR-0023，明确 app 产品根、Workspace → Conversation → Run、Provider Host SQLite、条件化 A2UI 与混合事件、桌面 Python sidecar、本地 JSONL/Langfuse/可选 OTel 和仓库边界；旧 ADR 保留并双向链接。
+- 同步根 README、总体架构、术语表、模块索引和工作台总览；本条目登记决策时不代表目录、数据或 runtime 已迁移，后续 app/ 迁移另见对应记录。
+- 文档一致性检查通过；本项没有生产代码变化。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
 
 - Windows 上 E2E 测试本体约 1 分钟完成，但 Playwright 关闭 webServer 时，前端 Vite 子进程与后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 一直等到作业超时；此前把上限提高到 45/60 分钟只是延后取消。

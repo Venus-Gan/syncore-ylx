@@ -27,7 +27,7 @@ def test_setup_runs_frozen_backend_and_frontend_installs(tmp_path: Path):
 
     assert result.exit_code == 0
     steps = run.call_args.args[0]
-    assert "uv sync --frozen --directory apps/web/backend" in " ".join(steps[0])
+    assert "uv sync --frozen --directory app/backend" in " ".join(steps[0])
     assert steps[1] == ["pnpm", "install", "--frozen-lockfile"]
 
 
@@ -39,7 +39,7 @@ def test_dev_delegates_to_joint_script(tmp_path: Path):
         result = runner.invoke(app, ["dev"])
 
     assert result.exit_code == 0
-    assert run.call_args.args[0][0][1:] == ["apps/web/scripts/dev.py"]
+    assert run.call_args.args[0][0][1:] == ["app/scripts/dev.py"]
 
 
 def test_generate_contracts_uses_real_generator(tmp_path: Path):
@@ -62,10 +62,11 @@ def test_test_covers_changed_module_consumers_and_contracts(tmp_path: Path):
 
     assert result.exit_code == 0
     steps = run.call_args.args[0]
-    assert "apps/web/backend" in steps[0]
+    assert "app/backend" in steps[0]
     assert "packages/contracts" in steps[1]
     assert steps[2][-1] == "typecheck"
     assert steps[3][-1] == "test"
+    assert steps[-1][1:] == ["scripts/check_boundaries.py"]
 
 
 def test_nonzero_step_is_propagated(tmp_path: Path):

@@ -1,0 +1,203 @@
+import {Check, ChevronDown, Circle, LoaderCircle, TriangleAlert} from 'lucide-react';
+import type {ApprovalPayload, Run, RunEvent, RunTrace as HistoricalTrace, RunTraceStep} from '../../api/types';
+
+interface RunTraceProps {
+  run: Run | null;
+  events: readonly RunEvent[];
+  reasoning: string;
+  draft: string;
+  approval: ApprovalPayload | null;
+  historical?: HistoricalTrace | null;
+  onOpenSettings?: () => void;
+}
+
+type MutableTraceStep = {-readonly [K in keyof RunTraceStep]: RunTraceStep[K]};
+
+const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
+
+const statusCopy: Record<string, string> = {
+  pending: '排队中',
+  running: '执行中',
+  waiting_for_approval: '等待确认',
+  cancelling: '正在取消',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+  interrupted: '已中断',
+};
+
+function durationLabel(start: string, end?: string | null): string {
+  const started = Date.parse(start);
+  const finished = end ? Date.parse(end) : Date.now();
+  if (Number.isNaN(started) || Number.isNaN(finished)) return '';
+  const seconds = Math.max(0, (finished - started) / 1000);
+  if (seconds < 60) return seconds.toFixed(1) + 's';
+  const minutes = Math.floor(seconds / 60);
+  return minutes + 'm ' + String(Math.floor(seconds % 60)).padStart(2, '0') + 's';
+}
+
+function payloadText(event: RunEvent, key: string): string {
+  const value = event.payload[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function liveSteps(events: readonly RunEvent[], reasoning: string): RunTraceStep[] {
+  const steps: MutableTraceStep[] = [];
+  const tools = new Map<string, MutableTraceStep>();
+  for (const event of events) {
+    if (event.type === 'tool.started' || event.type === 'tool.completed' || event.type === 'tool.failed') {
+      const id = payloadText(event, 'tool_call_id') || 'seq:' + event.seq;
+      let step = tools.get(id);
+      if (!step) {
+        step = {
+          id,
+          seq: event.seq,
+          kind: 'tool',
+          title: payloadText(event, 'name') || '工具调用',
+          status: 'running',
+          started_at: new Date().toISOString(),
+          duration_ms: 0,
+        };
+        tools.set(id, step);
+        steps.push(step);
+      }
+      if (event.type === 'tool.completed') {
+        step.status = 'done';
+        step.duration_ms = typeof event.payload.duration_ms === 'number' ? event.payload.duration_ms : 0;
+      } else if (event.type === 'tool.failed') {
+        step.status = 'failed';
+        step.duration_ms = typeof event.payload.duration_ms === 'number' ? event.payload.duration_ms : 0;
+        step.detail = payloadText(event, 'error_code') || null;
+      }
+    } else if (event.type === 'approval.required') {
+      steps.push({
+        id: 'approval:' + event.seq,
+        seq: event.seq,
+        kind: 'approval',
+        title: payloadText(event, 'title') || '等待确认',
+        status: 'waiting',
+        started_at: new Date().toISOString(),
+        detail: payloadText(event, 'kind') || null,
+      });
+    } else if (event.type === 'artifact.available') {
+      steps.push({
+        id: 'artifact:' + event.seq,
+        seq: event.seq,
+        kind: 'artifact',
+        title: payloadText(event, 'name') || '产物已生成',
+        status: 'done',
+        started_at: new Date().toISOString(),
+        detail: payloadText(event, 'relative_path') || null,
+      });
+    }
+  }
+  if (reasoning.trim()) {
+    steps.push({
+      id: 'reasoning:live',
+      seq: Number.MAX_SAFE_INTEGER,
+      kind: 'tool',
+      title: '思考',
+      status: 'running',
+      started_at: new Date().toISOString(),
+      detail: reasoning.trim().slice(0, 180),
+    });
+  }
+  return steps;
+}
+
+function stepIcon(status: RunTraceStep['status']) {
+  if (status === 'running') return <LoaderCircle className="spin" size={13} aria-hidden="true" />;
+  if (status === 'waiting') return <Circle size={10} aria-hidden="true" />;
+  if (status === 'failed') return <TriangleAlert size={13} aria-hidden="true" />;
+  return <Check size={13} aria-hidden="true" />;
+}
+
+/** 运行中状态贴底；终态/开始答复后汇总到顶部，过程默认折叠。 */
+export function RunTrace({run, events, reasoning, draft, approval, historical, onOpenSettings}: RunTraceProps) {
+  if (!run) return null;
+  const terminal = terminalStatuses.has(run.status);
+  const answering = !terminal && Boolean(draft.trim());
+  const steps: RunTraceStep[] = historical?.steps ? [...historical.steps] : liveSteps(events, reasoning);
+  if (steps.length === 0 && !terminal) return null;
+  const lastTool = [...steps].reverse().find(step => step.kind === 'tool' && step.status === 'running');
+  const current = approval
+    ? '等待确认'
+    : draft.trim()
+      ? '正在答复'
+      : lastTool?.title || (reasoning ? '思考中' : statusCopy[run.status] || '执行中');
+  const tokenValue = run.usage?.total_tokens;
+  const meta = [
+    steps.length ? steps.length + ' 步' : '',
+    durationLabel(run.created_at, terminal ? run.updated_at : null),
+    typeof tokenValue === 'number' ? tokenValue.toLocaleString('zh-CN') + ' tokens' : '',
+  ].filter(Boolean).join(' · ');
+  const lastStep = steps[steps.length - 1];
+  const processSummary = steps.length
+    ? steps.length + ' 个步骤' + (lastStep ? ' · ' + lastStep.title : '')
+    : '查看运行过程';
+  const summary = (
+    <div className="run-trace-summary">
+      <span className={'run-trace-summary-icon is-' + (run.status === 'succeeded' ? 'done' : terminal ? 'failed' : 'active')} aria-hidden="true">
+        {run.status === 'succeeded' ? <Check size={13} /> : terminal ? <TriangleAlert size={13} /> : <LoaderCircle className="spin" size={13} />}
+      </span>
+      <b>{statusCopy[run.status] || '运行中'}</b>
+      {meta && <span className="run-trace-meta">{meta}</span>}
+      <span className="run-trace-spacer" />
+      <span className="run-trace-process">{processSummary}</span>
+      <span className="run-trace-toggle">过程</span>
+      <ChevronDown size={12} aria-hidden="true" />
+    </div>
+  );
+  const stepList = (
+    <ol className="run-trace-steps" aria-label="运行步骤">
+      {steps.map(step => (
+        <li key={step.id} className={'run-trace-step is-' + step.status}>
+          <span className="run-trace-step-icon">{stepIcon(step.status)}</span>
+          <span className="run-trace-step-title">{step.title}</span>
+          {step.detail && <span className="run-trace-step-detail">{step.detail}</span>}
+          {typeof step.duration_ms === 'number' && step.duration_ms > 0 && (
+            <span className="run-trace-step-time">{step.duration_ms}ms</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+
+  const errorNotice = terminal && run.error ? (
+    <section className="run-error-notice" role="alert">
+      <strong>运行错误详情</strong>
+      <p>{run.error}</p>
+      <p>请根据错误信息检查配置或运行环境，然后重新发起运行。</p>
+      <button type="button" className="run-error-action" onClick={onOpenSettings}>检查模型服务配置</button>
+    </section>
+  ) : null;
+
+  if (terminal || answering) {
+    return (
+      <>
+        <details className="run-trace is-settled">
+          <summary>{summary}</summary>
+          {stepList}
+        </details>
+        {errorNotice}
+      </>
+    );
+  }
+
+  return (
+    <details className="run-trace is-live" aria-label="当前运行">
+      <summary>
+        <div className="run-trace-livebar" role="status" aria-live="polite">
+          <span className="run-live-breath" aria-hidden="true" />
+          <span className="run-live-label">LIVE</span>
+          <b>{statusCopy[run.status] || '执行中'}</b>
+          <span className="run-live-current">{current}</span>
+          <span className="run-trace-meta">{meta}</span>
+          <span className="run-trace-toggle">过程</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </div>
+      </summary>
+      {stepList}
+    </details>
+  );
+}

@@ -2,6 +2,59 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-08 — Workspace/Conversation 归档契约
+
+- **类型**：契约变更 / 数据迁移
+- **变更内容**：WorkspaceDTO 与 ConversationDTO 增加可空 archived_at；新增 ArchiveDTO 与 GET /api/workbench/archive；新增工作区/会话 archive/unarchive 端点；列表端点增加 archived 查询参数；DELETE 行为收紧为仅已归档对象可永久删除；移除 DELETE Workspace 的 delete_agent_home 查询参数。
+- **兼容性**：新增字段与端点向后兼容；归档对象默认从列表隐藏，直接 DELETE 未归档对象由 204 变为 409，需要调用方先 archive。
+- **迁移与回滚**：0014 只增加可空列和索引，可回滚；OpenAPI 与 TypeScript 生成物已同步。
+- **验证**：生成一致性、后端归属与归档用例、前端归档视图用例通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[ADR-0024](../../adr/0024-archive-and-permanent-delete.md)。
+
+## 2026-12-06 — Provider SQLite 与 SecretStore 状态契约
+
+- **类型**：契约 / 数据迁移 / 安全
+- **变更内容**：Provider DTO 统一 secret_configured 并移除末四位 preview；新增 SecretStore 状态读取路径；模型未知元数据不再伪填默认上限；OpenAPI/TS 同步。
+- **兼容性**：secret_ref 仅作不透明引用，敏感 header 与密钥不进 DTO/SQLite/导出；旧 Provider/Conversation/Run 引用经 0012 校验迁移。
+- **验证**：contracts 26 项、四种状态 HTTP 回归、Provider 设置页和完整浏览器通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
+## 2026-12-06 — Conversation Run 状态投影契约
+
+- **类型**：契约变更
+- **变更内容**：ConversationDTO 增加 active_run_status/latest_run_status，供导航展示真实活动与最近终态。
+- **兼容性**：additive optional，无 Run 为 null，无数据库迁移。
+- **验证**：contracts 26 项及后端多场景/批量查询测试通过；前端 badge 另行接入。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
+## 2026-12-06 — 本地 token 获取契约
+
+- **类型**：契约 / 安全
+- **变更内容**：OpenAPI/TypeScript 新增 GET /api/workbench/local-token 响应，业务请求使用 X-Syncore-Token，响应 no-store。
+- **兼容性**：health 可匿名，其他既有业务路径增加本机 token 校验；token 不进入 URL 或普通 DTO 字段。
+- **验证**：contracts 25 项及后端安全矩阵通过；浏览器消费另行验收。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
+## 2026-12-06 — 工作台公开 Run usage、A2UI 与 Artifact 归属
+
+- **类型**：契约变更
+- **状态或版本**：P0；additive 扩展
+- **变更内容**：OpenAPI/TypeScript 增加 Run usage/a2ui_enabled、Workspace a2ui_enabled 与 Artifact root_kind/relative_path/content_hash；补齐真实 payload 校验。
+- **兼容性**：旧 Run usage 为 NULL，旧 Artifact 默认 agent_home；没有删除既有字段。
+- **验证**：contracts 24 项、重复生成一致性和 TS 类型检查通过；生产端真实工具与下载证据见工作台历史。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)。
+
+## 2026-12-06 — RunEvent 增加 reset 快照恢复
+
+- **类型**：契约变更
+- **状态或版本**：P0；向后兼容新增事件类型
+- **背景与原因**：有界 live delta 出现缺口时，旧 Schema 无法要求服务端发送完整恢复快照。
+- **变更内容**：RunEvent 新增 run.reset，payload 必须具备 reason、latest_seq 和包含 conversation/runs/last_seq/draft/approval 的 Host 快照；同步 TypeScript 生成物。
+- **影响模块**：agent-workbench 后端生产、Web 后续消费、packages/typescript。
+- **兼容性**：既有事件和 envelope 不变；旧消费者无法恢复缺口时必须升级，不得把 reset 当普通增量。
+- **验证**：公共契约 23 项、生成一致性和 TS 类型检查通过；后端 gap/终态/慢订阅者测试见工作台历史。
+- **关联链接**：[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-03 — 增加工作台 P0 契约与生成链
 
 - **类型**：功能 / 契约变更

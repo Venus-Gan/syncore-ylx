@@ -1,0 +1,51 @@
+# 本地 Harness 需求追踪表
+
+> 文档性质：跨模块与高风险需求的轻量追踪  
+> 状态：目标追踪；不代表测试已执行  
+> 规则：只保存链接与覆盖状态，实现状态见[模块索引](../../modules/README.md)
+
+## 1. 使用规则
+
+- 跨模块、数据所有权、安全、恢复和高风险需求使用稳定 ID；普通局部调整不强制编号。
+- spec 只经历 draft/accepted/superseded；测试列记录应验证的 interface/层级，未实际执行前统一标“目标”。
+- 实现或测试变化时更新链接与覆盖状态，不在本表复制字段、测试输出或每日流水。
+
+## 2. 跨阶段核心需求
+
+| 需求 | spec | 所有模块 / interface | 契约与迁移 | 目标验证 |
+| --- | --- | --- | --- | --- |
+| LH-EXEC-001 单一执行快照 | [执行模型](execution-model.md) | domain；application/runs；runtime/execution adapters | ExecutionSnapshot、Run/Attempt 迁移 | domain 值对象、application 契约、adapter 同契约 |
+| LH-EXEC-002 Attempt 状态与设置恢复 | [执行模型](execution-model.md) | application/runs、dependencies | Run/Attempt/SetupRequest 状态与事件 | 状态机、HITL、needs_setup、恢复回归 |
+| LH-EXEC-003 关联 ID 与连续事件 | [执行模型](execution-model.md) | runtime、execution、observability、API/Headless | run_id/attempt_id/seq 与日志 Schema | SSE 重放、跨 Attempt 日志与 NDJSON |
+| LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition 与切换事件 | 普通/单专家/团队、活动冲突、历史快照 |
+| LH-EXEC-005 副作用安全恢复 | [H4](h4-run-reliability.md) | execution、application/runs | SideEffectRecord、resume/retry | 崩溃、取消、未知副作用与不重放 |
+| LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory；Expert/Workspace owners | MemoryCommit、备份与删除 | 来源、审查、撤销、隔离与 checkpoint 排除 |
+| LH-DEP-001 不可变包与可变绑定 | [H6](h6-skills-mcp.md) | application/dependencies；Skill/MCP adapters | SkillVersion、Installation、Binding | 共享、分版本、启停与 digest |
+| LH-DEP-002 确定性依赖求解 | [H6](h6-skills-mcp.md) | DependencyResolver | dependency_generation、lock | 循环、冲突、平台、权限与原子代次 |
+| LH-DEP-003 设置与显式降级 | [H6](h6-skills-mcp.md) | SetupRequest、application/runs | SetupRequest 状态与新 Attempt | 必需/可选、拒绝、失败、取消与续跑 |
+| LH-TEAM-001 团队定义与固定实例 | [专家团队](h7-expert-teams.md) | application/teams | TeamDefinition、WorkspaceTeam、member_bindings | 创建、显式同步、归档与删除 |
+| LH-TEAM-002 成员同步不隐式升级 | [专家团队](h7-expert-teams.md) | application/teams、dependencies | 候选 member_bindings 与 revision | 复用/替换/移除、冲突、旧代保留 |
+| LH-TEAM-003 调用树与取消 | [专家团队](h7-expert-teams.md) | application/runs、AgentInvocation | invocation/attempt 关联与预算 | 递归、部分失败、父子取消 |
+| LH-TEAM-004 团队共享记忆隔离 | [专家团队](h7-expert-teams.md) | application/memory、runtime | Workspace owner、成员 checkpoint | 无团队私有记忆、成员状态与 secret 隔离 |
+| LH-TEAM-005 团队 Run 边界切换 | [专家团队](h7-expert-teams.md) | application/runs、teams | Conversation.next_composition、切换事件 | 普通/单专家/团队切换、活动 Attempt 保护 |
+| LH-OFFLINE-001 本地能力不依赖市场 | [H6](h6-skills-mcp.md) | DependencyResolver、PackageSource | 本地 lock/digest；无市场运行时契约 | 未配置、断网、源失败与已有能力运行 |
+
+## 3. 阶段专项需求
+
+| 需求 | spec | 所有模块 / interface | 目标验证 |
+| --- | --- | --- | --- |
+| LH-H1-001 调用方 ports 与依赖门禁 | [H1](h1-module-governance.md) | application、全部 adapters、composition root | AST 正反例、facade 兼容与行为等价 |
+| LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ProcessManager | 沙箱逃逸、secret、网络、取消、无 Host fallback |
+| LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
+| LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |
+| LH-MCP-001 MCP 生命周期 | [H6](h6-skills-mcp.md) | MCP connection/tool generation | stdio/HTTP、OAuth、重连、取消、写不重放 |
+| LH-AUTO-001 后台与 PTY 所有权 | [自动化](h7-automation-headless.md) | BackgroundJob、PtySessionHandle | owner/generation、取消、关闭、重启 |
+| LH-AUTO-002 定时任务快照与幂等 | [自动化](h7-automation-headless.md) | ScheduledTask、application/runs | 时区/DST、冲突、无人审批、composition |
+| LH-AUTO-003 Goal 预算与代次 | [自动化](h7-automation-headless.md) | Goal、application/runs | 连续阻塞、预算、Attempt 与终态 |
+| LH-LSP-001 只读代码导航 | [自动化](h7-automation-headless.md) | CodeNavigation adapter | 真实 LSP、unavailable 与文本回退 |
+| LH-HEADLESS-001 无人值守同一事实 | [自动化](h7-automation-headless.md) | Headless CLI/SDK | NDJSON、退出码、恢复、审批与 Web 一致 |
+| LH-DELIVERY-001 安装与进程生命周期 | [H8](h8-local-delivery.md) | Desktop、ProcessSupervisor、Host | 安装、启动、关闭、崩溃与端口冲突 |
+| LH-DELIVERY-002 升级迁移与恢复 | [H8](h8-local-delivery.md) | Installer、migration、backup | 升级、失败回滚、重复安装与恢复 |
+| LH-DELIVERY-003 多端同一业务事实 | [H8](h8-local-delivery.md) | Web/Desktop/Headless application | 同一 Run/Attempt 与权限行为 |
+| LH-DELIVERY-004 支持矩阵与离线降级 | [H8](h8-local-delivery.md) | 全交付模块、observability | 实测矩阵、unsupported/unverified、脱敏 |
+| LH-DELIVERY-005 卸载与用户目录保护 | [H8](h8-local-delivery.md) | Installer、Workspace ownership | 卸载、数据选择、Workspace 永远保留 |

@@ -2,13 +2,13 @@
 
 > 所属模块：`agent-workbench`  
 > 适用环境：local  
-> 状态：draft  
-> 最后验证：2026-12-04 Workspace/Conversation 管理与 Provider 配置验收通过；真实模型待执行
-> 对应版本或提交：P0 实施分支
+> 状态：verified
+> 最后验证：2026-12-07，Linux Provider/Runtime 三协议与 Keychain；2026-12-06，Windows 后端/前端/浏览器
+> 对应版本或提交：当前 feature 分支（合并基线 e9b1f9f，2026-12-07）
 
 ## 1. 当前范围
 
-本地单用户工作台覆盖 Workspace 创建/切换/重命名/删除、默认专家、Conversation 重命名/删除、Provider 配置与模型绑定、Run、流式文本、取消、HITL、A2UI 表格、Artifact、刷新恢复和后端重启中断。专家创建/切换、真实模型多协议验收、云端、多用户、ACP 和 Tauri 不在当前范围。
+本地单用户工作台覆盖 Workspace/Conversation/Run、Provider SQLite 与 SecretStore、请求级模型、真实 HITL/respond、tool/usage/Workspace Artifact、run.reset、条件化 A2UI、取消删除、本地 token、在线备份和默认关闭的 Langfuse。OpenAI Chat、OpenAI Responses、Anthropic Messages 已通过 Provider/Runtime 层和 HTTP/SSE 全链路真实矩阵；Linux Secret Service 已通过实机往返；本地 Docker Langfuse 成功 Run、HITL、失败 Run 与不可用隔离已验证，取消上报仍未完成，见[本地 Langfuse 手册](langfuse-local.md)。真实文件工具 HITL、OS 进程崩溃恢复和多进程删除竞争已验证；真实外部网络/浏览器工具、云端、多用户、ACP、安装器和 Tauri 仍未验收或不在当前范围。
 
 ## 2. 工具链与依赖
 
@@ -25,22 +25,22 @@ mise exec -- uv run --directory apps/cli --extra dev ylx setup
 
 ```bash
 # 仅为示例：任选可用的 PyPI 镜像；npm 侧可用 --registry 或 npmrc 指定
-UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory apps/web/backend
+UV_DEFAULT_INDEX=<镜像地址> mise exec -- uv sync --frozen --directory app/backend
 ```
 
 镜像只改变下载通道，不得改变锁定版本或 hash。网络较慢时提高超时并降低并发下载，避免 uv 并发连接超时：
 
 ```bash
-UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory apps/web/backend
+UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=1 mise exec -- uv sync --frozen --directory app/backend
 ```
 
 `uv sync` 采用“全部下载完成后再安装”，任一包超时都会导致 `.venv` 保持原状，需要按上面的方式重试直到整体成功。
 
-Python 项目依赖进入 `apps/web/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
+Python 项目依赖进入 `app/backend/.venv`，前端依赖进入工作区 `node_modules`。虚拟环境、工具缓存和运行数据不进入 Git，也不直接在 Windows/Linux 间复制。
 
 ## 3. OpenAI 兼容模型配置
 
-复制 `apps/web/backend/.env.example` 为同目录 `.env`，只在本机填写：
+复制 `app/backend/.env.example` 为同目录 `.env`，只在本机填写：
 
 ```dotenv
 SYNCore_RUNTIME=octop
@@ -53,7 +53,9 @@ OPENAI_API_KEY=
 
 `SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
 
-也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，默认上下文 512K、最大输出 128K。Provider 配置写入 `~/.syncore-ylx/providers.yaml`；密钥写入权限 `0600` 的 `~/.syncore-ylx/credentials.json`，界面只显示末四位或“已保存”。当前没有系统凭据库集成，因此该文件是受文件权限保护的本机明文回退，不能把数据根同步到不可信位置。
+也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，上下文、最大输出、thinking 和输入能力保持未知；应用安全预算独立，不伪装成模型真实上限。Provider 权威配置位于 Host SQLite 的 `provider_accounts/provider_models`，0012 启动迁移会校验、去重并备份旧 `providers.yaml`，验证所有引用后写成功标记，YAML/JSON 仅作导入导出。密钥由独立 SecretStore 管理：优先 OS Keychain，显式选择时使用 `0600`、加锁、原子替换和备份的受限文件回退，开发期可用 Env；SQLite 只保存 `secret_ref`，界面只显示 `secret_configured`，不回显密钥或末四位。敏感 header 同样只保存引用。
+
+左栏工作区旁的文件夹加号不再打开手填路径弹窗，而是直接调用宿主系统目录选择器。确认目录后按目录名创建并切换工作区，取消不产生记录；重命名、打开目录、查看路径和删除仍在工作区“更多操作”菜单中。Windows、macOS 和 Linux 分别使用系统对话框或平台目录选择器，Linux 无 Zenity/KDialog 时回退 Tk。
 
 ## 4. 启动与构建
 
@@ -67,24 +69,24 @@ mise exec -- uv run --directory apps/cli --extra dev ylx dev
 
 脚本只调用 PATH 中的 uv、pnpm、Node 和 Python，由 mise 提供一致的进程环境，不包含个人 shim 或机器绝对路径。
 
-需要单独调试时，可分别启动前后端（`uv run --directory apps/web/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
+需要单独调试时，可分别启动前后端（`uv run --directory app/backend` 会把工作目录切到该目录，故 `--app-dir` 用相对的 `src`）：
 
 ```bash
 # 仅前端（Vite 开发服务器，5173）
 mise exec -- pnpm --filter @syncore-ylx/web dev
 
 # 仅后端（FastAPI，8000）
-mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+mise exec -- uv run --directory app/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
 生产构建：
 
 ```bash
 mise exec -- pnpm --filter @syncore-ylx/web build
-mise exec -- uv run --directory apps/web/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+mise exec -- uv run --directory app/backend --no-sync uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
-后端检测到 `apps/web/dist` 时会在 `/` 提供静态页面。
+后端检测到 `app/frontend/dist` 时会在 `/` 提供静态页面。
 
 ## 5. 契约生成
 
@@ -135,7 +137,9 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 - `agents/<profile-id>/`：默认专家的 Agent Home，保存 runtime 私有状态和 `artifacts/`。
 - `providers.yaml`：Provider 身份、协议、端点与模型元数据；不含明文密钥。
 - `logs/workbench.jsonl`：结构化 JSONL 应用日志，10 MB 轮转保留 5 份，权限 `0600`；记录 `request_id`、`trace_id`、`operation_id`、`run_id`、`conversation_id` 和错误摘要，不记录密钥或完整请求体。`run.first_delta` 记录首个 reasoning/text 增量的耗时，用于区分上游首 token 延迟与后端缓冲。
-- `credentials.json`：Provider ID 到密钥的本机明文映射，权限 `0600`；不进入 SQLite、API 响应或日志。
+- SecretStore：Provider 与 Langfuse 密钥独立管理，优先 OS Keychain；显式受限文件回退使用 `0600`、加锁、原子替换和备份，开发期可用 Env。SQLite 只保存 secret_ref，不进入 API 响应或日志。
+- `local-api-token`：本地 API 随机授权文件，权限 `0600`，通过 `GET /api/workbench/local-token` 获取，仅内存使用，不进入 URL 或 localStorage。
+- Langfuse：默认 `SYNCore_LANGFUSE_ENABLED=false`，不构造客户端且零上报。显式开启时安装 `observability` dependency group，配置 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 或对应 secret_ref；运行 metadata 包含 operation/run/conversation/workspace/config hash。初始化、上报和 flush 失败只降级，不改变本地 Run 终态。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 
 默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。
@@ -144,7 +148,7 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 
 ```bash
 # 先停止后端；目标目录必须为空
-mise exec -- uv run --directory apps/web/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
+mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
   --source .var/agent \
   --target ~/.syncore-ylx \
   --workspace-root ~/syncore-workspace
@@ -160,6 +164,7 @@ mise exec -- uv run --directory apps/web/backend --no-sync python ../../../scrip
 
 - **后端无法启动**：检查 Python 3.13、`uv sync --frozen` 和 8000 端口。
 - **真实模型失败**：检查 `.env` 的 base URL、模型和密钥；不要把密钥贴入日志或 Issue。
+- **获取模型与能力失败**：模型发现固定直连上游，不继承 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`；先确认本机能直连 Base URL，再检查模型列表路径和密钥。
 - **页面提示事件中断**：保持后端运行，Web 会重新获取快照并续订；持续失败时检查代理和 SSE 响应。
 - **A2UI 被降级**：消息未通过协议或受信 Catalog 校验，不允许通过放宽校验隐藏问题。
 - **Artifact 不可读取**：确认文件仍位于隔离 workspace，且路径不含越界、`.octop` 或敏感环境文件。

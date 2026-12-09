@@ -1,0 +1,385 @@
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+RunStatus = Literal[
+    "pending",
+    "running",
+    "waiting_for_approval",
+    "cancelling",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "interrupted",
+]
+
+
+class WorkspaceDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    root_path: str
+    kind: str
+    a2ui_enabled: bool | None = None
+    archived_at: str | None = None
+    last_opened_at: str
+    created_at: str
+    updated_at: str
+
+
+class ContextUsageDTO(BaseModel):
+    available: bool = False
+    max_tokens: int = 0
+    used_tokens: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    source: str = "empty"
+
+
+class ProfileDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    workspace_id: str
+    kind: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None = None
+    prompt: str
+    workspace: str
+    agent_home: str
+    created_at: str
+    updated_at: str
+
+
+class ProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    prompt: str | None = Field(default=None, min_length=1)
+    provider_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+
+
+class ConversationDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    profile_id: str
+    workspace_id: str
+    title: str
+    title_source: str
+    provider_id: str | None = None
+    model: str | None = None
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+    active_run_status: RunStatus | None = Field(
+        default=None,
+        description="当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。",
+    )
+    latest_run_status: RunStatus | None = Field(
+        default=None,
+        description="最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。",
+    )
+    pending_approval_kind: Literal["approval", "question"] | None = Field(
+        default=None,
+        description=(
+            "活动 Run 处于 waiting_for_approval 时最新待处理审批的类型："
+            "approval 表示待确认操作，question 表示待回答提问；其余情况为 null。"
+        ),
+    )
+    archived_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class ArchiveDTO(BaseModel):
+    workspaces: list[WorkspaceDTO] = Field(default_factory=list)
+    conversations: list[ConversationDTO] = Field(default_factory=list)
+
+
+class ConversationCreate(BaseModel):
+    title: str = Field(default="新的会话", min_length=1, max_length=200)
+    workspace_id: str | None = None
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ConversationModelUpdate(BaseModel):
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+
+
+class WorkspaceCreate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    root_path: str = Field(min_length=1, max_length=4096)
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    a2ui_enabled: bool | None = None
+
+
+ProviderProtocol = Literal["openai-chat", "openai-responses", "anthropic-messages"]
+ModelMetadataSource = Literal["preset", "discovered", "default", "manual"]
+
+
+class ProviderModelDTO(BaseModel):
+    id: str
+    display_name: str = ""
+    context_window: int = 0
+    max_output_tokens: int = 0
+    application_context_window: int = 0
+    application_max_output_tokens: int = 0
+    input_modalities: list[str] = Field(default_factory=list)
+    thinking: bool | None = None
+    reasoning_levels: list[str] = Field(default_factory=list)
+    default_reasoning_level: str | None = None
+    metadata_source: ModelMetadataSource = "manual"
+    metadata_sources: dict[str, ModelMetadataSource] = Field(default_factory=dict)
+    fetched_at: str | None = None
+
+
+class ProviderDTO(BaseModel):
+    id: str
+    name: str
+    protocol: ProviderProtocol
+    base_url: str
+    models_path: str | None = None
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+    secret_ref: str | None = None
+    secret_configured: bool = False
+    models: list[ProviderModelDTO] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+
+
+class ProviderPresetDTO(BaseModel):
+    id: str
+    name: str
+    protocol: ProviderProtocol
+    base_url: str
+    models_path: str | None = None
+    icon: str | None = None
+
+
+class ProviderCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    protocol: ProviderProtocol
+    base_url: str = Field(min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+    models: list[ProviderModelDTO] = Field(default_factory=list)
+    credential: str | None = Field(default=None, min_length=1, max_length=8192)
+
+
+class ProviderUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    protocol: ProviderProtocol | None = None
+    base_url: str | None = Field(default=None, min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] | None = None
+    enabled: bool | None = None
+    models: list[ProviderModelDTO] | None = None
+
+
+class CredentialUpdate(BaseModel):
+    secret: str = Field(min_length=1, max_length=8192)
+
+
+class CredentialStatus(BaseModel):
+    secret_configured: bool
+
+
+class DiscoverModelsRequest(BaseModel):
+    provider_id: str | None = None
+    protocol: ProviderProtocol
+    base_url: str = Field(min_length=1, max_length=2048)
+    models_path: str | None = Field(default=None, max_length=512)
+    default_headers: dict[str, str] = Field(default_factory=dict)
+    api_key: str | None = Field(default=None, min_length=1, max_length=8192)
+
+
+class DiscoverModelsResponse(BaseModel):
+    models: list[ProviderModelDTO]
+    warning: str | None = None
+
+
+class SecretStoreStatusDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    backend: Literal["keychain", "file", "env", "unavailable"]
+    secure: bool
+    platform: str
+    fallback: bool
+    warning: str | None = None
+
+
+class UsageDTO(BaseModel):
+    input_tokens: int | None = None
+    uncached_input_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    output_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    total_tokens: int | None = None
+    calls: int = 0
+
+
+class RunDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    conversation_id: str
+    operation_id: str
+    status: RunStatus
+    seq: int
+    error: str | None
+    a2ui_enabled: bool | None = None
+    reasoning_level: str | None = None
+    usage: UsageDTO | None = None
+    created_at: str
+    updated_at: str
+
+
+class RunTraceStepDTO(BaseModel):
+    id: str
+    seq: int
+    kind: Literal["tool", "approval", "artifact"]
+    title: str
+    status: Literal["running", "done", "failed", "waiting"]
+    started_at: str
+    duration_ms: int | None = None
+    detail: str | None = None
+
+
+class RunTraceDTO(BaseModel):
+    run_id: str
+    status: RunStatus
+    usage: UsageDTO | None = None
+    started_at: str
+    ended_at: str | None = None
+    steps: list[RunTraceStepDTO] = Field(default_factory=list)
+
+
+class MessageDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    conversation_id: str
+    run_id: str | None
+    role: str
+    content: str
+    status: str
+    created_at: str
+
+
+class A2UIDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    conversation_id: str
+    run_id: str
+    surface_id: str
+    payload: dict[str, Any]
+    created_at: str
+
+
+class ArtifactDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    profile_id: str
+    run_id: str
+    name: str
+    root_kind: str | None = None
+    relative_path: str
+    content_type: str
+    size: int
+    content_hash: str | None = None
+    created_at: str
+
+
+class RunCreate(BaseModel):
+    message: str = Field(min_length=1, max_length=20000)
+    operation_id: str = Field(min_length=8, max_length=120)
+
+
+class RunCreateResult(BaseModel):
+    run: RunDTO
+    idempotent_replay: bool = False
+
+
+class ApprovalRequest(BaseModel):
+    decision: Literal["approve", "reject", "respond"]
+    answer: str | None = Field(default=None, max_length=4000)
+    expected_action_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    interrupt_id: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_answer(self):
+        if self.decision == "respond" and not (self.answer or "").strip():
+            raise ValueError("respond 决策必须提供非空 answer")
+        return self
+
+
+class ActionRequest(BaseModel):
+    operation_id: str = Field(min_length=8, max_length=120)
+    action: dict[str, Any]
+
+
+class ApprovalDTO(BaseModel):
+    approval_id: str
+    title: str
+    description: str
+    action: str
+    kind: str | None = None
+    tool_name: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    paths: list[str] = Field(default_factory=list)
+    content_summary: dict[str, int] | None = None
+    risk: dict[str, Any] | None = None
+    allowed_decisions: list[str] = Field(default_factory=lambda: ["approve", "reject"])
+    action_hash: str | None = None
+    expires_at: str | None = None
+    answer_chars: int | None = None
+
+
+class ConversationSnapshot(BaseModel):
+    profile: ProfileDTO
+    conversation: ConversationDTO
+    runs: list[RunDTO]
+    messages: list[MessageDTO]
+    a2ui_messages: list[A2UIDTO]
+    artifacts: list[ArtifactDTO]
+    active_run_id: str | None
+    last_seq: int
+    draft: str = ""
+    approval: ApprovalDTO | None = None
+
+
+class BootstrapResponse(BaseModel):
+    workspaces: list[WorkspaceDTO]
+    providers: list[ProviderDTO]
+    current_workspace_id: str
+    profiles: list[ProfileDTO]
+    conversations: list[ConversationDTO]
+    snapshot: ConversationSnapshot
+    runtime: str
+    model: str
+
+
+class ErrorPayload(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any] = {}
+
+
+class LocalTokenResponse(BaseModel):
+    token: str

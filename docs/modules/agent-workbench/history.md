@@ -2,6 +2,427 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — 模块设计规范、共享 H1–H8 spec 与需求追踪
+
+- **类型**：设计治理 / 目录与 interface / 跨阶段执行契约 / 文档单源化
+- **状态或版本**：跨阶段规范与目标 spec 已接受；代码迁移和各阶段实现仍未开始
+- **背景与原因**：此前模块地图偏描述而非实施门禁，H6/H7 合并且 H8 缺少 spec；RunAttempt 未贯穿全部模块，存在 policy 双源、可变 SkillVersion、Browser 按 profile 关闭和自动化裸 owner_id 等 interface 问题。正式 spec 仅在 .local 也会失去团队单源。
+- **变更内容**：新增模块设计规范、共享执行模型、H1–H8 正式 spec 与追踪表；采用顶层按层/层内按能力、ports 靠近调用方的目录规则。统一 ExecutionSnapshot、Run/Attempt 状态、MemoryCommit、DependencyResolver/SetupRequest、TeamDefinition/WorkspaceTeam 和 H8 安装升级恢复。更新模块模板、测试、契约、CONTRIBUTING、路线与入口。
+- **影响模块**：docs、未来 app/backend、contracts、integration/content/automation/headless/desktop；当前代码、API、数据库与市场实现不变。
+- **兼容性**：目标 spec accepted 不等于已验证；Facade 仅作迁移兼容，H2–H8 在各阶段开工前仍按门禁复核，市场保持平台暂停。
+- **验证**：执行共享文档链接、代码围栏、需求 ID 引用和差异检查；未修改实现代码，未运行代码测试。
+- **关联链接**：[模块设计规范](../../architecture/module-design.md)、[正式 spec 索引](../../specs/local-harness/README.md)、[执行模型](../../specs/local-harness/execution-model.md)、[需求追踪](../../specs/local-harness/traceability.md)。
+
+## 2026-12-09 — 专家执行组合、记忆隔离与统一能力依赖
+
+- **类型**：架构决策 / 领域模型 / 平台边界
+- **状态或版本**：ADR-0028、ADR-0029 已接受；专家切换、团队、Skills/MCP 依赖与市场均未实现
+- **背景与原因**：ADR-0027 的 WorkspaceExpert 私有记忆和首轮后固定参与者无法支持清晰的轮次切换；MCP 专用缺失处理也无法覆盖 Skill、Expert 和 Team。市场分发需要预留，但不能成为本地运行条件。
+- **变更内容**：新增 RunComposition/RunAttempt、TeamDefinition/WorkspaceTeam；Workspace 内只保留共享长期记忆，Expert 私有记忆仅限直属上下文。统一 CapabilityRequirement、DependencyBinding、ReadinessReport 和设置流程，Skill 使用共享不可变版本。市场包与来源授权独立归档为平台暂停文档。
+- **影响模块**：docs 与未来 app/backend、contracts、integration、marketplace；当前 HTTP、数据库、Runtime、前端行为和市场实现均不变。
+- **兼容性**：ADR-0027 标记 superseded 并双向链接；Expert 独立定义、两类 Conversation 所有权、Host SQLite 统一读模型和权限不可提升继续保留。
+- **验证**：仅修改架构与规格文档，执行文档链接、代码围栏和差异检查；未运行代码测试。
+- **关联链接**：[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)、[ADR-0029](../../adr/0029-local-capability-dependency-resolution.md)、[市场能力分发目标设计](../../architecture/marketplace-capability-distribution.md)、[总体路线](../../roadmap.md)。
+
+## 2026-12-08 — 补齐完整本地 Harness 能力地图与 H0–H8 路线
+
+- **类型**：能力架构 / 外部工具 / 自动化 / 开发者入口 / 路线整理
+- **状态或版本**：目标能力地图与实施 spec 已补齐；Web、Browser、MCP、Skills、自动化和 Headless 仍未开始实现
+- **背景与原因**：此前路线过度聚焦 Shell/沙箱，把 Web、Browser、MCP、Skills、附件与自动化压成一句后续扩展，无法指导完整本地 Agent。源码核对确认 Octop 已有多搜索 Provider、CDP Browser、MCP/Skills/媒体 offload，但当前 Host 全部或大部分禁用；DSH 还证明 BackgroundJob、ScheduledTask、Goal、PTY、LSP、Attachment、Office 和 Headless 都可本地实现。
+- **变更内容**：新增完整能力地图，逐项记录上游/Host 现状、目标模块和验收；路线调整为 H0–H8，明确 H5 Web/Browser/附件与本地知识、H6 Skills/MCP/可信扩展、H7 BackgroundJob/PTY/ScheduledTask/Goal/LSP/Headless/本地专家团、H8 本地交付。模块表新增 integration、content、automation、headless。
+- **影响模块**：docs 与未来 integration/content/automation/headless；当前 HTTP、数据库、Runtime 与工具白名单不变。
+- **兼容性**：平台级用户、云同步、Kafka/Worker、远程控制和市场继续暂停；本地调度、MCP、插件和专家团不与平台能力混同。默认不共享 BrowserProfile，不自动安装插件，不把上游功能当作 Host 已验证。
+- **验证**：文档链接、ADR、交付根边界、.local spec 链接/代码围栏和差异检查通过；未修改实现代码，未运行代码测试。
+- **关联链接**：[完整能力地图](../../architecture/local-harness-capabilities.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[参考实现](../../architecture/reference-implementations.md)。
+
+## 2026-12-08 — 本地 Harness 总体架构、专家双作用域与 H1–H6 路线
+
+- **类型**：架构决策 / 模块治理 / 执行安全 / 路线与实施规范
+- **状态或版本**：ADR-0027 已接受，目标架构与路线已建立；尚未开始数据库、API、Runtime 或沙箱代码迁移
+- **背景与原因**：真实产品需求同时包含普通 Workspace 对话、专家直属多 Conversation 和 Workspace 内专家参与，旧 ADR-0017/0018 无法表达独立专家生命周期与两类记忆所有权。Shell 也不能只复用 Octop 在 bwrap 失败后回退宿主机的实现。现有后端虽有 runtime_port 等 seam，但交付根 AST 不治理内部依赖，多个核心文件承担过多职责。
+- **变更内容**：新增 ADR-0027，区分 Expert、WorkspaceExpert、两类 Conversation、三类记忆和删除边界；新增本地 Harness 模块/执行作用域/沙箱架构；路线图改为 H0–H6，H1 先治理存量实现，H2 落地专家，H3 交付 Linux bubblewrap 与编码验证，后续补可靠性、外部能力和本地交付。Shell 失败关闭，Windows 无等价隔离前不开放，不用 Job Object 冒充完整沙箱。
+- **影响模块**：docs、未来 app/backend、contracts 与 runtime 数据布局；当前不改变 HTTP、数据库、Runtime 或前端行为。
+- **兼容性**：ADR-0017/0018 标记 superseded 并双向链接；固定数据根、Host SQLite 统一读模型和普通无专家对话保留。旧 default Profile 不得自动转成用户可见专家。
+- **验证**：文档一致性检查通过；未运行代码测试，因为本切片只有架构与文档，没有实现代码变化。
+- **关联链接**：[ADR-0027](../../adr/0027-expert-workspace-runtime-scopes.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[术语表](../../glossary.md)。
+
+## 2026-12-08 — 普通 Harness 对话、折叠运行状态与统一 Provider 入口
+
+- **类型**：用户体验 / 前端信息架构 / 浏览器验收
+- **状态或版本**：已实现；未选择专家时使用普通 Harness 对话，LIVE/SETTLED 过程默认折叠，预设与自定义同入口
+- **背景与原因**：真实 UI 与本地前端设计差距过大：用户和助手都被渲染成宽大卡片，Composer 只有模型单行，LIVE 强制展开且流式重渲染可能重置折叠，Provider 又把自定义与预设拆成两个入口。当前阶段没有专家管理，不能直接搬入设计稿中的专家名片和委派卡。
+- **变更内容**：用户改为轻量短气泡，助手使用无卡片正文和普通 Harness 身份；Composer 增加真实工作区/工作区可写环境与快捷键说明，不添加专家、附件等死按钮。RunTrace 的 LIVE 呼吸底条与 SETTLED 摘要默认折叠，展开状态不被流式重渲染重置；答复下展示真实输入/输出 token 和耗时。Provider 创建页以模板网格同时展示自定义和全部预设，选择后再编辑字段。
+- **影响模块**：app/frontend、docs；无 HTTP、数据库、Runtime 或密钥契约变化。
+- **兼容性**：消息、审批、模型选择、运行恢复和 Provider 保存行为不变；仅调整信息层级与创建入口，旧的“添加自定义服务”按钮统一为“添加 Provider”。
+- **验证**：前端 121 项单测、TypeScript、生产构建通过；新增 LIVE 默认折叠/展开后重渲染保持、SETTLED 用量和统一模板测试；完整 Playwright 25 项通过、1 项按设计跳过。真实 1280×800 页面复验普通对话与统一模板网格。
+- **关联链接**：[前端规格](frontend-settings-provider-spec.md)、[ConversationStream](../../../app/frontend/src/features/conversation/ConversationStream.tsx)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[ProviderSettings](../../../app/frontend/src/features/provider/ProviderSettings.tsx)。
+
+## 2026-12-08 — Provider 删除改为活动保护与解绑清理
+
+- **类型**：缺陷修复 / 生命周期 / 用户体验
+- **状态或版本**：已实现；活动 Run 阻止删除，无活动 Run 解绑删除并保留历史
+- **背景与原因**：原实现把 Profile、Conversation 和全部历史 Run 都当作“正在使用”，导致当前未选择模型仍不能删除 Provider。DSH 的凭据删除、ZCode 的 Provider 移除和 Codex 的配置移除都支持移除当前配置并让模型失效，而不是用历史记录阻止删除。
+- **变更内容**：只有引用 Provider 的活动 Run 阻止删除；无活动 Run 时解除 Profile/Conversation 当前 `provider_id` 并清空失效 Reasoning 与会话模型选择，删除 Provider 与 SecretStore 凭据，并使受影响 Runtime 失效。历史 Run 的 provider、模型、Reasoning、消息和 Artifact 保持不变。新增 ADR-0026。
+- **影响模块**：app/backend、app/frontend、docs；OpenAPI 字段不变。
+- **兼容性**：删除接口从“所有引用拒绝”改为“活动 Run 拒绝、无活动 Run 解绑删除”，属于有意的生命周期语义修正，不级联删除历史数据。
+- **验证**：后端解绑/活动/历史/Runtime 失效用例通过；浏览器验证删除后当前绑定清除、被删服务消失、刷新后历史消息可读；全量后端、前端和 E2E 通过。
+- **关联链接**：[ADR-0026](../../adr/0026-provider-delete-detach-history.md)、[删除实现](../../../app/backend/src/providers.py)、[浏览器回归](../../../app/frontend/tests/e2e/management.spec.ts)。
+
+## 2026-12-08 — 自研 Reasoning adapter 与会话级档位
+
+- **类型**：功能 / 数据契约 / 运行时适配 / 真实验收
+- **状态或版本**：受控 Reasoning adapter 已实现；off/low/high 三协议与 high 档工具/UI 验收通过
+- **背景与原因**：Octop 1.0.14 只有布尔 thinking，不能下发统一档位；Host 也缺少会话级 Reasoning 字段。仅展示元数据会导致 UI 与真实请求不一致。
+- **变更内容**：新增 `reasoning` adapter，映射 OpenAI Chat `reasoning_effort`、Responses `reasoning.effort`、Anthropic `reasoning_effort`，off 映射为 none/禁用 thinking；未知档位显式拒绝。新增 ADR-0025 和 0015 迁移，Profile/Conversation/Run 均可保存 `reasoning_level`，并纳入 config hash 与不可变快照。Composer 只展示模型声明档位，切换模型回到新默认档，旧 Provider 保留布尔模式。
+- **影响模块**：app/backend、app/frontend、packages/contracts、packages/typescript、docs。
+- **兼容性**：新增 nullable 字段和 additive API，旧数据/旧客户端行为不变；0015 已验证升级与回滚。未声明能力的模型仍需 Manual 配置，不伪造支持档位。
+- **验证**：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过），Ruff、TypeScript、Vite 构建通过。真实网关 off/low/high 九例均返回正确答案 391；high 档三协议均完成真实 write_file 审批并生成 approved.txt。真实 UI 选档后新 Run 返回 391 且 `reasoning_level=high`。
+- **未验证项**：minimal/medium/xhigh/max/ultra 仍需按具体模型和网关补真实矩阵；外部网络/浏览器工具、macOS/Windows 原生目录选择器仍未覆盖。
+- **关联链接**：[ADR-0025](../../adr/0025-reasoning-level-adapter.md)、[adapter](../../../app/backend/src/reasoning.py)、[0015 迁移](../../../app/backend/migrations/versions/0015_reasoning_level.py)、[真实档位矩阵](../../../app/backend/tests/live_reasoning_matrix.py)、[真实工具矩阵](../../../app/backend/tests/live_reasoning_tool_matrix.py)。
+
+## 2026-12-08 — Responses/Anthropic 真实 UI 与目录选择器验收
+
+- **类型**：真实浏览器验收 / 文档
+- **状态或版本**：三种协议的真实 UI 主链路已覆盖；Linux 原生目录选择器已由用户实机确认
+- **背景与原因**：此前 OpenAI Responses 与 Anthropic Messages 只完成 Provider/Runtime 和 HTTP/SSE 矩阵，没有真实 UI 证据；原生目录选择器仅有自动化装配测试。用户确认网关同时支持三种协议，并已在 Linux 实机完成目录选择器交互。
+- **变更内容**：在同一隔离真实环境中，通过设置页分别新增 OpenAI Responses 和 Anthropic Messages Provider，使用同一网关完成模型发现、选择、保存、真实对话和刷新恢复。两种协议均返回 `OK`，页面显示运行完成；保存引导和错误配置跳转沿用上一轮修复，无协议特定改动。
+- **验证**：OpenAI Responses 与 Anthropic Messages 的 UI 配置、模型发现、模型选择、真实对话和刷新恢复均通过；此前 OpenAI Chat 已通过，因此三种协议的真实 UI 主链路全部覆盖。Linux 原生目录选择器由用户实机验证通过；macOS/Windows 分支仍需对应平台验证。
+- **未验证项**：真实外部网络/浏览器工具的安全授权与副作用、macOS/Windows 原生目录选择器、Reasoning 上游能力仍未覆盖。
+- **关联链接**：[验收手册](../../runbooks/agent-workbench-acceptance.md)、[项目路线图](../../roadmap.md)。
+
+## 2026-12-08 — 真实用户 UX 验收与失败反馈修复
+
+- **类型**：缺陷修复 / 用户体验 / 浏览器验收
+- **状态或版本**：真实用户主路径与失败反馈已验证；Provider 保存引导、运行错误详情和配置跳转已落地
+- **背景与原因**：此前验收以脚本和 fake-runtime 浏览器为主，没有完整覆盖用户在 UI 配置 key、选择模型并发起真实对话的路径。真实错误密钥下后端已返回 `Error code: 401 - Invalid API key`，但前端只显示“失败”，没有渲染 `run.error`；Provider 保存后回到空详情且没有成功/下一步反馈。错误配置入口还需要由应用路由显式处理，保证真实点击能进入设置页。
+- **变更内容**：RunTrace 在失败/中断时展示持久化错误详情、排查建议和“检查模型服务配置”按钮，经 ConversationStream 接入 App 的设置路由。Provider 保存成功后保留当前服务详情，展示“已保存，可返回对话并选择模型”的状态和返回按钮。fake runtime 增加明确的“模拟 Provider 401”触发词，补确定性的失败展示 E2E；保存引导和错误入口同时增加组件测试。
+- **影响模块**：app/frontend、app/backend fake runtime、docs；无生产 API、数据库或密钥存储契约变化。
+- **兼容性**：成功运行、审批和归档行为不变；仅补充错误展示与保存反馈，不回显密钥。
+- **验证**：在隔离数据根和真实 Octop 上手动完成 UI 配置、模型发现/选择、成功对话、错误密钥 401、保存引导、长输出取消、刷新恢复、真实 write_file 审批和会话归档/恢复。错误页显示 401 原因并可进入 Provider 设置。后端 227 项、前端 118 项、浏览器 E2E 23 项通过（1 项按设计跳过），TypeScript、Vite 构建、Ruff 通过。
+- **未验证项**：浏览器 UI 的 OpenAI Responses/Anthropic Messages 协议、真实外部网络/浏览器工具、原生目录选择器实机交互和 Reasoning 上游能力仍未覆盖；fake-runtime 的“模拟 Provider 401”只用于确定性回归，不替代真实错误密钥验证。
+- **关联链接**：[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[ProviderSettings](../../../app/frontend/src/features/provider/ProviderSettings.tsx)、[失败展示 E2E](../../../app/frontend/tests/e2e/workbench.spec.ts)、[验收手册](../../runbooks/agent-workbench-acceptance.md)。
+
+## 2026-12-08 — 环境 Provider 修复与真实观测、归档 E2E 验收
+
+- **类型**：缺陷修复 / 测试 / 文档
+- **状态或版本**：真实环境 smoke 和 Langfuse 成功/取消验收通过；Reasoning S0 gate 仍未通过
+- **背景与原因**：环境变量装配的 OpenAI 根路径 Base URL 没有像仓储 Provider 一样补 `/v1`，导致 `live_smoke.py` 在真实网关上抛出 `No generations found in stream`。观测 smoke 还存在两个验收风险：当前环境漏装可选 `langfuse` 依赖时 Host 会按设计降级，固定 session 又可能命中历史 trace；四条 E2E 仍假设手填目录弹窗和直接硬删除，未覆盖新目录选择器与归档契约。
+- **变更内容**：环境 Provider 复用 `normalize_base_url`，只给 OpenAI 根路径补 `/v1`，保留已有 `/v1` 和自定义路径；`live_smoke.py` 增加直接运行所需的 `src` 导入路径。真实 Langfuse smoke 改用唯一 session 并强制断言 `observability_enabled=true`，新增 `live_langfuse_cancel.py` 覆盖首个正文增量后的取消、本地 cancelled、root trace 和 session。四条 E2E 改为 API 创建后执行 UI 重命名/切换/归档/永久删除，并校验用户目录保留；相关测试清理统一先归档再删除。
+- **影响模块**：app/backend、app/frontend、docs；无 HTTP/DB 契约变化。
+- **兼容性**：环境 Provider 与仓储 Provider 的 Base URL 语义一致，已有路径不变；无密钥、真实数据根或本地 `.env` 进入 Git。
+- **验证**：后端 227 项、前端 117 项、浏览器 E2E 22 项通过（1 项按设计跳过），Ruff、TypeScript、Vite 构建通过。原始根路径配置下 `live_smoke.py` 返回正文、reasoning 和 usage；Langfuse 4.94.0 的成功与取消 smoke 均确认 `observability_enabled=true` 且唯一 session 的 root trace 入库，取消 root metadata 在 ClickHouse 中包含 operation/run/conversation/workspace。S0 实测 `ModelConfig` 无 `reasoning_level` 或扩展参数，OpenAI/Anthropic 构建结果的 `reasoning_effort` 均为 `None`，因此未接入对话级 8 档选择。
+- **未验证项**：浏览器 UI 三协议、真实外部网络/浏览器工具、Zenity 实机交互和 macOS/Windows 原生选择器分支仍未覆盖。
+- **关联链接**：[环境装配](../../../app/backend/src/runtime_adapter.py)、[取消 smoke](../../../app/backend/tests/live_langfuse_cancel.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[路线图](../../roadmap.md)。
+
+## 2026-12-08 — Workspace/Conversation 归档与归档后永久删除
+
+- **类型**：功能 / 数据结构 / 契约变更
+- **状态或版本**：可用；0014 迁移、后端与前端回归通过
+- **背景与原因**：正常列表中的“删除”实际执行硬删除，用户容易在不可恢复操作前误触；同时界面不应继续暴露 Agent Home、运行目录和名称输入等内部实现概念。需要把可恢复的归档与不可恢复的永久删除分开。
+- **变更内容**：Workspace 与 Conversation 增加可空 archived_at；默认列表和 Bootstrap 只返回活跃项，新增 GET /api/workbench/archive 聚合归档视图；新增工作区/会话 archive/unarchive 动作；DELETE 只允许已归档对象，未归档返回 409；归档会话禁止创建新 Run，活动 Run 时禁止归档；最后一个活跃工作区不可归档。永久删除工作区会清理内部 Agent Home（含 checkpoint）并保留用户 Workspace 目录及其文件，且不依赖 Provider 凭据或已加载 runtime；会话永久删除在 runtime 未加载时直接按 LangGraph Saver 契约清理磁盘 checkpoint。左栏菜单改为“归档工作区/归档会话”，独立“已归档”入口提供恢复和永久删除；删除弹窗只保留风险警告，不要求输入名称，不出现 Agent Home、运行目录或默认专家。
+- **影响模块**：app/backend、app/frontend、packages/contracts、packages/typescript、docs。
+- **兼容性**：DTO 和数据库为 additive 扩展；默认列表不再包含归档项，DELETE 从不设防变为“必须已归档”，属于有意的行为收紧。旧前端若仍直接调用 DELETE 会收到 409，需要先 archive。
+- **迁移与回滚**：新增 0014 迁移，只增加可空列与索引，可安全降级回 0013；归档状态不需要数据回填。
+- **验证**：后端全量 223 项、前端全量 117 项、TypeScript、Vite 生产构建、Ruff 与 OpenAPI/TypeScript 生成一致性通过；浏览器中已验证删除弹窗不再出现 Agent Home 或名称输入。
+- **关联链接**：[ADR-0024](../../adr/0024-archive-and-permanent-delete.md)、[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
+## 2026-12-08 — 新建工作区改为宿主目录选择器
+
+- **类型**：功能 / 界面 / 本地系统集成
+- **状态或版本**：已实现并通过自动化验证；宿主原生对话框的实机交互待人工确认
+- **背景与原因**：原“新建工作区”弹窗要求手工输入绝对路径，浏览器无法调用设备文件管理器，用户容易不知道路径或输入错误。工作区服务本身已经支持目录不存在时创建、名称默认取目录名，因此只需替换入口交互。
+- **变更内容**：新增仅回环可用的 `POST /api/workbench/workspaces/pick`：后端调用宿主目录选择器，确认后由 `WorkspaceService.create` 按目录名立即创建并切换工作区，取消返回 204。Linux 使用 Zenity/KDialog（Tk 回退），macOS 使用 osascript，Windows 使用 PowerShell WinForms；选择器请求不受普通 API 的 60 秒超时约束。侧栏文件夹加号直接触发该流程，移除手填绝对路径弹窗；重命名、打开目录、查看路径和删除菜单保持不变。
+- **影响模块**：`agent-workbench` 后端 Workspace/本地系统适配与 Web 侧栏；新增本地 API 路由，保留原有 `POST /workspaces` 供 API 客户端使用。
+- **兼容性**：无数据库或存储迁移。新路由是增量契约，OpenAPI 与 TypeScript 已重生成；前端创建流程不再在创建前单独填写名称，创建后可用既有重命名菜单调整。
+- **验证**：后端 218 项、前端 115 项、TypeScript、Vite 构建、Ruff 与文档检查通过。新增用例覆盖目录选择成功、取消不创建、选择器失败映射、选择接口超时豁免、Linux Zenity 参数与取消/错误分支，以及 App/侧栏从按钮直接创建并展示失败。
+- **未验证项**：当前 Linux 环境只验证了选择器命令装配与接口逻辑，未实际操作 Zenity 对话框；macOS/Windows 分支未在对应平台执行。
+- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
+
+## 2026-12-08 — 修复模型发现 500 与预设切换表单滞留
+
+- **类型**：缺陷修复
+- **状态或版本**：已修复并通过针对性测试与真实 Provider 验证
+- **背景与原因**：用户配置 `https://api.codesonline.dev` 后点击“获取模型与能力”返回 500。复现确认上游 `/models` 已返回 200；实际根因是宿主设置 `ALL_PROXY=socks://127.0.0.1:7897`，httpx 在创建客户端时因不支持该代理方案抛出 `ValueError`，未被发现接口的异常映射捕获。另一个问题是 `ProviderForm` 只在首次挂载时读取 preset，切换 DeepSeek/MiniMax 等预设后标题更新但显示名、Base URL 和模型列表路径仍停留在上一份草稿。
+- **变更内容**：模型发现客户端固定 `trust_env=False`，不继承宿主代理环境，并将客户端构造阶段的 `ValueError` 映射为可见的 `provider_discovery_failed`，不再返回纯文本 500；设置页按编辑目标或预设 ID 设置 `ProviderForm` key，切换预设时重建表单草稿与发现状态。
+- **影响模块**：`agent-workbench` 后端 Provider 发现与设置页；不改变 Provider/模型契约、数据库或密钥存储。
+- **兼容性**：Provider 配置与 API 字段不变；模型发现不再读取宿主的代理环境，需要代理访问上游的用户应改为本机可直连，显式代理配置留待后续需求。
+- **验证**：新增前端回归测试覆盖“自定义→DeepSeek→MiniMax”字段切换；新增后端回归测试覆盖环境代理被忽略及客户端构造异常映射。Provider 相关前端 11 项、后端 29 项测试与 Ruff 通过；使用隔离后端和真实 `https://api.codesonline.dev/models` 调用返回 200，发现 `deepseek-v4-pro` 与 `deepseek-v4.1-flash`。
+- **未验证项**：当前手动运行的后端进程不会热重载，验证使用临时 8001 端口完成，8000 端口需重启后生效；显式代理配置未实现。
+- **关联链接**：[Provider 发现](../../../app/backend/src/providers.py)、[Provider 设置](../../../app/frontend/src/features/provider/ProviderSettings.tsx)、[前端回归测试](../../../app/frontend/src/features/provider/ProviderSettings.test.tsx)、[后端回归测试](../../../app/backend/tests/test_provider_model_capabilities.py)。
+
+## 2026-12-08 — 全屏设置、供应商能力与双态 RunTrace
+
+- **类型**：功能 / 契约 / 数据迁移 / 界面重构
+- **状态或版本**：壳层、设置页、服务预设、模型能力元数据、RunTrace 已实现；对话级 8 档 Reasoning 仍受 Octop 运行时能力约束，未接入
+- **变更内容**：
+  - 新增 56px 一级导轨与全屏设置路由 `#/settings/providers`、`#/settings/appearance`；设置页只渲染模型与供应商、外观两个已实现入口。
+  - 顶栏移除模型 chip 和主题按钮，中央只显示当前 Run 状态；模型仍在输入区和设置页；外观入口收进设置页。
+  - Provider 预设从协议预设改为服务预设，新增 DeepSeek、MiniMax、Kimi、阿里云百炼、智谱 GLM、火山方舟、硅基流动及本地图标；预设锁定协议，自定义才显示协议选择。Provider 设置改为左侧服务列表、右侧详情/编辑器主从布局。
+  - 0013 迁移为 `provider_models` 增加 `reasoning_levels`、`default_reasoning_level`、`metadata_sources`；模型发现支持 Reasoning 别名、默认值、逐字段来源与逐字段合并。
+  - 新增 `GET /api/workbench/runs/{run_id}/trace`，从 `run_events` 聚合工具/审批/产物步骤；前端 RunTrace 运行中吸底、终态汇总上移到答复上方，历史 trace 可在刷新后读取。
+  - 费用拿不到时不再展示金额或“费用未知”占位；顶栏只显示运行状态。
+- **兼容性**：0013 只新增 nullable/带默认值的列，旧 `thinking:boolean` 保留；OpenAPI 与 TypeScript 已重生成。旧 Provider 抽屉组件保留但不再由 App 主路径使用。
+- **验证**：前端 `pnpm typecheck`、Vitest 12 文件 111 项、`pnpm build` 通过；后端清空代理环境后 `uv run pytest` 209 项通过、Ruff 通过；浏览器 E2E 22 项通过、1 项按设计跳过（测试服务限流单独放宽，产品默认 240 次/分钟不变）；本地临时前后端完成设置页/服务预设/模型能力/RunTrace 人工视觉检查。补充真实网关验证：`openai-chat`、`openai-responses`、`anthropic-messages` 在 Provider/Runtime 层和 HTTP/SSE 层均返回正文与 usage；真实 `write_file` HITL approve 只写入一次、reject 不写；`live_smoke.py` 在两个可用模型上仍报 `ValueError: No generations found in stream`，未通过。
+- **未验证项**：八档 Reasoning 的实机协议映射未通过 S0 gate；真实网关的 `live_smoke.py` 装配路径未通过；费用/计价字段仍未验证。
+- **关联链接**：[前端设置页](../../../app/frontend/src/app/SettingsPage.tsx)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[Provider 模型能力](../../../app/backend/src/providers.py)、[0013 迁移](../../../app/backend/migrations/versions/0013_provider_model_capabilities.py)、[spec](frontend-settings-provider-spec.md)。
+
+## 2026-12-07 — 工作台前端重做：侧栏、检查器四页签、审批卡接管输入区、铃铛与明亮主题
+
+- **类型**：功能 / 契约 / 界面重构
+- **状态或版本**：前端改造已本地提交（`399e882`、`4531069`）
+- **变更内容**：
+  - 后端 `ConversationDTO` 新增 `pending_approval_kind`（`approval` / `question` / null），只在 `active_run_status=waiting_for_approval` 时由最新 pending 审批的 `kind` 推导；OpenAPI 快照与 `packages/typescript` 类型同步重生成。该字段是可选增量，旧客户端可忽略。
+  - 侧栏重做：工作区范围下拉（当前工作区 / 全部工作区）、7 个状态 chips、搜索、时间/工作区/状态/不分组与最近更新/标题排序；行内只保留状态圆点、标题和时间；底部保留「本地运行信息 / 模型与密钥」。
+  - 检查器改为运行状态卡常驻 + 产物 / 文件 / 运行 / 计划四页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」如实显示后端暂无计划数据。
+  - 待确认 / 待回答时审批卡在 `composer-dock` 内接管输入框位置，不能用 Esc 跳过，也不提供「始终允许」；顶栏铃铛只做待处理提醒浮层，不做通知中心、不自动弹出。
+  - 主题默认改为明亮（主色 `#4176E6`、近黑主按钮），深色改为 `data-theme="dark"` 覆盖并仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃，dock 保持 `position: sticky; bottom: 0`。
+  - `App.tsx` 拆出 `Topbar`、`ComposerDock`，与 `Sidebar`、`InspectorPanel`、`PendingBell` 并列；样式表裁掉已无引用的旧侧栏与会话状态规则。
+- **验证**：`pnpm --dir app/frontend typecheck` 与 `build`（tsc + Vite）通过；vitest 12 个文件 111 项通过（主题用例按新的明亮默认更新，未删除任何用例）；后端全量 pytest 套件通过（合并前 196 项；合并验收分支后 200 项）；浏览器 E2E 22 项通过、1 项按设计跳过；`pnpm generate:contracts` 重跑后产物无新增差异。
+- **未验证项**：样式改动未经人工视觉验收；「文件」页签不包含工具事件里的路径（后端事件是否携带路径未证实）。
+- **关联链接**：[模块总览](overview.md)、[侧栏视图逻辑](../../../app/frontend/src/app/sidebarView.ts)、[检查器](../../../app/frontend/src/features/conversation/InspectorPanel.tsx)、[审批卡](../../../app/frontend/src/features/conversation/ApprovalCard.tsx)、[铃铛](../../../app/frontend/src/app/PendingBell.tsx)、[样式表](../../../app/frontend/src/styles.css)。
+
+## 2026-12-07 — HTTP/SSE 三协议与本地 Langfuse 验收
+
+- **类型**：验收 / 可观测性 / 基础设施 / 缺陷发现
+- **状态或版本**：HTTP/SSE 三协议通过；真实文件工具 HITL 通过；真实 OS 进程崩溃与多进程删除竞争通过；Langfuse 4.94.0 本地栈、session 与成功 Run metadata 通过
+- **变更内容**：新增 `live_api_protocol_matrix.py` 覆盖 Provider API、Profile 绑定、Conversation/Run API、SSE、RunCoordinator 与 SQLite；新增 `live_langfuse_smoke.py` 和本地 Docker Langfuse compose/Runbook；修复 `RuntimeWorkspaceBackend` 未暴露虚拟根导致真实模型把文件写入嵌套 Agent Home 路径的问题；新增真实 OS 进程崩溃、HITL 重启和多进程删除竞争测试。
+- **验证**：OpenAI Chat、OpenAI Responses、Anthropic Messages 均 `run.completed`，正文和 usage 正常；Langfuse 本地栈 health 正常，真实 Chat trace 可在 `/api/public/v2/observations` 查到，session 与 run/operation/conversation metadata 已在 ClickHouse `events_full` 确认。真实文件工具 approve 后 `workspace/approved.txt` 内容为 `APPROVED`，reject 不创建文件；approve/reject 的 Langfuse trace 和 session 均能查到；Langfuse host 不可达时本地 Run 仍成功，Provider 不可达时 Run 失败。子进程 `os._exit` 后启动恢复把 running/waiting_for_approval Run 标为 interrupted 并取消 pending Approval；两个 OS 进程同时删除同一 Workspace 保持幂等且最终不存在。
+- **未验证项**：Langfuse 的取消真实上报矩阵未完成；真实外部网络/浏览器工具未在默认安全策略下授权验证。
+- **关联链接**：[API 矩阵](../../../app/backend/tests/live_api_protocol_matrix.py)、[Langfuse smoke](../../../app/backend/tests/live_langfuse_smoke.py)、[Langfuse Runbook](../../runbooks/langfuse-local.md)、[工具 HITL 诊断](../../../app/backend/tests/live_tool_hitl_smoke.py)、[路线图](../../roadmap.md)。
+
+## 2026-12-07 — Linux 复验、Provider/Runtime 三协议矩阵与 Secret Service 通过
+
+- **类型**：验收 / 测试隔离 / 范围收敛 / 文档校正
+- **状态或版本**：Linux 基础套件、Provider/Runtime 层三协议真实调用和 Linux Secret Service Keychain 往返通过
+- **变更内容**：在 `app/` 产品根上重建 Linux 环境并复验核心套件；新增可复现的 `live_protocol_matrix.py`，用同一网关分别验证 OpenAI Chat、OpenAI Responses 与 Anthropic Messages 的 Provider/Runtime 装配；E2E 启动器固定使用临时文件 SecretStore，避免测试把 fake Provider key 写入开发者系统钥匙串；按当前范围移除 macOS 验收要求，CI 工作台矩阵收敛到 Linux/Windows，macOS 实现分支保留但不再承诺。
+- **验证**：后端 195 项、CLI 21 项、公共契约 26 项、前端 82 项、浏览器 E2E 22 项通过（1 项按设计跳过）；Ruff、TypeScript、Vite 构建、文档一致性检查和 AST 边界检查通过。三协议矩阵均返回正文与 usage；该脚本绕过 HTTP/SSE、RunCoordinator 和前端，不冒充全链路验收。Keychain 往返后删除成功且无残留。
+- **未验证项**：真实外部工具副作用、真实进程崩溃与多进程竞争、Langfuse 真实上报。
+- **关联链接**：[SecretStore](../../../app/backend/src/secret_store.py)、[三协议脚本](../../../app/backend/tests/live_protocol_matrix.py)、[E2E 启动器](../../../app/scripts/run_backend_for_e2e.py)、[验收手册](../../runbooks/agent-workbench-acceptance.md)、[路线图](../../roadmap.md)。
+
+## 2026-12-06 — 沉淀换设备验收与同类实现参考
+
+- **类型**：文档 / 验收流程 / 架构参考
+- **状态或版本**：Windows 已验证；其他设备需按手册重新执行
+- **变更内容**：新增换设备验收手册，明确环境重建、完整命令、人工场景、失败分类和未验证边界；新增同类实现参考，提炼 Octop/DSH/ZCode 的可复用机制及升级重证项；路线图收敛为三协议、真实恢复、Keychain 和 Langfuse 四项后续验收。
+- **关联链接**：[换设备验收手册](../../runbooks/agent-workbench-acceptance.md)、[同类实现参考](../../architecture/reference-implementations.md)、[工具链版本治理](../../architecture/toolchain-versioning.md)、[路线图](../../roadmap.md)。
+
+## 2026-12-06 — 全链路实施与最终集成验收
+
+- **类型**：集成验证 / 文档 / 敏感数据审计
+- **状态或版本**：既定非后置实施序列全部完成
+- **变更内容**：完成 G0/G1/G3a/G2/G3b、本地 API 安全、前端 F0–F4、app 产品根迁移、Eval、在线备份、Runtime/AST 边界、Provider SQLite/SecretStore 和默认关闭的 Langfuse；统一后端 Ruff 格式。
+- **验证**：后端完整套件通过（3 个既有平台跳过）；CLI 21 项、contracts 26 项、前端 82 项、默认 Vite proxy Playwright 22 项通过；AST 边界、生成一致性、文档检查通过；新路径真实 deepseek-v4.1-flash smoke 返回正文与 usage，Run 快照 hash 64 位。
+- **敏感审计**：真实 API key 精确匹配未进入 Git；扫描仅发现测试占位密钥。真实 .env 被忽略，保留在本机 app/backend。
+- **未验证项**：macOS/Linux 原生 Keychain、真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃与多进程竞争未验证；这些不写成通过承诺。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)、[ADR 索引](../../adr/README.md)。
+
+## 2026-12-06 — G4 默认关闭的 Langfuse 观测
+
+- **类型**：可观测性 / 可选依赖 / 故障隔离
+- **状态或版本**：Langfuse 已接入并默认关闭；未执行真实上报
+- **变更内容**：新增 observability.py，复用 Octop LangfuseConfig/LangfuseTracer/CallbackHandler；Agent 创建时绑定回调，Run metadata 带 operation/run/conversation/workspace/config_hash/source/revision/langfuse_session_id，resume 复用同一身份；成功、异常、取消、HITL 与 close 均 flush 且故障降级。
+- **影响模块**：Runtime、配置与 SecretStore；本地 JSONL 审计保持独立，无新增 HTTP DTO。
+- **兼容性**：observability 是独立 dependency group，默认 langfuse_enabled=False，未开启不读凭据、不构造客户端；初始化/metadata/flush 失败不改变 Run 终态。
+- **验证**：11 项专项覆盖默认零上报、Env/SecretStore、callback 绑定、metadata 对齐、成功/异常/取消/关闭 flush、初始化与 flush 故障、public/secret key 脱敏；完整后端和真实 smoke 通过，uv.lock 已刷新且未固定下载镜像。
+- **未验证项**：未执行真实 Langfuse 上报或 OTel 平台验收。
+- **关联链接**：[观测适配](../../../app/backend/src/observability.py)、[配置](../../../app/backend/src/config.py)、[测试](../../../app/backend/tests/test_langfuse_observability.py)、[ADR-0022](../../adr/0022-local-jsonl-langfuse-otel.md)。
+
+## 2026-12-06 — G4 Provider SQLite 与独立 SecretStore
+
+- **类型**：数据迁移 / 安全 / 凭据管理 / 契约
+- **状态或版本**：Provider 权威配置已进入 Host SQLite；keyring 25.7.0 已锁定
+- **背景与原因**：providers.yaml 缺少事务与外键，credentials.json 为明文回退，敏感 header 可泄露，未知模型元数据曾被伪造为 512K/128K。
+- **变更内容**：0012 新增 provider_accounts/provider_models/provider_config_imports；启动导入校验、去重、备份 YAML、迁移 credentials 并验证 Profile/Conversation/Run 引用后写成功标记；新增 OS Keychain/原生后端、显式受限文件回退和开发 Env，敏感 header 只存引用；DTO 统一 secret_configured；未知 context/max_output/thinking/input 保持 0/null/[]，应用安全预算独立。
+- **影响模块**：Provider 后端/设置页、Runtime、OpenAPI/TS 和 SecretStore；不改变三协议模型选择语义。
+- **兼容性**：YAML/JSON 仅显式导入导出，失败保留原文件并阻止启动；不再使用 DB/YAML 双权威。SecretStore 文件回退具备 0600、进程锁、原子替换和备份，损坏/权限错误直接失败。
+- **验证**：15 项 G4 专项及四种 SecretStore 状态 HTTP 回归通过；后端 184 项、前端 82 项、contracts 26 项、完整浏览器 22 项通过；Windows 原生钥匙串 set/get/delete 成功；真实 LLM smoke 通过；敏感扫描无明文密钥。
+- **未验证项**：macOS/Linux 原生钥匙串仅 mock 探测；未在对应实机验证。
+- **关联链接**：[0012 迁移](../../../app/backend/migrations/versions/0012_g4_provider_sqlite_secrets.py)、[SecretStore](../../../app/backend/src/secret_store.py)、[Provider 仓储](../../../app/backend/src/providers.py)、[Runbook](../../runbooks/agent-workbench.md)。
+
+## 2026-12-06 — G4 Runtime 最小拆分与 AST 边界
+
+- **类型**：重构 / 工程门禁 / 依赖治理
+- **状态或版本**：Runtime 行为不变，ADR-0023 边界检查已接入 CLI 与 CI
+- **变更内容**：runtime_adapter 保留 OctopRuntime/create_runtime 和兼容 re-export；FakeRuntime 移到 runtime_fake，Tool/Usage projectors 移到 runtime_events，RuntimeAdapter Protocol 移到 runtime_port；新增 architecture-policy.yaml 与 AST check_boundaries，检查绝对/相对/别名/深层 import 和公开入口。
+- **影响模块**：app/backend、apps/cli、scripts、CI；Provider/HTTP/SSE 行为不变。
+- **验证**：后端 161 passed、3 skipped，CLI 21 项与边界正反例通过；真实仓库扫描退出码 0，非法 app→services、packages→apps 和深层 import 被拒绝；Ruff 通过。
+- **关联链接**：[架构策略](../../../architecture-policy.yaml)、[边界检查](../../../scripts/check_boundaries.py)、[Runtime Port](../../../app/backend/src/runtime_port.py)、[ADR-0023](../../adr/0023-app-services-packages-boundaries.md)。
+
+## 2026-12-06 — G4 SQLite 在线备份与临时恢复
+
+- **类型**：功能 / 数据可靠性 / 恢复验证
+- **状态或版本**：Host DB 在线备份已验收；不宣称完整 Agent Home 备份
+- **变更内容**：新增 SQLite Online Backup、manifest 自摘要与 artifact hash、WAL/schema 元数据、临时恢复 integrity/外键/关键表校验；支持显式 Octop checkpoint DB；活动 Run 只在副本中恢复为 interrupted。
+- **兼容性**：备份目标与恢复目标已存在均拒绝；不覆盖生产 Host DB；不包含 memory、Artifact 文件或完整 Agent Home。
+- **安全边界**：不复制 providers.yaml、credentials.json、.env、local-api-token 等旁路凭据；数据库内部内容按原样复制，备份目录仍属敏感数据。
+- **验证**：11 项专项通过，完整后端 exit 0；覆盖运行中 Run、并发写、重复备份、损坏 DB/manifest、路径逃逸、密钥排除与显式 Octop checkpoint；源库 running 在副本变为 interrupted，源库不变。
+- **关联链接**：[备份实现](../../../app/backend/src/backup.py)、[测试](../../../app/backend/tests/test_backup.py)、[数据库手册](../../runbooks/database-migrations.md)。
+
+## 2026-12-06 — G4 确定性本地 Eval 基线
+
+- **类型**：测试 / 评测 / 数据集版本
+- **状态或版本**：独立本地 Eval 已验收；未接 Langfuse 或真实 LLM judge
+- **变更内容**：新增 JSONL dataset header/case 校验、FakeEvalExecutor、11 个确定性 scorer、阈值 gate、规范化报告与 bad case 晋升；核心数据集覆盖模型切换、双 Workspace、审批/拒绝、取消、重连、Artifact、长上下文和提示注入。
+- **兼容性**：重复执行报告字节一致，已有报告拒绝覆盖，bad case 生成新 dataset version 而不修改旧证据；不调用模型或网络。
+- **验证**：11 项测试通过，核心 10/10，成本 0.0101、延迟 74ms、network_calls=0；socket 禁用时仍完成；Ruff 通过。
+- **未验证项**：真实模型多次样本与 Langfuse Experiments 属后续观测接入，不以本 Fake 结果替代。
+- **关联链接**：[Eval 实现](../../../app/backend/src/evaluations.py)、[核心数据集](../../../app/backend/tests/evals/core.jsonl)、[测试](../../../app/backend/tests/test_evaluations.py)。
+
+## 2026-12-06 — 独占迁移到 app 产品根
+
+- **类型**：目录与构建迁移；无功能行为变化
+- **状态或版本**：app/frontend、app/backend、app/scripts 已成为唯一活跃源码位置
+- **背景与原因**：apps/web 同时表示 Web 前端和完整产品，需按 ADR-0016/0023 分离产品根、后端和联合脚本，且不夹带功能修改。
+- **变更内容**：使用 git mv 迁移 125 个 tracked 文件；更新 pnpm workspace/lock importer、CI 工作目录、CLI setup/dev/test、契约生成与静态资源/A2UI 根推算；Playwright 在 e2eEnv 前置项目 venv PATH，避免 Windows os.execv 改 PID 导致 teardown 挂起。正式文档、Runbook、README 与历史源码链接同步。
+- **影响模块**：app、apps/cli、CI、生成链和文档；API、Schema、UI 与 Runtime 行为不变。
+- **兼容性**：@syncore-ylx/web 包名不变；依赖按锁文件在新位置生成，未复制 node_modules/.venv/dist/运行数据；忽略的 .env 由 Lead 移至 app/backend，未进入 Git。
+- **验证**：后端 139 passed、3 skipped；前端 typecheck、Vitest 81 项、build；CLI 15 项与入口；契约重复生成无 diff；文档检查通过；默认 proxy Playwright 22 passed、1 skipped、干净退出码 0；新路径真实 LLM smoke 返回 reasoning 9、正文 2 字符及 usage，快照 hash 64 位。
+- **关联链接**：[前端](../../../app/frontend)、[后端](../../../app/backend)、[联合脚本](../../../app/scripts)、[ADR-0016](../../adr/0016-app-product-root.md)。
+
+## 2026-12-06 — 前端 F3b/F4/F2b 恢复、真实审批、Artifact 与状态徽标
+
+- **类型**：功能 / 缺陷修复 / 安全 / 可访问性 / 浏览器验收
+- **状态或版本**：F3b、F4、F2b 已验收；默认 Vite proxy 全量通过
+- **背景与原因**：run.reset 尚未消费，HITL 缺少完整动作和 respond，Artifact 裸链接无法携带本地 token，Workspace/A2UI 没有真实开关，侧栏缺少真实 Run 状态。
+- **变更内容**：reset 按 conversation/run/stream/latest_seq 原子替换并支持 A2UI 重建，跳号强制快照恢复；审批展示脱敏参数/路径/风险/过期，支持 respond、expected_action_hash/interrupt_id、失败保留与防双击；Artifact 事件即时投影和授权 Blob 下载；token 内存单例/去重/单次 401 刷新；Workspace A2UI 真实 PATCH 和 renderer 禁用；ConversationRow 使用 active ?? latest 的八态 badge。
+- **影响模块**：agent-workbench 前端、E2E fixtures 和浏览器证据；后端契约由各自切片提供。
+- **兼容性**：token 不进入 URL/localStorage/日志；默认 E2E 走真实 Vite proxy，只有显式 SYNCORE_E2E_DIRECT_BACKEND=1 才允许诊断直连；没有重复安全网关。
+- **验证**：TypeScript、Vitest 11 文件 81 项、Vite build 通过；默认 proxy 全量 Playwright 21 passed、1 skipped，workbench 7 项通过；无 token 401、合法 token 200，HITL/Blob/reset/badge 均覆盖。
+- **视觉证据**：可信 1440×1000 dark 的 HITL、Artifact 和 A2UI disabled 截图，无 Before 宣称。
+- **关联链接**：[会话 store](../../../app/frontend/src/app/conversationStore.ts)、[API client](../../../app/frontend/src/api/client.ts)、[状态行](../../../app/frontend/src/features/conversation/ConversationRow.tsx)、[E2E fixtures](../../../app/frontend/tests/e2e/fixtures.ts)。
+
+## 2026-12-06 — Conversation 真实 Run 状态投影
+
+- **类型**：功能 / 契约 / 查询优化
+- **状态或版本**：F2b 后端已验收；前端 badge 待接入
+- **变更内容**：ConversationDTO 增加 additive optional active_run_status/latest_run_status；活动 Run 与最近终态分别投影，活动不覆盖终态；列表、Bootstrap、snapshot、重命名和模型更新复用同一逻辑，批量查询避免 N+1。
+- **兼容性**：无 Run 为 null，无数据库列变化；OpenAPI/TS 同步。
+- **验证**：多 Workspace、无 Run、活动/待审批/失败/完成、活动优先、查询次数和删除清理通过；后端全量 exit 0，contracts 26 项、Ruff 通过。
+- **关联链接**：[投影实现](../../../app/backend/src/store.py)、[投影测试](../../../app/backend/tests/test_conversation_run_projection.py)。
+
+## 2026-12-06 — 本地 API token、Origin 与请求防护
+
+- **类型**：安全 / 契约 / 中间件
+- **状态或版本**：后端已验收；浏览器授权接入另行验收
+- **背景与原因**：CORS 不是本机授权，原 API 仅凭回环部署无法阻止恶意 Host/Origin 或跨站写，Artifact 下载也需要统一授权通道。
+- **变更内容**：新增 LocalApiSecurityMiddleware、数据根随机 token 原子创建/复用、X-Syncore-Token 常量时间校验、Host/peer/Origin 检查、请求体大小、滑动窗口速率与 handler 超时；GET local-token 采用 no-store，health 仅豁免 token；OpenAPI/TS 同步。
+- **影响模块**：agent-workbench 后端、本地安全契约和测试；前端 token/Blob 消费在独立切片。
+- **兼容性**：X-Syncore-Token 不进入 URL/日志/事件；SSE 豁免 handler 超时但保持授权；非 loopback bind_host 启动失败。
+- **验证**：非 loopback、恶意 Host/Origin、无/错 token、合法 CORS、声明/分块超大请求、429、504、token 文件损坏与权限均有测试；后端 137 passed、3 skipped，contracts 25 项、Ruff、重复生成一致性通过。
+- **未验证项**：Windows token ACL 仅尽力而为；浏览器代理接入由前端最终 E2E 证明。
+- **关联链接**：[本地安全](../../../app/backend/src/local_security.py)、[启动装配](../../../app/backend/src/main.py)、[安全测试](../../../app/backend/tests/test_local_api_security.py)。
+
+## 2026-12-06 — G3b 条件状态机、取消与删除恢复
+
+- **类型**：缺陷修复 / 状态机 / 数据迁移 / 真实 checkpoint 验收
+- **状态或版本**：G3b 已验收；全部 G0 strict xfail 已消除
+- **背景与原因**：原状态可无条件覆盖，取消把 task.cancel 等同业务停止，删除 Host 记录前未确认 checkpoint 清理，Workspace 多 Conversation 失败会留下不可追踪状态。
+- **变更内容**：新增 RUN_TRANSITIONS 与原子条件迁移；取消先 runtime.cancel 并有界等待，再兜底 Host task，未知工具副作用标 interrupted；Conversation/Workspace 删除先停止 Run、逐个调用 Octop adelete_thread，全部成功后才删 Host；0011 新增 WorkspaceRetentionRecord，Agent Home 保留可诊断；Approval 外键同步清理。
+- **影响模块**：agent-workbench 后端、删除/恢复测试；公共 HTTP API 和契约无变化。
+- **兼容性**：重复取消/重复终态幂等，非法迁移 Conflict；用户 Workspace 和 Artifact 文件不删除，元数据删除后下载 404。
+- **验证**：G3b 22 项、完整后端 126 项通过，2 个既有跳过；真实 Octop 创建并删除实际 thread checkpoint、重复删除通过；模型前/流中/工具前/未知副作用/工具完成/HITL/Host close 均覆盖；Ruff、生成一致性、前端 typecheck 通过。
+- **未验证项**：真实进程崩溃、多进程删除竞争、Windows 文件锁导致的 Agent Home 删除失败未做故障注入；真实外部 smoke 通过。
+- **关联链接**：[状态迁移](../../../app/backend/src/store.py)、[Workspace 删除](../../../app/backend/src/workspaces.py)、[0011 迁移](../../../app/backend/migrations/versions/0011_g3b_deletion_retention.py)、[G3b 测试](../../../app/backend/tests/test_g3b_cancel_delete_recovery.py)。
+
+## 2026-12-06 — 前端 F3a 会话隔离与 A2UI 稳定性
+
+- **类型**：缺陷修复 / 前端状态所有权 / 测试基础设施
+- **状态或版本**：F3a 已验收；run.reset 和 F4 未在本切片实现
+- **背景与原因**：原 App 全局写入让迟到快照和旧 SSE 可覆盖新会话；A2UI 保留旧 action 闭包且任一错误隐藏全部 surface。E2E 还存在真实 .env 污染、系统临时目录 ACL 和恢复后陈旧错误断言。
+- **变更内容**：新增按 conversation_id 隔离的 reducer/store，以 generation、requestId、streamToken/run_id 防迟到写入；run.interrupted 统一终态；StrictMode 首屏请求复用；A2UI 使用最新回调 ref、逐 surface 错误摘要和恢复。E2E 显式清空密钥、固定模型，Workspace 改用仓库内可写 .archify。
+- **影响模块**：agent-workbench 前端、Vitest/Playwright；后端/公共契约无变化。
+- **兼容性**：不改变 HTTP/SSE；恢复成功后清理错误，不保留陈旧提示。
+- **验证**：旧实现 5 项稳定失败，修后 TypeScript、Vitest 56 项、Vite build 通过；独立受管服务下完整 Playwright 17 passed、1 skipped、0 failed。
+- **视觉证据**：无回归风险布局变化，A2UI 仅错误摘要和回调时序，未生成 Before/After。
+- **关联链接**：[会话 store](../../../app/frontend/src/app/conversationStore.ts)、[A2UI 组件](../../../app/frontend/src/features/a2ui/A2uiMessages.tsx)、[E2E 后端启动](../../../app/scripts/run_backend_for_e2e.py)。
+
+## 2026-12-06 — G2b 真实工具、usage、Workspace Artifact 与条件化 A2UI
+
+- **类型**：功能 / 数据迁移 / 契约 / 路径安全
+- **状态或版本**：G2b 已验收；真实外部工具仍未调用
+- **背景与原因**：旧 Adapter 丢弃 tool_call_chunk/tool_result/usage，Artifact Fake 与真实路径分属 Agent Home/Workspace，A2UI 无条件注入 prompt 和 parser。
+- **变更内容**：新增 ToolEventProjector/UsageEventProjector，聚合分片参数、结算结果/错误/耗时并对 call_id 去重；0010 持久化 Run usage 与 A2UI 快照、Workspace 开关、Artifact root_kind/content_hash；新增 Artifact 路径归属、敏感过滤、SHA-256 和安全下载；Fake/真实统一 Workspace 写产物；A2UI 关闭时不注入 prompt 或创建 parser。
+- **影响模块**：agent-workbench 后端、OpenAPI/TS、契约测试；前端设置与消费后续接入。
+- **兼容性**：旧 Run usage 保持 NULL，旧 Artifact root_kind=agent_home；新真实产物 root_kind=workspace。文件捕获视图适配锁定 Octop 1.0.14 私有 _file_capture/_workspace，升级内核必须重新跑真实集成。
+- **验证**：G2b 14 项通过；真实 Octop + 本地 mock Provider 完成 approved.txt → artifact.available → 快照 → 下载，hash 一致；并行/分片工具、无 usage、越界/UNC/符号链接/缺失和 1 MiB 流式下载通过。完整后端 104 项 exit 0，contracts 24 项、Ruff、生成一致性和前端 typecheck 通过。
+- **真实外部 smoke**：普通流式调用新增 usage 事件，正文和快照保持正常；未触发外部真实工具副作用。
+- **关联链接**：[Artifact 路径模块](../../../app/backend/src/artifacts.py)、[0010 迁移](../../../app/backend/migrations/versions/0010_g2b_tools_artifacts.py)、[G2b 测试](../../../app/backend/tests/test_g2b_tools_artifacts_a2ui.py)。
+
+## 2026-12-06 — G2a 真实工具安全与 HITL
+
+- **类型**：功能 / 安全 / 数据迁移 / 契约 / 真实运行时验收
+- **状态或版本**：G2a 已验收；未声明 OS 级强沙箱
+- **背景与原因**：原 Runtime 未显式配置安全策略，审批只有动作名且存内存；初版真实 DTO 脱敏但 Host DB 仍可能保存原始 request、密钥和正文。
+- **变更内容**：新增统一 SecurityPolicy/工具白名单与敏感路径 deny；write/edit/delete 触发真实 interrupt；解析 request/action_requests，Approval 支持脱敏参数、路径、内容摘要、风险、过期、approve/reject/respond 与一次性领取；0008 保存动作快照，0009 清空早期潜在原值并取消不可安全恢复的 pending；修复 interrupt 提前关闭和恢复重复中断。
+- **影响模块**：agent-workbench 后端、Approval OpenAPI/TS、真实本地集成测试；前端 F4 后续接入。
+- **兼容性**：既有 approve/reject 保持，新增 respond/answer 和动作摘要字段；0009 为不可逆安全清理，downgrade 不恢复原值。
+- **验证**：真实 HarnessAgentManager + 本地 mock Provider 验证 approve 前无文件且只写一次、reject 不写、respond 到达下一模型轮次、Workspace 越界/敏感路径拒绝、重启无 pending UI；SQLite 直接检查无 secret/原 request/正文。完整后端 87 passed、2 skipped、1 xfailed；contracts 23 项、OpenAPI/TS 生成一致性、Ruff 通过。
+- **真实外部 smoke**：deepseek-v4.1-flash 返回 reasoning 5 个事件、正文 2 字符，快照 hash 64 位；未调用真实外部工具。
+- **关联链接**：[安全与审批动作](../../../app/backend/src/approval_actions.py)、[0009 安全清理](../../../app/backend/migrations/versions/0009_approval_redaction.py)、[真实 HITL 测试](../../../app/backend/tests/test_g2a_security_hitl.py)。
+
+## 2026-12-06 — G3a 事件事务、SSE reset 与 Approval 持久化
+
+- **类型**：缺陷修复 / 数据迁移 / 契约 / 并发可靠性
+- **状态或版本**：G3a 已验收；Workspace 删除仍是唯一 G3b strict xfail
+- **背景与原因**：原 EventJournal 将序号分配和事件落库拆成两个事务，终态 buffered replay 会等待 live queue，慢订阅者 QueueFull 会使 Run 失败；Approval 仅存内存，无法一次性领取或重启对账。
+- **变更内容**：统一 SQLite FK/WAL/busy_timeout；append_event 在单事务更新 Run.seq 并写持久事件，提交后才广播；durable/buffer/live 共用游标，终态立即结束；新增 run.reset 携带 reason/latest_seq/Host 完整快照；慢订阅者显式断开并支持 heartbeat；0007 新增 Approval 持久化、动作/配置摘要、一次性领取与重启 interrupted 对账，现有 Fake approve/reject 接入 DB。
+- **影响模块**：agent-workbench 后端、0007 迁移、contracts、packages/typescript；前端 run.reset 消费在后续 F3b 验收。
+- **兼容性**：既有事件名称和 envelope 不变，仅新增 run.reset；OpenAPI/HTTP API 无变化。缺口的 delta 不伪造补齐，客户端必须原子应用快照。
+- **迁移与回滚**：0007 可 downgrade 删除 Approval 表；已有 0002 迁移补 foreign_key_check，运行库与 Alembic 使用同一 PRAGMA 配置。
+- **验证**：完整后端 75 passed、2 skipped、1 xfailed；contracts 23 passed；Ruff、生成物重复一致性、TS 生成类型检查通过。100k delta 用时 91.860s，buffer 固定 256，最终 seq 100000，慢订阅者独立断开。
+- **未验证项**：真实工具审批/参数绑定、取消/删除副作用和前端 reset 集成属于 G2/G3b/F3b。
+- **关联链接**：[事件协调](../../../app/backend/src/coordinator.py)、[0007 迁移](../../../app/backend/migrations/versions/0007_approvals.py)、[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json)、[契约历史](../contracts/history.md)。
+
+## 2026-12-06 — 前端 F0/F1a/F2a 基线、可读性与 Workspace 导航
+
+- **类型**：功能 / 界面 / 可访问性 / 测试证据
+- **状态或版本**：F0、F1a、F2a 已验收；F3/F4 和整体品牌重做未实施
+- **背景与原因**：原左栏缺少真实搜索，8–10px 元数据和部分主题 token 对比度不足；旧视觉证据数据场景不一致，不能作为可靠 Before/After。
+- **变更内容**：新增 Workspace/Conversation 搜索、结果计数、Escape 清空、空状态和长标题两行省略；折叠状态迁移到 syncore-nav-collapsed-workspaces-v1，旧键与损坏数据安全回退；当前/活跃组保持展开，搜索时禁止折叠隐藏结果；提高明暗 token 对比度，统一可见元数据至少 11px，补焦点环、reduced-motion 和窄视口/200% zoom 等价布局。
+- **影响模块**：agent-workbench 前端组件、样式、Vitest/Playwright；未修改 App 的 Run/SSE/HITL 流、后端、公共契约或依赖。
+- **兼容性**：保留旧折叠键迁移；不支持的能力没有新增入口。
+- **验证**：TypeScript、Vitest 9 文件 48 项、Vite build 通过；相关 Playwright 8/8、隔离视觉证据 1/1，无 unexpected/flaky；1024/1200/1440 无横向溢出，最小可见文字 11px，token 对比度最低 4.52:1。
+- **视觉证据限制**：本次仅采用可信 After；旧 Before 与早期 After 数据不一致，已明确标为不可采用，不声称严格跨版本 Before/After。
+- **关联链接**：[Sidebar](../../../app/frontend/src/app/Sidebar.tsx)、[视觉证据测试](../../../app/frontend/tests/e2e/visual-baseline.spec.ts)、[模块总览](overview.md)。
+
+## 2026-12-06 — G1 Runtime 隔离、执行快照与真实装配
+
+- **类型**：功能 / 缺陷修复 / 数据迁移 / 运行时验收
+- **状态或版本**：G1 已验收；环境 OpenAI-compatible 真实 smoke 通过，其余协议与真实工具副作用待后续阶段
+- **背景与原因**：原 Runtime 使用全局 agent_id，模型覆盖未可靠进入执行，Provider 变更全局 reset；初版快照又只落库而未驱动执行。真实 smoke 进一步发现环境 Provider ID 误查询仓储、Agent Home 内容与 Workspace backend root 冲突、UUID namespace 直接拼接 SQLite 表名三类装配缺陷。
+- **变更内容**：单一 HarnessAgentManager 按 Profile 懒加载隔离 entries；ChatRequest 使用 provider/model 请求级覆盖；thinking 按 Octop 真实 ModelConfig 装配，变化时仅局部重建；Run 准入与配置变更使用同 profile 锁，Provider 活动引用返回 409；0006 持久化 workspace/runtime/provider/model/thinking/revision/config_hash；执行和 HITL resume 均从持久化快照重建 RuntimeRequest；新增 Host Workspace backend，私有 Skills 扫描为空，仅允许 Agent Home 指定上下文文件只读中转；Memory namespace 使用稳定带前缀哈希。
+- **影响模块**：agent-workbench 后端、迁移与测试；公共 HTTP/SSE 契约未改变。
+- **兼容性**：旧 0005 数据升级并回填 legacy 配置摘要；同 operation_id replay 不再准备当前 Provider；环境 Provider 与仓储 Provider 明确区分。
+- **迁移与回滚**：0006 提供 downgrade，但回滚只应在保留旧字段兼容的版本内进行；旧 Run 摘要是回填证据，不伪造当时真实 hash。
+- **验证**：完整后端 57 项基线以上全部通过（2 个平台跳过、3 个 G3 strict xfail）；G1 13 项、backend 私有路径与 namespace 回归通过；Ruff check/format 通过。真实 live smoke 使用本地 .env、临时数据目录和 deepseek-v4.1-flash，返回 1 个正文事件、2 个字符，快照 hash 64 位；未输出密钥或正文。
+- **未验证项**：其他 Provider 协议、真实工具审批/副作用、checkpoint 删除与恢复仍在 G2/G3b；live smoke 不证明这些能力。
+- **关联链接**：[Runtime 请求](../../../app/backend/src/runtime_request.py)、[0006 迁移](../../../app/backend/migrations/versions/0006_run_runtime_snapshot.py)、[live smoke](../../../app/backend/tests/live_smoke.py)、[模块总览](overview.md)。
+
+## 2026-12-06 — 建立 G0 真实协议 fixture 与回归基线
+
+- **类型**：测试 / 缺陷回归基线
+- **状态或版本**：G0 已验收；四项生产缺陷仍由 strict xfail 明确登记，未宣称修复
+- **背景与原因**：旧并发测试允许第二请求返回 202 或 409，且没有用例稳定复现 Provider 全局 reset、Workspace 删除未清理 runtime、SSE 终态重放悬挂和慢订阅者 QueueFull。
+- **变更内容**：以本地合成 LangGraph 图驱动锁定 octop-harness 1.0.14 的 LangGraphProtocol，保存 31 条脱敏事件/异常记录与可重复生成脚本；补 Adapter 未知事件测试；第二活跃 Run 测试改用 asyncio.Event 和真实 ASGI 异步客户端，固定验证 running → 409 → cancel → cancelled；四项缺陷先记录红色证据，再以 strict xfail 关联 G1/G3。
+- **影响模块**：agent-workbench 后端测试；没有生产代码、API、Schema、依赖或数据迁移变化。
+- **兼容性**：现有接口不变；strict xfail 在对应缺陷修复后会强制要求移除标记，不允许静默 XPASS。
+- **迁移与回滚**：无迁移；删除新增测试文件即可回退测试基线，但不得以此掩盖已确认缺陷。
+- **验证**：fixture 连续两次生成 SHA256 均为 335bf9bc4401272c3371167e5a65d9fca97cde4f6a52a8ab45efbdbe911d4219；G0 Before 为 4 failed、2 passed，普通 After 为 3 passed、4 xfailed；Lead 使用 mise exec -- uv run --directory apps/web/backend --no-sync pytest -q 运行完整后端套件，退出码 0；Ruff check/format 通过。
+- **未验证项**：真实外部 Provider、三协议网络调用和真实工具副作用不属于本地合成 fixture 的证明范围；Linux/macOS 本轮未运行。
+- **关联链接**：[fixture 说明](../../../app/backend/tests/fixtures/octop/README.md)、[回归测试](../../../app/backend/tests/test_regression_baseline.py)、[模块总览](overview.md)。
+
+## 2026-12-06 — 替代本地工作台关键架构决策
+
+- **类型**：架构决策 / 文档
+- **状态或版本**：目标决策已接受；代码与数据迁移尚未实施
+- **背景与原因**：原 ADR 将完整产品绑定到 apps/web，以 AgentProfile 作为所有权中间层，并把 Provider YAML、默认 ELK、桌面的 Rust 数据层和始终启用 A2UI 固化为目标，与单本地用户、唯一 Python Host 和可恢复工作台方向不一致。
+- **变更内容**：新增 ADR-0016 至 ADR-0023，分别确定 app 产品根、Workspace → Conversation → Run、按 Workspace 派生 runtime 目录、Provider Host SQLite、条件化 A2UI 与混合事件、桌面前端复用 + Python sidecar、本地 JSONL/Langfuse/可选 OTel，以及 app/apps/services/packages 边界；旧 ADR 保留历史并完成双向替代链接。
+- **影响模块**：agent-workbench、desktop、observability、repository 文档；当前没有生产代码、契约或数据库行为变化。
+- **兼容性**：目标变化不等于立即破坏现有 API；Conversation 归属、Provider 配置和目录迁移必须分别采用兼容窗口、备份与可回滚步骤。
+- **迁移与回滚**：本阶段只修改文档；代码迁移仍按 ADR 和后续独立切片执行。
+- **验证**：mise exec -- python scripts/check_docs.py 通过；未运行 runtime 测试，因为本条仅登记决策。
+- **关联链接**：[ADR 索引](../../adr/README.md)、[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
 
 - **类型**：缺陷修复

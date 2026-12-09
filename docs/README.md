@@ -9,10 +9,18 @@
 │
 ├── 总体架构与技术治理
 │   ├── architecture/overview.md       系统目标、边界、技术选型、待决策事项
-│   └── architecture/toolchain-versioning.md  全工具链版本角色、升级和验证规则
+│   ├── architecture/toolchain-versioning.md  全工具链版本角色与升级规则
+│   ├── architecture/reference-implementations.md 同类 Agent/Harness 机制与兼容约束
+│   ├── architecture/local-harness.md         本地 Harness 模块、执行作用域、沙箱与存量治理
+│   ├── architecture/local-harness-capabilities.md 完整本地能力地图与阶段验收
+│   ├── architecture/module-design.md         模块 interface、目录与 spec 闭环规范
+│   ├── architecture/marketplace-capability-distribution.md 市场分发目标设计（平台阶段，暂停实施）
+│
+├── 正式目标 Spec
+│   └── specs/local-harness/              H1–H8、执行模型、交付计划与需求追踪
 │
 ├── 阶段路线
-│   └── roadmap.md                     当前缺口、P0/P1/P2 和推进顺序
+│   └── roadmap.md                     当前基线、真实验收缺口和后续方向
 │
 ├── 统一术语
 │   └── glossary.md                    业务、架构和全链路标识的统一语义
@@ -57,7 +65,8 @@
 | --- | --- |
 | 第一次了解项目 | 根目录 README → 总体架构 → 模块索引 |
 | 修改一个模块 | 模块 overview → 相关公共契约 → 最近 history → 对应代码 |
-| 修改跨模块接口 | 总体架构 → 契约文档 → 生产者与消费者 overview → 双方近期 history |
+| 修改跨模块接口 | 模块设计规范 → 总体架构 → 契约文档 → 生产者与消费者 overview → 双方近期 history |
+| 实施阶段能力 | 模块设计规范 → 对应 specs/local-harness → 执行模型与需求追踪 → 模块 overview |
 | 了解某项技术选型 | 总体架构 → 对应 ADR；没有 ADR 时查看待决策事项 |
 | 启动、发布或排障 | 对应模块 overview → runbook → 相关 history |
 | 安装或调试项目命令 | CLI overview → CLI 使用手册 → CLI history |
@@ -81,6 +90,7 @@
 | 模块 history | 功能、修复、升级、兼容性和迁移影响 | 每次提交的完整流水账 |
 | 契约文档 | 接口和 Schema 的使用、版本、兼容及生成方式 | 模块完整的内部设计 |
 | 测试策略 | 测试分层、影响分析、选测和失败处理 | 每个模块的具体测试用例 |
+| 正式目标 Spec | 目标行为、模块 interface、状态、迁移与验收 | 当前实现状态或代码字段的第二事实源 |
 | ADR | 为什么作出重要决策及其后果 | 日常功能修改记录 |
 | Runbook | 可重复执行的操作步骤和验证方法 | 架构决策论证 |
 | 项目 changelog | 跨模块变更、发布与全局兼容信息 | 重复所有模块历史 |
@@ -128,6 +138,7 @@
 | 工具链、构建或 CI 变化 | [工具链版本治理](architecture/toolchain-versioning.md)、根 README 快速开始 | 相关 Runbook |
 | 命令、启动、配置或排障流程变化 | 对应 Runbook | CLI overview、模块 history |
 | 跨模块或发布级变化 | 项目 changelog、各受影响模块 history | 路线图（阶段切换时） |
+| 新增/修改目标 spec 或模块设计 | 对应 spec、[模块设计规范](architecture/module-design.md)、需求追踪与受影响模块 overview | ADR、路线图、测试策略（跨阶段时） |
 | 纯文案、格式化 | 无（Git 历史承担） | — |
 
 测试范围一律按[测试策略](testing/README.md)选择，不在此表重复。

@@ -3,21 +3,134 @@
   "$id": "https://syncore.local/contracts/workbench/run-event-v1.json",
   "title": "Syncore Workbench Run Event",
   "type": "object",
-  "required": ["version", "run_id", "conversation_id", "operation_id", "seq", "type", "payload"],
+  "required": [
+    "version",
+    "run_id",
+    "conversation_id",
+    "operation_id",
+    "seq",
+    "type",
+    "payload"
+  ],
   "properties": {
-    "version": {"const": "1"},
-    "run_id": {"type": "string", "minLength": 1},
-    "conversation_id": {"type": "string", "minLength": 1},
-    "operation_id": {"type": "string", "minLength": 8},
-    "seq": {"type": "integer", "minimum": 1},
+    "version": {
+      "const": "1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "conversation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operation_id": {
+      "type": "string",
+      "minLength": 8
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
     "type": {
       "enum": [
-        "run.started", "run.completed", "run.failed", "run.cancelled", "run.interrupted",
-        "message.delta", "message.reasoning", "message.completed", "tool.started", "tool.completed", "tool.failed",
-        "approval.required", "a2ui.message", "a2ui.error", "artifact.available"
+        "run.started",
+        "run.completed",
+        "run.failed",
+        "run.cancelled",
+        "run.interrupted",
+        "message.delta",
+        "message.reasoning",
+        "message.completed",
+        "tool.started",
+        "tool.completed",
+        "tool.failed",
+        "approval.required",
+        "a2ui.message",
+        "a2ui.error",
+        "artifact.available",
+        "run.reset"
       ]
     },
-    "payload": {"type": "object"}
+    "payload": {
+      "type": "object"
+    }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run.reset"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/runResetPayload"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "runResetPayload": {
+      "type": "object",
+      "required": [
+        "reason",
+        "latest_seq",
+        "snapshot"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "latest_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "snapshot": {
+          "type": "object",
+          "required": [
+            "conversation",
+            "runs",
+            "last_seq",
+            "draft",
+            "approval"
+          ],
+          "properties": {
+            "conversation": {
+              "type": "object"
+            },
+            "runs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "last_seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "draft": {
+              "type": "string"
+            },
+            "approval": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

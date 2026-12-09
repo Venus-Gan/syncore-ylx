@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from api import WORKSPACE_PICK_PATH, router
+from config import Settings, get_settings
+from conversations import ConversationService
+from coordinator import RunCoordinator
+from errors import WorkbenchError
+from local_security import (
+    LocalApiSecurityMiddleware,
+    LocalSecurityState,
+    SlidingWindowRateLimiter,
+    allowed_local_origins,
+    load_or_create_local_token,
+)
+from logging_setup import configure_logging, log_context, shutdown_logging
+from migrations_runner import run_migrations
+from observability import create_observability
+from providers import ProviderService
+from runtime_adapter import create_runtime
+from secret_store import SecretStore
+from store import WorkbenchStore
+from workspaces import WorkspaceService
+
+logger = logging.getLogger("syncore.workbench")
+
+
+def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
+    settings = settings or get_settings()
+    allowed_origins = allowed_local_origins(settings.web_origin)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        settings.ensure_data_dir()
+        log_file = configure_logging(settings)
+        logger.info(
+            "workbench starting",
+            extra={
+                "event": "workbench.starting",
+                "context": {"data_dir": str(settings.data_dir), "log_file": str(log_file)},
+            },
+        )
+        app.state.local_security = LocalSecurityState(
+            token=load_or_create_local_token(settings.data_dir),
+            allowed_origins=allowed_origins,
+            max_request_body_bytes=settings.max_request_body_bytes,
+            rate_limit_requests=settings.rate_limit_requests,
+            rate_limit_window_seconds=settings.rate_limit_window_seconds,
+        )
+        app.state.rate_limiter = SlidingWindowRateLimiter(
+            settings.rate_limit_requests,
+            settings.rate_limit_window_seconds,
+        )
+        logger.info(
+            "local API security ready",
+            extra={"event": "local_api.ready", "context": {"bind_host": settings.bind_host}},
+        )
+        run_migrations(settings.resolved_database_url)
+        settings.secure_database_file()
+        store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
+        store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
+        secrets = SecretStore(
+            settings.data_dir,
+            mode=settings.secret_store,
+            environment=settings.environment,
+        )
+        if secrets.status.warning:
+            logger.warning(
+                "secret store diagnostic",
+                extra={"event": "secret_store.diagnostic", "context": {"warning": secrets.status.warning}},
+            )
+        providers = ProviderService(store, secrets)
+        try:
+            providers.import_legacy_config()
+        except WorkbenchError as exc:
+            logger.error(
+                "provider legacy import failed",
+                extra={
+                    "event": "provider_import.failed",
+                    "context": {"code": exc.code, "message": exc.message},
+                },
+            )
+            raise
+        app.state.workspaces = WorkspaceService(store.sessions, settings.data_dir, settings.openai_model)
+        app.state.conversations = ConversationService(store.sessions)
+        app.state.providers = providers
+        app.state.secret_store = secrets
+        interrupted = store.interrupt_active_runs()
+        if interrupted:
+            logger.info("recovered_interrupted_runs count=%s", interrupted)
+        observability = create_observability(settings, secrets)
+        adapter = runtime or create_runtime(settings, providers, observability)
+        app.state.store = store
+        app.state.observability = observability
+        app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
+        app.state.settings = settings
+        try:
+            yield
+        finally:
+            logger.info("workbench stopping", extra={"event": "workbench.stopping"})
+            await app.state.coordinator.close()
+            store.engine.dispose()
+            shutdown_logging()
+
+    app = FastAPI(
+        title="Syncore Workbench API",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=sorted(allowed_origins),
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Syncore-Token", "X-Request-Id", "X-Trace-Id"],
+        expose_headers=["X-Request-Id", "X-Trace-Id"],
+    )
+    # 最后添加，确保安全拒绝先于 CORS 预检；拒绝响应自行补 CORS 头。
+    app.add_middleware(LocalApiSecurityMiddleware)
+
+    @app.middleware("http")
+    async def correlation(request: Request, call_next):
+        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        trace_id = request.headers.get("x-trace-id") or uuid.uuid4().hex
+        started = time.perf_counter()
+        with log_context(request_id=request_id, trace_id=trace_id):
+            try:
+                path = request.url.path
+                # 目录选择器等待用户交互，不受普通 API 请求超时约束；其余 /api 请求保持原超时。
+                if path.startswith("/api") and not path.endswith("/events") and path != WORKSPACE_PICK_PATH:
+                    async with asyncio.timeout(settings.request_timeout_seconds):
+                        response = await call_next(request)
+                else:
+                    response = await call_next(request)
+            except TimeoutError:
+                logger.warning(
+                    "request timed out",
+                    extra={
+                        "event": "http.request_timeout",
+                        "duration_ms": (time.perf_counter() - started) * 1000,
+                        "context": {"method": request.method, "path": request.url.path},
+                    },
+                )
+                response = JSONResponse(
+                    status_code=504,
+                    content={"error": {"code": "request_timeout", "message": "请求处理超时", "details": {}}},
+                )
+            except Exception:
+                logger.exception(
+                    "request failed",
+                    extra={
+                        "event": "http.request_failed",
+                        "duration_ms": (time.perf_counter() - started) * 1000,
+                        "context": {"method": request.method, "path": request.url.path},
+                    },
+                )
+                raise
+            response.headers["x-request-id"] = request_id
+            response.headers["x-trace-id"] = trace_id
+            logger.info(
+                "request completed",
+                extra={
+                    "event": "http.request_completed",
+                    "duration_ms": (time.perf_counter() - started) * 1000,
+                    "context": {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status": response.status_code,
+                    },
+                },
+            )
+            return response
+
+    @app.exception_handler(WorkbenchError)
+    async def workbench_error(_request: Request, exc: WorkbenchError):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": exc.code, "message": exc.message, "details": {}}},
+        )
+
+    app.include_router(router, prefix="/api")
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if dist.exists():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="workbench-web")
+    return app
+
+
+app = create_app()

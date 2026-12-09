@@ -5,7 +5,7 @@
  * and run json-schema-to-typescript to regenerate this file.
  */
 
-export interface SyncoreWorkbenchRunEvent {
+export type SyncoreWorkbenchRunEvent = {
   version: "1";
   run_id: string;
   conversation_id: string;
@@ -26,8 +26,9 @@ export interface SyncoreWorkbenchRunEvent {
     | "approval.required"
     | "a2ui.message"
     | "a2ui.error"
-    | "artifact.available";
+    | "artifact.available"
+    | "run.reset";
   payload: {
     [k: string]: unknown;
   };
-}
+};

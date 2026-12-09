@@ -1,60 +1,66 @@
 # Agent 工作台总览
 
 > 模块 ID：`agent-workbench`
-> 代码路径：`apps/web`（前端 `src/`，后端 `backend/src/`）
-> 状态：开发中；M1“每日可用工作台”前端已实现，真实模型执行与专家管理待完成
+> 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
+> 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-04
+> 最后核对：2026-12-09
+> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；当前 Profile 中间层尚未迁移
 
 ## 1. 功能与目标
 
-Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先做类似 Codex/DSH 的专家对话主链路，再开放专家的创建、切换和管理。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
+Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先稳定类似 Codex/DSH 的 Workspace/Conversation/Run 主链路；专家、ACP、用户体系与平台能力后置。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
-M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、Provider 设置弹窗。桌面目标宽度为 1024/1200/1440；移动端仍不在本轮范围。左栏结构如下，只显示已经具备能力的入口：
+本地 Harness 同时保留普通 Workspace 对话与专家双作用域：专家直属 Conversation 以 Expert 为主 Agent；Workspace Conversation 可通过 RunComposition 在普通主 Agent、单专家与团队之间按轮次切换，也可在 Run 内发起受控子调用。Workspace 内只有共享长期记忆，WorkspaceExpert 不拥有私有长期记忆。普通无专家对话继续保留，专家团和平台能力后置。M1 已实现的界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、全屏设置页；专家新界面属于 H2 实施内容，不能据此视为已完成。
 
 ```text
+工作区范围：当前工作区 ▾ / 全部工作区
 + 新建对话
-专家                         [后续]
-技能 · 专家套件 · MCP        [后续]
-资料库                       [后续]
-────────────────────────
-工作区
-▾ MyWorkspace 1
-    ● 对话 A
-      对话 B
-▸ MyWorkspace 2
+搜索会话
+[全部][进行中][待确认][待回答][已完成][失败][已取消]
+分组：时间 ▾        排序：最近更新 ▾
+今天
+    ● 会话 A                    10:24
+    ● 会话 B                    昨天
 ────────────────────────
 ⚙ 本地运行信息（只读）
+模型与密钥
 ```
 
-v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。未实现的入口不渲染成灰色死按钮；工作区创建、专家管理和资料库按后续阶段逐步开放。
+实际显示“工作区范围下拉 + 新建对话 + 搜索 + 状态 chips + 分组/排序 + 会话列表 + 本地运行信息 + 模型与密钥”。未实现的入口（专家、技能、MCP、资料库）不渲染成灰色死按钮；按后续阶段逐步开放。会话行只显示状态圆点、标题和时间，不显示模型名、专家名或 token；选择「全部工作区」时自动按工作区分组，分组切回时间时每行时间前带工作区标签。
 
 当前明确缺口（下一批）：
 
-- Provider 配置已接通 GUI，但三种协议的真实模型调用、系统凭据库和异常服务形态尚未完整验收。
-- 专家创建/切换/独立 SandboxPolicy 仍待实现；当前每个 Workspace 只有默认专家。
-- Skills/MCP 管理与记忆编辑器尚未开始；不在 M1 范围。
+- Provider 配置已接通 GUI，三种协议已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证，Linux/Windows 系统凭据库已验收；异常服务形态仍未完整覆盖。
+- 专家执行组合与记忆目标已由 ADR-0028 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt、独立目录和记忆迁移仍待实施，当前每个 Workspace 只有默认 Profile。
+- Skills/MCP 管理与记忆编辑器尚未开始；完整能力地图已建立，Web Search/Fetch/Browser、附件/Office/本地知识、自动化、Headless 与本地专家团均按 H5–H8 实施，不把上游功能登记为已实现。
 - 上下文用量依赖 runtime 返回；不可用时界面明确显示未知，不做 token 估算。
+- 设置页、供应商与运行轨迹的待实现规格见 [frontend-settings-provider-spec](frontend-settings-provider-spec.md)；专家团后置，普通 Workspace 对话不强制存在参与者，专家直属与 Workspace 参与是两类 Conversation 所有权。
 
 移动端适配不属于本轮范围：Web 左栏以桌面三栏布局为运行前提，不提供移动端或窄窗折叠适配。
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
-| 默认专家展示 | 已实现 | 左栏“本地运行信息”展示默认专家名称、模型、Workspace 与 Agent Home；模型仍来自环境变量 |
+| 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 专家配置 | 部分实现 | 后端 `PATCH /api/workbench/profiles/{id}` 支持名称和提示词；前端未接入，专家 CRUD 未开放 |
-| Provider 与模型配置 | 部分实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已实现；上游缺少元数据时上下文/输出默认 512K/128K；主对话可直接选模型和思考开关，真实模型调用待验收 |
-| 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/删除与系统目录打开已接入；当前/唯一/活动 Run 保护由后端与界面共同提示 |
-| 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家 |
+| Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；预设与自定义在同一创建视图选择模板；本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
+| 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
+| 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退默认专家；8 档 Reasoning 选择待运行时 gate |
+| 运行轨迹与顶栏状态 | 已实现 | 顶栏只显示当前 Run 状态；LIVE 呼吸底条与终态过程均默认折叠，运行中吸底、终态汇总上移；答复下显示真实用量；历史 trace 通过 `GET /runs/{id}/trace` 读取；失败/中断显示 `run.error` 和 Provider 配置入口；reasoning 原文只保留当前页面会话 |
 | 上下文用量 | 已实现 | 读取 `GET /conversations/{id}/context-usage`，显示 used/max、输入/输出/推理 token 与 source；unknown 显示未知，不伪造 |
 | 三栏布局 | 已实现 | 左/右栏拖拽、方向键调整、双击复位、一键收起/展开和 localStorage 持久化；中心阅读区保留最小宽度 |
-| 弹窗与设置层 | 已实现 | Dialog 与 Provider 设置挂载到 body portal，具备焦点陷阱、滚动锁、Escape 和焦点恢复 |
-| 对话阅读 | 已实现 | 用户右对齐、助手左对齐；同角色消息分组；时间、复制、Markdown/代码块、reasoning 面板和未知/错误态 |
-| 专家管理 | 后续 | 创建、切换、独立目录和沙箱策略在对话主链路稳定后开放 |
-| Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、删除与空工作区播种已接通；手动标题不被首次 Run 覆盖 |
+| 检查器四页签 | 已实现 | 运行状态卡常驻，其下为产物 / 文件 / 运行 / 计划四个页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」如实显示后端暂无计划数据 |
+| 待处理提醒 | 已实现 | 顶栏铃铛汇总待确认/待回答会话并可一键跳转；只做提醒入口，不做通知中心，不自动弹出 |
+| 审批卡接管输入区 | 已实现 | 出现待确认/待回答时审批卡占据输入框位置，不能用 Esc 跳过，也不提供「始终允许」 |
+| 主题与玻璃分层 | 已实现 | 默认明亮主题（主色 `#4176E6`、近黑主按钮），深色仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃 |
+| 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider 设置已提升为全屏 `#/settings/*` 路由，外观页已接入，旧抽屉组件保留兼容测试 |
+| 对话阅读 | 已实现 | 未选择专家时按普通 Harness 对话呈现：用户轻量短气泡、助手无卡片正文；同角色消息分组；时间、复制、Markdown/代码块、默认折叠 reasoning 面板和未知/错误态 |
+| 专家管理 | 目标已决策，H2 待实施 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；CRUD、独立目录、两类长期记忆和迁移尚未实现 |
+| Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态 |
-| HITL | 已实现 | 审批后延续同一个 Run |
+| HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 已实现 | 查看和下载 Agent 产生的本地文件 |
+| Artifact | 已实现 | 元数据、真实 runtime Workspace 投影、root_kind/hash、授权下载与路径逃逸防护已验证；外部网络/浏览器工具仍按安全策略禁用 |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
@@ -64,14 +70,18 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`apps/web/src` 承载 React 与 A2UI renderer；`apps/web/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
-- **应用与 runtime 决策**：见[ADR-0011](../../adr/0011-apps-web-local-workbench.md)。
-- **数据根与 Agent Home**：见[ADR-0012](../../adr/0012-local-data-root.md)。
-- **Workspace、专家与 Agent Home**：见[ADR-0013](../../adr/0013-workspace-profile-agent-home.md)。
-- **Provider 与模型配置**：见[ADR-0014](../../adr/0014-provider-model-configuration.md)。
-- **apps/services/packages 边界**：见[ADR-0015](../../adr/0015-apps-services-boundaries.md)。
-- **富 UI 与传输决策**：见[ADR-0010](../../adr/0010-a2ui-over-http-sse.md)。
+- **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
+- **专家与执行作用域**：见[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)。
+- **能力依赖与离线边界**：见[ADR-0029](../../adr/0029-local-capability-dependency-resolution.md)。
+- **本地模块与沙箱**：见[本地 Harness 架构](../../architecture/local-harness.md)。
+- **完整能力与阶段验收**：见[本地 Harness 能力地图](../../architecture/local-harness-capabilities.md)。
+- **Provider 与模型配置**：见[ADR-0019](../../adr/0019-provider-sqlite-secret-reference.md)。
+- **富 UI、事件与传输**：见[ADR-0020](../../adr/0020-conditional-a2ui-hybrid-events.md)。
+- **桌面复用边界**：见[ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md)。
+- **本地观测**：见[ADR-0022](../../adr/0022-local-jsonl-langfuse-otel.md)。
+- **app/apps/services/packages 边界**：见[ADR-0023](../../adr/0023-app-services-packages-boundaries.md)。
 
 ## 3. 图形视图
 
@@ -79,15 +89,15 @@ v1 实际显示“新建对话 + 工作区分组 + 会话列表 + 设置”。�
 
 ```mermaid
 flowchart LR
-    User["本地用户"] -->|"浏览器操作"| Web["apps/web<br/>对话工作台"]
-    Web -->|"HTTP 命令 / SSE 事件"| Workbench["apps/web/backend<br/>应用内后端"]
+    User["本地用户"] -->|"浏览器操作"| Web["app/frontend<br/>对话工作台"]
+    Web -->|"HTTP 命令 / SSE 事件"| Workbench["app/backend<br/>应用内后端"]
     Workbench -->|"Python adapter"| Octop["octop-harness<br/>单一进程内 manager"]
     Workbench -->|"应用读模型"| AppDB["应用 SQLite<br/>~/.syncore-ylx/workbench.db"]
     Octop -->|"checkpoint / memory / session"| RuntimeStore["Agent Home<br/>~/.syncore-ylx/agents/<profile-id>"]
     Workbench -->|"文件工具 root_dir"| Files["用户 Workspace<br/>本机目录"]
 ```
 
-阅读起点为本地用户。应用数据根、Workspace 和 Agent Home 的关系以 ADR-0012/0013 为准；当前代码已使用 `~/.syncore-ylx`、独立用户 Workspace 与 Agent Home。Web 不直接读取 checkpoint、memory 或 Agent 文件系统。
+阅读起点为本地用户。图中 Profile 路径是当前过渡实现；目标关系以 ADR-0028 为准，迁移未完成前不得把目标写成现状。目标区分专家直属 Agent Home、Workspace 共享 runtime 与 WorkspaceExpert 实例执行目录，但只有 Expert 与 Workspace 两类长期记忆，Host SQLite 继续统一保存对话读模型。当前代码已使用 `~/.syncore-ylx`、独立用户 Workspace 与 Agent Home，Web 不直接读取 checkpoint、memory 或 Agent 文件系统。
 
 ### 3.2 内部结构图
 
@@ -177,7 +187,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | --- | --- | --- | --- |
 | 本地用户 | 通过浏览器使用工作台 | Web 页面 | 无直接代码契约 |
 | `ylx CLI` | 后续开发启动、检查和测试编排 | CLI 调用真实工程命令 | 只编排，不复制工作台业务逻辑 |
-| 未来桌面壳 | 复用本地后端和 Web 产物 | 后续 ADR | 当前不预设 Tauri IPC |
+| 未来桌面壳 | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md) | 当前不预设 Tauri IPC |
 
 ## 5. 对外接口
 
@@ -186,12 +196,14 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 名称 | 类型 | 版本 | 生产者/消费者 | 契约位置 |
 | --- | --- | --- | --- | --- |
 | Bootstrap | `GET /api/workbench/bootstrap` | v1 | backend / Web | 返回 `workspaces`、`providers`、`current_workspace_id`、`profiles`、`conversations` 与快照 |
-| Workspace 管理 | `GET/POST /api/workbench/workspaces`、`PATCH/DELETE /api/workbench/workspaces/{id}`、`POST /{id}/activate` | v1 | backend / Web | 当前 Workspace 按 `last_opened_at` 推导；删除不删除工作区目录 |
-| Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 配置写 `providers.yaml`，密钥只写 `credentials.json` |
-| 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小 |
+| Workspace 管理 | `GET/POST /api/workbench/workspaces`、`PATCH/DELETE /api/workbench/workspaces/{id}`、`POST /{id}/activate`、`POST /{id}/archive\|unarchive` | v1 | backend / Web | 当前 Workspace 按 `last_opened_at` 推导；默认列表只返回活跃项；DELETE 仅允许已归档工作区，且不删除工作区目录 |
+| 归档视图 | `GET /api/workbench/archive` | v1 | backend / Web | 返回已归档工作区，以及活跃工作区内已归档的会话；归档工作区下的会话不重复列出 |
+| 工作区目录选择 | `POST /api/workbench/workspaces/pick` | v1 | backend / Web | 仅回环；打开宿主系统目录选择器，确认后按目录名创建工作区，取消返回 204 |
+| Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 权威配置写 Host SQLite，密钥由独立 SecretStore 管理；YAML/JSON 仅用于导入导出；活动 Run 阻止删除，无活动 Run 解绑删除并保留历史 |
+| 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小；固定直连，不继承宿主代理环境 |
 | 专家模型绑定 | `PATCH /api/workbench/profiles/{id}` | v1 | backend / Web | 接受 `provider_id + model`；不把密钥写入 Profile |
 | AgentProfile 读取与更新 | `GET /api/workbench/profiles`、`PATCH /api/workbench/profiles/{profile_id}` | v1 | backend / Web | 不提供创建/删除 |
-| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；删除级联应用读模型；会话可覆盖 provider/model/thinking |
+| Conversation 管理与快照 | HTTP | v1 | backend / Web | 创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；`POST /{id}/archive\|unarchive` 管理归档；DELETE 仅允许已归档会话并级联应用读模型；归档会话禁止创建 Run；会话可覆盖 provider/model/thinking；`pending_approval_kind` 用于区分待确认/待回答 |
 | 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖默认专家，活动 Run 禁止切换 |
 | 上下文用量 | `GET /api/workbench/conversations/{id}/context-usage` | v1 | backend / Web | 来自 octop context usage；不可用时返回 available=false |
 | 打开工作区目录 | `POST /api/workbench/workspaces/{id}/reveal` | v1 | backend / Web | 仅本机、仅 Workspace 记录路径，使用系统 opener，不执行 shell |
@@ -219,26 +231,26 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 逻辑模型 | 权威来源 | 存储位置 | Schema/迁移 | 保留与敏感级别 |
 | --- | --- | --- | --- | --- |
-| Workspace | 工作台 | 应用 SQLite | 0002 迁移新增；`root_path` 唯一 | 用户本地目录与对话作用域；不含 runtime 状态 |
-| Provider 配置 | 工作台 | `~/.syncore-ylx/providers.yaml` | 版本化 YAML；不含明文密钥 | 预设、协议、端点与模型元数据 |
-| Provider 凭据 | 工作台 | `~/.syncore-ylx/credentials.json` | 权限 `0600`；仅 Provider ID → secret | 不进入 API 响应、SQLite 或日志 |
-| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../apps/web/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home` | 本地配置；不得包含明文密钥 |
-| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 会话覆盖；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容 |
-| Run | 工作台 | 应用 SQLite | 初始迁移已落地；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要和关联 ID |
+| Workspace | 工作台 | 应用 SQLite | 0002 迁移新增，0014 增加 `archived_at`；`root_path` 唯一 | 用户本地目录与对话作用域；归档只改变可见性，永久删除不删除目录 |
+| Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
+| Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
+| AgentProfile | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home`；0015 增加 `reasoning_level` | 本地配置；不得包含明文密钥 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；Workspace 由 Profile 派生，不单独存 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
+| Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要、模型选择和关联 ID |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
-| Artifact 元数据 | 工作台 | 应用 SQLite | 类型、大小、路径和归属待定义 | 文件可能包含敏感内容 |
+| Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；记录类型、大小、相对路径与 Workspace/Agent Home 归属 | 文件可能包含敏感内容；下载校验路径逃逸与符号链接 |
 | checkpoint / graph state | octop-harness | Agent Home 的 runtime SQLite | octop 自有迁移与兼容规则 | 执行恢复；不直接作为 Web 读模型 |
 | memory | octop-harness | Agent Home | octop-memory 自有规则 | 长期记忆，按敏感数据处理 |
 | session JSONL | octop-harness | Agent Home | octop 自有格式 | 诊断/导出，不作为前端历史事实源 |
 
-关系为：一个 Workspace 拥有一个默认专家 AgentProfile；一个专家拥有多个 Conversation 和 Artifact；一个 Conversation 拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。Conversation 通过 Profile 的 `workspace_id` 派生所属 Workspace；Conversation 可用 `provider_id/model/thinking` 覆盖默认专家，空值回退 Profile。默认专家由启动播种迁移创建，`kind=default` 在每个 Workspace 唯一；迁移见 ADR-0013。
+当前关系为：一个 Workspace 拥有一个默认 AgentProfile；一个 Conversation 通过 Profile 派生所属 Workspace，并拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。目标关系改为：Conversation 恰好归属一个 Workspace 或一个 Expert；Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
 
 `AgentProfile.model` 是默认值，只在创建默认专家时由环境变量播种，启动不再覆盖数据库已有值；M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
 
 ### 6.2 本地目录原则
 
-数据根为 `~/.syncore-ylx`，详细布局、权限和迁移见 ADR-0012。默认用户 Workspace 为 `~/syncore-workspace`，由启动播种创建；每个专家的 Agent Home 保存 runtime 状态和 artifacts，默认不写入用户项目目录。
+数据根为 `~/.syncore-ylx`，详细布局、权限和迁移见 ADR-0028。默认用户 Workspace 为 `~/syncore-workspace`，由启动播种创建；目标专家直属状态位于 `experts/<expert-id>/`，Workspace 共享与参与实例状态位于 `workspaces/<workspace-id>/runtime/`，默认不写入用户项目目录。
 
 当前代码已使用 `~/.syncore-ylx`，不再向仓库 `.var/agent` 写运行数据；`.var/agent` 仅通过显式迁移脚本处理。Provider secret 由系统凭据库或受保护的回退文件提供，不写入 `providers.yaml`、SQLite、Agent workspace、普通 API 响应、SSE 或日志。
 
@@ -248,8 +260,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 | 组件 | 职责 |
 | --- | --- |
-| WorkspaceService | Workspace 创建、切换、重命名、删除和默认专家播种 |
-| ConversationService | Conversation 标题来源与级联删除 |
+| WorkspaceService | Workspace 创建、切换、重命名、归档、恢复、永久删除和默认专家播种 |
+| ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
 | RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复 |
@@ -257,6 +269,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化 |
 | A2UIStreamProjector | assistant 文本与 A2UI 的流式分离、Catalog 校验和错误降级 |
 | React renderer | Conversation/Run 视图、HITL、A2UI Surface 和 Artifact 展示 |
+| Topbar / Sidebar / ComposerDock / InspectorPanel / PendingBell | 顶栏、侧栏、输入区 dock（含审批卡接管）、检查器四页签与待处理提醒；`App.tsx` 只保留状态与装配 |
 
 ### 7.2 执行不变量
 
@@ -277,7 +290,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。
 - Provider key、MCP secret 和配置中的敏感 header 不进入 Web、A2UI 或日志。
-- 自定义 Provider 的模型发现必须由后端发起，限制协议、重定向、超时和响应大小，并脱敏错误。
+- 自定义 Provider 的模型发现必须由后端发起，限制协议、重定向、超时和响应大小，并脱敏错误；发现请求固定直连上游，不继承 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`，避免用户级 SOCKS 配置导致 500。
+- 新建工作区的目录选择器只允许回环请求触发，等待用户交互的请求不套用普通 API 的 60 秒超时；取消选择不创建任何 Workspace 或目录。
 - OpenAI 兼容协议在 Base URL 路径为空时自动补 `/v1`；已有路径、Anthropic 协议和自定义网关路径不猜测；模型列表返回 HTML 时提示检查 API 根路径。上游不返回 token 元数据时默认上下文 512K、最大输出 128K，并允许手工修正。
 - A2UI renderer 只接受受信 Catalog，非法消息返回可见错误并降级为文本，不执行任意 HTML/JavaScript。
 - 工具错误和模型错误进入 Run 失败语义；不向浏览器泄露 provider secret、内部堆栈或完整 graph state。
@@ -288,16 +302,18 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。
-- 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux/macOS 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
+- 上述 `0600`/`0700` 为 POSIX 权限位，在 Linux 生效；Windows 上由 NTFS ACL 决定，代码仍调用 `os.chmod` 但不承诺该权限位，平台差异在测试中显式标注。
 - octop 使用宿主日志配置（`file_logging=False`），不再另建 `~/.octop-harness/logs`，其日志与 backend 共用 JSONL 文件。
-- 指标、链路追踪和告警选型仍未决定，不由本模块提前承诺。
+- 本地观测为 JSONL + 默认关闭的 Langfuse + 可选 OTel，见 ADR-0022；Langfuse 已复用 Octop callback 实现 Run metadata、flush 和故障隔离，默认零上报，OTel 与指标/告警不提前承诺。
 - 语言与依赖基线见[工具链版本治理](../../architecture/toolchain-versioning.md)；A2UI 包版本与协议版本分别管理。
 - ACP 不启用，云端配置、用户体系和桌面安装路径均不在当前配置范围内。
-- 配置入口包括 Provider 预设、模型发现、手工模型元数据、密钥引用和会话级模型选择；系统凭据库仍待实现，当前使用 `0600` 的凭据回退文件。
+- 配置入口包括 Provider 预设、模型发现、手工模型元数据、密钥引用和会话级模型选择；Linux Secret Service 与 Windows 原生钥匙串已验收，测试和显式回退场景使用权限受限的文件 SecretStore。
 
 ## 10. 验证与操作
 
-工作台已实现并通过 fake runtime 功能验收。启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
+工作台 M1 已通过 fake runtime、本地 mock Octop 和 Linux/Windows 浏览器验收；真实 Provider 已完成 Provider/Runtime 与 HTTP/SSE 三协议矩阵，真实文件工具 HITL、进程崩溃、多进程竞争和本地 Langfuse 成功/失败/HITL/取消 trace 已验证。浏览器 UI 三协议、外部网络/浏览器工具和平台观测能力仍按[项目路线图](../../roadmap.md)验收，启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
+
+G0–G4 的本地实施与集成验收已完成：Runtime 隔离/执行快照、真实 Octop + 本地 mock Provider 的 HITL/tool/usage/Artifact、事件单事务/SSE reset、条件状态机/取消/删除、Provider SQLite/SecretStore、Eval/备份/AST 边界和默认关闭的 Langfuse 均已落地。真实外部行为、平台差异和未验证项以[模块历史](history.md)与[项目路线图](../../roadmap.md)为准。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 
@@ -327,12 +343,14 @@ M1 验收范围：
 - 使用 Web 契约测试覆盖 SSE 顺序、重连、快照降级和敏感字段过滤。
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
-已验证：后端 41 项、公共契约 22 项、Web 42 项测试，Ruff、TypeScript、Vite 构建、16 条浏览器 E2E；M1 弹窗/三栏/对话/模型/上下文/reveal 回归与 1024-1440 布局通过。旧 `0001_initial` 数据、真实 `.var/agent` 副本与 0003 降级/升级均可通过。当前已用 moss/openai-responses 完成单轮真实 Smoke；其余协议真实调用、系统凭据库、Linux CI、其他操作系统行为未验证；`ylx setup` 在 DSH 沙箱内受 pnpm Windows 固定锁目录限制，直接 shell 冻结安装已验证。
+最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。
 
-本轮验收：M1 的弹窗、三栏、会话级模型/思考、上下文用量、对话阅读与 reveal 均可用，且 Workspace/Conversation 管理、Provider 配置、HITL、A2UI、取消和主题不回归；密钥不进入 SQLite、Provider 响应或日志。后续验收：三种 Provider 协议的真实调用；专家级模型子集与 SandboxPolicy 边界；系统凭据库或等价安全存储。
+前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
+
+本轮验收结论：M1 本地工作台的界面、Workspace/Conversation/Run 主链路、恢复、HITL、A2UI、取消、Provider 配置和本地安全可用；生产候选仍需完成路线图中的真实外部行为验收。后续验收清单统一以[项目路线图](../../roadmap.md)为准，不在本总览重复维护。
 
 ## 11. 历史
 
 参见[模块历史](history.md)。功能、接口、数据、状态或依赖变化时，同步更新本总览、相关 ADR 和图。
 
-指定时间点的实现审视快照：[2026-12-04 实现与缺口审视](implementation-review-2026-12-04.md)。
+实现缺口与后续优先级统一见[项目路线图](../../roadmap.md)；历史验收证据见[模块历史](history.md)。

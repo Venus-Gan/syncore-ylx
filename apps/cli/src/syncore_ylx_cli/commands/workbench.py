@@ -42,7 +42,7 @@ def setup() -> None:
     uv = os.environ.get("UV_BIN", "uv")
     pnpm = os.environ.get("PNPM_BIN", "pnpm")
     finish(run_steps([
-        [uv, "sync", "--frozen", "--directory", "apps/web/backend"],
+        [uv, "sync", "--frozen", "--directory", "app/backend"],
         [pnpm, "install", "--frozen-lockfile"],
     ], root))
 
@@ -50,7 +50,7 @@ def setup() -> None:
 def dev() -> None:
     """联合启动本地 FastAPI 与 Vite 工作台。"""
     root = project_root()
-    finish(run_steps([[sys.executable, "apps/web/scripts/dev.py"]], root))
+    finish(run_steps([[sys.executable, "app/scripts/dev.py"]], root))
 
 
 def generate_contracts() -> None:
@@ -66,11 +66,12 @@ def test() -> None:
     uv = os.environ.get("UV_BIN", "uv")
     pnpm = os.environ.get("PNPM_BIN", "pnpm")
     finish(run_steps([
-        [uv, "run", "--directory", "apps/web/backend", "--no-sync", "--frozen", "pytest"],
+        [uv, "run", "--directory", "app/backend", "--no-sync", "--frozen", "pytest"],
         [uv, "run", "--directory", "packages/contracts", "--no-sync", "--frozen", "pytest"],
         [pnpm, "--filter", "@syncore-ylx/web", "typecheck"],
         [pnpm, "--filter", "@syncore-ylx/web", "test"],
         [sys.executable, "scripts/check_ui.py"],
         [sys.executable, "scripts/check_docs.py"],
         [sys.executable, "scripts/check_toolchain.py"],
+        [sys.executable, "scripts/check_boundaries.py"],
     ], root))

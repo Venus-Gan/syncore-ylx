@@ -1,11 +1,11 @@
 # ADR-0015：按交付形态与复用边界治理 apps、services 和 packages
 
 > ID：ADR-0015  
-> 状态：accepted  
+> 状态：superseded
 > 范围：repository  
 > 日期：2026-12-04  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0023](0023-app-services-packages-boundaries.md)
 
 ## 背景与问题
 

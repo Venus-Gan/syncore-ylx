@@ -1,11 +1,11 @@
 # ADR-0010：Agent 富 UI 采用 A2UI 并经 HTTP 与 SSE 传输
 
 > ID：ADR-0010
-> 状态：accepted
+> 状态：superseded
 > 范围：agent-workbench
 > 日期：2026-12-03
 > Supersedes：无
-> Superseded by：无
+> Superseded by：[ADR-0020](0020-conditional-a2ui-hybrid-events.md)
 
 ## 背景与问题
 

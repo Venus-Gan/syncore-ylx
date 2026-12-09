@@ -9,6 +9,7 @@ description = "syncore-ylx 项目开发、调试和运维命令行入口"
 # 当前 CLI 实现条件；项目全局 Python 版本仍需单独决策。
 requires-python = ">=3.11"
 dependencies = [
+  "pyyaml>=6,<7",
   "typer>=0.12",
 ]
 

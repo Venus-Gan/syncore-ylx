@@ -76,7 +76,17 @@ ylx db backup --service api
 
 恢复后必须验证应用兼容、数据约束和关键业务路径。未经过恢复演练的备份只能视为未验证恢复能力。
 
-## 8. 关联资料
+## 8. 工作台在线备份与临时恢复验证
+
+当前 app/backend/src/backup.py 已提供 Python API，尚未注册为 ylx db 命令：
+
+- backup_host_database：使用 SQLite Online Backup API 备份 Host DB 与显式 Octop checkpoint DB，生成唯一目录、manifest、大小和 SHA-256。
+- verify_backup：只读校验 manifest 自摘要、artifact hash、路径边界、integrity_check、外键、关键表和 Run 状态。
+- restore_backup：仅复制到全新临时目录并验证；活动 Run 在副本中标记为 interrupted，不写回 Host DB。
+
+覆盖边界：不包含 Octop memory、Artifact 文件或完整 Agent Home；providers.yaml、credentials.json、.env、local-api-token 等凭据文件不复制。数据库内部已有内容按原样备份，备份目录仍属敏感数据。恢复目标已存在时拒绝覆盖，损坏 manifest/hash/路径逃逸明确失败。
+
+## 9. 关联资料
 
 - [ADR-0007：数据库版本化迁移与 Expand/Contract](../adr/0007-database-schema-evolution.md)
 - [迁移计划模板](../templates/migration-plan.md)

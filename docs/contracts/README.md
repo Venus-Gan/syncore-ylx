@@ -2,6 +2,8 @@
 
 实际 Schema 位于 `packages/contracts`，本目录记录使用、评审、兼容和迁移规则，不复制字段定义。
 
+公共契约与进程内模块 interface 分层管理：HTTP/IPC/Kafka/日志/SSE Schema 进入本目录与 packages/contracts；application 调用方拥有的 ports 及其错误、顺序和生命周期由[模块设计规范](../architecture/module-design.md)与对应 spec 管理。只更新 OpenAPI 不能证明进程内模块闭环，只定义 Python Protocol 也不能代替跨端兼容检查。
+
 ## 当前技术草案
 
 | 契约 | 事实源 | 状态 |
@@ -14,7 +16,7 @@
 | 工作台 RunEvent | [run-event.schema.json](../../packages/contracts/workbench/run-event.schema.json) | P0 |
 | 工作台 A2UI Catalog | [workbench-catalog.json](../../packages/contracts/a2ui/workbench-catalog.json) | P0 |
 
-技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。
+技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
 ## 草案到采用
 
@@ -27,7 +29,8 @@
 
 - 运行 `cd packages/contracts && uv run --group dev pytest`。
 - 核对所有引用方、生成物和直接消费者。
-- 新增字段说明必填性、默认值、时间和 ID 语义。
+- 新增字段说明必填性、默认值、时间和 ID 语义；执行事实按[执行模型](../specs/local-harness/execution-model.md)核对 run_id、attempt_id、invocation_id 与事件 seq。
+- 跨模块或高风险需求更新[需求追踪表](../specs/local-harness/traceability.md)，核对 spec、生产者/消费者和测试链接。
 - 敏感字段、日志脱敏和错误 details 必须经过人工审查。
 - 业务术语与[术语表](../glossary.md)保持一致。
 

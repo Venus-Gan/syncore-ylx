@@ -1,6 +1,6 @@
 # 工具链版本治理
 
-> 当前状态：本地工作台 P0 组合已落地；真实模型与 Linux CI 最终验证待完成。
+> 当前状态：本地工作台核心组合、Windows/Linux、Provider/Runtime 与 HTTP/SSE 三协议真实矩阵、Linux Secret Service 和本地 Langfuse 成功/失败/HITL/取消上报已验证；真实外部网络/浏览器工具仍待验收。
 > 决策依据：[ADR-0008](../adr/0008-toolchain-version-governance.md)
 
 ## 1. 版本角色
@@ -26,7 +26,7 @@
 | 数据与中间件 | SQLite、PostgreSQL、Redis、Kafka、ELK Stack | 当前使用本地 SQLite；服务与镜像版本未定 | 工程配置、Compose/部署配置及兼容测试 |
 | 构建与生成器 | OpenAPI/Schema 生成工具 | 未选型 | 生成配置与锁文件 |
 | CI 工具 | Actions、扫描器、测试运行器 | 只在 CI 声明实际使用版本 | `.github/workflows` |
-| 操作系统与架构 | Linux、macOS、Windows、x86_64、ARM | 支持矩阵未定 | 发布配置与平台 Smoke |
+| 操作系统与架构 | Linux、Windows、x86_64 | 支持矩阵未定 | 发布配置与平台 Smoke |
 
 ## 3. 本地工作台初始开发基线
 
@@ -39,7 +39,7 @@
 | Node.js | `26` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
 | pnpm | `12.21.0` | `mise.toml` 与根 `packageManager` 一致性固定 | 冻结安装、构建与测试通过；CI 待运行 |
 
-`apps/web/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
+`app/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
 
 ### 3.2 Python 依赖
 
@@ -89,7 +89,7 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 - CLI 与 contracts 校验包的 `requires-python >=3.11` 是当前包实现条件。
 - CI 使用 Python 3.13 执行当前检查；它是当前 CI 已验证版本，也是已选推荐开发版本，但不是生产验证版本。
 - CLI 的 Typer 等依赖以下限和 `apps/cli/uv.lock` 记录；contracts 测试依赖由 `packages/contracts/uv.lock` 固定。
-- `apps/web/backend`、根 TypeScript 工作区及其 manifest/lockfile 已初始化并完成本机安装构建；真实模型和 Linux CI 尚未完成。
+- `app/backend`、根 TypeScript 工作区及其 manifest/lockfile 已初始化并完成本机安装构建；真实模型和 Linux CI 尚未完成。
 - Rust、Docker、Git、部署镜像和生产版本仍未决策；Windows 本机验证不自动扩展为完整操作系统支持矩阵，`ylx doctor` 只按正式事实源校验。
 
 ## 5. 正式确定或升级一个版本时
@@ -104,6 +104,15 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 
 octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、checkpoint/memory、取消与 HITL、A2UI parser/renderer/Catalog 以及历史消息重放，不能只检查安装成功。
 
+### 5.1 octop-harness 升级专项约束
+
+- ModelConfig.thinking：Octop 1.0.14 的 thinking 不是任意 ChatRequest.configurable 私造字段。模型切换不重建，thinking 变化只局部重建目标 runtime；升级时先核验新的公开覆盖接口。
+- _file_capture/_workspace：Artifact 捕获视图属于锁定版本内部实现，升级时必须重跑真实 manager + 本地 mock Provider 的文件产生、pop_file_changes、快照和下载链路。
+- Workspace/Agent Home：workspace_dir、backend.root_dir 和 runtime 私有状态不得混用。Host backend 只读中转指定上下文，私有 Skills 不扫描，禁止通过扩大 root 规避路径错误。
+- Memory namespace：使用稳定带前缀哈希，禁止把可能以数字开头或含连字符的 UUID 直接拼接为 SQLite 表名。
+- HITL/chunk：必须覆盖 interrupt 排空、重复中断、脱敏动作快照、approve/reject/respond、tool_call_chunk 聚合和 usage 去重。
+- SSE：采用慢订阅者断开 + run.reset 快照恢复，禁止 drop-oldest 后声称 seq 连续。
+
 ## 6. 版本管理器与锁文件
 
 开发工具采用以下事实源分工：
@@ -111,7 +120,7 @@ octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、
 - `mise.toml` 管理 Python、Node.js、uv 和 pnpm 的开发运行时；根 `packageManager` 声明同一份 pnpm 版本并做一致性检查。
 - `mise.toml` 锁定各工具版本：语言 runtime 固定 minor（Python `3.13`、Node `26`，允许 patch 更新），包管理器 uv/pnpm 固定具体版本；初始化和 CI 使用 `mise install`，命令通过 `mise exec` 运行，不做全局版本切换。
 - 依赖下载镜像由使用者按网络环境自行选择，项目在配置、脚本和文档中都不固定镜像源。任何镜像都只改变下载通道，不得改变锁定版本或 hash；切换镜像不需要修改仓库文件。
-- `apps/web/backend/pyproject.toml` 与 `apps/web/backend/uv.lock` 管理本地后端依赖；`.venv` 在本机生成，不建立包含所有 Python 工具的巨型根环境。
+- `app/backend/pyproject.toml` 与 `app/backend/uv.lock` 管理本地后端依赖；`.venv` 在本机生成，不建立包含所有 Python 工具的巨型根环境。
 - 根 `package.json`、`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 管理 Web 和 `packages/typescript` 的项目依赖；`node_modules` 在本机生成。
 - mise、uv、pnpm、浏览器和测试缓存不属于事实源。共享脚本不得写入用户目录、盘符或机器路径；沙箱缓存覆盖只在当次进程中指定，可放入 `.local/cache`，不得复制为跨环境安装包。
 - CI 与部署声明自己验证的环境，并通过一致性检查避免与上述事实源漂移。

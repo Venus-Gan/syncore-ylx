@@ -4,7 +4,7 @@
 > 代码路径：`packages/contracts`  
 > 状态：开发中；技术 Envelope 为 draft  
 > 维护责任：暂未指定  
-> 最后核对：2026-12-03
+> 最后核对：2026-12-06
 
 ## 1. 功能与目标
 
@@ -17,7 +17,7 @@
 | 日志 Envelope | 已实现草案 | 公共字段、UTC、级别、事件和敏感键限制 |
 | HTTP 错误 Envelope | 已实现草案 | 错误码、关联 ID、重试提示和安全 details |
 | OpenAPI 快照 | 已实现 | FastAPI 导出工作台 HTTP 契约 |
-| Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件 |
+| Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件与 run.reset 快照恢复 |
 | A2UI 受信 Catalog | 已实现 | `a2ui/workbench-catalog.json` 只允许工作台表格扩展 |
 | TypeScript 生成物 | 已实现 | OpenAPI 与 JSON Schema 生成到 `packages/typescript` |
 | IPC 命令 Schema | 规划 | 等待具体桌面命令 |
@@ -95,7 +95,7 @@ flowchart LR
 
 ## 9. 验证与操作
 
-- 22 个测试覆盖技术 Envelope、合法/非法 RunEvent、未知事件、附加字段和受信 Catalog 关闭边界。
+- 23 个测试覆盖技术 Envelope、合法/非法 RunEvent、run.reset 必填快照、未知事件、附加字段和受信 Catalog 关闭边界。
 - 执行：`cd packages/contracts && uv run --group dev pytest`。
 - 使用与评审流程见[公共契约文档](../../contracts/README.md)。
 - 后续增加真实 HTTP/IPC/Kafka 链路验证后，再评估草案转为正式采用。

@@ -25,12 +25,35 @@ def event(event_type="run.started", payload=None):
     }
 
 
+def reset_payload():
+    return {
+        "reason": "delta_gap",
+        "latest_seq": 3,
+        "snapshot": {
+            "conversation": {"id": "conversation-1"},
+            "runs": [{"id": "run-1", "status": "running"}],
+            "last_seq": 3,
+            "draft": "partial",
+            "approval": None,
+        },
+    }
+
+
 def test_run_event_schema_accepts_first_slice_events():
     schema = load("workbench/run-event.schema.json")
     jsonschema.Draft202012Validator.check_schema(schema)
     validator = jsonschema.Draft202012Validator(schema)
     for event_type in schema["properties"]["type"]["enum"]:
-        validator.validate(event(event_type))
+        payload = reset_payload() if event_type == "run.reset" else {}
+        validator.validate(event(event_type, payload))
+
+
+def test_run_reset_requires_reason_latest_seq_and_snapshot():
+    schema = load("workbench/run-event.schema.json")
+    validator = jsonschema.Draft202012Validator(schema)
+    assert validator.is_valid(event("run.reset", reset_payload())) is True
+    assert validator.is_valid(event("run.reset", {"reason": "delta_gap"})) is False
+    assert validator.is_valid(event("run.reset", {**reset_payload(), "latest_seq": -1})) is False
 
 
 def test_run_event_schema_rejects_unknown_type_and_additional_fields():
@@ -47,3 +70,32 @@ def test_workbench_catalog_is_closed_to_one_custom_component():
     assert list(catalog["components"]) == ["WorkbenchTable"]
     assert catalog["$defs"]["anyFunction"] == {"not": {}}
     assert set(catalog["components"]).isdisjoint({"Script", "Html", "Iframe", "WebView"})
+
+def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    assert "a2ui_enabled" in schemas["WorkspaceDTO"]["properties"]
+    assert "a2ui_enabled" in schemas["RunDTO"]["properties"]
+    assert schemas["RunDTO"]["properties"]["usage"]["anyOf"][0]["$ref"].endswith("/UsageDTO")
+    assert {"root_kind", "content_hash"} <= set(schemas["ArtifactDTO"]["properties"])
+
+
+def test_openapi_exposes_conversation_run_projection():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    conversation = schemas["ConversationDTO"]["properties"]
+    for field in ("active_run_status", "latest_run_status"):
+        variants = conversation[field]["anyOf"]
+        status_schema = next(item for item in variants if item.get("type") == "string")
+        assert {"pending", "running", "waiting_for_approval", "cancelling"} <= set(status_schema["enum"])
+        assert {"succeeded", "failed", "cancelled", "interrupted"} <= set(status_schema["enum"])
+        assert any(item.get("type") == "null" for item in variants)
+
+
+def test_openapi_exposes_local_token_contract():
+    schema = load("openapi/workbench-openapi.json")
+    operation = schema["paths"]["/api/workbench/local-token"]["get"]
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/LocalTokenResponse"
+    )
+    token_schema = schema["components"]["schemas"]["LocalTokenResponse"]
+    assert token_schema["required"] == ["token"]
+    assert token_schema["properties"]["token"]["type"] == "string"

@@ -7,7 +7,9 @@ Runbook 保存可重复执行的操作步骤，服务于启动、构建、排障
 | 手册 | 模块 | 环境 | 状态 | 最后验证 |
 | --- | --- | --- | --- | --- |
 | [ylx CLI 安装、验证与排障](cli.md) | `cli` | local | verified | 2026-12-03 |
-| [Agent 工作台启动、验证与恢复](agent-workbench.md) | `agent-workbench` | local | draft | 2026-12-03 fake 与 mise 本机验收通过；真实模型待执行 |
+| [Agent 工作台启动、验证与恢复](agent-workbench.md) | `agent-workbench` | local | verified | 2026-12-07，Linux 合并基线；Windows 与真实模型 smoke 见模块历史 |
+| [Agent 工作台换设备验收](agent-workbench-acceptance.md) | `agent-workbench` | local | verified | 2026-12-06，Windows；其他设备按手册重新执行 |
+| [本地 Langfuse 部署与验证](langfuse-local.md) | `agent-workbench` | local | verified | 2026-12-07，Linux；成功 Run、HITL、失败与不可用隔离已验证，取消待补 |
 | [数据库迁移与恢复](database-migrations.md) | `api` | local / test / prod | draft | 未执行；执行器未初始化 |
 
 ## 状态语义

@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+import pytest
+from fastapi.testclient import TestClient
+
+from config import Settings
+from local_security import TOKEN_HEADER
+from main import create_app
+
+LOCAL_BASE_URL = "http://127.0.0.1:8000"
+LOCAL_CLIENT = ("127.0.0.1", 50000)
+TOKEN_HEADER_NAME = TOKEN_HEADER.decode("ascii")
+
+
+def _fetch_token(client) -> str:
+    response = client.get("/api/workbench/local-token")
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
+
+
+@contextmanager
+def authorized_client(app):
+    with TestClient(app, base_url=LOCAL_BASE_URL, client=LOCAL_CLIENT) as test_client:
+        test_client.headers[TOKEN_HEADER_NAME] = _fetch_token(test_client)
+        yield test_client
+
+
+async def authorize_async_client(client):
+    response = await client.get("/api/workbench/local-token")
+    assert response.status_code == 200, response.text
+    client.headers[TOKEN_HEADER_NAME] = response.json()["token"]
+    return client
+
+
+@pytest.fixture
+def settings(tmp_path) -> Settings:
+    return Settings(
+        data_dir=tmp_path / "agent",
+        workspace_dir=tmp_path / "workspace",
+        runtime="fake",
+        stream_delay=0.001,
+        event_buffer_size=256,
+        secret_store="file",
+    )
+
+
+@pytest.fixture
+def client(settings):
+    app = create_app(settings)
+    with authorized_client(app) as test_client:
+        yield test_client
+
+
+def make_provider_service(tmp_path, name: str | None = None):
+    """为隔离测试创建已迁移的 SQLite Provider 服务；每个调用使用独立数据目录。"""
+    import uuid
+
+    from migrations_runner import run_migrations
+    from providers import ProviderService
+    from secret_store import SecretStore
+    from store import WorkbenchStore
+
+    data_dir = tmp_path / (name or f"providers-{uuid.uuid4().hex}")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
+    run_migrations(url)
+    store = WorkbenchStore(url, data_dir)
+    return ProviderService(store, SecretStore(data_dir, mode="file"))
+
+
+def operation_id(name: str = "operation") -> str:
+    return f"{name}-12345678"

@@ -5,6 +5,45 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/workbench/runs/{run_id}/trace": {
+      "get": {
+        "summary": "Run Trace",
+        "operationId": "run_trace_api_workbench_runs__run_id__trace_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTraceDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -15,6 +54,24 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/local-token": {
+      "get": {
+        "summary": "Local Token",
+        "operationId": "local_token_api_workbench_local_token_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalTokenResponse"
+                }
               }
             }
           }
@@ -130,6 +187,16 @@
               ],
               "title": "Profile Id"
             }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
           }
         ],
         "responses": {
@@ -200,17 +267,39 @@
       "get": {
         "summary": "Workspaces",
         "operationId": "workspaces_api_workbench_workspaces_get",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/WorkspaceDTO"
                   },
-                  "type": "array",
                   "title": "Response Workspaces Api Workbench Workspaces Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -221,14 +310,14 @@
         "summary": "Create Workspace",
         "operationId": "create_workspace_api_workbench_workspaces_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkspaceCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -250,6 +339,47 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/workbench/archive": {
+      "get": {
+        "summary": "Archive",
+        "description": "归档视图：已归档工作区，以及活跃工作区内已归档的会话。",
+        "operationId": "archive_api_workbench_archive_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/pick": {
+      "post": {
+        "summary": "Pick Workspace Directory",
+        "description": "打开宿主目录选择器，确认后立即按目录名创建工作区；取消返回 204。",
+        "operationId": "pick_workspace_directory_api_workbench_workspaces_pick_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "用户取消目录选择，不创建工作区"
           }
         }
       }
@@ -336,6 +466,7 @@
       },
       "delete": {
         "summary": "Delete Workspace",
+        "description": "永久删除必须经过归档；用户工作区目录始终保留。",
         "operationId": "delete_workspace_api_workbench_workspaces__workspace_id__delete",
         "parameters": [
           {
@@ -346,21 +477,89 @@
               "type": "string",
               "title": "Workspace Id"
             }
-          },
-          {
-            "name": "delete_agent_home",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Delete Agent Home"
-            }
           }
         ],
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/{workspace_id}/archive": {
+      "post": {
+        "summary": "Archive Workspace",
+        "operationId": "archive_workspace_api_workbench_workspaces__workspace_id__archive_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspaces/{workspace_id}/unarchive": {
+      "post": {
+        "summary": "Unarchive Workspace",
+        "operationId": "unarchive_workspace_api_workbench_workspaces__workspace_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -397,6 +596,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkspaceDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/archive": {
+      "post": {
+        "summary": "Archive Conversation",
+        "operationId": "archive_conversation_api_workbench_conversations__conversation_id__archive_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/unarchive": {
+      "post": {
+        "summary": "Unarchive Conversation",
+        "operationId": "unarchive_conversation_api_workbench_conversations__conversation_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
                 }
               }
             }
@@ -596,6 +873,128 @@
                   },
                   "type": "array",
                   "title": "Response Provider Presets Api Workbench Providers Presets Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/providers/secret-store": {
+      "get": {
+        "summary": "Secret Store Status",
+        "operationId": "secret_store_status_api_workbench_providers_secret_store_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/secret-store/status": {
+      "get": {
+        "summary": "Secret Store Status",
+        "operationId": "secret_store_status_api_workbench_secret_store_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/providers/export": {
+      "get": {
+        "summary": "Export Providers",
+        "operationId": "export_providers_api_workbench_providers_export_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "yaml"
+              ],
+              "type": "string",
+              "default": "json",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/providers/import": {
+      "post": {
+        "summary": "Import Providers",
+        "operationId": "import_providers_api_workbench_providers_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderDTO"
+                  },
+                  "type": "array",
+                  "title": "Response Import Providers Api Workbench Providers Import Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1293,6 +1692,106 @@
           "action": {
             "type": "string",
             "title": "Action"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Name"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          },
+          "content_summary": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Summary"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "allowed_decisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Decisions"
+          },
+          "action_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Hash"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "answer_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Chars"
           }
         },
         "type": "object",
@@ -1310,9 +1809,46 @@
             "type": "string",
             "enum": [
               "approve",
-              "reject"
+              "reject",
+              "respond"
             ],
             "title": "Decision"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "expected_action_hash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Action Hash"
+          },
+          "interrupt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interrupt Id"
           }
         },
         "type": "object",
@@ -1320,6 +1856,26 @@
           "decision"
         ],
         "title": "ApprovalRequest"
+      },
+      "ArchiveDTO": {
+        "properties": {
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceDTO"
+            },
+            "type": "array",
+            "title": "Workspaces"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationDTO"
+            },
+            "type": "array",
+            "title": "Conversations"
+          }
+        },
+        "type": "object",
+        "title": "ArchiveDTO"
       },
       "ArtifactDTO": {
         "properties": {
@@ -1339,6 +1895,17 @@
             "type": "string",
             "title": "Name"
           },
+          "root_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Kind"
+          },
           "relative_path": {
             "type": "string",
             "title": "Relative Path"
@@ -1350,6 +1917,17 @@
           "size": {
             "type": "integer",
             "title": "Size"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
           },
           "created_at": {
             "type": "string",
@@ -1548,6 +2126,88 @@
             ],
             "title": "Thinking"
           },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "active_run_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting_for_approval",
+                  "cancelling",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Run Status",
+            "description": "当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。"
+          },
+          "latest_run_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting_for_approval",
+                  "cancelling",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Run Status",
+            "description": "最近一次已结算 Run 的终态；没有终态 Run 时为 null，活动 Run 不覆盖该值。"
+          },
+          "pending_approval_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approval",
+                  "question"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Approval Kind",
+            "description": "活动 Run 处于 waiting_for_approval 时最新待处理审批的类型：approval 表示待确认操作，question 表示待回答提问；其余情况为 null。"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -1607,6 +2267,17 @@
               }
             ],
             "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           }
         },
         "type": "object",
@@ -1709,25 +2380,14 @@
       },
       "CredentialStatus": {
         "properties": {
-          "has_credential": {
+          "secret_configured": {
             "type": "boolean",
-            "title": "Has Credential"
-          },
-          "preview": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview"
+            "title": "Secret Configured"
           }
         },
         "type": "object",
         "required": [
-          "has_credential"
+          "secret_configured"
         ],
         "title": "CredentialStatus"
       },
@@ -1818,7 +2478,7 @@
         "properties": {
           "models": {
             "items": {
-              "$ref": "#/components/schemas/DiscoveredModel"
+              "$ref": "#/components/schemas/ProviderModelDTO"
             },
             "type": "array",
             "title": "Models"
@@ -1841,24 +2501,6 @@
         ],
         "title": "DiscoverModelsResponse"
       },
-      "DiscoveredModel": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "display_name"
-        ],
-        "title": "DiscoveredModel"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1871,6 +2513,19 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LocalTokenResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "LocalTokenResponse"
       },
       "MessageDTO": {
         "properties": {
@@ -1965,6 +2620,17 @@
               }
             ],
             "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           },
           "prompt": {
             "type": "string",
@@ -2065,6 +2731,17 @@
               }
             ],
             "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
           }
         },
         "type": "object",
@@ -2205,12 +2882,7 @@
             "title": "Enabled",
             "default": true
           },
-          "has_credential": {
-            "type": "boolean",
-            "title": "Has Credential",
-            "default": false
-          },
-          "credential_preview": {
+          "secret_ref": {
             "anyOf": [
               {
                 "type": "string"
@@ -2219,7 +2891,12 @@
                 "type": "null"
               }
             ],
-            "title": "Credential Preview"
+            "title": "Secret Ref"
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured",
+            "default": false
           },
           "models": {
             "items": {
@@ -2256,7 +2933,8 @@
           },
           "display_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Display Name",
+            "default": ""
           },
           "context_window": {
             "type": "integer",
@@ -2266,6 +2944,16 @@
           "max_output_tokens": {
             "type": "integer",
             "title": "Max Output Tokens",
+            "default": 0
+          },
+          "application_context_window": {
+            "type": "integer",
+            "title": "Application Context Window",
+            "default": 0
+          },
+          "application_max_output_tokens": {
+            "type": "integer",
+            "title": "Application Max Output Tokens",
             "default": 0
           },
           "input_modalities": {
@@ -2286,15 +2974,47 @@
             ],
             "title": "Thinking"
           },
+          "reasoning_levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasoning Levels"
+          },
+          "default_reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Level"
+          },
           "metadata_source": {
             "type": "string",
             "enum": [
               "preset",
               "discovered",
+              "default",
               "manual"
             ],
             "title": "Metadata Source",
             "default": "manual"
+          },
+          "metadata_sources": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "preset",
+                "discovered",
+                "default",
+                "manual"
+              ]
+            },
+            "type": "object",
+            "title": "Metadata Sources"
           },
           "fetched_at": {
             "anyOf": [
@@ -2310,8 +3030,7 @@
         },
         "type": "object",
         "required": [
-          "id",
-          "display_name"
+          "id"
         ],
         "title": "ProviderModelDTO"
       },
@@ -2348,6 +3067,17 @@
               }
             ],
             "title": "Models Path"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           }
         },
         "type": "object",
@@ -2540,6 +3270,38 @@
             ],
             "title": "Error"
           },
+          "a2ui_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A2Ui Enabled"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -2561,6 +3323,271 @@
           "updated_at"
         ],
         "title": "RunDTO"
+      },
+      "RunTraceDTO": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "waiting_for_approval",
+              "cancelling",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceStepDTO"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "status",
+          "started_at"
+        ],
+        "title": "RunTraceDTO"
+      },
+      "RunTraceStepDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tool",
+              "approval",
+              "artifact"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "waiting"
+            ],
+            "title": "Status"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "seq",
+          "kind",
+          "title",
+          "status",
+          "started_at"
+        ],
+        "title": "RunTraceStepDTO"
+      },
+      "SecretStoreStatusDTO": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "keychain",
+              "file",
+              "env",
+              "unavailable"
+            ],
+            "title": "Backend"
+          },
+          "secure": {
+            "type": "boolean",
+            "title": "Secure"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend",
+          "secure",
+          "platform",
+          "fallback"
+        ],
+        "title": "SecretStoreStatusDTO"
+      },
+      "UsageDTO": {
+        "properties": {
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "uncached_input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncached Input Tokens"
+          },
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "UsageDTO"
       },
       "ValidationError": {
         "properties": {
@@ -2648,6 +3675,28 @@
             "type": "string",
             "title": "Kind"
           },
+          "a2ui_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A2Ui Enabled"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "last_opened_at": {
             "type": "string",
             "title": "Last Opened At"
@@ -2676,16 +3725,31 @@
       "WorkspaceUpdate": {
         "properties": {
           "name": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name"
+          },
+          "a2ui_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A2Ui Enabled"
           }
         },
         "type": "object",
-        "required": [
-          "name"
-        ],
         "title": "WorkspaceUpdate"
       }
     }

@@ -2,6 +2,8 @@
 
 本索引登记模块的稳定 ID、代码归属、当前状态和文档入口。模块 ID 用于文档目录与交叉引用，代码路径调整时保留 ID 并更新路径。
 
+地图只负责导航与现状，不代替目标设计。模块 interface、目录和 spec 闭环统一遵循[模块设计规范](../architecture/module-design.md)，阶段目标见[本地 Harness 正式 spec](../specs/local-harness/README.md)。
+
 ## 当前模块
 
 “骨架”仅表示目录已经创建，不表示应用已初始化、功能已实现或服务可运行。
@@ -9,8 +11,8 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助和环境诊断已实现 | [总览](cli/overview.md) | [历史](cli/history.md) |
-| `agent-workbench` | 本地 Agent 工作台 | `apps/web` | 开发中；M1 每日可用工作台前后端已实现，多协议真实模型与专家管理待验证 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
-| `web` | 浏览器端 | `apps/web` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
+| `agent-workbench` | 本地 Agent 工作台 | `app/frontend` + `app/backend` + `app/scripts` | 可用；M1 核心与浏览器验收已完成（Windows 2026-12-06，Linux 2026-12-07）；真实外部行为和平台能力见路线图与工作台历史 | [总览](agent-workbench/overview.md) | [历史](agent-workbench/history.md) |
+| `web` | 浏览器端 | `app/frontend` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |

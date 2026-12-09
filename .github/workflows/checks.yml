@@ -62,6 +62,8 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: 运行 CLI 单元与文档一致性测试
         run: mise exec -- uv run --extra dev pytest
+      - name: 检查架构边界
+        run: mise exec -- uv run --extra dev python ../../scripts/check_boundaries.py
       - name: 验证 CLI 入口
         run: |
           mise exec -- uv run --extra dev ylx --version
@@ -73,22 +75,22 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: app/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v5
       - name: 安装前后端锁定依赖
         run: |
-          mise exec -- uv sync --frozen --directory backend
+          mise exec -- uv sync --frozen --directory ../backend
           mise exec -- pnpm install --frozen-lockfile --dir ../..
       - name: 运行后端静态检查与测试
         run: |
-          mise exec -- uv run --directory backend --no-sync --frozen ruff check src tests scripts migrations
-          mise exec -- uv run --directory backend --no-sync --frozen ruff format --check src tests scripts migrations
-          mise exec -- uv run --directory backend --no-sync --frozen pytest
+          mise exec -- uv run --directory ../backend --no-sync --frozen ruff check src tests scripts migrations
+          mise exec -- uv run --directory ../backend --no-sync --frozen ruff format --check src tests scripts migrations
+          mise exec -- uv run --directory ../backend --no-sync --frozen pytest
       - name: 运行 Web 类型、组件与构建检查
         run: |
           mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web typecheck
@@ -116,5 +118,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.os }}
-          path: apps/web/playwright-report.json
+          path: app/frontend/playwright-report.json
           if-no-files-found: ignore

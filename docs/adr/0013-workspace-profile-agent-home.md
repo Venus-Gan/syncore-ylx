@@ -1,11 +1,11 @@
 # ADR-0013：以 Workspace 分隔本地目录，以专家定义 AgentProfile
 
 > ID：ADR-0013  
-> 状态：accepted  
+> 状态：superseded
 > 范围：agent-workbench  
 > 日期：2026-12-04  
 > Supersedes：无  
-> Superseded by：无
+> Superseded by：[ADR-0017](0017-workspace-conversation-run.md)
 
 ## 背景与问题
 
@@ -101,10 +101,10 @@ Conversation
 
 ## 当前架构落点
 
-- [store.py](../../apps/web/backend/src/store.py) 已使用 Workspace 记录、每 Workspace 默认专家和 Conversation 派生归属。
-- [workspaces.py](../../apps/web/backend/src/workspaces.py) 提供 Workspace 创建、切换、重命名、删除，并在删除时拒绝当前工作区和活动 Run。
-- [conversations.py](../../apps/web/backend/src/conversations.py) 提供 Conversation 重命名、标题来源和级联删除。
-- [api.py](../../apps/web/backend/src/api.py) 创建 Conversation 时显式接受 `workspace_id`，缺省使用当前 Workspace；管理操作成功后前端重拉 bootstrap。
+- [store.py](../../app/backend/src/store.py) 已使用 Workspace 记录、每 Workspace 默认专家和 Conversation 派生归属。
+- [workspaces.py](../../app/backend/src/workspaces.py) 提供 Workspace 创建、切换、重命名、删除，并在删除时拒绝当前工作区和活动 Run。
+- [conversations.py](../../app/backend/src/conversations.py) 提供 Conversation 重命名、标题来源和级联删除。
+- [api.py](../../app/backend/src/api.py) 创建 Conversation 时显式接受 `workspace_id`，缺省使用当前 Workspace；管理操作成功后前端重拉 bootstrap。
 - 数据根和 Agent Home 的目录规则见 [ADR-0012](0012-local-data-root.md)。
 - 术语定义见[术语表](../glossary.md)，模块目标见[Agent 工作台总览](../modules/agent-workbench/overview.md)。
 

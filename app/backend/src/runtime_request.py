@@ -24,6 +24,17 @@ class RuntimeRequest:
     reasoning_level: str | None = None
     # 只供观测关联，不写入 Run 快照；由 coordinator 从持久化 Run 重建。
     run_context: dict[str, str] | None = None
+    # H2 持久 RunAttempt 前的显式关联入口；不得用 run_id 冒充公开 attempt_id。
+    attempt_id: str | None = None
+
+    @property
+    def event_attempt_id(self) -> str | None:
+        """只返回调用方显式给出的 Attempt 关联，不从 Run/Profile 推导。"""
+        if self.attempt_id:
+            return self.attempt_id
+        if self.run_context:
+            return self.run_context.get("attempt_id") or None
+        return None
 
     @property
     def model_ref(self) -> str | None:

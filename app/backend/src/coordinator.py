@@ -11,12 +11,12 @@ from contextlib import asynccontextmanager
 
 from pydantic import TypeAdapter
 
+from application.runs.ports import RuntimeAdapter
 from approval_actions import normalize_hitl_event
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import ConflictError
 from logging_setup import log_context
 from profile_view import effective_profile
-from runtime_port import RuntimeAdapter
 from schemas import ConversationSnapshot
 from store import WorkbenchError, WorkbenchStore
 

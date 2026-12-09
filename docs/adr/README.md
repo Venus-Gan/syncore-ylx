@@ -23,6 +23,7 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0026](0026-provider-delete-detach-history.md) | Provider 删除解绑当前配置并保留历史 Run | agent-workbench | accepted |
 | [ADR-0028](0028-workspace-run-composition-and-memory.md) | 按 RunComposition 切换执行者并彻底隔离长期记忆 | agent-workbench | accepted |
 | [ADR-0029](0029-local-capability-dependency-resolution.md) | 本地能力依赖统一解析并保持市场外置 | agent-workbench、integration、marketplace | accepted |
+| [ADR-0030](0030-h2-expert-naming-and-identity-migration.md) | H2 内完成 AgentProfile 到 Expert 的命名与身份迁移 | agent-workbench、data、contracts | accepted |
 
 ## 历史与被替代决策
 

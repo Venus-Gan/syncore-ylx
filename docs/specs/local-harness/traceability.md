@@ -35,6 +35,7 @@
 | 需求 | spec | 所有模块 / interface | 目标验证 |
 | --- | --- | --- | --- |
 | LH-H1-001 调用方 ports 与依赖门禁 | [H1](h1-module-governance.md) | application、全部 adapters、composition root | AST 正反例、facade 兼容与行为等价 |
+| LH-H2-001 Expert 命名与身份迁移 | [H2](h2-expert-scopes.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md) | experts、workspace_runtime_configs、application、API、backup、runtime | 旧到新 ID 映射、历史 checkpoint/memory、API/目录删除与备份恢复 |
 | LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ProcessManager | 沙箱逃逸、secret、网络、取消、无 Host fallback |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
 | LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |

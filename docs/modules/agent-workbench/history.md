@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2 Expert 命名与身份迁移决策
+
+- **类型**：架构决策 / 数据迁移 / 契约 / 文档
+- **状态或版本**：ADR-0030 accepted；H2 尚未实施，当前代码仍使用 `AgentProfileRecord`、`agent_profiles`、`/api/workbench/profiles` 与 `agents/<profile-id>`
+- **背景与原因**：H2 spec 原先写“迁移期沿用 agent_profiles”，但没有回答表名、Expert ID、API、目录与旧运行数据何时淘汰；继续模糊会把双作用域迁移和命名收敛叠成长期双事实源。
+- **变更内容**：新增 ADR-0030，确定 H2 内把用户 Expert 收敛到 `ExpertRecord`、`experts`、`/api/workbench/experts` 与 `experts/<expert-id>`；default Profile 迁入 `workspace_runtime_configs` 并提供 Workspace 级 runtime-config API；为每个用户 Expert 生成新 ID，重写 Conversation/Artifact/Run 引用与 `runs.runtime_id`，复制并校验旧 checkpoint/memory；真实运行、历史恢复与备份演练通过后删除旧表、旧目录和旧映射。H2 spec 的 Expand/Contract、RuntimeScope、验收矩阵和“明确不做”同步修订，术语表新增历史名与 WorkspaceRuntimeConfig。
+- **影响模块**：app/backend、app/frontend、OpenAPI/TypeScript 生成物、备份与迁移 Runbook、docs；尚未修改代码、schema、API 或运行目录。
+- **兼容性**：目标为破坏性变更，不保留 `/profiles` 兼容别名；历史 `runtime_id` 语义按 ADR-0030 有意改写，H2 验收前保留旧表和旧运行数据作为冻结快照，删除后仅能依赖备份恢复。
+- **验证**：本次仅完成设计文档与链接检查，未执行数据库迁移、恢复演练、API/前端测试或真实运行；实施前必须按 ADR-0030 的门禁补齐。
+- **未验证项**：新 ID 映射、checkpoint/memory 复制、历史恢复、备份白名单切换和真实 Expert/Workspace 运行均未实施。
+- **关联链接**：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)、[术语表](../../glossary.md)、[模块总览](overview.md)。
+
 ## 2026-12-09 — H1 统一 review-fix：策略哈希、AST 基线与准入并发
 
 - **类型**：缺陷修复 / 执行安全 / 架构门禁 / 应用层并发 / 测试 / 文档

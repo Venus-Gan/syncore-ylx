@@ -3,6 +3,7 @@
 > 阶段：H2
 > 状态：accepted；未实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
+> 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
 > 目标：实现普通 Workspace、专家直属和 Workspace 单专家参与三个垂直切片
 > 非目标：专家团、自动多专家互调、市场、跨 Workspace 记忆共享
@@ -23,7 +24,7 @@ Workspace Conversation
   主 Agent = Expert
 ```
 
-普通 Workspace Conversation 的 profile_id 不再承担永久所有权；它只作为迁移期 runtime_id。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
+普通 Workspace Conversation 的 profile_id 不再承担永久所有权；H2 迁移期只用于解析旧 runtime 身份，出口前删除。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
 
 ### 1.2 Workspace 专家参与由 Host 管理子调用
 
@@ -60,13 +61,15 @@ Workspace Conversation
 
 ## 2. 数据模型
 
-### 2.1 Expert（迁移期沿用 agent_profiles）
+### 2.1 Expert（H2 内完成命名与身份收敛）
+
+H2 不以 `agent_profiles` 作为长期表名。用户 Expert 使用 `experts`；现有 default Profile 迁入 `workspace_runtime_configs`。迁移期为每个用户 Expert 生成新 ID，并按 ADR-0030 重写数据库所有权引用与运行身份。
 
 目标字段：
 
 ```text
 id
-kind                      # builtin / custom；default 只属于旧内部配置
+kind                      # builtin / custom；default 不属于 Expert
 name / description / prompt
 provider_id / model / thinking / reasoning_level
 runtime_revision
@@ -81,7 +84,7 @@ created_at / updated_at
 
 ### 2.2 WorkspaceRuntimeConfig（新内部模型）
 
-保存普通 Workspace 主 Agent 的默认提示词、Provider/模型、runtime_revision 与 runtime_home。它是内部执行配置，不是用户专家，也不在侧栏专家列表出现。
+保存普通 Workspace 主 Agent 的默认提示词、Provider/模型、runtime_revision 与 runtime_home。它是内部执行配置，不是用户专家，也不在侧栏专家列表出现。现有 `kind=default` Profile 在 H2 内迁入本模型，保留原 `runtime_id` 与目录映射，不进入 Expert CRUD。
 
 ### 2.3 WorkspaceExpert
 
@@ -121,13 +124,13 @@ Conversation 增加：
 ```text
 workspace_id              nullable FK
 expert_owner_id           nullable FK
-profile_id                迁移期保留，最终收缩
+profile_id                迁移期仅用于旧库解析，H2 出口前删除
 CHECK：workspace_id 与 expert_owner_id 恰好一个非空
 ```
 
 Run 保存用户意图、请求级 composition、各 Attempt 关联和整体终态；RunAttempt 只保存 execution_snapshot_id、attempt_no、parent_attempt_id、状态和关联 ID。
 
-ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved_capabilities、policy 和依赖代次，不在 Attempt 或 ExecutionRequest 复制第二份策略。历史 Attempt 的 runtime_id 不改变含义，恢复和重试创建新 Attempt。AgentInvocation 另存 run_id、attempt_id、parent_invocation_id、workspace_expert_id、invocation_thread_id、status、usage、error 和时间，不与 Conversation 主键混用。
+ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved_capabilities、policy 和依赖代次，不在 Attempt 或 ExecutionRequest 复制第二份策略。历史 Attempt 的 runtime_id 按 ADR-0030 重写为新 Expert 身份；恢复和重试仍创建新 Attempt，历史 ExecutionSnapshot 不被就地修改。AgentInvocation 另存 run_id、attempt_id、parent_invocation_id、workspace_expert_id、invocation_thread_id、status、usage、error 和时间，不与 Conversation 主键混用。
 
 ## 3. Expand / Contract
 
@@ -137,31 +140,35 @@ ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved
 - 备份 Host DB 与显式 checkpoint DB；当前备份未覆盖的 memory/Artifact 只登记限制，不宣称全量备份。
 - 跑通现有全部迁移、恢复和删除测试。
 
-### E1：Expand 结构
+### E1：结构、命名与身份映射
 
-- Conversation 增加 workspace_id、expert_owner_id。
-- 新增 WorkspaceRuntimeConfig、WorkspaceExpert、ConversationParticipant、AgentInvocation 所需表。
-- 保留 profile_id、旧 AgentProfile.workspace_id 和 agents/<profile-id> 路径。
-- 新约束先在回填与兼容读取完成后启用，不能一步使旧记录非法。
+- Conversation 增加 workspace_id、expert_owner_id；建立 `experts`、`workspace_runtime_configs`、`workspace_experts`、`ConversationParticipant` 与 `AgentInvocation` 所需表。
+- 为每个用户 Expert 生成新 ID，建立 `legacy_profile_id -> expert_id` 映射；不把旧 ID 当长期主键。
+- 旧 `agent_profiles`、旧 API 与 `agents/<profile-id>` 只作为冻结迁移快照，不保留为长期运行路径。
+- 新约束在回填、映射和运行数据校验完成后启用，不能一步使旧记录非法。
 
-### E2：回填与双读校验
+### E2：历史重写与运行数据迁移
 
-- 每个现有 Conversation.workspace_id 从当前 profile.workspace_id 回填，expert_owner_id 保持 NULL。
-- 当前 default Profile 转为 WorkspaceRuntimeConfig，保留旧 runtime_id 与目录映射。
-- 对每个 Conversation/Run 校验 workspace、runtime、Artifact 归属可解析，行数与抽样内容一致。
-- 新旧读取结果一致后才允许新写入只走新字段；双写不得成为长期事实源。
+- 每个现有 Conversation.workspace_id 从当前 profile.workspace_id 回填；用户 Expert 的 `expert_owner_id` 指向新 Expert ID。
+- 现有 default Profile 迁入 WorkspaceRuntimeConfig，保留原 runtime_id 与目录映射。
+- 按 ADR-0030 重写 Conversation、Artifact 与 Run 的 Expert 引用和 `runtime_id`；为每个新 ID 建立新 Agent Home，复制并校验旧 checkpoint/memory。
+- 对每个 Conversation/Run 校验 workspace、runtime、Artifact 归属可解析，行数、映射与抽样内容一致。
+- 新表成为唯一写入源后，旧表只读冻结；双读仅用于校验，双写不得成为长期事实源。
 
-### E3：新能力写入
+### E3：新能力写入与契约切换
 
 - Expert CRUD、直属 Conversation、WorkspaceExpert 与参与者只写新模型。
-- 旧普通对话可以继续通过 legacy runtime_id 执行，直到所有消费者切换。
+- 同一次发布完成 `/api/workbench/profiles` 删除、`/api/workbench/experts` 与 Workspace runtime-config API 上线、前端与 OpenAPI/TypeScript 生成物切换。
+- 代码目录、路由文件和测试中仍以 Profile 表达专家定义的名称同步改为 Expert；只保留迁移映射所需的 `legacy_profile_id`。
+- 备份工具的必需表白名单切换到新表；旧 `agent_profiles` 不再作为运行路径。
 - 所有新 Run 保存 scope_kind/scope_id 和配置快照。
 
-### E4：Contract
+### E4：真实验收与删除旧结构
 
-- API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或 AgentProfile.workspace_id 推导所有权。
-- 旧字段只读兼容窗口结束后，再单独评审删除；目录迁移与字段收缩分开执行。
-- 未通过历史恢复演练前，不重命名或删除 agents/<profile-id>。
+- 按第 7 节验收矩阵完成真实运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练。
+- 验收通过后，删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
+- 未通过历史恢复演练或旧到新映射校验前，不删除旧表或旧运行数据。
+- API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 AgentProfile.workspace_id 推导所有权。
 
 ## 4. RuntimeScope 解析
 
@@ -188,7 +195,7 @@ Expert 直属
 - working_root 与 runtime_home 不同；.octop 等私有内容不能通过普通工具访问。
 - runtime_id 在三种 scope 间唯一，同一 Expert 的直属实例与任何 WorkspaceExpert 不共享。
 - 长期 memory namespace 只有 Expert 与 Workspace 两类；参与者 runtime/checkpoint namespace 独立但不作为长期记忆。
-- memory namespace 持久保存或使用已验证的稳定映射，不能因改名、改目录或版本升级而变化。
+- memory namespace 使用已验证映射。H2 身份迁移按 ADR-0030 把旧数据复制到新 namespace，并由恢复演练验证；迁移完成后不再因改名或版本升级漂移。
 - config_hash 包含 scope、policy、模型、提示词版本和 runtime_revision。
 
 ### 4.1 MemoryCommit 与读取
@@ -210,9 +217,10 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ## 5. 应用与 API 切片
 
-### E-A：专家直属
+### E-A：专家直属与 Workspace 配置
 
 - Expert 创建、读取、更新、归档；活动 Run 阻止 material change。
+- 普通 Workspace 的 default 配置通过 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 读写，Expert API 不暴露该记录。
 - 专家首页创建多个直属 Conversation，支持消息、取消、HITL、Artifact 与恢复。
 - Expert 更新产生新 revision，历史 Run 不变。
 - 直属目录与记忆和其他 Expert 隔离。
@@ -253,8 +261,10 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 | 场景 | 必须断言 |
 | --- | --- |
-| 旧库升级 | 每个 Conversation 恰好一个所有者，历史消息/Run/Artifact 可读，runtime_id 可解析 |
-| 普通 Workspace | 无参与者可执行，模型/审批/恢复行为与迁移前一致 |
+| 旧库升级 | 每个 Conversation 恰好一个所有者，历史消息/Run/Artifact 可读，旧到新 Expert ID 映射完整，runtime_id 指向新身份且可解析 |
+| 普通 Workspace | 无参与者可执行，default 配置已迁入 WorkspaceRuntimeConfig，模型/审批/恢复行为与迁移前一致 |
+| 历史身份重写 | 新 Expert Home 下历史 checkpoint/memory 可解析；每类 scope 至少一个历史 Run 完成恢复验证；旧运行数据仅在验收后删除 |
+| 命名与目录 | API、代码、表、备份白名单和 runtime 目录无旧 Profile 运行路径；旧 `agents/<profile-id>` 不再被读取 |
 | 专家直属 | 同专家多 Conversation 共享指定记忆但 checkpoint 独立，不同专家不串数据 |
 | 单专家参与/切换 | 子调用使用对应实例执行目录与 Workspace 共享记忆；直接切换由实例担任下一 Attempt 主执行者，历史快照不变 |
 | 多 Workspace | 同一 Expert 的实例相互隔离，不能跨 ID 调用或读取 memory |
@@ -262,7 +272,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 | 记忆写入 | 只有 MemoryCommit 能写长期记忆，来源、审查、撤销、删除和备份可追踪，checkpoint 不自动入库 |
 | 删除 | 上表所有保留项逐项存在，活动/未知副作用不会被静默删除 |
 | 并发 | 同 Conversation 单活跃 Run，同实例线程锁，重复 attach/sync/delete 幂等 |
-| 契约 | OpenAPI/TS 重生成一致，旧客户端可忽略 additive 字段 |
+| 契约 | OpenAPI/TS 重生成一致；前端与 API 同批切换，`/profiles` 与旧字段无残留 |
 | 安全 | Workspace 上限不可提升，私有路径、secret 和其他 scope 内容不进入 SSE/日志 |
 
 ## 8. 明确不做
@@ -273,3 +283,4 @@ content_hash / revision / review_status / created_at / supersedes_id?
 - 不在 H2 实现专家互调、自主团队、团队模板或市场。
 - 不为每个专家建立 Conversation DB，不扫描目录生成侧栏。
 - 不在未验证 Octop subagent 继承语义前打开自动 subagent 加载。
+- 不保留 `/profiles`、`agent_profiles` 或 `agents/<profile-id>` 作为长期运行路径或兼容别名。

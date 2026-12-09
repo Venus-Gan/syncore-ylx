@@ -73,7 +73,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图及 Agent 工作台目标设计已建立 |
 | Git | 已初始化 `main` 分支；忽略、换行、协作及 PR 规范已创建，具体提交与远程状态以 Git 为准 |
 | CLI `apps/cli` | `--version`、`--help`、`doctor`、`setup`、`dev`、`generate contracts`、`test` 已实现；`logs`、`db` 规划 |
-| CI | 文档、CLI、公共契约、工作台后端、Web 构建测试、生成物一致性、浏览器 E2E 与 Gitleaks 已建立 |
+| CI | 文档、CLI、公共契约、内部 AST 门禁、工作台后端、Web 构建测试、生成物一致性、浏览器 E2E 与 Gitleaks 已建立 |
 | 版本治理 | 本地工作台初始开发基线已选定；完整安装、构建、运行及生产验证仍待完成 |
 | 本地路径 | `.local` 已创建；`agent.local` 按需创建；`.archify` 由图示工具使用；三者均不进入 Git |
 
@@ -92,6 +92,8 @@ syncore-ylx/                                      [目录] 项目根目录
 │   ├── backend/                                  [目录] 本地 FastAPI 后端
 │   │   ├── src/                                  [目录] 应用模块、domain/ 领域与 api/ HTTP/SSE 入口
 │   │   ├── tests/                                [目录] 后端单元、集成与恢复测试
+│   │   ├── architecture-policy.yaml              [文件] 后端内部 layer、允许方向与 hard deny
+│   │   ├── architecture-baseline.yaml            [文件] 逐项可收缩的 legacy 依赖基线
 │   │   ├── pyproject.toml                        [文件] 后端依赖与 Python 版本条件
 │   │   └── uv.lock                               [文件] 后端固定依赖版本
 │   └── scripts/                                  [目录] 联合开发、构建与未来打包入口
@@ -227,12 +229,14 @@ syncore-ylx/                                      [目录] 项目根目录
 │       ├── cli.md                                [文件] ylx 安装、验证与排障
 │       └── database-migrations.md                [文件] 数据库迁移与恢复框架（draft）
 ├── scripts/                                      [目录] 项目级生成、检查与启动脚本
+│   ├── boundary_ast.py                           [文件] 共享 Python import AST 解析与归一化
 │   ├── check_docs.py                             [文件] 文档、目录、ADR 与 Runbook 检查
-│   └── check_boundaries.py                       [文件] Python import 依赖方向与公开入口检查
+│   ├── check_boundaries.py                       [文件] 交付根 import 依赖方向与公开入口检查
+│   └── check_internal_architecture.py            [文件] 后端内部 layer、hard deny 与 legacy 基线检查
 ├── .github/                                      [目录] GitHub 协作配置
 │   ├── PULL_REQUEST_TEMPLATE.md                  [文件] PR 影响与验证检查清单
 │   └── workflows/                                [目录] CI 工作流
-│       └── checks.yml                            [文件] 文档检查、Schema/CLI 测试与密钥历史扫描
+│       └── checks.yml                            [文件] 文档检查、Schema/CLI/内部 AST 测试与密钥历史扫描
 ├── package.json                                  [文件] TypeScript 工作区根配置与 pnpm 版本
 ├── pnpm-workspace.yaml                           [文件] pnpm 包发现范围
 ├── pnpm-lock.yaml                                [文件] TypeScript 工作区固定依赖版本

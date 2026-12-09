@@ -2,6 +2,28 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G6b 收紧 domain 与 application shared 白名单
+
+- **类型**：策略收紧 / 架构门禁 / 测试
+- **状态或版本**：已实现；domain 仅依赖自身，application 不再允许 artifacts/system_open 具体 adapter；未改业务代码
+- **背景与原因**：Lead 验收发现两处白名单比 module-design 和 G6a 纯净性测试更宽：domain 可导入 shared/config，application 可经 shared 导入 artifacts/system_open 具体本地 adapter。继续保留会让新 AST 门禁弱于既有测试。
+- **变更内容**：`domain.may_import` 从 `[shared, domain]` 收缩为 `[domain]`，并在 hard deny 增加 domain→shared；application hard deny 增加 `artifacts`、`system_open`，保留 errors/config/reasoning 等纯 shared 辅助。测试增加 domain 内部正向依赖、domain→config 负向依赖，以及 application→artifacts/system_open 负向依赖；测试夹具同步声明这些模块与 hard deny。
+- **影响模块**：app/backend 内部策略与 apps/cli 架构测试；baseline 仍为 16 条，无业务代码、HTTP、DB 或前端变化。
+- **兼容性**：当前仓库不存在 domain→shared/config 或 application→artifacts/system_open 依赖，因此真实扫描无需新增 baseline；后续同类依赖直接被 hard deny 拒绝。
+- **验证**：CLI 85 项通过；内部测试 44 项通过；真实仓库扫描 16 条 legacy、0 新增、0 过期；交付根、文档与内部策略检查通过。未重复后端全量、前端、浏览器或真实 Provider 矩阵，因为只改策略与测试。
+- **关联链接**：[内部策略](../../../app/backend/architecture-policy.yaml)、[策略测试](../../../apps/cli/tests/test_internal_architecture.py)。
+
+## 2026-12-09 — H1-G6b 后端内部 AST 门禁与可收缩基线
+
+- **类型**：重构 / 架构门禁 / 工程治理 / CI / 测试
+- **状态或版本**：已实现；内部层方向、hard deny、重复 port 与 legacy baseline 纳入 `ylx test` 和 CI；未改变 HTTP、SSE、数据库、Runtime 或前端行为
+- **背景与原因**：G6a 已把 API、application 用例与 composition 分层，但 app/backend 内部仍缺少可执行方向门禁；G1–G5 遗留 facade 与少量 adapter 交叉依赖没有逐项登记，后续新增跨层 import 只能靠评审发现。预研基于 G6a 之前的 HEAD，不能直接作为当前基线。
+- **变更内容**：抽取 `scripts/boundary_ast.py` 作为交付根与内部检查共用的唯一 AST 解析能力，覆盖绝对/相对/别名/`from pkg import submodule`/`__init__`/深层 import，越级相对导入显式失败；新增 `app/backend/architecture-policy.yaml` 声明 shared/domain/application/legacy/persistence/runtime/execution/approval/api/composition/root 方向与 hard deny；新增 `app/backend/architecture-baseline.yaml` 逐项登记 16 条真实 legacy edge（source + 归一化 target + import 语句数 + reason/owner/remove_by），新增同 target、条目消失或计数下降均失败；新增 `scripts/check_internal_architecture.py` 检查未分类模块、未解析 import、重复 Protocol port、hard deny 与 baseline 漂移，并支持 `--baseline-base-ref` 按 target 净增长拒绝扩张。`ylx test` 与 CI CLI 作业均执行当前扫描；CI 使用 PR base / push before，缺少 base 的本地或手动运行仍执行当前扫描。
+- **影响模块**：app/backend、scripts、apps/cli、.github/workflows/checks.yml、docs；不新增 backend 运行时依赖，检查器复用 CLI 开发环境的 PyYAML。
+- **兼容性**：只拒绝新增依赖和未收缩基线，不改变已登记 legacy 的运行行为；baseline 首次引入时允许 base 无文件并明确提示，不把无 base 当作全局 allow。既有交付根 `check_boundaries.py` 的错误文本与退出码保持，6 项原有测试全部保留。
+- **验证**：后端全量 303 项、公共契约 26 项、前端 121 项、CLI 82 项通过；`ylx test` 完整通过 backend/contracts/frontend/typecheck/UI/文档/工具链/交付根/内部 AST。新增 20 项共享 AST 解析测试与 41 项内部策略/baseline 测试；真实仓库扫描为 16 条 legacy edge、0 NEW、0 STALE。Ruff check、文档检查和 `pnpm generate:contracts` 零 diff 通过；`ruff format --check` 仍只命中既有 `0015_reasoning_level.py`。未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无外部行为变化；最终浏览器/前端验收由 Lead 独立执行。
+- **关联链接**：[内部策略](../../../app/backend/architecture-policy.yaml)、[legacy 基线](../../../app/backend/architecture-baseline.yaml)、[共享 AST 解析](../../../scripts/boundary_ast.py)、[内部检查](../../../scripts/check_internal_architecture.py)、[解析测试](../../../apps/cli/tests/test_boundary_ast.py)、[策略测试](../../../apps/cli/tests/test_internal_architecture.py)、[CI checks](../../../.github/workflows/checks.yml)。
+
 ## 2026-12-09 — H1-G6a API routes 与 application DTO 边界
 
 - **类型**：重构 / API 边界 / 应用层用例 / 测试

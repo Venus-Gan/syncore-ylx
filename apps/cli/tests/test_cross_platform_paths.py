@@ -1,0 +1,43 @@
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[3]
+CHECKER = ROOT / "scripts" / "check_cross_platform_paths.py"
+
+
+def run_checker(root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(CHECKER), str(root)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_hardcoded_posix_absolute_path_is_rejected(tmp_path: Path):
+    (tmp_path / "test_bad.py").write_text(
+        'from pathlib import Path\n\nPath("/workspace")\n',
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 1
+    assert "test_bad.py:3" in result.stderr
+    assert "tmp_path" in result.stderr
+
+
+def test_platform_neutral_paths_are_accepted(tmp_path: Path):
+    (tmp_path / "test_ok.py").write_text(
+        "from pathlib import Path\n\n"
+        'Path("relative")\n'
+        "Path.cwd()\n"
+        'Path(Path.cwd().anchor, "workspace")\n',
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 0
+    assert "跨平台路径检查通过" in result.stdout

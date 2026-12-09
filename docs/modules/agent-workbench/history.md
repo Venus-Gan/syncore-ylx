@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G4 OctopRuntime facade 内部装配与投影抽离
+
+- **类型**：重构 / 运行时边界 / 迁移兼容 / 测试
+- **状态或版本**：已实现；HTTP、SSE、数据库、工具白名单、HITL、取消和 checkpoint 行为保持等价
+- **背景与原因**：OctopRuntime 同时承担 Provider/模型装配、manager 与 Agent 生命周期、流事件投影、checkpoint 删除和 Octop 私有属性校正；公开 RuntimeAdapter port 又位于 runtime 兼容模块，adapter 与 port 的归属不清，升级 Octop 时私有访问范围容易扩散。
+- **变更内容**：公开 RuntimeAdapter port 移到 application/runs，runtime_port 只作兼容重导出，RunCoordinator 直接依赖调用方端口；OctopRuntime 保留为兼容 facade，内部拆为 ProviderModelAssembly、AgentFactory、StreamProjector、CheckpointStore 与 OctopPrivateAccess，实际实现位于 runtime/octop，runtime_adapter 只做迁移兼容导出。RuntimeRequest 新增可选 attempt_id，并允许 run_context 显式携带 attempt_id；StreamProjector 只在调用方显式提供时附加 attempt_id，不从 run_id 推导，也不改变 SSE 契约。runtime 增加 Host records 禁入和私有属性单 adapter 边界测试。
+- **影响模块**：app/backend、docs；无数据库迁移、OpenAPI、SSE、前端、工具白名单或 Run 状态语义变化。
+- **兼容性**：旧 import 路径 runtime_port、runtime_adapter、ToolEventProjector、UsageEventProjector 与 _RuntimeEntry 保持可用；H1 不新增持久 RunAttempt，真实 attempt_id 来源留到 H2。runtime_adapter 继续兼容传入 Profile 或 RuntimeRequest，但内部执行只消费 RuntimeRequest。
+- **验证**：后端全量 264 项通过；runtime_request/adapter/backend、G1 隔离、G2a/G2b HITL 与工具、G3b checkpoint 删除和 Langfuse 取消结算定向回归 100 项通过；Ruff check、交付根边界、文档检查和 pnpm generate:contracts 重跑无差异。新增回归覆盖 port 单一来源、attempt_id 字段与 run_context 透传/缺省语义、三协议 Provider 映射、runtime 不导入 Host records、私有访问单 adapter。
+- **未验证项**：未执行浏览器 E2E、前端和真实外部 Provider 三协议矩阵，本票无 HTTP/SSE/前端变化且环境未配置真实凭据；ruff format --check 仍报既有 0015_reasoning_level.py 基线格式差异，本票未改动该迁移；H2 才会落持久 RunAttempt 与公开 attempt_id。
+- **关联链接**：[模块总览](overview.md)、[Runtime port](../../../app/backend/src/application/runs/ports.py)、[Octop facade](../../../app/backend/src/runtime/octop/adapter.py)、[私有访问 adapter](../../../app/backend/src/runtime/octop/private_access.py)、[G4 测试](../../../app/backend/tests/test_h1_g4_runtime_facade.py)。
+
 ## 2026-12-09 — H1-G3 WorkbenchStore facade 与聚合仓储
 
 - **类型**：重构 / 持久化边界 / 测试

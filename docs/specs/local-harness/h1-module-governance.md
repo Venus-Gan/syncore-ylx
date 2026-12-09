@@ -1,7 +1,7 @@
 # H1 Spec：存量模块化治理与公共内核
 
 > 阶段：H1
-> 状态：accepted；未实施
+> 状态：accepted；已实现（H1，PR #4）
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 目标：不改变现有外部行为，建立专家、执行与可靠性工作可依赖的模块 interface
 > 禁止：大爆炸重写、按行数机械拆包、同时开放 Shell 或专家 CRUD

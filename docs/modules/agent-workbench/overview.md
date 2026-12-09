@@ -253,21 +253,21 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | WorkspaceRuntimeConfig | 工作台 | 应用 SQLite `workspace_runtime_configs` | 0016 新增；每个 Workspace 唯一，保留 default Profile 的原 `runtime_id`、`runtime_revision` 和旧 Home 映射 | 普通 Workspace 主 Agent 的内部执行配置，不进入 Expert 列表 |
 | Expert | 工作台 | 应用 SQLite `experts` | 0016 新增；只保存用户 Expert，使用新不透明 ID，`agent_home` 指向 `experts/<expert-id>` | 本地专家定义；旧 Profile 到新 ID 的映射只在迁移期保留 |
 | legacy_profile_expert_map | 工作台 | 应用 SQLite `legacy_profile_expert_map` | 0016 新增；`legacy_profile_id` 主键、`expert_id` 唯一，保留旧 Home 和来源 Workspace | 迁移校验与回滚证据，不作为长期业务字段 |
-| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id`，旧 `profile_id` 保留 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id` 影子列，旧 `profile_id` 保留；旧 `workspace_id` 读取仍从 Profile 派生 | 可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要、模型选择和关联 ID |
 | RuntimeScope / ExecutionSnapshot | 工作台 domain | H1 不持久化；由 RunAttempt 的不可变快照引用 | 纯值对象；workspace_expert 共享 Workspace memory namespace，policy_hash 由 scope policy 派生 | 路径、策略与关联 ID；H1 不写数据库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
-| Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；0016 增加 `workspace_id`、`expert_owner_id`，旧 `profile_id` 保留；记录类型、大小、相对路径与 Workspace/Agent Home 归属 | 文件可能包含敏感内容；下载校验路径逃逸与符号链接 |
+| Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；0016 增加 `workspace_id`、`expert_owner_id` 影子列，旧 `profile_id` 保留；旧读取仍按 Profile/Run 解析；记录类型、大小、相对路径与 Workspace/Agent Home 归属 | 文件可能包含敏感内容；下载校验路径逃逸与符号链接 |
 | checkpoint / graph state | octop-harness | Agent Home 的 runtime SQLite | octop 自有迁移与兼容规则 | 执行恢复；不直接作为 Web 读模型 |
 | memory | octop-harness | Agent Home | octop-memory 自有规则 | 长期记忆，按敏感数据处理 |
 | session JSONL | octop-harness | Agent Home | octop 自有格式 | 诊断/导出，不作为前端历史事实源 |
 
-当前运行关系仍为：一个 Workspace 拥有一个默认 AgentProfile；一个 Conversation 通过 Profile 派生所属 Workspace，并拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。0016 已为历史记录回填 `workspace_id`/`expert_owner_id`，并为 default 建立 WorkspaceRuntimeConfig、为用户 Expert 建立新 ID，但 API 和运行解析尚未切换。目标关系改为：Conversation 恰好归属一个 Workspace 或一个 Expert；Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
+当前运行关系仍为：一个 Workspace 拥有一个默认 AgentProfile；一个 Conversation 通过 Profile 派生所属 Workspace，并拥有多个 Run；一个 Run 产生有序工作台事件和 A2UI 消息。0016 已为历史记录回填 `workspace_id`/`expert_owner_id` 影子数据，并为 default 建立 WorkspaceRuntimeConfig、为用户 Expert 建立新 ID；旧 `ConversationRecord.workspace_id` 仍从 Profile 派生，Bootstrap、Conversation DTO 和 `create_run` 不读取影子列，API 和运行身份解析尚未切换。目标关系改为：Conversation 恰好归属一个 Workspace 或一个 Expert；Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
 
 H2 E0 迁移前基线由 `backup.py` 的 `create_migration_baseline` 生成：manifest v2 记录 schema、必需表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射、Agent Home 文件数/大小/hash 与 checkpoint 覆盖边界，并在临时目录验证历史消息、Run、Artifact 和 A2UI 可读。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
 
-0016 expand 已完成 E1 的结构与身份映射部分：default Profile 写入 `workspace_runtime_configs` 并保留原 `runtime_id`/`runtime_revision`/旧 Home，用户 Expert 生成新 ID 并建立一一映射，Conversation/Artifact 回填新所有权列；旧表、旧列、旧 API 和旧 Home 均保留。迁移不移动或复制 checkpoint/memory，不切换写入事实源，失败时整批回滚。
+0016 expand 已完成 E1 的结构与身份映射部分：default Profile 写入 `workspace_runtime_configs` 并保留原 `runtime_id`/`runtime_revision`/旧 Home，用户 Expert 生成新 ID 并建立一一映射，Conversation/Artifact 回填影子所有权列；旧表、旧列、旧 API 和旧 Home 均保留。影子列通过 `ownership_*` 属性映射，旧 `ConversationRecord.workspace_id` 与旧 API 读路径不变。迁移不移动或复制 checkpoint/memory，不切换写入事实源，失败时整批回滚。
 
 `AgentProfile.model` 是默认值，只在创建默认专家时由环境变量播种，启动不再覆盖数据库已有值；M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
 

@@ -390,6 +390,7 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
     workspace_root = tmp_path / "legacy-workspace"
     workspace_root.mkdir()
     old_home = data_dir / "agents" / "profile-default"
+    old_expert_home = data_dir / "agents" / "profile-expert"
     run_migrations(database_url, "0015_reasoning_level")
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", workspace_root)
@@ -400,7 +401,19 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
             kind="default",
             agent_home=old_home,
         )
+        _insert_profile(
+            connection,
+            "profile-expert",
+            "workspace-1",
+            kind="expert",
+            agent_home=old_expert_home,
+        )
         _insert_conversation(connection, "conversation-legacy", "profile-default")
+        _insert_conversation(connection, "conversation-expert", "profile-expert")
+        connection.execute(
+            "UPDATE conversations SET updated_at = ? WHERE id = 'conversation-expert'",
+            ("2026-12-09T01:00:00+00:00",),
+        )
 
     settings = Settings(
         data_dir=data_dir,
@@ -414,13 +427,26 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         bootstrap = client.get("/api/workbench/bootstrap")
         assert bootstrap.status_code == 200, bootstrap.text
         body = bootstrap.json()
-        assert body["snapshot"]["conversation"]["id"] == "conversation-legacy"
+        assert body["snapshot"]["conversation"]["id"] == "conversation-expert"
         assert body["snapshot"]["conversation"]["workspace_id"] == "workspace-1"
-        assert body["snapshot"]["profile"]["id"] == "profile-default"
+        assert body["snapshot"]["profile"]["id"] == "profile-expert"
+        listed = {item["id"]: item for item in body["conversations"]}
+        assert listed["conversation-expert"]["workspace_id"] == "workspace-1"
+        assert listed["conversation-legacy"]["workspace_id"] == "workspace-1"
+
+        conversations = client.get("/api/workbench/conversations")
+        assert conversations.status_code == 200, conversations.text
+        dto = {item["id"]: item for item in conversations.json()}
+        assert dto["conversation-expert"]["workspace_id"] == "workspace-1"
+        assert dto["conversation-legacy"]["workspace_id"] == "workspace-1"
+
+        snapshot = client.get("/api/workbench/conversations/conversation-expert/snapshot")
+        assert snapshot.status_code == 200, snapshot.text
+        assert snapshot.json()["conversation"]["workspace_id"] == "workspace-1"
 
         profiles = client.get("/api/workbench/profiles")
         assert profiles.status_code == 200, profiles.text
-        assert [item["id"] for item in profiles.json()] == ["profile-default"]
+        assert {item["id"] for item in profiles.json()} == {"profile-default", "profile-expert"}
 
         created = client.post(
             "/api/workbench/conversations",
@@ -430,9 +456,27 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         conversation_id = created.json()["id"]
         assert created.json()["workspace_id"] == "workspace-1"
 
+        expert_run, replay = client.app.state.store.create_run(
+            "conversation-expert",
+            "legacy-expert-operation",
+            "历史专家会话",
+        )
+        assert replay is False
+        assert expert_run.workspace_id == "workspace-1"
+        assert expert_run.runtime_id == "profile-expert"
+
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone() == (1,)
-        assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (0,)
+        assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (1,)
+        expert_ownership = connection.execute(
+            "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = 'conversation-expert'"
+        ).fetchone()
+        assert expert_ownership == (
+            None,
+            connection.execute(
+                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert'"
+            ).fetchone()[0],
+        )
         ownership = connection.execute(
             "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = ?",
             (conversation_id,),
@@ -493,7 +537,8 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
     with store.sessions.begin() as session:
         default_conversation_row = session.get(ConversationRecord, default_conversation.id)
         assert default_conversation_row.workspace_id == workspace.id
-        assert default_conversation_row.expert_owner_id is None
+        assert default_conversation_row.ownership_workspace_id == workspace.id
+        assert default_conversation_row.ownership_expert_owner_id is None
         default_run = RunRecord(
             conversation_id=default_conversation.id,
             operation_id="default-operation",
@@ -508,8 +553,9 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
 
     with store.sessions.begin() as session:
         expert_conversation = ConversationRepository().create(session, expert_profile_id, "专家直连")
-    assert expert_conversation.workspace_id is None
-    assert expert_conversation.expert_owner_id == "expert-new"
+    assert expert_conversation.workspace_id == workspace.id
+    assert expert_conversation.ownership_workspace_id is None
+    assert expert_conversation.ownership_expert_owner_id == "expert-new"
 
     default_run = store.get_run(default_run_id)
     store.save_artifact(default_run, default_profile_id, "默认报告", "default.txt", "text/plain", 1)
@@ -528,5 +574,11 @@ def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
     with store.sessions.begin() as session:
         default_artifact = session.query(ArtifactRecord).filter_by(name="默认报告").one()
         expert_artifact = session.query(ArtifactRecord).filter_by(name="专家报告").one()
-        assert (default_artifact.workspace_id, default_artifact.expert_owner_id) == (workspace.id, None)
-        assert (expert_artifact.workspace_id, expert_artifact.expert_owner_id) == (None, "expert-new")
+        assert (default_artifact.ownership_workspace_id, default_artifact.ownership_expert_owner_id) == (
+            workspace.id,
+            None,
+        )
+        assert (expert_artifact.ownership_workspace_id, expert_artifact.ownership_expert_owner_id) == (
+            None,
+            "expert-new",
+        )

@@ -123,7 +123,8 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - 新增 `experts`、`workspace_runtime_configs` 和 `legacy_profile_expert_map`。
 - 每个 default Profile 生成一条 WorkspaceRuntimeConfig，保留原 `runtime_id`、`runtime_revision`、模型/提示词和旧 Home；default 不进入 `experts`。
 - 每个 `kind=expert` Profile 生成新的不透明 Expert ID，写入 `experts` 和一一映射；`experts.agent_home` 只记录 `experts/<expert-id>` 目标路径，不创建目录、不复制文件。
-- 为 Conversation 和 Artifact 增加 `workspace_id`、`expert_owner_id` 并回填历史行；旧 `profile_id`、旧表、旧列和旧 Home 继续保留。
+- 为 Conversation 和 Artifact 增加 `workspace_id`、`expert_owner_id` 影子列并回填历史行；旧 `profile_id`、旧表、旧列和旧 Home 继续保留。
+- 影子列只通过 `ownership_*` 属性暴露；`ConversationRecord.workspace_id` 仍从 `profile.workspace_id` 派生，旧 Bootstrap、Conversation DTO、`store.create_run` 和 API 不读取影子列。
 - 迁移内显式开启 SQLite 事务；未知 Profile kind、缺失映射或所有权不一致时整批回滚，Alembic 版本不前进。
 
 执行边界：
@@ -133,4 +134,4 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - 旧 `agents/<profile-id>`、checkpoint 和 memory 不移动；E2 的复制与校验尚未执行。
 - 迁移失败时不要手工删除新表或重签版本；保留库和日志，按第 5 节停止，并在确认原库未被改写后重新执行完整迁移。
 
-本步骤的自动化验证包括：旧库 0015 升级、default 多 Workspace、单/多用户 Expert、重复运行、缺失映射整批回滚、旧 API/Bootstrap/Conversation 兼容、旧写路径所有权列、降级到 0015 后重新升级。真实 Host DB 仍需在 E0 备份完成后按发布流程执行，不能仅凭临时数据库测试宣称完成。
+本步骤的自动化验证包括：旧库 0015 升级、default 多 Workspace、单/多用户 Expert、重复运行、缺失映射整批回滚、expert Conversation 经旧 Bootstrap 过滤/Conversation DTO/`create_run` 默认快照仍归属原 Workspace、旧 API/Conversation 兼容、旧写路径影子列、降级到 0015 后重新升级。真实 Host DB 仍需在 E0 备份完成后按发布流程执行，不能仅凭临时数据库测试宣称完成。

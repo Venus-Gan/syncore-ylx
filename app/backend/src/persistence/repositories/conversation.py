@@ -32,8 +32,8 @@ class ConversationRepository:
         conversation = ConversationRecord(
             profile=profile,
             profile_id=profile.id,
-            workspace_id=workspace_id,
-            expert_owner_id=expert_owner_id,
+            ownership_workspace_id=workspace_id,
+            ownership_expert_owner_id=expert_owner_id,
             title=title,
         )
         session.add(conversation)

@@ -27,8 +27,8 @@ class ArtifactRepository:
         workspace_id, expert_owner_id = profile_ownership(session, profile) if profile is not None else (None, None)
         artifact = ArtifactRecord(
             profile_id=profile_id,
-            workspace_id=workspace_id,
-            expert_owner_id=expert_owner_id,
+            ownership_workspace_id=workspace_id,
+            ownership_expert_owner_id=expert_owner_id,
             run_id=run.id,
             name=name,
             root_kind=root_kind,

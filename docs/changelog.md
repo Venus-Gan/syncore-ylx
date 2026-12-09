@@ -4,7 +4,7 @@
 
 ## 2026-12-09 — H2 Expert 结构 Expand
 
-- 新增 0016 增量迁移：default Profile 迁入 `workspace_runtime_configs`，用户 Expert 分配新 ID 并建立旧 Profile 一一映射，Conversation/Artifact 增加并回填 Workspace/Expert 所有权列。
+- 新增 0016 增量迁移：default Profile 迁入 `workspace_runtime_configs`，用户 Expert 分配新 ID 并建立旧 Profile 一一映射，Conversation/Artifact 增加并回填影子所有权列。旧 `ConversationRecord.workspace_id` 仍从 Profile 派生，Bootstrap、DTO 和 Run 快照读取保持原语义。
 - 旧 `agent_profiles`、旧 API、旧 Agent Home 和时间线行为保持不变；迁移不复制或移动 checkpoint/memory，失败时整批回滚。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-09 — H2 迁移前基线与恢复闸门

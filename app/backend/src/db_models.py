@@ -221,8 +221,19 @@ class ConversationRecord(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
-    workspace_id: Mapped[str | None] = mapped_column(ForeignKey("workspaces.id"), nullable=True, index=True)
-    expert_owner_id: Mapped[str | None] = mapped_column(ForeignKey("experts.id"), nullable=True, index=True)
+    # 0016 影子列：只保存迁移/未来所有权数据，旧读路径不得直接消费。
+    ownership_workspace_id: Mapped[str | None] = mapped_column(
+        "workspace_id",
+        ForeignKey("workspaces.id"),
+        nullable=True,
+        index=True,
+    )
+    ownership_expert_owner_id: Mapped[str | None] = mapped_column(
+        "expert_owner_id",
+        ForeignKey("experts.id"),
+        nullable=True,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(200), default="新的会话")
     title_source: Mapped[str] = mapped_column(String(16), default="auto")
     provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -234,6 +245,11 @@ class ConversationRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
     profile: Mapped[AgentProfileRecord] = relationship(lazy="joined")
+
+    @property
+    def workspace_id(self) -> str:
+        """旧读路径：继续从 Profile 派生，不能读取 0016 影子列。"""
+        return self.profile.workspace_id
 
     @property
     def active_run_status(self) -> str | None:
@@ -308,8 +324,19 @@ class ArtifactRecord(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     profile_id: Mapped[str] = mapped_column(ForeignKey("agent_profiles.id"), index=True)
-    workspace_id: Mapped[str | None] = mapped_column(ForeignKey("workspaces.id"), nullable=True, index=True)
-    expert_owner_id: Mapped[str | None] = mapped_column(ForeignKey("experts.id"), nullable=True, index=True)
+    # 0016 影子列：旧 Artifact 读路径仍按 profile_id 解析。
+    ownership_workspace_id: Mapped[str | None] = mapped_column(
+        "workspace_id",
+        ForeignKey("workspaces.id"),
+        nullable=True,
+        index=True,
+    )
+    ownership_expert_owner_id: Mapped[str | None] = mapped_column(
+        "expert_owner_id",
+        ForeignKey("experts.id"),
+        nullable=True,
+        index=True,
+    )
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")

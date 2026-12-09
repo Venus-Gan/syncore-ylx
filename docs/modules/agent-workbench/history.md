@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1 Execution 值对象、调用方 port 与 Fake 契约
+
+- **类型**：契约 / 领域边界 / 测试 / 执行安全
+- **状态或版本**：已实现 H1 契约；真实 Shell、bwrap、Coordinator 接入与 H3 沙箱仍未实施
+- **背景与原因**：Run 能力已具备领域状态和 SandboxPolicy，但缺少执行请求、进程事件、结算结果与可替换 adapter 的稳定 seam；若直接在 Coordinator 或 runtime 中定义执行契约，会形成第二事实源并提前绑定 Host subprocess。
+- **变更内容**：新增 `domain/ownership.py`，定义 Workspace/WorkspaceExpert/Expert 三类 RuntimeScope，受控解析 working_root/runtime_home，并由所有权派生 memory namespace；WorkspaceExpert 显式共享所属 Workspace namespace。新增 `domain/execution.py` 的 ExecutionSnapshot、ExecutionRequest、ProcessEvent、ProcessResult：request 必须携带 attempt_id，policy/limits 只从 scope 读取，snapshot 的 policy_hash 由 scope policy 派生并在构造时校验。新增 `application/runs/execution.py`，由调用方拥有 ExecutionBackend/ExecutionHandle port；`execution/fake.py` 只实现有界 Fake，覆盖启动、stdout/stderr、退出、取消宽限、超时、未知副作用、截断和资源释放。新增可复用的共享 port 契约 harness。
+- **影响模块**：app/backend、docs；不新增 HTTP/SSE、数据库迁移、OpenAPI、前端或工具白名单变化。
+- **兼容性**：RuntimeScope、ExecutionSnapshot/Request 与 ProcessEvent/Result 是新增内部契约；不改变现有 Run 状态机、审批、runtime 或 Store 行为。`bash/execute` 仍未进入 ALLOWED_TOOL_NAMES，`danger_full_access` 仍只是显式风险模式，Fake 不调用宿主进程 API。
+- **验证**：新增 18 项执行领域/port/Fake 测试；后端全量 275 项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异通过。全仓 `ruff format --check` 仍命中既有的 `0015_reasoning_level.py`，不在本票修改范围。
+- **未验证项**：未重复前端、浏览器 E2E、真实 Provider 或平台矩阵，因为本票无这些语义变化；未实现真实 bwrap、Host subprocess、OutputStore 持久化、Shell 工具开放或 Coordinator 接入。
+- **关联链接**：[模块总览](overview.md)、[RuntimeScope](../../../app/backend/src/domain/ownership.py)、[执行值对象](../../../app/backend/src/domain/execution.py)、[调用方 port](../../../app/backend/src/application/runs/execution.py)、[Fake](../../../app/backend/src/execution/fake.py)、[共享契约](../../../app/backend/tests/execution_contract.py)。
+
 ## 2026-12-09 — H1-G4 OctopRuntime facade 内部装配与投影抽离
 
 - **类型**：重构 / 运行时边界 / 迁移兼容 / 测试

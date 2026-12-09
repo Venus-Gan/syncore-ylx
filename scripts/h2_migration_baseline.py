@@ -80,6 +80,9 @@ def main() -> int:
     if (args.restore_from is None) != (args.restore_to is None):
         print("--restore-from 与 --restore-to 必须同时使用", file=sys.stderr)
         return 2
+    if args.verify_only is not None and args.restore_from is not None:
+        print("--verify-only 不能与 --restore-from/--restore-to 同时使用", file=sys.stderr)
+        return 2
     try:
         if args.restore_from is not None:
             manifest = verify_backup(args.restore_from)
@@ -121,10 +124,11 @@ def main() -> int:
             )
             return 0
 
-        if not args.database.is_file():
-            raise BackupError("source_missing", f"Host DB 不存在：{args.database}")
+        database = args.database.expanduser()
+        if not database.is_file():
+            raise BackupError("source_missing", f"Host DB 不存在：{database}")
         result = create_migration_baseline(
-            args.database,
+            database,
             args.backup_root,
             checkpoint_dbs=args.checkpoint_db,
             target_name=args.target_name,

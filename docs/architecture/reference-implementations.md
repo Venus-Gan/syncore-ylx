@@ -7,15 +7,16 @@
 
 本项目采用“模型负责选择、Harness 负责可控执行、Host 负责业务事实与责任”的边界。参考其他实现时只复用已验证的模式，不复制其部署拓扑、第二套业务模型或传输协议。
 
-当前唯一 Agent 内核为 octop-harness 1.0.14；产品根为 app/，领域关系为 Workspace → Conversation → Run。
+当前唯一 Agent 内核为 octop-harness 1.0.14；产品根为 app/。普通主链为 Workspace → Conversation → Run，专家直属与 Workspace 参与实例按 ADR-0028 划分。
 
 ## 2. 可复用模式比较
 
 | 参考实现 | 可借鉴的机制 | 当前项目采用方式 | 不照搬的部分 |
 | --- | --- | --- | --- |
-| Octop / octop-harness | per-(agent, thread) 执行锁、显式 checkpoint 删除、真实 HITL/策略、文件变更捕获、React 外会话流与合帧 | 每 Conversation 单活跃 Run、真实 checkpoint 删除、Workspace Artifact、会话隔离 store | WebSocket、平台用户体系、市场/多 Agent 管理面 |
-| DeepSeek Harness | connection generation、重连退避、会话事件源和存储适配、凭据边界 | generation/request/stream token 防迟到写入、Host SQLite 与 SecretStore | 远端控制面、完整插件/守护循环、跨服务协议 |
-| ZCode | runtime 命令队列、迁移 checksum、会话事件保留与 checkpoint 路径校验 | 条件状态迁移、Alembic/备份恢复、Workspace 路径与 Artifact 安全 | 引入第二个 runtime、A2A/ACP、远程 worker |
+| Octop / octop-harness | per-(agent, thread) 执行锁、显式 checkpoint 删除、真实 HITL/策略、文件变更捕获、Web Search/Fetch、CDP Browser、MCP、Skills 与媒体 offload | 每 Conversation 单活跃 Run、真实 checkpoint 删除、Workspace Artifact、会话隔离 store；外部工具按 Host 权限/密钥/生命周期逐项开放 | WebSocket、平台用户体系、市场/多 Agent 管理面；bwrap 失败后的 Host 回退、共享 default BrowserProfile、目录插件自动安装 |
+| DeepSeek Harness | connection generation、会话事件源与存储适配、MCP 命名/代次/凭据、Skills、BackgroundJob、ScheduledTask、Goal、PTY、LSP、Attachment 与 Headless | generation/request/stream token 防迟到写入、Host SQLite 与 SecretStore；自动化与外部工具复用同一 application/所有权 | 远端控制面、完整插件/守护循环、跨服务协议与第二套业务模型 |
+| ZCode | runtime 命令队列、迁移 checksum、会话事件保留、固定 cwd 与进程树启动身份 | 条件状态迁移、Alembic/备份恢复、Workspace 路径与 Artifact 安全；执行取消参考其 PID/PGID/启动时间与后代回收 | 引入第二个 runtime、A2A/ACP、远程 worker |
+| Codex | PermissionProfile、cwd/环境冻结、bubblewrap/原生沙箱与 fail-closed 错误 | Shell 采用策略快照、启动前 mount/env 校验和不可表示即拒绝；不复制 Rust 拓扑或引入第二 runtime | 把其平台 helper、用户配置体系和完整协议直接搬入 Python Host |
 
 这些实现只用于证明某类工程取舍存在先例，不能替代本项目的真实测试。
 
@@ -28,8 +29,9 @@
 5. **Provider 与密钥**：Provider 权威配置在 Host SQLite，密钥在独立 SecretStore；敏感 header 只保存 secret_ref，未知模型能力保持 unknown。
 6. **内存与 Artifact**：Memory namespace 使用稳定带前缀哈希；Artifact 以 Workspace 相对路径、root_kind 和 content_hash 为事实源。
 7. **可观测性**：Host JSONL 独立存在，Langfuse 默认关闭且故障不影响本地 Run；评测必须区分 Fake、mock Octop 和真实外部 Provider。
+8. **执行与沙箱**：文件工具的 canonicalize/containment 不是不受信代码的内核边界。Shell 必须具备真实 confining backend、策略快照、流式输出、进程后代回收与失败关闭；不得复制 Octop bwrap 缺失或启动失败后回退宿主机的行为。
 
-对应实现见[工作台总览](../modules/agent-workbench/overview.md)、[Runtime Port](../../app/backend/src/runtime_port.py)、[事件协调](../../app/backend/src/coordinator.py)、[Provider 仓储](../../app/backend/src/providers.py)和[观测适配](../../app/backend/src/observability.py)。
+对应实现见[工作台总览](../modules/agent-workbench/overview.md)、[Runtime Port](../../app/backend/src/runtime_port.py)、[事件协调](../../app/backend/src/coordinator.py)、[Provider 仓储](../../app/backend/src/providers.py)和[观测适配](../../app/backend/src/observability.py)。目标执行边界见[本地 Harness 架构](local-harness.md)。
 
 ## 4. 升级时必须重证的领域
 
@@ -53,4 +55,4 @@ Octop 的 _file_capture/_workspace 属于锁定版本的内部实现，升级时
 
 ## 6. 当前证据边界
 
-当前通过的是 Windows/Linux 本机后端、前端、浏览器、Provider/Runtime 层三协议真实矩阵和 Linux Secret Service Keychain。真实 Langfuse 上报、真实外部工具副作用、真实进程崩溃和多进程竞争仍需独立验收。
+当前已通过 Windows/Linux 本机核心与浏览器验收、三协议真实矩阵、Linux Secret Service、真实文件工具 HITL、真实进程崩溃、多进程竞争和本地 Langfuse 全场景。真实外部网络/浏览器工具与安全 Shell 仍未落地，不能把参考实现中的机制登记为本项目已有能力。

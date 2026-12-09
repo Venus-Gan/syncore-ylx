@@ -1,37 +1,32 @@
-import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
-import {dirname, join, resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
 
-const port = process.env.SYNCore_E2E_FRONTEND_PORT ?? '5173';
-const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'frontend');
+// 从 app/frontend 解析 Vite：本仓库依赖由 pnpm 提升，不能按 ESM 从 app/scripts
+// 直接 import。createRequire 走 frontend 的依赖声明定位，跨平台一致。
+// resolve 得到的是文件系统路径；Windows 上 import() 绝对路径必须是 file:// URL，
+// 否则报 ERR_UNSUPPORTED_ESM_URL_SCHEME (protocol 'd:')，故统一经 pathToFileURL 转换。
+const require = createRequire(new URL('../frontend/package.json', import.meta.url));
+const {createServer} = await import(pathToFileURL(require.resolve('vite')).href);
 
-// 直接执行 vite 的 JS 入口，不经过 pnpm 或 .cmd 包装。
-// Windows 上 pnpm 是 .cmd 批处理，Node 自 18.20.2 起拒绝以 shell:false 直接 spawn，
-// 会抛 EINVAL；这里统一用当前 node 解释器执行 vite/bin/vite.js，跨平台行为一致。
-const viteBin = join(appDir, 'node_modules', 'vite', 'bin', 'vite.js');
-if (!existsSync(viteBin)) {
-  console.error(`找不到 vite 入口：${viteBin}，请先安装前端依赖。`);
-  process.exit(1);
-}
+const port = Number(process.env.SYNCore_E2E_FRONTEND_PORT ?? 5173);
 
-const child = spawn(
-  process.execPath,
-  [viteBin, '--host', '127.0.0.1', '--port', port],
-  {
-    cwd: appDir,
-    stdio: 'inherit',
-    shell: false,
+// 在同一个进程里启动 Vite，不再 spawn 子进程。
+// Windows 上 Playwright 关闭 webServer 时只能强制杀进程；如果这里再套一层
+// node 子进程，内层 Vite 会继续持有 stdio，导致 teardown 永远等不到 close。
+const server = await createServer({
+  server: {
+    host: '127.0.0.1',
+    port,
+    strictPort: true,
   },
-);
-child.on('error', error => {
-  console.error(`无法启动前端开发服务器：${error.message}`);
-  process.exit(1);
 });
+
+await server.listen();
+server.printUrls();
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    child.kill(signal);
-    setTimeout(() => process.exit(0), 500).unref();
+  process.on(signal, async () => {
+    await server.close();
+    process.exit(0);
   });
 }
-child.on('exit', code => process.exit(code ?? 0));

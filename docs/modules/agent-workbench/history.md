@@ -150,6 +150,50 @@
 - **验证**：后端全量 241 项通过；Ruff check/format、交付根 AST 边界检查和 `pnpm generate:contracts` 重跑无差异通过。真实本地 mock Provider 的 Octop HITL/tool/checkpoint 用例包含在全量套件中。
 - **关联链接**：[模块总览](overview.md)、[RunCoordinator](../../../app/backend/src/coordinator.py)、[OctopRuntime](../../../app/backend/src/runtime_adapter.py)、[composition root](../../../app/backend/src/main.py)。
 
+## 2026-12-09 — 模块设计规范、共享 H1–H8 spec 与需求追踪
+
+- **类型**：设计治理 / 目录与 interface / 跨阶段执行契约 / 文档单源化
+- **状态或版本**：跨阶段规范与目标 spec 已接受；代码迁移和各阶段实现仍未开始
+- **背景与原因**：此前模块地图偏描述而非实施门禁，H6/H7 合并且 H8 缺少 spec；RunAttempt 未贯穿全部模块，存在 policy 双源、可变 SkillVersion、Browser 按 profile 关闭和自动化裸 owner_id 等 interface 问题。正式 spec 仅在 .local 也会失去团队单源。
+- **变更内容**：新增模块设计规范、共享执行模型、H1–H8 正式 spec 与追踪表；采用顶层按层/层内按能力、ports 靠近调用方的目录规则。统一 ExecutionSnapshot、Run/Attempt 状态、MemoryCommit、DependencyResolver/SetupRequest、TeamDefinition/WorkspaceTeam 和 H8 安装升级恢复。更新模块模板、测试、契约、CONTRIBUTING、路线与入口。
+- **影响模块**：docs、未来 app/backend、contracts、integration/content/automation/headless/desktop；当前代码、API、数据库与市场实现不变。
+- **兼容性**：目标 spec accepted 不等于已验证；Facade 仅作迁移兼容，H2–H8 在各阶段开工前仍按门禁复核，市场保持平台暂停。
+- **验证**：执行共享文档链接、代码围栏、需求 ID 引用和差异检查；未修改实现代码，未运行代码测试。
+- **关联链接**：[模块设计规范](../../architecture/module-design.md)、[正式 spec 索引](../../specs/local-harness/README.md)、[执行模型](../../specs/local-harness/execution-model.md)、[需求追踪](../../specs/local-harness/traceability.md)。
+
+## 2026-12-09 — 专家执行组合、记忆隔离与统一能力依赖
+
+- **类型**：架构决策 / 领域模型 / 平台边界
+- **状态或版本**：ADR-0028、ADR-0029 已接受；专家切换、团队、Skills/MCP 依赖与市场均未实现
+- **背景与原因**：ADR-0027 的 WorkspaceExpert 私有记忆和首轮后固定参与者无法支持清晰的轮次切换；MCP 专用缺失处理也无法覆盖 Skill、Expert 和 Team。市场分发需要预留，但不能成为本地运行条件。
+- **变更内容**：新增 RunComposition/RunAttempt、TeamDefinition/WorkspaceTeam；Workspace 内只保留共享长期记忆，Expert 私有记忆仅限直属上下文。统一 CapabilityRequirement、DependencyBinding、ReadinessReport 和设置流程，Skill 使用共享不可变版本。市场包与来源授权独立归档为平台暂停文档。
+- **影响模块**：docs 与未来 app/backend、contracts、integration、marketplace；当前 HTTP、数据库、Runtime、前端行为和市场实现均不变。
+- **兼容性**：ADR-0027 标记 superseded 并双向链接；Expert 独立定义、两类 Conversation 所有权、Host SQLite 统一读模型和权限不可提升继续保留。
+- **验证**：仅修改架构与规格文档，执行文档链接、代码围栏和差异检查；未运行代码测试。
+- **关联链接**：[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)、[ADR-0029](../../adr/0029-local-capability-dependency-resolution.md)、[市场能力分发目标设计](../../architecture/marketplace-capability-distribution.md)、[总体路线](../../roadmap.md)。
+
+## 2026-12-08 — 补齐完整本地 Harness 能力地图与 H0–H8 路线
+
+- **类型**：能力架构 / 外部工具 / 自动化 / 开发者入口 / 路线整理
+- **状态或版本**：目标能力地图与实施 spec 已补齐；Web、Browser、MCP、Skills、自动化和 Headless 仍未开始实现
+- **背景与原因**：此前路线过度聚焦 Shell/沙箱，把 Web、Browser、MCP、Skills、附件与自动化压成一句后续扩展，无法指导完整本地 Agent。源码核对确认 Octop 已有多搜索 Provider、CDP Browser、MCP/Skills/媒体 offload，但当前 Host 全部或大部分禁用；DSH 还证明 BackgroundJob、ScheduledTask、Goal、PTY、LSP、Attachment、Office 和 Headless 都可本地实现。
+- **变更内容**：新增完整能力地图，逐项记录上游/Host 现状、目标模块和验收；路线调整为 H0–H8，明确 H5 Web/Browser/附件与本地知识、H6 Skills/MCP/可信扩展、H7 BackgroundJob/PTY/ScheduledTask/Goal/LSP/Headless/本地专家团、H8 本地交付。模块表新增 integration、content、automation、headless。
+- **影响模块**：docs 与未来 integration/content/automation/headless；当前 HTTP、数据库、Runtime 与工具白名单不变。
+- **兼容性**：平台级用户、云同步、Kafka/Worker、远程控制和市场继续暂停；本地调度、MCP、插件和专家团不与平台能力混同。默认不共享 BrowserProfile，不自动安装插件，不把上游功能当作 Host 已验证。
+- **验证**：文档链接、ADR、交付根边界、.local spec 链接/代码围栏和差异检查通过；未修改实现代码，未运行代码测试。
+- **关联链接**：[完整能力地图](../../architecture/local-harness-capabilities.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[参考实现](../../architecture/reference-implementations.md)。
+
+## 2026-12-08 — 本地 Harness 总体架构、专家双作用域与 H1–H6 路线
+
+- **类型**：架构决策 / 模块治理 / 执行安全 / 路线与实施规范
+- **状态或版本**：ADR-0027 已接受，目标架构与路线已建立；尚未开始数据库、API、Runtime 或沙箱代码迁移
+- **背景与原因**：真实产品需求同时包含普通 Workspace 对话、专家直属多 Conversation 和 Workspace 内专家参与，旧 ADR-0017/0018 无法表达独立专家生命周期与两类记忆所有权。Shell 也不能只复用 Octop 在 bwrap 失败后回退宿主机的实现。现有后端虽有 runtime_port 等 seam，但交付根 AST 不治理内部依赖，多个核心文件承担过多职责。
+- **变更内容**：新增 ADR-0027，区分 Expert、WorkspaceExpert、两类 Conversation、三类记忆和删除边界；新增本地 Harness 模块/执行作用域/沙箱架构；路线图改为 H0–H6，H1 先治理存量实现，H2 落地专家，H3 交付 Linux bubblewrap 与编码验证，后续补可靠性、外部能力和本地交付。Shell 失败关闭，Windows 无等价隔离前不开放，不用 Job Object 冒充完整沙箱。
+- **影响模块**：docs、未来 app/backend、contracts 与 runtime 数据布局；当前不改变 HTTP、数据库、Runtime 或前端行为。
+- **兼容性**：ADR-0017/0018 标记 superseded 并双向链接；固定数据根、Host SQLite 统一读模型和普通无专家对话保留。旧 default Profile 不得自动转成用户可见专家。
+- **验证**：文档一致性检查通过；未运行代码测试，因为本切片只有架构与文档，没有实现代码变化。
+- **关联链接**：[ADR-0027](../../adr/0027-expert-workspace-runtime-scopes.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[术语表](../../glossary.md)。
+
 ## 2026-12-08 — 普通 Harness 对话、折叠运行状态与统一 Provider 入口
 
 - **类型**：用户体验 / 前端信息架构 / 浏览器验收
@@ -527,16 +571,28 @@
 - **验证**：mise exec -- python scripts/check_docs.py 通过；未运行 runtime 测试，因为本条仅登记决策。
 - **关联链接**：[ADR 索引](../../adr/README.md)、[模块总览](overview.md)、[变更记录](../../changelog.md)。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- **类型**：缺陷修复
+- **状态或版本**：开发中；CI 三平台矩阵通过
+- **背景与原因**：Windows CI 的 E2E 经常在 30–60 分钟上限处被取消，日志却显示 16 条测试已通过。定位发现测试本体约 1 分钟完成，随后 Playwright 关闭 webServer 时，前端脚本派生的 Vite 子进程和后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 等待 `close` 事件直到作业超时。多一层子进程是根因；提高作业上限只会延后取消。
+- **变更内容**：`run_frontend_for_e2e.mjs` 改为同进程调用 Vite `createServer`，不再 spawn 子进程；`playwright.config.ts` 将后端命令固定到 `apps/web/backend/.venv` 解释器，避免 PATH launcher；E2E 步骤设 10 分钟超时并保留 list/JSON 报告与 artifact，作业总上限恢复 30 分钟。
+- **影响模块**：`web` 浏览器 E2E 配置与本地启动脚本、CI、`docs`。
+- **兼容性**：无接口、契约或数据变化；本地仍可直接运行 `node scripts/run_frontend_for_e2e.mjs`。
+- **迁移与回滚**：无迁移；回滚本条提交即可恢复旧的子进程启动方式。
+- **验证**：Windows CI 的 16 条 E2E 通过，耗时 1.2 分钟；两条 webServer 均在约 90–130ms 内 `Terminated`；Linux/macOS/Windows 三平台矩阵全绿；后端、Web、契约与 CLI 检查通过。
+- **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - **类型**：缺陷修复
 - **状态或版本**：开发中；CI 三平台矩阵通过
-- **背景与原因**：M1 合并到 `main` 前，CI 的 `ruff format --check` 在三平台同时失败（17 个后端文件未按锁定的 ruff 0.17.6 排版），后续步骤全部被跳过，Windows 平台的 pytest 从未真正执行。修复排版后，Windows 暴露出 3 个平台相关失败：两处直接断言 POSIX 权限位（`0o600`/`0o700`），一处断言 `root_path` 以 `/workspace` 结尾。根因是测试假设了 POSIX 文件权限位与路径分隔符，而 Windows 的文件权限由 NTFS ACL 决定、路径分隔符为 `\`。排版修复后浏览器 E2E 首次在 Windows 上执行，又暴露两处 POSIX 假设并导致该步骤长时间挂起：E2E 用例硬编码 `/tmp` 工作区路径（Windows 无该路径），前端启动脚本以 `shell: false` 调用 `pnpm`（Windows 下 `pnpm` 是 `.cmd` 包装，无法直接 spawn）。首轮修复改用 `pnpm.cmd` 仍失败：Node 自 18.20.2 起出于安全原因拒绝以 `shell: false` 直接 spawn `.cmd`/`.bat`，抛 `EINVAL`，前端 webServer 无法启动，Playwright 随后长时间空等直至运行被取消。
-- **变更内容**：后端 17 个文件按 ruff 0.17.6 归一排版（纯排版，AST 逐文件比对无变化）；权限位断言拆分为 POSIX 专用测试（`test_configure_logging_restricts_permissions_on_posix`、`test_provider_credential_file_is_owner_only_on_posix`）并在 Windows 显式跳过，内容类断言在全部平台保留；`root_path` 断言改用 `Path(...).parts[-1]` 跨平台比较；E2E 工作区路径改用 `os.tmpdir()` + `path.join()`；前端启动脚本不再经由 pnpm 或 `.cmd`，改为用当前 Node 解释器直接执行 `vite/bin/vite.js`，并保留 `error` 事件处理，使启动失败可立即报错而非静默挂起。
+- **背景与原因**：M1 合并到 `main` 前，CI 的 `ruff format --check` 在三平台同时失败（17 个后端文件未按锁定的 ruff 0.17.6 排版），后续步骤全部被跳过，Windows 平台的 pytest 从未真正执行。修复排版后，Windows 暴露出 3 个平台相关失败：两处直接断言 POSIX 权限位（`0o600`/`0o700`），一处断言 `root_path` 以 `/workspace` 结尾。根因是测试假设了 POSIX 文件权限位与路径分隔符，而 Windows 的文件权限由 NTFS ACL 决定、路径分隔符为 `\`。排版修复后浏览器 E2E 首次在 Windows 上执行，又暴露两处 POSIX 假设并导致该步骤长时间挂起：E2E 用例硬编码 `/tmp` 工作区路径（Windows 无该路径），前端启动脚本以 `shell: false` 调用 `pnpm`（Windows 下 `pnpm` 是 `.cmd` 包装，无法直接 spawn）。首轮修复改用 `pnpm.cmd` 仍失败：Node 自 18.20.2 起出于安全原因拒绝以 `shell: false` 直接 spawn `.cmd`/`.bat`，抛 `EINVAL`，前端 webServer 无法启动，Playwright 随后长时间空等直至运行被取消。最终改为用当前 Node 解释器直接执行 `vite/bin/vite.js` 后，Windows 上 E2E 得以实际运行，暴露出最后一处问题：三处「等待运行终态」的断言沿用 Playwright 默认 5 秒超时，而运行完成依赖 `run.completed` 事件后异步刷新快照，Windows runner 上耗时超过 5 秒即判定失败。同仓库 `management.spec.ts` 早已使用 `timeout: 15000`，此处属遗漏，已统一补齐。
+- **变更内容**：后端 17 个文件按 ruff 0.17.6 归一排版（纯排版，AST 逐文件比对无变化）；权限位断言拆分为 POSIX 专用测试（`test_configure_logging_restricts_permissions_on_posix`、`test_provider_credential_file_is_owner_only_on_posix`）并在 Windows 显式跳过，内容类断言在全部平台保留；`root_path` 断言改用 `Path(...).parts[-1]` 跨平台比较；E2E 工作区路径改用 `os.tmpdir()` + `path.join()`；前端启动脚本不再经由 pnpm 或 `.cmd`，改为用当前 Node 解释器直接执行 `vite/bin/vite.js`，并保留 `error` 事件处理，使启动失败可立即报错而非静默挂起；`m1-workbench.spec.ts` 与 `workbench.spec.ts` 中等待运行终态和重新连接的断言统一补上 `timeout: 15000`，与仓库既有写法一致。
 - **影响模块**：`web` 后端测试、浏览器 E2E 用例与本地 E2E 脚本、`docs`。
 - **兼容性**：无接口、契约或数据变化；不降低 POSIX 平台的检查强度，Windows 上由跳过原因说明差异来源。
 - **迁移与回滚**：无迁移；回滚本条提交即可恢复原断言。
-- **验证**：Linux 本地 ruff check/format、后端 43 项、公共契约 22 项、TypeScript 与前端 42 项测试通过，16 条浏览器 E2E 通过；前端启动脚本已在 Windows 本机验证（vite 启动成功、首页返回 200）；Windows 完整行为由 CI `windows-latest` 矩阵验证。
+- **验证**：Linux 本地 ruff check/format、后端 43 项、公共契约 22 项、TypeScript 与前端 42 项测试通过，16 条浏览器 E2E 通过；前端启动脚本已在 Windows 本机验证（vite 启动成功、首页返回 200）；Windows CI 上 E2E 已实际执行（修复前 15 通过 1 失败），完整三平台矩阵由 CI `windows-latest` 复验。
 - **关联链接**：[模块总览](overview.md)、[变更记录](../../changelog.md)。
 
 ## 2026-12-04 — M1 每日可用工作台前端

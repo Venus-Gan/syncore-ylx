@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sys
 from pathlib import Path
 
+import pytest
 from conftest import authorized_client
 from sqlalchemy import select
 
@@ -16,7 +18,12 @@ from migrations_runner import run_migrations
 from store import WorkbenchStore
 from workspaces import WorkspaceService
 
-CTX = multiprocessing.get_context("fork")
+# 用例依赖 fork 出的子进程崩溃后共享同一份 SQLite 状态，Windows 无 fork 启动方式。
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Windows 不支持 fork 启动方式，无法复现进程崩溃场景")
+
+# 模块级构造不能留到用例内：Windows 在收集阶段 import 时就会执行，
+# 若直接 get_context("fork") 会先抛 ValueError，skip 标记来不及生效。
+CTX = multiprocessing.get_context("fork") if sys.platform != "win32" else None
 
 
 def _crash_with_running_run(database_url: str, conversation_id: str) -> None:

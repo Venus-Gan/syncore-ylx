@@ -2,11 +2,11 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目当前处于 M1 本地工作台开发阶段。本地工作台覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和每日可用的三栏阅读体验；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目当前处于本地 Harness 阶段的 H1 存量治理与公共内核。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；当前优先治理后端模块、专家双作用域与安全执行闭环，云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台，领域模型为 Workspace → AgentProfile（默认每个 Workspace 一个）→ Conversation → Run，支持取消、HITL 和本地恢复；AgentProfile 是 Host 的执行身份，不是第二个用户可见的 Workspace。
+- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 AgentProfile，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前迁移尚未完成。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
@@ -197,7 +197,13 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   └── architecture-overview.svg             [文件] 总体架构图
 │   ├── architecture/                             [目录] 系统目标架构与技术治理
 │   │   ├── overview.md                           [文件] 系统目标架构与边界
+│   │   ├── local-harness.md                      [文件] 本地 Harness 模块、执行作用域与沙箱
+│   │   ├── local-harness-capabilities.md         [文件] 完整本地能力地图与阶段验收
+│   │   ├── module-design.md                      [文件] 模块 interface、目录与 spec 闭环规范
+│   │   ├── marketplace-capability-distribution.md [文件] 市场分发目标设计（平台暂停）
 │   │   └── toolchain-versioning.md               [文件] 全工具链版本角色与升级规则
+│   ├── specs/                                    [目录] 正式目标 spec
+│   │   └── local-harness/                        [目录] H1–H8、执行模型、交付计划与需求追踪
 │   ├── modules/                                  [目录] 模块分地图
 │   │   ├── README.md                             [文件] 模块 ID、路径、状态与索引
 │   │   ├── agent-workbench/                      [目录] 本地 Agent 工作台目标模块地图
@@ -260,7 +266,7 @@ syncore-ylx/                                      [目录] 项目根目录
 ## 核心架构约定
 
 - 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog 并按 Surface/Workspace 条件启用，当前不启用 ACP。
-- 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
+- 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；专家与 Workspace 的执行作用域见 ADR-0027，详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
 - 桌面客户端后置复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界，当前阶段不进入桌面发布。
 - 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
 - `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
@@ -323,7 +329,7 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 
 从[文档总地图](docs/README.md)进入全部项目文档。
 
-- `docs/architecture`：总体架构与系统边界，当前见[总体架构](docs/architecture/overview.md)。
+- `docs/architecture`：总体架构与系统边界，当前见[总体架构](docs/architecture/overview.md)、[本地 Harness 架构](docs/architecture/local-harness.md)和[完整能力地图](docs/architecture/local-harness-capabilities.md)。
 - `docs/roadmap.md`：当前缺口、P0/P1/P2 阶段任务及推进顺序。
 - `docs/architecture/toolchain-versioning.md`：语言、框架、基础设施、CI 与目标平台的版本治理。
 - `docs/glossary.md`：业务、架构和全链路标识的统一语义。

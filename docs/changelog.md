@@ -7,6 +7,30 @@
 - 后端内部依赖方向成为 `ylx test` 与 CI 的可执行门禁：共享 AST 解析器覆盖绝对/相对/别名/深层 import，hard deny 禁止 application→具体 adapter、api→records/session、runtime→persistence、domain/shared 反向依赖和重复 port。
 - 当前存量以 16 条逐项 legacy 基线登记，只允许删除或下调；新增同 target、条目消失或计数下降失败，CI 再用 PR base / push before 按 target 净增长拒绝扩张。详见[工作台历史](modules/agent-workbench/history.md)。
 
+## 2026-12-09 — 模块设计规范与共享 H1–H8 spec
+
+- 新增模块设计规范，统一深模块、调用方 ports、目录聚合、spec 闭环和 interface 测试；Facade 仅作迁移兼容，AST 负责实际依赖门禁。
+- 正式 spec 从 .local 单源提升到 docs/specs/local-harness，补执行模型、H8 本地交付和需求追踪；H6/H7 拆分为依赖、自动化与专家团 spec，修正 policy 双源、可变 SkillVersion、Browser generation 和自动化 owner/attempt 关联。
+- 同步模块模板、测试策略、契约说明、CONTRIBUTING、术语、路线和模块地图。目标设计已接受不代表实现完成，市场仍为平台暂停。详见[工作台历史](modules/agent-workbench/history.md)和[正式 spec 索引](specs/local-harness/README.md)。
+
+## 2026-12-09 — 专家执行组合与统一能力依赖
+
+- 新增 ADR-0028：普通主 Agent、单专家与团队通过 RunComposition 在 Run 边界切换，RunAttempt 固化执行；Workspace 内只有共享长期记忆，WorkspaceExpert 不再拥有私有长期记忆，命名团队采用 TeamDefinition → WorkspaceTeam。
+- 新增 ADR-0029：Expert/Team/Skill/MCP 共用依赖声明、绑定、readiness 与设置流程，Skill 使用共享不可变版本；本地依赖完整时离线运行，设置或恢复通过新 Attempt 继续。
+- 市场专家包、依赖锁、离线 bundle、来源与商业授权仅形成[平台暂停目标设计](architecture/marketplace-capability-distribution.md)，不新增市场实现或当前验收承诺。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-08 — 补齐完整本地 Harness 能力地图
+
+- 新增完整能力地图，明确 Web Search/Fetch、CDP Browser、附件/Office/本地知识、Skills/MCP、BackgroundJob、ScheduledTask、Goal、PTY、LSP、Headless 和本地专家团的目标模块与验收；当前这些能力多数仍被 Host 禁用，不能按上游 README 登记为已实现。
+- 路线扩展为 H0–H8：H5 信息获取与内容理解、H6 Skills/MCP 与可信扩展、H7 自动化/Headless/本地专家团、H8 本地交付。模块表新增 integration、content、automation、headless。
+- 平台级用户、云同步、Kafka/Worker、远程控制和市场继续暂停；本地调度、MCP、插件和专家团不视为平台开放。详见[工作台历史](modules/agent-workbench/history.md)和[完整能力地图](architecture/local-harness-capabilities.md)。
+
+## 2026-12-08 — 本地 Harness 总体架构与专家双作用域
+
+- 新增 ADR-0027，明确 Expert 独立定义、WorkspaceExpert 参与实例、两类 Conversation 所有权、三类记忆和互不级联的删除边界；ADR-0017/0018 由新决策替代，固定数据根与普通无专家对话保留。
+- 新增本地 Harness 模块与执行作用域架构，路线图调整为 H0–H6：先治理存量后端，再迁移专家模型，随后交付 Linux 安全 Shell、长任务可靠性和外部能力。Shell 失败关闭，不以宿主机回退或 Job Object 冒充完整沙箱。
+- 本次只有架构、术语与路线文档，未实施数据库、API、Runtime 或沙箱代码迁移。详见[工作台历史](modules/agent-workbench/history.md)、[本地 Harness 架构](architecture/local-harness.md)和[ADR-0027](adr/0027-expert-workspace-runtime-scopes.md)。
+
 ## 2026-12-08 — Provider 解绑删除与历史保留
 
 - Provider 删除不再把历史 Run 当成当前使用：仅活动 Run 阻止删除，无活动 Run 时解除当前绑定、清理凭据并使旧 Runtime 失效。
@@ -158,11 +182,18 @@
 - 同步根 README、总体架构、术语表、模块索引和工作台总览；本条目登记决策时不代表目录、数据或 runtime 已迁移，后续 app/ 迁移另见对应记录。
 - 文档一致性检查通过；本项没有生产代码变化。详见[工作台历史](modules/agent-workbench/history.md)。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- Windows 上 E2E 测试本体约 1 分钟完成，但 Playwright 关闭 webServer 时，前端 Vite 子进程与后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 一直等到作业超时；此前把上限提高到 45/60 分钟只是延后取消。
+- 前端 E2E 启动脚本改为同进程启动 Vite；后端 webServer 固定使用 `apps/web/backend/.venv` 解释器；E2E 步骤增加 10 分钟超时与 list/JSON 报告 artifact，作业总上限恢复到 30 分钟。
+- Windows 16 条 E2E 通过，耗时 1.2 分钟；三平台矩阵全绿。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。
 - 修复三处只适用于 POSIX 的后端测试断言：权限位检查拆为 POSIX 专用测试并在 Windows 显式跳过，内容类断言在全部平台保留；工作区根路径断言改为跨平台比较。
-- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。详见[工作台历史](modules/agent-workbench/history.md)。
+- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。
+- 统一浏览器 E2E 中等待运行终态的断言超时（15 秒），此前沿用 5 秒默认值，在较慢的 Windows runner 上会误判失败。详见[工作台历史](modules/agent-workbench/history.md)。
 
 ## 2026-12-04 — M1 每日可用工作台前端
 

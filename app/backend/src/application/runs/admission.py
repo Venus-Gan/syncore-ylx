@@ -6,8 +6,8 @@ from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
 from application.runs.ports import RuntimeAdapter
+from application.runs.profile import effective_profile
 from errors import ConflictError
-from profile_view import effective_profile
 
 
 class AdmissionStore(Protocol):

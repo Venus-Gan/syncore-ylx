@@ -221,22 +221,22 @@ def test_conversation_model_selection_is_isolated_and_context_is_reported(client
 
 
 def test_reveal_workspace_calls_host_opener(client, monkeypatch, tmp_path):
-    import api as api_module
+    import composition.adapters as adapter_module
 
     workspace = client.get("/api/workbench/workspaces").json()[0]
     captured: list[str] = []
-    monkeypatch.setattr(api_module, "reveal_directory", lambda path: captured.append(str(path)))
+    monkeypatch.setattr(adapter_module, "reveal_directory", lambda path: captured.append(str(path)))
     response = client.post(f"/api/workbench/workspaces/{workspace['id']}/reveal")
     assert response.status_code == 204
     assert captured == [workspace["root_path"]]
 
 
 def test_pick_workspace_creates_from_native_directory_and_uses_folder_name(client, monkeypatch, tmp_path):
-    import api as api_module
+    import composition.adapters as adapter_module
 
     picked = tmp_path / "picked-project"
     picked.mkdir()
-    monkeypatch.setattr(api_module, "choose_directory", lambda: picked)
+    monkeypatch.setattr(adapter_module, "choose_directory", lambda: picked)
 
     response = client.post("/api/workbench/workspaces/pick")
     assert response.status_code == 201, response.text
@@ -251,10 +251,10 @@ def test_pick_workspace_creates_from_native_directory_and_uses_folder_name(clien
 
 
 def test_pick_workspace_cancel_is_a_noop(client, monkeypatch):
-    import api as api_module
+    import composition.adapters as adapter_module
 
     before = client.get("/api/workbench/workspaces").json()
-    monkeypatch.setattr(api_module, "choose_directory", lambda: None)
+    monkeypatch.setattr(adapter_module, "choose_directory", lambda: None)
 
     response = client.post("/api/workbench/workspaces/pick")
     assert response.status_code == 204
@@ -263,12 +263,12 @@ def test_pick_workspace_cancel_is_a_noop(client, monkeypatch):
 
 
 def test_pick_workspace_reports_picker_failure(client, monkeypatch):
-    import api as api_module
+    import composition.adapters as adapter_module
 
     def fail():
         raise OSError("cannot open display")
 
-    monkeypatch.setattr(api_module, "choose_directory", fail)
+    monkeypatch.setattr(adapter_module, "choose_directory", fail)
     response = client.post("/api/workbench/workspaces/pick")
     assert response.status_code == 409
     error = response.json()["error"]

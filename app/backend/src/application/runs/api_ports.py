@@ -1,0 +1,40 @@
+"""Run HTTP 用例拥有的窄 ports；由 coordinator/store 的外层 facade 实现。"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Protocol
+
+from application.views import RunAdmissionResult, RunTraceView, RunView
+
+
+class RunAdmission(Protocol):
+    async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult: ...
+
+    def start(self, run_id: str, message: str) -> None: ...
+
+
+class RunControl(Protocol):
+    async def cancel(self, run_id: str) -> None: ...
+
+    async def approve(
+        self,
+        run_id: str,
+        decision: str,
+        *,
+        answer: str | None,
+        expected_action_hash: str | None,
+        expected_interrupt_id: str | None,
+    ) -> None: ...
+
+
+class RunReader(Protocol):
+    def get(self, run_id: str) -> RunView: ...
+
+
+class RunEventStream(Protocol):
+    def events(self, run_id: str, after: int) -> AsyncIterator[dict]: ...
+
+
+class RunTraceReader(Protocol):
+    def trace(self, run_id: str) -> RunTraceView: ...

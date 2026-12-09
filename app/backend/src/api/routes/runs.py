@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Query, Request
+
+from api.dependencies import services
+from api.sse import event_stream
+from schemas import ApprovalRequest, RunDTO, RunTraceDTO
+
+trace_router = APIRouter()
+router = APIRouter()
+
+
+@trace_router.get("/workbench/runs/{run_id}/trace", response_model=RunTraceDTO)
+def run_trace(run_id: str, request: Request):
+    return services(request).runs.trace(run_id)
+
+
+@router.get("/workbench/runs/{run_id}", response_model=RunDTO)
+def get_run(run_id: str, request: Request):
+    return services(request).runs.get(run_id)
+
+
+@router.get("/workbench/runs/{run_id}/events")
+async def events(run_id: str, request: Request, after: int = Query(default=0, ge=0)):
+    return event_stream(request, services(request).runs.events(run_id, after))
+
+
+@router.post("/workbench/runs/{run_id}/cancel", response_model=RunDTO)
+async def cancel(run_id: str, request: Request):
+    use_cases = services(request)
+    await use_cases.run_commands.cancel(run_id)
+    return use_cases.runs.get(run_id)
+
+
+@router.post("/workbench/runs/{run_id}/approval", response_model=RunDTO)
+async def approval(run_id: str, body: ApprovalRequest, request: Request):
+    use_cases = services(request)
+    await use_cases.run_commands.approve(
+        run_id,
+        body.decision,
+        answer=body.answer,
+        expected_action_hash=body.expected_action_hash,
+        expected_interrupt_id=body.interrupt_id,
+    )
+    return use_cases.runs.get(run_id)

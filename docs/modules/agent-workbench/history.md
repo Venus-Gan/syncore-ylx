@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G6a API routes 与 application DTO 边界
+
+- **类型**：重构 / API 边界 / 应用层用例 / 测试
+- **状态或版本**：已实现；URL、方法、operation ID、鉴权、本地请求校验、状态码、响应字段与 OpenAPI/SSE 契约保持等价
+- **背景与原因**：扁平 `api.py` 同时承担全部资源路由、records/session 查询、`effective_profile` 解析和 `coordinator.runtime` 私有调用；后续 Workspace/Provider/Conversation/Run/Artifact 变化会持续集中冲击同一传输文件，也无法阻止路由绕过 application。
+- **变更内容**：`api.py` 改为 `api/` 包，按 system、profiles、workspaces、conversations、providers、runs、artifacts 拆分 routers，并按原注册顺序聚合以保持路径优先级和 OpenAPI 路径/字段顺序；SSE 帧编码留在 `api/sse.py`。新增 `application/workspaces`、`conversations`、`profiles`、`providers`、`runs/api_use_cases`、`artifacts`、`workbench` 查询/命令用例，所有返回值使用 `application/views.py` 的显式 DTO；每个用例按能力定义窄 ports，未引入跨资源 God application service 或 God Store port。新增 `composition/` 外层 facade，唯一负责把 WorkbenchStore、WorkspaceService、ConversationService、ProviderService、RunCoordinator、Artifact resolver 适配为 application ports；`main.py` 创建 `app.state.services` 并注入。路由不再访问 Store、Session、ArtifactRecord、effective_profile 或 coordinator.runtime；G5 admission/loop 改用 application 内纯 profile 解析，删除对 `profile_view` adapter 的依赖。保留 `app.state.store/coordinator/providers/workspaces/conversations/secret_store` 兼容入口，但业务事实唯一走 application；目录选择器测试桩已迁到 composition adapter seam。
+- **影响模块**：app/backend、docs；未修改数据库 schema、前端、SSE payload、工具白名单或 Run 状态语义。
+- **兼容性**：HTTP 路由/方法/响应和 OpenAPI 生成物字节一致；Directory picker 现有测试桩迁移到 composition adapter seam；SecretStore 状态适配器读取当前外层状态，支持既有测试替换。兼容入口只用于迁移/测试装配，不形成第二条业务路径。
+- **验证**：后端全量 303 项通过；新增 API routes 去 records、application 纯净性（禁止 store/persistence/db_models、runtime/provider/approval 具体 adapter、FastAPI/Starlette/API schemas）、OpenAPI 字节一致、artifact 授权视图、Profile/Provider 更新与 Run 准入回归。既有 API 集成、A2UI 开关、HITL、取消、恢复、provider 密钥状态与进程删除竞争用例通过；Ruff check/format、交付根边界、文档检查和 `pnpm generate:contracts` 连续两次生成一致（OpenAPI 与 TS 产物无 diff）。
+- **未验证项**：未重复浏览器 E2E、前端构建和真实外部 Provider 矩阵，因为本票保持 OpenAPI/HTTP 响应与 SSE payload 不变；G6b 内部 AST 门禁与 legacy 基线仍由后续工作包落地。
+- **关联链接**：[模块总览](overview.md)、[API 聚合入口](../../../app/backend/src/api/__init__.py)、[Workspace 路由](../../../app/backend/src/api/routes/workspaces.py)、[应用读模型](../../../app/backend/src/application/views.py)、[组合 facade](../../../app/backend/src/composition/services.py)、[G6a 测试](../../../app/backend/tests/test_h1_g6_api_application.py)。
+
 ## 2026-12-09 — H1-G5 收口 approvals adapter 依赖
 
 - **类型**：重构 / 依赖方向 / HITL / 测试
@@ -187,7 +199,7 @@
 - **兼容性**：无数据库或存储迁移。新路由是增量契约，OpenAPI 与 TypeScript 已重生成；前端创建流程不再在创建前单独填写名称，创建后可用既有重命名菜单调整。
 - **验证**：后端 218 项、前端 115 项、TypeScript、Vite 构建、Ruff 与文档检查通过。新增用例覆盖目录选择成功、取消不创建、选择器失败映射、选择接口超时豁免、Linux Zenity 参数与取消/错误分支，以及 App/侧栏从按钮直接创建并展示失败。
 - **未验证项**：当前 Linux 环境只验证了选择器命令装配与接口逻辑，未实际操作 Zenity 对话框；macOS/Windows 分支未在对应平台执行。
-- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
+- **关联链接**：[目录选择适配](../../../app/backend/src/system_open.py)、[工作区选择接口](../../../app/backend/src/api/routes/workspaces.py)、[侧栏](../../../app/frontend/src/app/Sidebar.tsx)、[回归测试](../../../app/backend/tests/test_system_open.py)。
 
 ## 2026-12-08 — 修复模型发现 500 与预设切换表单滞留
 

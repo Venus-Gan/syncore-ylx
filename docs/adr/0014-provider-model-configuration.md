@@ -148,7 +148,7 @@ v1 不开放温度、Top P、最大输出等运行时参数；思考只开放 oc
 - 当前 [config.py](../../app/backend/src/config.py) 只有 `OPENAI_*` 环境变量；目标改为 Provider/模型配置。
 - 当前 [runtime_adapter.py](../../app/backend/src/runtime_adapter.py) 固定 Provider ID 和默认模型；目标改为从 `AgentRuntimeSpec` 读取，并按协议选择适配器。
 - [providers.py](../../app/backend/src/providers.py) 已实现 Provider 配置仓储、模型发现、凭据引用与专家绑定校验。
-- [api.py](../../app/backend/src/api.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
+- [Provider 路由](../../app/backend/src/api/routes/providers.py) 已提供 Provider CRUD、密钥只写、模型发现和 Profile 绑定接口；配置写 `providers.yaml`，密钥写权限为 `0600` 的 `credentials.json`。
 - [runtime_adapter.py](../../app/backend/src/runtime_adapter.py) 已按三协议映射到 octop-harness `ProviderConfig`。
 - [ProviderSettings.tsx](../../app/frontend/src/features/provider/ProviderSettings.tsx) 已接入 Provider 列表、表单、模型目录和密钥只写，不再展示或绑定默认专家。
 - [ModelPicker.tsx](../../app/frontend/src/features/provider/ModelPicker.tsx) 在主对话输入区消费全局 Provider/模型表，并写入隐藏默认专家的模型与 thinking；专家级模型子集留给后续专家管理。

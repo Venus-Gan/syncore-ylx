@@ -177,11 +177,18 @@
 - 同步根 README、总体架构、术语表、模块索引和工作台总览；本条目登记决策时不代表目录、数据或 runtime 已迁移，后续 app/ 迁移另见对应记录。
 - 文档一致性检查通过；本项没有生产代码变化。详见[工作台历史](modules/agent-workbench/history.md)。
 
+## 2026-12-06 — 修复 Windows E2E webServer 收尾挂起
+
+- Windows 上 E2E 测试本体约 1 分钟完成，但 Playwright 关闭 webServer 时，前端 Vite 子进程与后端 PATH `python` launcher 派生的 uvicorn 子进程继续持有 stdio，teardown 一直等到作业超时；此前把上限提高到 45/60 分钟只是延后取消。
+- 前端 E2E 启动脚本改为同进程启动 Vite；后端 webServer 固定使用 `apps/web/backend/.venv` 解释器；E2E 步骤增加 10 分钟超时与 list/JSON 报告 artifact，作业总上限恢复到 30 分钟。
+- Windows 16 条 E2E 通过，耗时 1.2 分钟；三平台矩阵全绿。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-04 — 修复 Windows 平台断言与后端排版
 
 - 后端 17 个文件按锁定的 ruff 0.17.6 归一排版，CI 三平台的 `ruff format --check` 由失败转为通过；纯排版改动，AST 比对确认无语义变化。
 - 修复三处只适用于 POSIX 的后端测试断言：权限位检查拆为 POSIX 专用测试并在 Windows 显式跳过，内容类断言在全部平台保留；工作区根路径断言改为跨平台比较。
-- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。详见[工作台历史](modules/agent-workbench/history.md)。
+- 修复浏览器 E2E 的两处 POSIX 假设：工作区路径改用系统临时目录；前端启动脚本不再经由 `pnpm`/`.cmd`（Node 18.20.2 起禁止以 `shell: false` spawn `.cmd`，会抛 `EINVAL`），改为直接执行 `vite/bin/vite.js`。CI 的 Linux/Windows/macOS 矩阵此前被排版失败整体阻断，现可覆盖到后端、前端与浏览器 E2E。
+- 统一浏览器 E2E 中等待运行终态的断言超时（15 秒），此前沿用 5 秒默认值，在较慢的 Windows runner 上会误判失败。详见[工作台历史](modules/agent-workbench/history.md)。
 
 ## 2026-12-04 — M1 每日可用工作台前端
 

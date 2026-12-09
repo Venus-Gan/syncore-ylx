@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import create_engine, desc, select, update
+from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from approval_actions import approval_expiry, hash_action, normalize_hitl_event, public_approval
 from db_models import (
     A2UIMessageRecord,
     AgentProfileRecord,
@@ -34,36 +31,53 @@ from domain.execution import (
     run_transition_sources,
 )
 from errors import ConflictError, WorkbenchError
+from persistence.repositories.approval import ApprovalRepository
+from persistence.repositories.artifact import ArtifactRepository
+from persistence.repositories.conversation import ConversationRepository
+from persistence.repositories.run import (
+    ConversationRunStatus,
+    EventRepository,
+    RunRepository,
+    project_conversation_run_status,
+)
+from persistence.repositories.workspace import WorkspaceRepository
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
+__all__ = [
+    "ACTIVE_STATUSES",
+    "DEFAULT_PROFILE_NAME",
+    "DEFAULT_PROFILE_PROMPT",
+    "DEFAULT_RUN_STATUS",
+    "RUN_STATUSES",
+    "RUN_TRANSITIONS",
+    "TERMINAL_STATUSES",
+    "ConversationRunStatus",
+    "WorkbenchError",
+    "WorkbenchStore",
+    "project_conversation_run_status",
+    "run_transition_sources",
+]
+
 DEFAULT_PROFILE_NAME = "Syncore Studio"
-
-
-@dataclass(frozen=True)
-class ConversationRunStatus:
-    active_run_status: str | None
-    latest_run_status: str | None
-
-
-def project_conversation_run_status(statuses: Iterable[str]) -> ConversationRunStatus:
-    """从按 created_at 倒序排列的 Run 状态中投影活动状态与最近终态。"""
-    ordered = tuple(statuses)
-    active = next((status for status in ordered if status in ACTIVE_STATUSES), None)
-    latest_terminal = next((status for status in ordered if status in TERMINAL_STATUSES), None)
-    return ConversationRunStatus(active_run_status=active, latest_run_status=latest_terminal)
-
-
 DEFAULT_PROFILE_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
 )
 
 
 class WorkbenchStore:
+    """迁移兼容 facade：公开方法与事务语义稳定，持久化按聚合委托内部 repository。"""
+
     def __init__(self, database_url: str, data_dir: Path | None = None):
         self.engine = create_engine(database_url, connect_args=sqlite_connect_args(database_url))
         install_sqlite_pragmas(self.engine)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
+        self._workspaces = WorkspaceRepository()
+        self._conversations = ConversationRepository()
+        self._runs = RunRepository()
+        self._events = EventRepository()
+        self._approvals = ApprovalRepository()
+        self._artifacts = ArtifactRepository()
 
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
@@ -78,22 +92,8 @@ class WorkbenchStore:
         # 用户 Workspace 可能是已有项目目录，只对新建目录设置权限，不修改既有目录 mode。
         candidate = Path(root_path).expanduser()
         candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
-        resolved = candidate.resolve()
         with self.sessions.begin() as session:
-            workspace = session.scalar(select(WorkspaceRecord).where(WorkspaceRecord.root_path == str(resolved)))
-            if workspace is None:
-                workspace = WorkspaceRecord(
-                    name=name,
-                    root_path=str(resolved),
-                    kind=kind,
-                    last_opened_at=iso_now(),
-                )
-                session.add(workspace)
-                session.flush()
-            elif workspace.archived_at is None:
-                workspace.last_opened_at = iso_now()
-                workspace.updated_at = iso_now()
-            return workspace
+            return self._workspaces.ensure(session, candidate, name, kind)
 
     def ensure_bootstrap(
         self,
@@ -103,20 +103,9 @@ class WorkbenchStore:
     ) -> tuple[AgentProfileRecord, ConversationRecord]:
         current = self.ensure_workspace(workspace_root, workspace_name)
         with self.sessions.begin() as session:
-            workspaces = list(
-                session.scalars(
-                    select(WorkspaceRecord)
-                    .where(WorkspaceRecord.archived_at.is_(None))
-                    .order_by(WorkspaceRecord.created_at)
-                )
-            )
+            workspaces = self._workspaces.latest_active(session)
             for workspace in workspaces:
-                profile = session.scalar(
-                    select(AgentProfileRecord).where(
-                        AgentProfileRecord.workspace_id == workspace.id,
-                        AgentProfileRecord.kind == "default",
-                    )
-                )
+                profile = self._workspaces.default_profile(session, workspace.id)
                 if profile is None:
                     profile_id = new_id()
                     profile = AgentProfileRecord(
@@ -140,26 +129,12 @@ class WorkbenchStore:
                 current = workspaces[0] if workspaces else None
             if current is None:
                 raise WorkbenchError("workspace_not_found", "当前没有活跃 Workspace", 404)
-            profile = session.scalar(
-                select(AgentProfileRecord).where(
-                    AgentProfileRecord.workspace_id == current.id,
-                    AgentProfileRecord.kind == "default",
-                )
-            )
+            profile = self._workspaces.default_profile(session, current.id)
             if profile is None:
                 raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
-            conversation = session.scalar(
-                select(ConversationRecord)
-                .where(
-                    ConversationRecord.profile_id == profile.id,
-                    ConversationRecord.archived_at.is_(None),
-                )
-                .order_by(ConversationRecord.created_at)
-            )
+            conversation = self._conversations.default_for_profile(session, profile.id)
             if conversation is None:
-                conversation = ConversationRecord(profile_id=profile.id, title="探索 Agent 工作台")
-                session.add(conversation)
-                session.flush()
+                conversation = self._conversations.create(session, profile.id, "探索 Agent 工作台")
             return profile, conversation
 
     def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
@@ -167,25 +142,11 @@ class WorkbenchStore:
 
     def list_workspaces(self, archived: bool = False) -> list[WorkspaceRecord]:
         with self.sessions() as session:
-            query = select(WorkspaceRecord)
-            query = query.where(
-                WorkspaceRecord.archived_at.is_not(None) if archived else WorkspaceRecord.archived_at.is_(None)
-            )
-            return list(
-                session.scalars(
-                    query.order_by(
-                        desc(WorkspaceRecord.last_opened_at),
-                        WorkspaceRecord.created_at,
-                    )
-                )
-            )
+            return self._workspaces.list(session, archived)
 
     def get_workspace(self, workspace_id: str) -> WorkspaceRecord:
         with self.sessions() as session:
-            workspace = session.get(WorkspaceRecord, workspace_id)
-            if workspace is None:
-                raise WorkbenchError("workspace_not_found", "Workspace 不存在", 404)
-            return workspace
+            return self._workspaces.get(session, workspace_id)
 
     def current_workspace_id(self) -> str:
         workspaces = self.list_workspaces()
@@ -199,71 +160,14 @@ class WorkbenchStore:
         if workspace.archived_at is not None:
             raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions() as session:
-            profile = session.scalar(
-                select(AgentProfileRecord).where(
-                    AgentProfileRecord.workspace_id == resolved_id,
-                    AgentProfileRecord.kind == "default",
-                )
-            )
+            profile = self._workspaces.default_profile(session, resolved_id)
             if profile is None:
                 raise WorkbenchError("profile_not_found", "Workspace 没有默认专家", 404)
             return profile
 
     def list_profiles(self) -> list[AgentProfileRecord]:
         with self.sessions() as session:
-            return list(
-                session.scalars(
-                    select(AgentProfileRecord).order_by(
-                        AgentProfileRecord.workspace_id,
-                        AgentProfileRecord.created_at,
-                    )
-                )
-            )
-
-    @staticmethod
-    def _attach_conversation_run_statuses(
-        session,
-        conversations: list[ConversationRecord],
-    ) -> list[ConversationRecord]:
-        """一次批量查询为整页 Conversation 附加真实 Run 投影与待处理审批类型，避免逐条查询。"""
-        if not conversations:
-            return conversations
-        conversation_ids = [conversation.id for conversation in conversations]
-        # 相关子查询与 Run 状态同属一条语句，保持列表接口的批量查询预算不变。
-        pending_kind = (
-            select(ApprovalRecord.kind)
-            .where(
-                ApprovalRecord.conversation_id == RunRecord.conversation_id,
-                ApprovalRecord.status == "pending",
-            )
-            .order_by(desc(ApprovalRecord.created_at))
-            .limit(1)
-            .scalar_subquery()
-        )
-        rows = session.execute(
-            select(RunRecord.conversation_id, RunRecord.status, pending_kind.label("pending_approval_kind"))
-            .where(RunRecord.conversation_id.in_(conversation_ids))
-            .order_by(
-                RunRecord.conversation_id,
-                desc(RunRecord.created_at),
-                desc(RunRecord.id),
-            )
-        )
-        grouped: dict[str, list[str]] = {conversation_id: [] for conversation_id in conversation_ids}
-        kinds: dict[str, str] = {}
-        for conversation_id, status, kind in rows:
-            grouped[conversation_id].append(status)
-            if kind is not None:
-                kinds.setdefault(conversation_id, kind)
-        for conversation in conversations:
-            projection = project_conversation_run_status(grouped[conversation.id])
-            conversation._active_run_status = projection.active_run_status
-            conversation._latest_run_status = projection.latest_run_status
-            # 只有真正停在等待审批时才暴露类型，避免残留 pending 记录误导调用方。
-            conversation._pending_approval_kind = (
-                kinds.get(conversation.id) if projection.active_run_status == "waiting_for_approval" else None
-            )
-        return conversations
+            return self._workspaces.list_profiles(session)
 
     def list_conversations(
         self,
@@ -272,74 +176,38 @@ class WorkbenchStore:
         archived: bool = False,
     ) -> list[ConversationRecord]:
         with self.sessions() as session:
-            query = (
-                select(ConversationRecord)
-                .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
-                .join(WorkspaceRecord, WorkspaceRecord.id == AgentProfileRecord.workspace_id)
-                .where(WorkspaceRecord.archived_at.is_(None))
-            )
-            query = query.where(
-                ConversationRecord.archived_at.is_not(None) if archived else ConversationRecord.archived_at.is_(None)
-            )
-            if profile_id:
-                query = query.where(ConversationRecord.profile_id == profile_id)
-            conversations = list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
-            return self._attach_conversation_run_statuses(session, conversations)
+            conversations = self._conversations.list_for_profile(session, profile_id, archived=archived)
+            return self._runs.attach_conversation_statuses(session, conversations)
 
     def project_conversation(self, conversation: ConversationRecord) -> ConversationRecord:
         """为单个 Conversation 响应附加与列表一致的 Run 投影。"""
         with self.sessions() as session:
-            return self._attach_conversation_run_statuses(session, [conversation])[0]
+            return self._runs.attach_conversation_statuses(session, [conversation])[0]
 
     def get_profile(self, profile_id: str) -> AgentProfileRecord:
         with self.sessions() as session:
-            profile = session.get(AgentProfileRecord, profile_id)
-            if profile is None:
-                raise WorkbenchError("profile_not_found", "AgentProfile 不存在", 404)
-            return profile
+            return self._workspaces.get_profile(session, profile_id)
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
-            conversation = session.get(ConversationRecord, conversation_id)
-            if conversation is None:
-                raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
-            return conversation
+            return self._conversations.get(session, conversation_id)
 
     def get_run(self, run_id: str) -> RunRecord:
         with self.sessions() as session:
-            run = session.get(RunRecord, run_id)
-            if run is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            return run
+            return self._runs.get(session, run_id)
 
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> RunRecord | None:
         with self.sessions() as session:
-            return session.scalar(
-                select(RunRecord).where(
-                    RunRecord.conversation_id == conversation_id,
-                    RunRecord.operation_id == operation_id,
-                )
-            )
+            return self._runs.find_by_operation(session, conversation_id, operation_id)
 
     def active_run_for_conversation(self, conversation_id: str) -> RunRecord | None:
         with self.sessions() as session:
-            return session.scalar(
-                select(RunRecord).where(
-                    RunRecord.conversation_id == conversation_id,
-                    RunRecord.status.in_(ACTIVE_STATUSES),
-                )
-            )
+            return self._runs.active_for_conversation(session, conversation_id)
 
     def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
         profile = self.default_profile_for_workspace(workspace_id)
         with self.sessions.begin() as session:
-            profile = session.get(AgentProfileRecord, profile.id)
-            if profile is None:
-                raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
-            conversation = ConversationRecord(profile=profile, profile_id=profile.id, title=title)
-            session.add(conversation)
-            session.flush()
-            return conversation
+            return self._conversations.create(session, profile.id, title)
 
     def update_profile(
         self,
@@ -355,15 +223,8 @@ class WorkbenchStore:
         reasoning_level_set: bool = False,
     ) -> AgentProfileRecord:
         with self.sessions.begin() as session:
-            profile = session.get(AgentProfileRecord, profile_id)
-            if profile is None:
-                raise WorkbenchError("profile_not_found", "AgentProfile 不存在", 404)
-            active = session.scalar(
-                select(RunRecord)
-                .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
-                .where(ConversationRecord.profile_id == profile_id, RunRecord.status.in_(ACTIVE_STATUSES))
-            )
-            if active:
+            profile = self._workspaces.get_profile(session, profile_id)
+            if self._runs.has_active_for_profile(session, profile_id):
                 raise WorkbenchError("profile_busy", "Agent 仍有活动 Run，不能更新配置")
             material_change = False
             if name is not None and profile.name != name:
@@ -417,81 +278,30 @@ class WorkbenchStore:
         )
         try:
             with self.sessions.begin() as session:
-                existing = session.scalar(
-                    select(RunRecord).where(
-                        RunRecord.conversation_id == conversation_id,
-                        RunRecord.operation_id == operation_id,
-                    )
-                )
+                existing = self._runs.find_by_operation(session, conversation_id, operation_id)
                 if existing:
-                    original = session.scalar(
-                        select(MessageRecord).where(
-                            MessageRecord.run_id == existing.id,
-                            MessageRecord.role == "user",
-                        )
-                    )
+                    original = self._conversations.user_message_for_run(session, existing.id)
                     if original and original.content != message:
                         raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
                     return existing, True
-                active = session.scalar(
-                    select(RunRecord).where(
-                        RunRecord.conversation_id == conversation_id,
-                        RunRecord.status.in_(ACTIVE_STATUSES),
-                    )
-                )
-                if active:
+                if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
-                run = RunRecord(
-                    conversation_id=conversation_id,
-                    operation_id=operation_id,
-                    status=DEFAULT_RUN_STATUS,
-                    **snapshot,
-                )
-                session.add(run)
-                session.flush()
-                session.add(
-                    MessageRecord(
-                        conversation_id=conversation_id,
-                        run_id=run.id,
-                        role="user",
-                        content=message,
-                    )
-                )
-                conversation = session.get(ConversationRecord, conversation_id)
-                if conversation:
-                    if conversation.title_source == "auto":
-                        conversation.title = message.strip().splitlines()[0][:72]
-                    conversation.updated_at = iso_now()
+                run = self._runs.create(session, conversation_id, operation_id, snapshot)
+                self._conversations.add_message(session, conversation_id, run.id, "user", message)
+                self._conversations.touch_for_new_run(session, conversation_id, message)
                 return run, False
         except IntegrityError as exc:
             with self.sessions() as session:
-                existing = session.scalar(
-                    select(RunRecord).where(
-                        RunRecord.conversation_id == conversation_id,
-                        RunRecord.operation_id == operation_id,
-                    )
-                )
+                existing = self._runs.find_by_operation(session, conversation_id, operation_id)
                 if existing:
                     return existing, True
             raise WorkbenchError("run_already_active", "当前会话已有活动 Run") from exc
 
     def profile_ids_for_provider(self, provider_id: str) -> set[str]:
         with self.sessions() as session:
-            profile_ids = set(
-                session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id))
-            )
-            profile_ids.update(
-                session.scalars(
-                    select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id)
-                )
-            )
-            profile_ids.update(
-                session.scalars(
-                    select(ConversationRecord.profile_id)
-                    .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
-                    .where(RunRecord.provider_id == provider_id)
-                )
-            )
+            profile_ids = self._workspaces.profiles_for_provider(session, provider_id)
+            profile_ids.update(self._conversations.profile_ids_for_provider(session, provider_id))
+            profile_ids.update(self._runs.profile_ids_for_provider(session, provider_id))
             return profile_ids
 
     def provider_reference_ids(self, provider_id: str) -> set[str]:
@@ -499,79 +309,35 @@ class WorkbenchStore:
         with self.sessions() as session:
             references: set[str] = set()
             references.update(
-                f"profile:{value}"
-                for value in session.scalars(
-                    select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id)
-                )
+                f"profile:{value}" for value in self._workspaces.reference_ids_for_provider(session, provider_id)
             )
             references.update(
                 f"conversation:{value}"
-                for value in session.scalars(
-                    select(ConversationRecord.id).where(ConversationRecord.provider_id == provider_id)
-                )
+                for value in self._conversations.reference_ids_for_provider(session, provider_id)
             )
-            references.update(
-                f"run:{value}"
-                for value in session.scalars(select(RunRecord.id).where(RunRecord.provider_id == provider_id))
-            )
+            references.update(f"run:{value}" for value in self._runs.reference_ids_for_provider(session, provider_id))
             return references
 
     def provider_active_run_ids(self, provider_id: str) -> set[str]:
         """删除前只阻止仍引用该 Provider 的活动 Run。"""
         with self.sessions() as session:
-            return set(
-                session.scalars(
-                    select(RunRecord.id).where(
-                        RunRecord.provider_id == provider_id,
-                        RunRecord.status.in_(ACTIVE_STATUSES),
-                    )
-                )
-            )
+            return self._runs.active_run_ids_for_provider(session, provider_id)
 
     def detach_provider(self, provider_id: str, session) -> set[str]:
         """解除当前绑定并返回需要失效的 Profile；历史 Run 快照保持不变。"""
-        profile_ids = set(
-            session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id))
-        )
-        profile_ids.update(
-            session.scalars(select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id))
-        )
-        session.execute(
-            update(AgentProfileRecord)
-            .where(AgentProfileRecord.provider_id == provider_id)
-            .values(
-                provider_id=None,
-                thinking=None,
-                reasoning_level=None,
-                runtime_revision=AgentProfileRecord.runtime_revision + 1,
-                updated_at=iso_now(),
-            )
-        )
-        session.execute(
-            update(ConversationRecord)
-            .where(ConversationRecord.provider_id == provider_id)
-            .values(provider_id=None, model=None, thinking=None, reasoning_level=None, updated_at=iso_now())
-        )
+        profile_ids = self._workspaces.detach_provider(session, provider_id)
+        profile_ids.update(self._conversations.detach_provider(session, provider_id))
         return profile_ids
 
     def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
         with self.sessions() as session:
-            query = (
-                select(ConversationRecord.profile_id)
-                .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
-                .where(RunRecord.status.in_(ACTIVE_STATUSES))
-            )
-            if profile_ids is not None:
-                query = query.where(ConversationRecord.profile_id.in_(profile_ids))
-            return set(session.scalars(query))
+            return self._runs.active_profile_ids(session, profile_ids)
 
     def bump_runtime_revisions(self, profile_ids: set[str]) -> None:
         if not profile_ids:
             return
         with self.sessions.begin() as session:
-            profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.id.in_(profile_ids))))
-            for profile in profiles:
-                profile.runtime_revision = (profile.runtime_revision or 1) + 1
+            self._workspaces.bump_runtime_revisions(session, profile_ids)
 
     def transition(
         self,
@@ -583,32 +349,8 @@ class WorkbenchStore:
         """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
-        expected_statuses = {expected} if isinstance(expected, str) else set(expected)
-        allowed_sources = run_transition_sources(target) & expected_statuses
         with self.sessions.begin() as session:
-            run = session.get(RunRecord, run_id)
-            if run is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            if run.status == target:
-                # 重复取消/重复终态回调是幂等 no-op，不制造第二个终态事件。
-                return run
-            updated = session.execute(
-                update(RunRecord)
-                .where(RunRecord.id == run_id, RunRecord.status.in_(allowed_sources))
-                .values(status=target, error=error, updated_at=iso_now())
-                .execution_options(synchronize_session=False)
-            )
-            if updated.rowcount == 1:
-                session.refresh(run)
-                return run
-            session.refresh(run)
-            if run.status == target:
-                return run
-            current = run.status
-            raise ConflictError(
-                "run_status_conflict",
-                f"Run 状态不能从 {current} 迁移到 {target}",
-            )
+            return self._runs.transition(session, run_id, expected, target, error)
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""
@@ -617,52 +359,15 @@ class WorkbenchStore:
     def append_event(self, run_id: str, event_type: str, payload: dict, durable: bool = True) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
-            row = session.execute(
-                update(RunRecord)
-                .where(RunRecord.id == run_id)
-                .values(seq=RunRecord.seq + 1, updated_at=iso_now())
-                .returning(RunRecord.seq, RunRecord.conversation_id, RunRecord.operation_id)
-            ).one_or_none()
-            if row is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            seq, conversation_id, operation_id = row
-            if durable:
-                session.add(
-                    RunEventRecord(
-                        run_id=run_id,
-                        seq=seq,
-                        conversation_id=conversation_id,
-                        operation_id=operation_id,
-                        type=event_type,
-                        payload=payload,
-                    )
-                )
-                session.flush()
-            return seq, conversation_id, operation_id
+            return self._events.append(session, run_id, event_type, payload, durable)
 
     def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
         with self.sessions.begin() as session:
-            message = MessageRecord(
-                conversation_id=run.conversation_id,
-                run_id=run.id,
-                role="assistant",
-                content=content,
-            )
-            session.add(message)
-            session.flush()
-            return message
+            return self._conversations.add_message(session, run.conversation_id, run.id, "assistant", content)
 
     def save_a2ui(self, run: RunRecord, surface_id: str, payload: dict) -> A2UIMessageRecord:
         with self.sessions.begin() as session:
-            message = A2UIMessageRecord(
-                conversation_id=run.conversation_id,
-                run_id=run.id,
-                surface_id=surface_id,
-                payload=payload,
-            )
-            session.add(message)
-            session.flush()
-            return message
+            return self._conversations.add_a2ui(session, run.conversation_id, run.id, surface_id, payload)
 
     def save_artifact(
         self,
@@ -677,50 +382,22 @@ class WorkbenchStore:
         content_hash: str | None = None,
     ) -> ArtifactRecord:
         with self.sessions.begin() as session:
-            artifact = ArtifactRecord(
-                profile_id=profile_id,
-                run_id=run.id,
-                name=name,
+            return self._artifacts.save(
+                session,
+                run,
+                profile_id,
+                name,
+                relative_path,
+                content_type,
+                size,
                 root_kind=root_kind,
-                relative_path=relative_path,
-                content_type=content_type,
-                size=size,
                 content_hash=content_hash,
             )
-            session.add(artifact)
-            session.flush()
-            return artifact
 
     def record_usage(self, run_id: str, usage: dict, call_id: str | None = None) -> RunRecord:
         """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
         with self.sessions.begin() as session:
-            run = session.get(RunRecord, run_id)
-            if run is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            current = dict(run.usage or {})
-            call_ids = list(current.get("call_ids") or [])
-            if call_id:
-                if call_id in call_ids:
-                    return run
-                call_ids.append(call_id)
-            for key in (
-                "input_tokens",
-                "uncached_input_tokens",
-                "cache_read_tokens",
-                "cache_write_tokens",
-                "output_tokens",
-                "reasoning_tokens",
-                "total_tokens",
-            ):
-                value = usage.get(key)
-                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                    current[key] = int(current.get(key, 0)) + value
-            current["calls"] = int(current.get("calls", 0)) + 1
-            if call_ids:
-                current["call_ids"] = call_ids[-128:]
-            run.usage = current
-            run.updated_at = iso_now()
-            return run
+            return self._runs.record_usage(session, run_id, usage, call_id)
 
     @staticmethod
     def approval_action_hash(
@@ -730,87 +407,24 @@ class WorkbenchStore:
         config_hash: str,
         runtime_revision: int,
     ) -> str:
-        return hash_action(run_id, interrupt_id, action_payload, config_hash, runtime_revision)
+        return ApprovalRepository.action_hash(run_id, interrupt_id, action_payload, config_hash, runtime_revision)
 
     @staticmethod
     def approval_payload(record: ApprovalRecord) -> dict:
-        return public_approval(record)
+        return ApprovalRepository.public_payload(record)
 
     def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
-        normalized = normalize_hitl_event(event, fallback_id=run.id)
-        interrupt_id = normalized["approval_id"]
-        action_payload = normalized["action_payload"]
-        action = normalized["tool_name"]
-        title = normalized["title"]
-        description = normalized["description"]
-        action_hash = self.approval_action_hash(
-            run.id,
-            interrupt_id,
-            action_payload,
-            run.config_hash,
-            run.runtime_revision,
-        )
-        now = iso_now()
         with self.sessions.begin() as session:
-            current = session.get(RunRecord, run.id)
-            if current is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            existing = session.scalar(
-                select(ApprovalRecord).where(
-                    ApprovalRecord.run_id == run.id,
-                    ApprovalRecord.interrupt_id == interrupt_id,
-                )
-            )
-            if existing is not None:
-                raise WorkbenchError("approval_already_exists", "该中断已有审批记录")
-            if current.status not in ("pending", "running"):
-                raise ConflictError(
-                    "run_status_conflict",
-                    f"Run 状态不能从 {current.status} 迁移到 waiting_for_approval",
-                )
-            record = ApprovalRecord(
-                run_id=run.id,
-                conversation_id=run.conversation_id,
-                interrupt_id=interrupt_id,
-                kind=normalized["kind"],
-                decision_kind=normalized["kind"],
-                status="pending",
-                title=title,
-                description=description,
-                action=action,
-                action_hash=action_hash,
-                action_payload=action_payload,
-                risk=normalized["risk"],
-                runtime_revision=run.runtime_revision,
-                allowed_decisions=normalized["allowed_decisions"],
-                config_hash=run.config_hash,
-                expires_at=approval_expiry(),
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(record)
-            current.status = "waiting_for_approval"
-            current.updated_at = now
-            session.flush()
-            return self.approval_payload(record)
+            return self._approvals.create_pending(session, run, event)
 
     def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
-            return session.scalar(
-                select(ApprovalRecord).where(
-                    ApprovalRecord.run_id == run_id,
-                    ApprovalRecord.interrupt_id == interrupt_id,
-                )
-            )
+            return self._approvals.for_interrupt(session, run_id, interrupt_id)
 
     def pending_approval(self, run_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
-            return session.scalar(
-                select(ApprovalRecord)
-                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "pending")
-                .order_by(desc(ApprovalRecord.created_at))
-            )
+            return self._approvals.pending(session, run_id)
 
     def pending_approval_payload(self, run_id: str) -> dict | None:
         record = self.pending_approval(run_id)
@@ -826,153 +440,40 @@ class WorkbenchStore:
         expected_interrupt_id: str | None = None,
     ) -> str:
         """一次性领取 pending Approval；哈希、配置、修订、过期任一不符即拒绝。"""
-        now_dt = datetime.now(UTC)
-        now = now_dt.isoformat()
         with self.sessions.begin() as session:
-            run = session.get(RunRecord, run_id)
-            if run is None:
-                raise WorkbenchError("run_not_found", "Run 不存在", 404)
-            record = session.scalar(
-                select(ApprovalRecord)
-                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "pending")
-                .order_by(desc(ApprovalRecord.created_at))
+            interrupt_id = self._approvals.claim(
+                session,
+                run_id,
+                decision,
+                answer=answer,
+                expected_action_hash=expected_action_hash,
+                expected_interrupt_id=expected_interrupt_id,
             )
-            if run.status != "waiting_for_approval" or record is None:
-                raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
-            if expected_interrupt_id and expected_interrupt_id != record.interrupt_id:
-                raise WorkbenchError("approval_target_mismatch", "审批中断与当前请求不一致")
-            if record.config_hash != run.config_hash:
-                raise WorkbenchError("approval_config_changed", "Run 配置已变化，审批不能恢复")
-            if int(record.runtime_revision or 1) != int(run.runtime_revision or 1):
-                raise WorkbenchError("approval_revision_changed", "Run 版本已变化，审批不能恢复")
-            stored_hash = self.approval_action_hash(
-                run.id,
-                record.interrupt_id,
-                record.action_payload or {},
-                record.config_hash,
-                record.runtime_revision,
-            )
-            if stored_hash != record.action_hash:
-                raise WorkbenchError("approval_hash_mismatch", "审批动作快照已被篡改")
-            if expected_action_hash and expected_action_hash != record.action_hash:
-                raise WorkbenchError("approval_hash_mismatch", "审批动作摘要不匹配")
-            if record.expires_at and datetime.fromisoformat(record.expires_at) <= now_dt:
-                session.execute(
-                    update(ApprovalRecord)
-                    .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
-                    .values(
-                        status="expired",
-                        resolved_at=now,
-                        updated_at=now,
-                        error_code="approval_expired",
-                    )
-                    .execution_options(synchronize_session=False)
-                )
-            else:
-                self._claim_record(session, record, decision, answer, now)
-                return record.interrupt_id
-        raise WorkbenchError("approval_expired", "审批已过期，不能恢复")
-
-    def _claim_record(self, session, record: ApprovalRecord, decision: str, answer: str | None, now: str) -> None:
-        if decision not in (record.allowed_decisions or []):
-            raise WorkbenchError("approval_decision_invalid", "审批决策不在允许范围内")
-        response = {"decision": decision, "claimed_at": now}
-        if decision == "respond":
-            if not isinstance(answer, str) or not answer.strip():
-                raise WorkbenchError("approval_answer_invalid", "回答不能为空")
-            response["answer_chars"] = len(answer)
-        result = session.execute(
-            update(ApprovalRecord)
-            .where(ApprovalRecord.id == record.id, ApprovalRecord.status == "pending")
-            .values(status="responding", response=response, updated_at=now)
-            .execution_options(synchronize_session=False)
-        )
-        if result.rowcount != 1:
-            raise WorkbenchError("approval_consumed", "审批已被领取")
+        if interrupt_id is None:
+            raise WorkbenchError("approval_expired", "审批已过期，不能恢复")
+        return interrupt_id
 
     def claimed_resume(self, run_id: str) -> dict:
         """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
         with self.sessions() as session:
-            record = session.scalar(
-                select(ApprovalRecord)
-                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status.in_(("responding", "resolved")))
-                .order_by(desc(ApprovalRecord.updated_at))
-            )
-            if record is None or not isinstance(record.response, dict):
-                raise WorkbenchError("approval_not_pending", "Run 当前没有已领取审批")
-            payload = record.action_payload or {}
-            count = payload.get("action_request_count")
-            legacy = payload.get("action_requests")
-            if not isinstance(count, int):
-                count = len(legacy) if isinstance(legacy, list) else 1
-            return {
-                "decision": str(record.response.get("decision") or "reject"),
-                "answer": None,
-                "action_requests": max(1, count),
-            }
+            return self._approvals.claimed_resume(session, run_id)
 
     def resolve_approval(self, run_id: str, success: bool) -> None:
-        now = iso_now()
         with self.sessions.begin() as session:
-            session.execute(
-                update(ApprovalRecord)
-                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "responding")
-                .values(
-                    status="resolved" if success else "failed",
-                    resolved_at=now,
-                    updated_at=now,
-                    error_code=None if success else "run_failed",
-                )
-                .execution_options(synchronize_session=False)
-            )
+            self._approvals.resolve(session, run_id, success)
 
     def cancel_pending_approvals(self, run_id: str) -> None:
-        now = iso_now()
         with self.sessions.begin() as session:
-            session.execute(
-                update(ApprovalRecord)
-                .where(
-                    ApprovalRecord.run_id == run_id,
-                    ApprovalRecord.status.in_(("pending", "responding")),
-                )
-                .values(status="cancelled", resolved_at=now, updated_at=now)
-                .execution_options(synchronize_session=False)
-            )
+            self._approvals.cancel_pending(session, run_id)
 
     def snapshot(self, conversation_id: str) -> dict:
         with self.sessions() as session:
-            conversation = session.get(ConversationRecord, conversation_id)
-            if conversation is None:
-                raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
-            profile = session.get(AgentProfileRecord, conversation.profile_id)
-            runs = list(
-                session.scalars(
-                    select(RunRecord)
-                    .where(RunRecord.conversation_id == conversation_id)
-                    .order_by(desc(RunRecord.created_at), desc(RunRecord.id))
-                )
-            )
-            messages = list(
-                session.scalars(
-                    select(MessageRecord)
-                    .where(MessageRecord.conversation_id == conversation_id)
-                    .order_by(MessageRecord.created_at)
-                )
-            )
-            a2ui = list(
-                session.scalars(
-                    select(A2UIMessageRecord)
-                    .where(A2UIMessageRecord.conversation_id == conversation_id)
-                    .order_by(A2UIMessageRecord.created_at)
-                )
-            )
-            artifacts = list(
-                session.scalars(
-                    select(ArtifactRecord)
-                    .where(ArtifactRecord.profile_id == conversation.profile_id)
-                    .order_by(desc(ArtifactRecord.created_at))
-                )
-            )
+            conversation = self._conversations.get(session, conversation_id)
+            profile = self._workspaces.get_profile(session, conversation.profile_id)
+            runs = self._runs.list_for_conversation(session, conversation_id)
+            messages = self._conversations.messages(session, conversation_id)
+            a2ui = self._conversations.a2ui_messages(session, conversation_id)
+            artifacts = self._artifacts.list_for_profile(session, conversation.profile_id)
             active = next((run for run in runs if run.status in ACTIVE_STATUSES), None)
             focus = active or (runs[0] if runs else None)
             projection = project_conversation_run_status(run.status for run in runs)
@@ -980,15 +481,7 @@ class WorkbenchStore:
             conversation._latest_run_status = projection.latest_run_status
             conversation._pending_approval_kind = None
             if projection.active_run_status == "waiting_for_approval":
-                conversation._pending_approval_kind = session.scalar(
-                    select(ApprovalRecord.kind)
-                    .where(
-                        ApprovalRecord.conversation_id == conversation_id,
-                        ApprovalRecord.status == "pending",
-                    )
-                    .order_by(desc(ApprovalRecord.created_at))
-                    .limit(1)
-                )
+                conversation._pending_approval_kind = self._approvals.latest_pending_kind(session, conversation_id)
             return {
                 "profile": profile,
                 "conversation": conversation,
@@ -1002,32 +495,11 @@ class WorkbenchStore:
             }
 
     def interrupt_active_runs(self) -> int:
-        now = iso_now()
         with self.sessions.begin() as session:
-            runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))
-            for run in runs:
-                if "interrupted" not in RUN_TRANSITIONS[run.status]:
-                    raise ConflictError(
-                        "run_status_conflict",
-                        f"Run 状态不能从 {run.status} 迁移到 interrupted",
-                    )
-                run.status = "interrupted"
-                run.error = "后端重启，运行已中断"
-                run.updated_at = now
-            session.execute(
-                update(ApprovalRecord)
-                .where(ApprovalRecord.status.in_(("pending", "responding")))
-                .values(status="cancelled", resolved_at=now, updated_at=now)
-                .execution_options(synchronize_session=False)
-            )
+            runs = self._runs.interrupt_active(session)
+            self._approvals.cancel_all_active(session)
             return len(runs)
 
     def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:
         with self.sessions() as session:
-            return list(
-                session.scalars(
-                    select(RunEventRecord)
-                    .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
-                    .order_by(RunEventRecord.seq)
-                )
-            )
+            return self._events.durable(session, run_id, after)

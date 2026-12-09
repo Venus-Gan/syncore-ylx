@@ -26,4 +26,4 @@ packages = ["src/syncore_ylx_cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --basetemp=.pytest_tmp"
+addopts = "-q"

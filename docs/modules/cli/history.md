@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — CI 测试环境防护与跨平台路径门禁
+
+- **类型**：工程治理 / CI / 测试基础设施
+- **状态或版本**：已实现；`ylx test` 清理旧 `.pytest_tmp` 并执行跨平台路径检查，workbench matrix 关闭 fail-fast
+- **背景与原因**：PR #4 修复了 9 个 Windows 失败用例，但固定 basetemp、matrix fail-fast 和测试内 POSIX 绝对路径仍可能让同类问题重复出现。
+- **变更内容**：三份 pytest 配置移除 `--basetemp=.pytest_tmp`，改由 pytest 管理临时目录；`test()` 启动前清理旧固定目录；新增 `scripts/check_cross_platform_paths.py`，扫描测试中的 `Path("/...")` 并接入 `ylx test` 与 CI 文档作业；CI workbench matrix 设置 `fail-fast: false`。
+- **影响模块**：apps/cli、app/backend、packages/contracts、CI；不改变命令参数和业务行为。
+- **兼容性**：`.pytest_tmp` 旧目录仍会被清理，但不再作为 pytest basetemp；直接运行 pytest 的开发者获得自动临时目录管理。
+- **验证**：CLI 全量 89 项通过；完整 `ylx test` 通过（后端 311、contracts 26、前端 121，路径检查扫描 57 个测试文件，文档、工具链、交付根与内部 AST 检查均通过）；远端 Ubuntu/Windows CI 待运行。
+- **关联链接**：[命令编排](../../../apps/cli/src/syncore_ylx_cli/commands/workbench.py)、[路径检查](../../../scripts/check_cross_platform_paths.py)、[CI checks](../../../.github/workflows/checks.yml)、[编排测试](../../../apps/cli/tests/test_workbench_commands.py)。
+
 ## 2026-12-09 — ylx test 接入后端内部 AST 门禁
 
 - **类型**：功能 / 工程治理 / CI

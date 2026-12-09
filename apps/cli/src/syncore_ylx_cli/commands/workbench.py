@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import sys
 
@@ -18,6 +19,19 @@ def project_root() -> Path:
         raise typer.Exit(1)
     # 下载镜像由使用者按网络环境自行选择，项目不固定镜像源。
     return root
+
+
+PYTEST_TMP_PATHS = (
+    "app/backend/.pytest_tmp",
+    "packages/contracts/.pytest_tmp",
+    "apps/cli/.pytest_tmp",
+)
+
+
+def clean_pytest_tmp(root: Path) -> None:
+    """清理旧固定 basetemp，避免中断后的残留影响下一次测试。"""
+    for relative in PYTEST_TMP_PATHS:
+        shutil.rmtree(root / relative, ignore_errors=True)
 
 
 def run_steps(steps: Iterable[list[str]], cwd: Path) -> int:
@@ -65,6 +79,7 @@ def test() -> None:
     root = project_root()
     uv = os.environ.get("UV_BIN", "uv")
     pnpm = os.environ.get("PNPM_BIN", "pnpm")
+    clean_pytest_tmp(root)
     finish(run_steps([
         [uv, "run", "--directory", "app/backend", "--no-sync", "--frozen", "pytest"],
         [uv, "run", "--directory", "packages/contracts", "--no-sync", "--frozen", "pytest"],
@@ -73,6 +88,7 @@ def test() -> None:
         [sys.executable, "scripts/check_ui.py"],
         [sys.executable, "scripts/check_docs.py"],
         [sys.executable, "scripts/check_toolchain.py"],
+        [sys.executable, "scripts/check_cross_platform_paths.py"],
         [sys.executable, "scripts/check_boundaries.py"],
         [sys.executable, "scripts/check_internal_architecture.py"],
     ], root))

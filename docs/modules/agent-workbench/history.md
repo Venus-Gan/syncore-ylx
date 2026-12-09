@@ -2,6 +2,50 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — 模块设计规范、共享 H1–H8 spec 与需求追踪
+
+- **类型**：设计治理 / 目录与 interface / 跨阶段执行契约 / 文档单源化
+- **状态或版本**：跨阶段规范与目标 spec 已接受；代码迁移和各阶段实现仍未开始
+- **背景与原因**：此前模块地图偏描述而非实施门禁，H6/H7 合并且 H8 缺少 spec；RunAttempt 未贯穿全部模块，存在 policy 双源、可变 SkillVersion、Browser 按 profile 关闭和自动化裸 owner_id 等 interface 问题。正式 spec 仅在 .local 也会失去团队单源。
+- **变更内容**：新增模块设计规范、共享执行模型、H1–H8 正式 spec 与追踪表；采用顶层按层/层内按能力、ports 靠近调用方的目录规则。统一 ExecutionSnapshot、Run/Attempt 状态、MemoryCommit、DependencyResolver/SetupRequest、TeamDefinition/WorkspaceTeam 和 H8 安装升级恢复。更新模块模板、测试、契约、CONTRIBUTING、路线与入口。
+- **影响模块**：docs、未来 app/backend、contracts、integration/content/automation/headless/desktop；当前代码、API、数据库与市场实现不变。
+- **兼容性**：目标 spec accepted 不等于已验证；Facade 仅作迁移兼容，H2–H8 在各阶段开工前仍按门禁复核，市场保持平台暂停。
+- **验证**：执行共享文档链接、代码围栏、需求 ID 引用和差异检查；未修改实现代码，未运行代码测试。
+- **关联链接**：[模块设计规范](../../architecture/module-design.md)、[正式 spec 索引](../../specs/local-harness/README.md)、[执行模型](../../specs/local-harness/execution-model.md)、[需求追踪](../../specs/local-harness/traceability.md)。
+
+## 2026-12-09 — 专家执行组合、记忆隔离与统一能力依赖
+
+- **类型**：架构决策 / 领域模型 / 平台边界
+- **状态或版本**：ADR-0028、ADR-0029 已接受；专家切换、团队、Skills/MCP 依赖与市场均未实现
+- **背景与原因**：ADR-0027 的 WorkspaceExpert 私有记忆和首轮后固定参与者无法支持清晰的轮次切换；MCP 专用缺失处理也无法覆盖 Skill、Expert 和 Team。市场分发需要预留，但不能成为本地运行条件。
+- **变更内容**：新增 RunComposition/RunAttempt、TeamDefinition/WorkspaceTeam；Workspace 内只保留共享长期记忆，Expert 私有记忆仅限直属上下文。统一 CapabilityRequirement、DependencyBinding、ReadinessReport 和设置流程，Skill 使用共享不可变版本。市场包与来源授权独立归档为平台暂停文档。
+- **影响模块**：docs 与未来 app/backend、contracts、integration、marketplace；当前 HTTP、数据库、Runtime、前端行为和市场实现均不变。
+- **兼容性**：ADR-0027 标记 superseded 并双向链接；Expert 独立定义、两类 Conversation 所有权、Host SQLite 统一读模型和权限不可提升继续保留。
+- **验证**：仅修改架构与规格文档，执行文档链接、代码围栏和差异检查；未运行代码测试。
+- **关联链接**：[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)、[ADR-0029](../../adr/0029-local-capability-dependency-resolution.md)、[市场能力分发目标设计](../../architecture/marketplace-capability-distribution.md)、[总体路线](../../roadmap.md)。
+
+## 2026-12-08 — 补齐完整本地 Harness 能力地图与 H0–H8 路线
+
+- **类型**：能力架构 / 外部工具 / 自动化 / 开发者入口 / 路线整理
+- **状态或版本**：目标能力地图与实施 spec 已补齐；Web、Browser、MCP、Skills、自动化和 Headless 仍未开始实现
+- **背景与原因**：此前路线过度聚焦 Shell/沙箱，把 Web、Browser、MCP、Skills、附件与自动化压成一句后续扩展，无法指导完整本地 Agent。源码核对确认 Octop 已有多搜索 Provider、CDP Browser、MCP/Skills/媒体 offload，但当前 Host 全部或大部分禁用；DSH 还证明 BackgroundJob、ScheduledTask、Goal、PTY、LSP、Attachment、Office 和 Headless 都可本地实现。
+- **变更内容**：新增完整能力地图，逐项记录上游/Host 现状、目标模块和验收；路线调整为 H0–H8，明确 H5 Web/Browser/附件与本地知识、H6 Skills/MCP/可信扩展、H7 BackgroundJob/PTY/ScheduledTask/Goal/LSP/Headless/本地专家团、H8 本地交付。模块表新增 integration、content、automation、headless。
+- **影响模块**：docs 与未来 integration/content/automation/headless；当前 HTTP、数据库、Runtime 与工具白名单不变。
+- **兼容性**：平台级用户、云同步、Kafka/Worker、远程控制和市场继续暂停；本地调度、MCP、插件和专家团不与平台能力混同。默认不共享 BrowserProfile，不自动安装插件，不把上游功能当作 Host 已验证。
+- **验证**：文档链接、ADR、交付根边界、.local spec 链接/代码围栏和差异检查通过；未修改实现代码，未运行代码测试。
+- **关联链接**：[完整能力地图](../../architecture/local-harness-capabilities.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[参考实现](../../architecture/reference-implementations.md)。
+
+## 2026-12-08 — 本地 Harness 总体架构、专家双作用域与 H1–H6 路线
+
+- **类型**：架构决策 / 模块治理 / 执行安全 / 路线与实施规范
+- **状态或版本**：ADR-0027 已接受，目标架构与路线已建立；尚未开始数据库、API、Runtime 或沙箱代码迁移
+- **背景与原因**：真实产品需求同时包含普通 Workspace 对话、专家直属多 Conversation 和 Workspace 内专家参与，旧 ADR-0017/0018 无法表达独立专家生命周期与两类记忆所有权。Shell 也不能只复用 Octop 在 bwrap 失败后回退宿主机的实现。现有后端虽有 runtime_port 等 seam，但交付根 AST 不治理内部依赖，多个核心文件承担过多职责。
+- **变更内容**：新增 ADR-0027，区分 Expert、WorkspaceExpert、两类 Conversation、三类记忆和删除边界；新增本地 Harness 模块/执行作用域/沙箱架构；路线图改为 H0–H6，H1 先治理存量实现，H2 落地专家，H3 交付 Linux bubblewrap 与编码验证，后续补可靠性、外部能力和本地交付。Shell 失败关闭，Windows 无等价隔离前不开放，不用 Job Object 冒充完整沙箱。
+- **影响模块**：docs、未来 app/backend、contracts 与 runtime 数据布局；当前不改变 HTTP、数据库、Runtime 或前端行为。
+- **兼容性**：ADR-0017/0018 标记 superseded 并双向链接；固定数据根、Host SQLite 统一读模型和普通无专家对话保留。旧 default Profile 不得自动转成用户可见专家。
+- **验证**：文档一致性检查通过；未运行代码测试，因为本切片只有架构与文档，没有实现代码变化。
+- **关联链接**：[ADR-0027](../../adr/0027-expert-workspace-runtime-scopes.md)、[本地 Harness 架构](../../architecture/local-harness.md)、[总体路线](../../roadmap.md)、[术语表](../../glossary.md)。
+
 ## 2026-12-08 — 普通 Harness 对话、折叠运行状态与统一 Provider 入口
 
 - **类型**：用户体验 / 前端信息架构 / 浏览器验收

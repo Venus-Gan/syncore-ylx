@@ -2,6 +2,8 @@
 
 本索引登记模块的稳定 ID、代码归属、当前状态和文档入口。模块 ID 用于文档目录与交叉引用，代码路径调整时保留 ID 并更新路径。
 
+地图只负责导航与现状，不代替目标设计。模块 interface、目录和 spec 闭环统一遵循[模块设计规范](../architecture/module-design.md)，阶段目标见[本地 Harness 正式 spec](../specs/local-harness/README.md)。
+
 ## 当前模块
 
 “骨架”仅表示目录已经创建，不表示应用已初始化、功能已实现或服务可运行。

@@ -1,11 +1,11 @@
 # ADR-0017：采用 Workspace、Conversation、Run 领域模型
 
 > ID：ADR-0017
-> 状态：accepted
+> 状态：superseded
 > 范围：agent-workbench
 > 日期：2026-12-06
 > Supersedes：ADR-0013
-> Superseded by：无
+> Superseded by：ADR-0027
 
 ## 背景与问题
 

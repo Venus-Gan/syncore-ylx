@@ -13,8 +13,6 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0007](0007-database-schema-evolution.md) | 数据库版本化迁移与 Expand/Contract 演进 | data | accepted |
 | [ADR-0008](0008-toolchain-version-governance.md) | 统一治理工具链版本，当前条件不视为最终选型 | repository | accepted |
 | [ADR-0016](0016-app-product-root.md) | 以 app 作为本地工作台产品根 | agent-workbench | accepted |
-| [ADR-0017](0017-workspace-conversation-run.md) | 采用 Workspace、Conversation、Run 领域模型 | agent-workbench | accepted |
-| [ADR-0018](0018-workspace-runtime-data-layout.md) | 保留本地数据根并按 Workspace 派生 runtime 目录 | agent-workbench | accepted |
 | [ADR-0019](0019-provider-sqlite-secret-reference.md) | Provider 配置进入 Host SQLite，密钥只保存引用 | agent-workbench | accepted |
 | [ADR-0020](0020-conditional-a2ui-hybrid-events.md) | 条件化 A2UI 并采用混合事件持久化 | agent-workbench | accepted |
 | [ADR-0021](0021-desktop-shell-python-sidecar.md) | 桌面壳复用前端与 Python sidecar | desktop | accepted |
@@ -23,6 +21,8 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0024](0024-archive-and-permanent-delete.md) | 归档与永久删除分离，永久删除仅限归档对象 | agent-workbench | accepted |
 | [ADR-0025](0025-reasoning-level-adapter.md) | 以受控 adapter 实现会话级 Reasoning 档位 | agent-workbench | accepted |
 | [ADR-0026](0026-provider-delete-detach-history.md) | Provider 删除解绑当前配置并保留历史 Run | agent-workbench | accepted |
+| [ADR-0028](0028-workspace-run-composition-and-memory.md) | 按 RunComposition 切换执行者并彻底隔离长期记忆 | agent-workbench | accepted |
+| [ADR-0029](0029-local-capability-dependency-resolution.md) | 本地能力依赖统一解析并保持市场外置 | agent-workbench、integration、marketplace | accepted |
 
 ## 历史与被替代决策
 
@@ -37,6 +37,9 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0013](0013-workspace-profile-agent-home.md) | 以 Workspace 分隔本地目录，以专家定义 AgentProfile | superseded | [ADR-0017](0017-workspace-conversation-run.md) |
 | [ADR-0014](0014-provider-model-configuration.md) | 模型服务采用预设、发现与手工元数据三层配置 | superseded | [ADR-0019](0019-provider-sqlite-secret-reference.md) |
 | [ADR-0015](0015-apps-services-boundaries.md) | 按交付形态与复用边界治理 apps、services 和 packages | superseded | [ADR-0023](0023-app-services-packages-boundaries.md) |
+| [ADR-0017](0017-workspace-conversation-run.md) | 采用 Workspace、Conversation、Run 领域模型 | superseded | [ADR-0027](0027-expert-workspace-runtime-scopes.md) |
+| [ADR-0018](0018-workspace-runtime-data-layout.md) | 保留本地数据根并按 Workspace 派生 runtime 目录 | superseded | [ADR-0027](0027-expert-workspace-runtime-scopes.md) |
+| [ADR-0027](0027-expert-workspace-runtime-scopes.md) | 按 Expert 与 Workspace 划分 Agent 实例和记忆作用域 | superseded | [ADR-0028](0028-workspace-run-composition-and-memory.md) |
 
 后续被替代的记录继续保留在这里并链接替代者，不删除历史文件。
 

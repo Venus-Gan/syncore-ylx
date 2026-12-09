@@ -1,7 +1,7 @@
 # syncore-ylx 总体架构
 
 > 文档性质：目标架构与项目级技术约定  
-> 当前阶段：总体设计与工程初始化  
+> 当前阶段：本地 Harness；平台能力暂停
 > 适用范围：客户端、服务端、公共契约与基础设施
 
 ## 1. 文档目的
@@ -16,7 +16,7 @@
 
 - 目录和工程状态见根目录 [README.md](../../README.md)。
 - 模块状态见[模块地图索引](../modules/README.md)。
-- 当前缺口与阶段推进见[路线图](../roadmap.md)。
+- 当前缺口与阶段推进见[路线图](../roadmap.md)，完整本地能力见[能力地图](local-harness-capabilities.md)。
 - 已完成的模块变化进入对应模块 history，跨模块变化进入项目 changelog。
 
 ## 3. 系统组成
@@ -56,9 +56,9 @@ app/frontend/src → HTTP 命令 / SSE 事件 → app/backend
                                       └─ 进程内 HarnessAgentManager → octop-harness
 ```
 
-当前 `app/` 是联合交付的完整本地产品根。后端初期在 `backend/src` 使用扁平模块，不预设具名应用包；目标领域模型为 Workspace → Conversation → Run，并拥有应用读模型和条件化 A2UI 投影。每个 Conversation 同时最多一个活动 Run；HITL 通过 HTTP POST 返回并延续原 Run；ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
+当前 `app/` 是联合交付的完整本地产品根。后端目标在同一应用内划分 domain、application、persistence、runtime、execution、api 等模块，并拥有应用读模型和条件化 A2UI 投影，见[本地 Harness 架构](local-harness.md)。普通 Conversation 属于 Workspace，专家直属 Conversation 属于 AgentProfile，Workspace 专家通过 WorkspaceExpert 参与；每个 Conversation 同时最多一个活动 Run，HITL 延续原 Run。ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
 
-应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。本地数据根固定为 `~/.syncore-ylx`，目标按 Workspace 派生 runtime 私有目录，见 [ADR-0018](../adr/0018-workspace-runtime-data-layout.md) 与 [ADR-0017](../adr/0017-workspace-conversation-run.md)；Provider 权威配置目标进入 Host SQLite，见 [ADR-0019](../adr/0019-provider-sqlite-secret-reference.md)。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0016](../adr/0016-app-product-root.md)和[ADR-0020](../adr/0020-conditional-a2ui-hybrid-events.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
+应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。本地数据根固定为 `~/.syncore-ylx`，专家直属状态与 Workspace runtime 按所有权分目录，见 [ADR-0028](../adr/0028-workspace-run-composition-and-memory.md)；Provider 权威配置目标进入 Host SQLite，见 [ADR-0019](../adr/0019-provider-sqlite-secret-reference.md)。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0016](../adr/0016-app-product-root.md)和[ADR-0020](../adr/0020-conditional-a2ui-hybrid-events.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
 
 ## 5. 服务端边界
 
@@ -82,7 +82,7 @@ marketplace
 └── assets        共享资产、版本、发布等领域能力
 ```
 
-三个市场可以共享通用资产能力，但各自保留独立的业务规则、Schema 和数据访问边界。对外 API 可以继续按 `/experts`、`/skills`、`/connectors` 区分资源。
+三个市场可以共享通用资产能力，但各自保留独立的业务规则、Schema 和数据访问边界。对外 API 可以继续按 `/experts`、`/skills`、`/connectors` 区分资源。专家包、依赖锁、离线下载 bundle、来源与授权仅形成[平台暂停目标设计](marketplace-capability-distribution.md)，当前不创建市场 API 或实现。
 
 未来出现独立的负载、团队、发布节奏或数据隔离需求时，优先沿现有领域边界评估拆分。
 
@@ -111,7 +111,7 @@ marketplace
 | Redis | 缓存、会话、限流或短期状态 |
 | Kafka | 异步事件与任务传递 |
 
-本地工作台的应用 SQLite 目标保存 Workspace、Conversation、Run、Provider 配置和 Web 读模型；octop-harness 自有 SQLite 与文件保存 checkpoint、memory 和 session JSONL。应用数据根为 `~/.syncore-ylx`，用户 Workspace 是外部目录，Agent Home 是应用管理的 runtime 私有目录。两类存储分别演进，关键事实持久化、live token delta 使用有界缓冲，缺口以 reset 快照恢复；runtime checkpoint 不直接作为 Web 历史接口。
+本地工作台的应用 SQLite 统一保存 Workspace、Expert、Conversation、Run、Provider 配置和 Web 读模型；octop-harness 自有 SQLite 与文件按所有权保存 checkpoint、memory 和 session JSONL。应用数据根为 `~/.syncore-ylx`，用户 Workspace 是外部目录，Expert Home 与 Workspace runtime 是应用管理的私有目录。两类存储分别演进，关键事实持久化、live token delta 使用有界缓冲，缺口以 reset 快照恢复；runtime checkpoint 不直接作为 Web 历史接口。
 
 客户端与云端资源的 ID 对应、同步方向、离线支持和 Schema 升级策略，在对应功能开发前形成明确约定。数据库结构演进遵循[ADR-0007](../adr/0007-database-schema-evolution.md)的版本化迁移与 Expand/Contract，执行步骤见[数据库迁移与恢复手册](../runbooks/database-migrations.md)。
 
@@ -149,6 +149,7 @@ marketplace
 - `docs/modules` 保存模块地图，记录功能、数据、边界、状态、接口和直接依赖。
 - `docs/changelog.md` 记录跨模块变更、发布和全局兼容性变化。
 - `docs/adr` 记录后续重要架构决策。
+- [模块设计规范](module-design.md)统一 interface、目录和 spec 闭环；[本地 Harness 正式 spec](../specs/local-harness/README.md)记录阶段目标与需求追踪。
 - [工具链版本治理](toolchain-versioning.md)统一语言、框架、基础设施、CI 与目标平台的版本角色。
 - `docs/contracts` 记录契约使用与演进方式。
 - `docs/runbooks` 记录开发、发布和排障流程。
@@ -162,8 +163,8 @@ marketplace
 3. 客户端离线能力、数据同步方向及冲突处理策略。
 4. 具体 API、IPC、Kafka 事件和日志 Schema。
 5. 指标、分布式链路追踪和告警技术栈。
-6. 资产文件及安装包的存储与分发方式。
-7. 本地工作台的发布形态：当前处于开发期，不实现打包；但后续发布产物应自带 Python 运行时与锁定依赖、内置已构建的 Web 静态资源，用户安装后无需自行安装 Python、uv 或 pnpm。数据根已由 [ADR-0018](../adr/0018-workspace-runtime-data-layout.md) 固定为 `~/.syncore-ylx`，仍需决定安装器、静态资源注入和升级方式。
+6. 资产文件及安装包的存储与分发实施、平台上线和迁移节奏；目标边界见[市场能力分发设计](marketplace-capability-distribution.md)。
+7. 本地工作台的发布形态：当前处于开发期，不实现打包；但后续发布产物应自带 Python 运行时与锁定依赖、内置已构建的 Web 静态资源，用户安装后无需自行安装 Python、uv 或 pnpm。数据根已由 [ADR-0028](../adr/0028-workspace-run-composition-and-memory.md) 固定为 `~/.syncore-ylx`，仍需决定安装器、静态资源注入和升级方式。
 
 每项决策落地时，应同步更新相关架构文档、公共契约和目录职责；重要取舍在 `docs/adr` 留下记录。
 

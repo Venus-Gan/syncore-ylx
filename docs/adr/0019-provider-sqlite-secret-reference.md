@@ -35,7 +35,7 @@ ADR-0014 建立了三协议、模型发现与手工覆盖机制，但以 provide
 
 ## 当前架构落点
 
-当前 providers.py 使用 Host SQLite 权威表，secret_store.py 提供 OS Keychain、显式受限文件回退与开发 Env；runtime_adapter.py 经 SecretStore 解析实际密钥。数据根见 ADR-0018，领域关系见 ADR-0017。
+当前 providers.py 使用 Host SQLite 权威表，secret_store.py 提供 OS Keychain、显式受限文件回退与开发 Env；runtime_adapter.py 经 SecretStore 解析实际密钥。数据根与执行作用域见 ADR-0028。
 
 ## 验证与复审
 

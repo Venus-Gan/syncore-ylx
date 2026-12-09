@@ -2,6 +2,24 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-04 复制运行数据并验证新 Home 恢复
+
+- **类型**：数据迁移 / 文件系统 / memory namespace / 测试 / 文档
+- **状态或版本**：已实现 04 受控运行数据迁移；Alembic head 仍为 0017，文件复制由 Host 启动时的 `migrate_runtime_data` 执行；旧 `agents/<profile-id>`、旧 memory/checkpoint 和旧映射全部保留到 09
+- **背景与原因**：0017 已把 Expert Run 指向新 `experts/<expert-id>`，但新 Home 没有文件；default 的 WRC 仍指向旧 `agents/<profile-id>`。只复制 `memory.sqlite` 会保留旧 `syncore_<sha24>` 表前缀，新 Expert runtime 看不到旧记忆；只改 DB 指针又会让历史 Artifact 下载 404。因此 04 必须在停写前提下复制文件、做表级 namespace 映射并校验可解析性。
+- **变更内容**：
+  - 新增受控 `migrate_runtime_data`，在 `run_migrations`、`ensure_bootstrap` 之后、Host 开始服务之前执行；为每个 Expert 创建 `experts/<expert-id>`，为每个 Workspace 创建 `workspaces/<workspace-id>/runtime`，目录 `0700`。目标、staging、journal 的祖先逐级基于数据根校验，创建后再次 resolve；任何节点发现 symlink 即失败。启动后新建 Workspace 的 journal 注册使用进程锁/文件锁与原子写，注册失败会回收已提交的 Workspace/Profile/WRC 记录。
+  - 复制白名单：顶部 `AGENTS.md/BOOTSTRAP.md/MEMORY.md/USER.md/PROACTIVE.md`、`.octop/*.sqlite`、`.octop/agents/**`、`.octop/sessions/**` 与 Host 登记为 `agent_home` 的 Artifact 文件；明确排除 `.octop/_builtin_skills`、SQLite WAL/SHM 与未登记目录。
+  - memory 使用 SQLite backup 复制后做表级映射：default 保留原 runtime_id/namespace；Expert 将旧 `syncore_<sha24(profile-id)>` 的普通表、FTS 影子表、索引和 trigger 映射到 `syncore_<sha24(expert-id)>`，保留 FTS 索引字节并通过 integrity-check。
+  - checkpoint 校验 thread 关联与所属作用域，回填 metadata 的 `agent_id`/`lc_agent_name` 为新 Expert ID，并验证非 metadata 内容不变。
+  - 复制在 `.h2-runtime-migration/staging/` 完成，记录源与目标的 size/SHA-256、数据库行摘要、checkpoint 与 namespace 证据到 `.h2-runtime-migration/journal.json`；全部目标校验通过后才更新 WRC/Expert Home。失败不覆盖旧 Home，也不让 WRC 提前指向未完成目标；目标无 journal 时必须与源复制结果逐文件一致才可接管。重复启动校验不可变文件 hash、数据库 integrity/namespace/checkpoint 证据并跳过已复制目标。
+  - 新 Workspace 的 WRC 直接创建受控 `workspaces/<id>/runtime`；直接构造 Store 且未显式声明数据根的测试/兼容路径仍沿用旧 Home。
+- **影响模块**：`app/backend/src/runtime_data_migration.py`、`runtime_sqlite_migration.py`、`runtime_homes.py`、`runtime_identity.py`、`store.py`、`workspaces.py`、`main.py`、04 专项与 G3c 夹具、工作台 overview/history、项目 changelog 与 H2 Runbook；无 HTTP/OpenAPI/TS、前端、备份白名单或旧 API 变化。
+- **兼容性**：default 的 runtime_id 与 namespace 不变；Expert 使用新 runtime_id 与对应新 namespace。旧 Home、旧表、旧映射和旧 checkpoint/memory 不删除、不被新运行路径读取；09 才做删除。目标目录已存在但无 journal 时不再登记为 pre-existing：只有与源复制结果完全一致才接管，否则失败；有历史 Run 时旧 Home、memory.sqlite 或可解析 checkpoint 缺失同样失败。真实用户数据根尚未执行。
+- **验证**：新增 22 项 Host application boundary/文件系统回归，覆盖 default 与单/多 Expert、多 Workspace、白名单复制、Artifact 下载、旧 Home 原样保留、表级 namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph SqliteSaver 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、memory 无 checkpoint 加独立 checkpoint 库、workspaces/journal 父级 symlink、目标内 symlink、journal 并发注册与新建 Workspace 失败补偿、重复启动幂等（含新 Home 已被运行写入后）与 fresh Workspace 真实 checkpoint；后端全量 346 项通过；Ruff、交付边界与内部架构检查见提交记录。
+- **未验证项**：未在真实用户数据根执行停写迁移；未用真实 Octop 模型继续历史会话（用真实 SqliteSaver 解析 + fake runtime 续跑证明文件可读）；未切换 Workspace runtime-config API（05）、备份白名单（06）、Expert API（07）、命名收敛（08）或删除旧结构（09）。
+- **关联链接**：[04 专项测试](../../../app/backend/tests/test_h2_ticket04_runtime_data.py)、[运行数据迁移](../../../app/backend/src/runtime_data_migration.py)、[SQLite namespace 映射](../../../app/backend/src/runtime_sqlite_migration.py)、[Runtime Home 路径](../../../app/backend/src/runtime_homes.py)、[H2 Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-03 历史所有权与 Run 运行身份重写
 
 - **类型**：数据迁移 / Schema 所有权 / 运行身份 / 测试 / 文档

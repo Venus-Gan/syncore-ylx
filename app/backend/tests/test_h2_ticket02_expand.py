@@ -391,6 +391,8 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
     workspace_root.mkdir()
     old_home = data_dir / "agents" / "profile-default"
     old_expert_home = data_dir / "agents" / "profile-expert"
+    old_home.mkdir(mode=0o700, parents=True)
+    old_expert_home.mkdir(mode=0o700, parents=True)
     run_migrations(database_url, "0015_reasoning_level")
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", workspace_root)

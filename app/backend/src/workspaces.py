@@ -23,7 +23,8 @@ from db_models import (
     new_id,
 )
 from domain.execution import ACTIVE_STATUSES
-from errors import ConflictError, NotFoundError, ValidationError
+from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
+from runtime_homes import RuntimeHomeError, register_new_runtime_home
 from store import DEFAULT_PROFILE_NAME, DEFAULT_PROFILE_PROMPT, ensure_workspace_runtime_config
 
 
@@ -54,7 +55,7 @@ def create_default_profile(
     session.flush()
     private_dir(Path(profile.agent_home))
     # 过渡镜像：05 切换 WRC 写路径前，新 Workspace 也必须能解析 default Run。
-    ensure_workspace_runtime_config(session, profile)
+    ensure_workspace_runtime_config(session, profile, data_dir=data_dir)
     return profile
 
 
@@ -124,8 +125,54 @@ class WorkspaceService:
             )
             session.add(workspace)
             session.flush()
-            create_default_profile(session, workspace, self.data_dir, self.default_model)
-            return workspace
+            profile = create_default_profile(session, workspace, self.data_dir, self.default_model)
+            profile_id = profile.id
+            profile_home = Path(profile.agent_home)
+        try:
+            register_new_runtime_home(
+                self.data_dir,
+                kind="workspace",
+                owner_id=workspace.id,
+                runtime_id=profile_id,
+                source_home=profile_home,
+            )
+        except RuntimeHomeError as exc:
+            self._compensate_failed_runtime_home(workspace.id, profile_id, profile_home)
+            raise WorkbenchError("workspace_runtime_init_failed", "Workspace 运行目录初始化失败", 500) from exc
+        return workspace
+
+    def _compensate_failed_runtime_home(
+        self,
+        workspace_id: str,
+        profile_id: str,
+        profile_home: Path,
+    ) -> None:
+        """journal/Home 初始化失败时回收同一创建事务已提交的 Workspace 记录。"""
+        try:
+            with self.sessions.begin() as session:
+                session.query(WorkspaceRuntimeConfigRecord).filter(
+                    WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
+                ).delete(synchronize_session=False)
+                profile = session.get(AgentProfileRecord, profile_id)
+                if profile is not None:
+                    session.delete(profile)
+                workspace = session.get(WorkspaceRecord, workspace_id)
+                if workspace is not None:
+                    session.delete(workspace)
+        except Exception as exc:  # noqa: BLE001 - 失败补偿必须显式上报，不能静默吞掉�
+            raise WorkbenchError(
+                "workspace_runtime_init_compensation_failed", "Workspace 运行目录补偿失败", 500
+            ) from exc
+        agent_root = (self.data_dir / "agents").resolve()
+        try:
+            if (
+                agent_root in profile_home.resolve().parents
+                and profile_home.exists()
+                and not any(profile_home.iterdir())
+            ):
+                profile_home.rmdir()
+        except OSError:
+            pass
 
     def update(self, workspace_id: str, name: str | None = None, a2ui_enabled: bool | None = None) -> WorkspaceRecord:
         with self.sessions.begin() as session:

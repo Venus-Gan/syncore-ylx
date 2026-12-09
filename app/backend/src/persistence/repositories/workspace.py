@@ -75,8 +75,10 @@ class WorkspaceRepository:
         self,
         session: Session,
         profile: AgentProfileRecord,
+        *,
+        data_dir: Path | None = None,
     ) -> WorkspaceRuntimeConfigRecord | None:
-        return ensure_workspace_runtime_config(session, profile)
+        return ensure_workspace_runtime_config(session, profile, data_dir=data_dir)
 
     def get_profile(self, session: Session, profile_id: str) -> AgentProfileRecord:
         profile = session.get(AgentProfileRecord, profile_id)

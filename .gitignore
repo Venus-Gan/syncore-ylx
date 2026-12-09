@@ -13,6 +13,7 @@
 # Python
 __pycache__/
 app/backend/agents/
+app/backend/workspaces/
 *.py[cod]
 *.egg-info/
 .venv/

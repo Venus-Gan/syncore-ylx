@@ -7,6 +7,7 @@ DTO/Profile 写路径，不能再次成为运行身份事实源。
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from db_models import (
     new_id,
 )
 from errors import WorkbenchError
+from runtime_homes import workspace_runtime_home
 
 
 @dataclass(frozen=True)
@@ -128,6 +130,8 @@ def resolve_runtime_identity(
 def ensure_workspace_runtime_config(
     session: Session,
     profile,
+    *,
+    data_dir: Path | None = None,
 ) -> WorkspaceRuntimeConfigRecord | None:
     """过渡镜像：旧 Profile 写路径同时维护 default WRC，05 切换写路径后移除。"""
     if getattr(profile, "kind", None) != "default":
@@ -136,6 +140,9 @@ def ensure_workspace_runtime_config(
         select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.legacy_profile_id == profile.id)
     )
     if existing is None:
+        runtime_home = (
+            str(workspace_runtime_home(data_dir, profile.workspace_id)) if data_dir is not None else profile.agent_home
+        )
         existing = WorkspaceRuntimeConfigRecord(
             id=new_id(),
             workspace_id=profile.workspace_id,
@@ -148,7 +155,7 @@ def ensure_workspace_runtime_config(
             thinking=profile.thinking,
             reasoning_level=profile.reasoning_level,
             runtime_revision=profile.runtime_revision or 1,
-            runtime_home=profile.agent_home,
+            runtime_home=runtime_home,
             legacy_agent_home=profile.agent_home,
             created_at=profile.created_at,
             updated_at=profile.updated_at,

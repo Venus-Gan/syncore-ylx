@@ -94,6 +94,28 @@ def _insert_run_with_message_and_artifact(
     )
 
 
+def _seed_runtime_checkpoint(home: Path, thread_id: str, content: str) -> None:
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    artifact = home / "artifacts" / "history.txt"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text(content, encoding="utf-8")
+    octop = home / ".octop"
+    octop.mkdir(mode=0o700, exist_ok=True)
+    with sqlite3.connect(octop / "memory.sqlite") as connection:
+        connection.execute(
+            "CREATE TABLE checkpoints ("
+            "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
+            "checkpoint_id TEXT NOT NULL, parent_checkpoint_id TEXT, type TEXT, "
+            "checkpoint BLOB, metadata BLOB, PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id))"
+        )
+        connection.execute(
+            "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, metadata) "
+            "VALUES (?, '', 'checkpoint-1', ?)",
+            (thread_id, b"{}"),
+        )
+        connection.commit()
+
+
 def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: str) -> dict[str, Path]:
     run_migrations(database_url, "0015_reasoning_level")
     first_root = tmp_path / "workspace-one"
@@ -101,11 +123,22 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
     first_root.mkdir()
     second_root.mkdir()
     old_homes = {
-        "profile-default-1": tmp_path / "old-homes" / "default-1",
-        "profile-expert-1": tmp_path / "old-homes" / "expert-1",
-        "profile-default-2": tmp_path / "old-homes" / "default-2",
-        "profile-expert-2": tmp_path / "old-homes" / "expert-2",
+        "profile-default-1": database.parent / "agents" / "profile-default-1",
+        "profile-expert-1": database.parent / "agents" / "profile-expert-1",
+        "profile-default-2": database.parent / "agents" / "profile-default-2",
+        "profile-expert-2": database.parent / "agents" / "profile-expert-2",
     }
+    for profile_id, home in old_homes.items():
+        _seed_runtime_checkpoint(
+            home,
+            {
+                "profile-default-1": "conversation-default-1",
+                "profile-expert-1": "conversation-expert-1",
+                "profile-default-2": "conversation-default-2",
+                "profile-expert-2": "conversation-expert-2",
+            }[profile_id],
+            "expert-from-legacy-profile" if "expert" in profile_id else "default-from-legacy-profile",
+        )
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", first_root)
         _insert_workspace(connection, "workspace-2", second_root)
@@ -125,6 +158,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
         _insert_conversation(connection, "conversation-default-1", "profile-default-1")
         _insert_conversation(connection, "conversation-expert-1", "profile-expert-1")
         _insert_conversation(connection, "conversation-expert-2", "profile-expert-2")
+        _insert_conversation(connection, "conversation-default-2", "profile-default-2")
         _insert_run_with_message_and_artifact(
             connection,
             run_id="run-default-1",
@@ -157,7 +191,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
 
 def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert_homes(tmp_path):
     database, database_url = _database(tmp_path)
-    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
     run_migrations(database_url)
 
     with sqlite3.connect(database) as connection:
@@ -180,35 +214,7 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
         assert expert_one[0] != "profile-expert-1"
         assert expert_two[0] != "profile-expert-2"
 
-        # 04 才会复制文件；这里先把新归属根准备好，验证 Host 读路径确实使用新身份，
-        # 而不是继续回退到旧 Profile Home。
-        default_new_home = tmp_path / "new-homes" / "default-1"
-        (default_new_home / "artifacts").mkdir(parents=True)
-        (default_new_home / "artifacts" / "history.txt").write_text("default-from-wrc", encoding="utf-8")
-        (old_homes["profile-default-1"] / "artifacts").mkdir(parents=True)
-        (old_homes["profile-default-1"] / "artifacts" / "history.txt").write_text(
-            "default-from-legacy-profile", encoding="utf-8"
-        )
-        connection.execute(
-            "UPDATE workspace_runtime_configs SET runtime_home = ? WHERE workspace_id = 'workspace-1'",
-            (str(default_new_home),),
-        )
-
-        new_homes = {}
-        for key, _expert_id, expert_home in (
-            ("expert-1", expert_one[0], expert_one[1]),
-            ("expert-2", expert_two[0], expert_two[1]),
-        ):
-            new_home = Path(expert_home)
-            (new_home / "artifacts").mkdir(parents=True)
-            (new_home / "artifacts" / "history.txt").write_text(f"{key}-from-expert", encoding="utf-8")
-            new_homes[key] = new_home
-        for profile_id in ("profile-expert-1", "profile-expert-2"):
-            (old_homes[profile_id] / "artifacts").mkdir(parents=True)
-            (old_homes[profile_id] / "artifacts" / "history.txt").write_text(
-                "expert-from-legacy-profile", encoding="utf-8"
-            )
-        connection.commit()
+        # 04 的受控迁移会复制旧 Home；这里只验证 Host 读路径使用新身份。
 
     settings = Settings(
         data_dir=database.parent,
@@ -221,15 +227,15 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
     with authorized_client(app) as client:
         default_artifact = client.get("/api/workbench/artifacts/artifact-default-1")
         assert default_artifact.status_code == 200, default_artifact.text
-        assert default_artifact.text == "default-from-wrc"
+        assert default_artifact.text == "default-from-legacy-profile"
 
         expert_one_artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
         assert expert_one_artifact.status_code == 200, expert_one_artifact.text
-        assert expert_one_artifact.text == "expert-1-from-expert"
+        assert expert_one_artifact.text == "expert-from-legacy-profile"
 
         expert_two_artifact = client.get("/api/workbench/artifacts/artifact-expert-2")
         assert expert_two_artifact.status_code == 200, expert_two_artifact.text
-        assert expert_two_artifact.text == "expert-2-from-expert"
+        assert expert_two_artifact.text == "expert-from-legacy-profile"
 
         for run_id in ("run-default-1", "run-expert-1", "run-expert-2"):
             run = client.get(f"/api/workbench/runs/{run_id}")

@@ -30,6 +30,7 @@ from migrations_runner import run_migrations
 from observability import create_observability
 from providers import ProviderService
 from runtime_adapter import create_runtime
+from runtime_data_migration import migrate_runtime_data
 from secret_store import SecretStore
 from store import WorkbenchStore
 from workspaces import WorkspaceService
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         settings.secure_database_file()
         store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
+        migrate_runtime_data(store.engine, settings.data_dir)
         secrets = SecretStore(
             settings.data_dir,
             mode=settings.secret_store,

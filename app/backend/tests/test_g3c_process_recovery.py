@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -66,8 +67,24 @@ def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue
 
 def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     run_migrations(url)
-    store = WorkbenchStore(url)
-    store.ensure_default("model-a", workspace)
+    store = WorkbenchStore(url, tmp_path)
+    _, conversation = store.ensure_default("model-a", workspace)
+    profile = store.get_profile(conversation.profile_id)
+    octop = Path(profile.agent_home) / ".octop"
+    octop.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with sqlite3.connect(octop / "memory.sqlite") as connection:
+        connection.execute(
+            "CREATE TABLE checkpoints ("
+            "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
+            "checkpoint_id TEXT NOT NULL, parent_checkpoint_id TEXT, type TEXT, "
+            "checkpoint BLOB, metadata BLOB, PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id))"
+        )
+        connection.execute(
+            "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, metadata) "
+            "VALUES (?, '', 'checkpoint-1', ?)",
+            (conversation.id, b"{}"),
+        )
+        connection.commit()
     return store
 
 

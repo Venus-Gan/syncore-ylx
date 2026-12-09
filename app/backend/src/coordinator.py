@@ -14,6 +14,7 @@ from application.runs.journal import (
 )
 from application.runs.loop import ExecutionLoop, safe_error
 from application.runs.ports import RuntimeAdapter
+from approval_actions import normalize_hitl_event
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
 
@@ -56,6 +57,7 @@ class RunCoordinator:
             store,
             runtime,
             self.journal,
+            normalize_hitl_event=normalize_hitl_event,
             cancel_timeout_seconds=cancel_timeout_seconds,
         )
 

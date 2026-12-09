@@ -21,12 +21,14 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     from application.runs.admission import RunAdmission
     from application.runs.journal import EventJournal
     from application.runs.loop import ExecutionLoop
+    from approval_actions import normalize_hitl_event
 
     _store, coordinator = make_coordinator(tmp_path)
 
     assert isinstance(coordinator.admission, RunAdmission)
     assert isinstance(coordinator.loop, ExecutionLoop)
     assert isinstance(coordinator.journal, EventJournal)
+    assert coordinator.loop.normalize_hitl_event is normalize_hitl_event
     # 所有权必须可由 facade 观察，但每类状态只归一个组件。
     assert coordinator.profile_locks is coordinator.admission.profile_locks
     assert coordinator.tasks is coordinator.loop.tasks
@@ -63,6 +65,7 @@ def test_application_runs_core_does_not_import_http_or_api_schemas():
     assert expected <= {path.name for path in (application_root / "runs").glob("*.py")}
 
     forbidden_roots = {
+        "approval_actions",
         "db_models",
         "fastapi",
         "persistence",

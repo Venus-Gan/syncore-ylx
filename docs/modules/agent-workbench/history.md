@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G5 收口 approvals adapter 依赖
+
+- **类型**：重构 / 依赖方向 / HITL / 测试
+- **状态或版本**：已修正；HITL 重放 hash、审批日志与终态行为不变
+- **背景与原因**：ExecutionLoop 仍直接导入 `approval_actions.normalize_hitl_event`，而该模块属于 G2 的 approvals adapter；application 不应依赖 adapter 实现。
+- **变更内容**：ExecutionLoop 新增调用方拥有的 `HitlNormalizer` Callable 端口，构造时由 RunCoordinator 注入 `normalize_hitl_event`；重放事件仍走原规范化逻辑与 action_hash 校验。application 纯净性 forbidden roots 增加 `approval_actions`，G5 测试增加装配身份断言。
+- **影响模块**：app/backend、docs；未修改 approval_actions 实现、Store、Runtime、Execution Fake、API routes、HTTP/SSE 或数据库语义。
+- **兼容性**：RunCoordinator 公开行为与装配路径不变；ExecutionLoop 只在内部接收规范化 Callable，HITL 重放与日志分支保持原样。
+- **验证**：G5、G2a/G2b HITL 工具与 G3a 事件持久化共 44 项通过；Ruff check 与本票文件格式检查通过。
+- **未验证项**：未重复全量、浏览器 E2E、前端、真实外部 Provider 或平台矩阵，因为本次仅收口一个内部 Callable 依赖，相关 HITL/G5 链路已覆盖。
+- **关联链接**：[模块总览](overview.md)、[ExecutionLoop](../../../app/backend/src/application/runs/loop.py)、[Coordinator 装配](../../../app/backend/src/coordinator.py)、[G5 测试](../../../app/backend/tests/test_h1_g5_coordinator_journal.py)。
+
 ## 2026-12-09 — H1-G5 修正 application 持久化依赖方向
 
 - **类型**：重构 / 依赖方向 / 应用层 ports / 测试

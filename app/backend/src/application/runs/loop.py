@@ -6,15 +6,17 @@ import logging
 import re
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
-from approval_actions import normalize_hitl_event
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import WorkbenchError
 from logging_setup import log_context
 from profile_view import effective_profile
+
+HitlNormalizer = Callable[[dict], dict]
 
 
 class ExecutionLoopStore(Protocol):
@@ -93,11 +95,13 @@ class ExecutionLoop:
         store: ExecutionLoopStore,
         runtime: RuntimeAdapter,
         journal: EventJournal,
+        normalize_hitl_event: HitlNormalizer,
         cancel_timeout_seconds: float = 1.0,
     ):
         self.store = store
         self.runtime = runtime
         self.journal = journal
+        self.normalize_hitl_event = normalize_hitl_event
         self.cancel_timeout_seconds = cancel_timeout_seconds
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
@@ -196,7 +200,7 @@ class ExecutionLoop:
                         existing = self.store.approval_for_interrupt(run.id, str(event.get("approval_id") or ""))
                         if existing is None or existing.status not in ("responding", "resolved"):
                             raise
-                        replayed = normalize_hitl_event(event)["action_payload"]
+                        replayed = self.normalize_hitl_event(event)["action_payload"]
                         replayed_hash = self.store.approval_action_hash(
                             run.id,
                             existing.interrupt_id,

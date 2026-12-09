@@ -2,6 +2,28 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2 code review 修复：pre-contract 验收、Run scope 与闸门收口
+
+- **类型**：修复 / 迁移 / 运行身份 / API / 前端 / 测试 / 文档
+- **状态或版本**：0017 pre-contract 启动模式与 0018 受控 contract 已实现；仅 tmp_path 临时数据根 + Fake/受控 Provider 验证，真实 Host/E4 未执行
+- **背景与原因**：review 发现普通启动在空库自动跨 0018、E4 无法在 0017 执行、直接 Alembic head 可绕过证据、Run 只保存裸 runtime_id、0018 retention 只改列名、前端仍依赖 Bootstrap experts，以及若干重复 port/仓储职责/稳定错误码问题。
+- **变更内容**：
+  - 新增 Settings.h2_precontract_acceptance（环境变量 SYNCore_H2_PRECONTRACT_ACCEPTANCE）；仅 0017 恢复副本可启动 API/浏览器/历史读取，不应用 0018、不删旧 Home。普通启动（含空库）一律停在 0017 并要求显式 contract。
+  - run_migrations 默认目标改为 0017；env.py 在执行前拦截直接 alembic upgrade head，0018 upgrade() 在 DDL 前再次检查 contract_authorized。run_contract_migrations 在 DDL 前登记旧 Home manifest、成功后立即清理，清理失败保留 manifest 可重试。
+  - 0017 给 runs 增加 scope_kind/scope_id 并从 Conversation 所有权回填；RuntimeIdentity、Run 创建/恢复、Artifact、Snapshot 使用显式 kind/id，不再按 WRC→Expert 查询顺序推断。0017 同时落 experts.source_workspace_id/working_root。
+  - 0018 不再只在列名上改 retention：旧 Expert profile_id 值按 legacy_profile_expert_map 映射到新 expert_id，default 值保持不变；补值级回归。
+  - 三个重复 ProviderBindings port 合并为 application/providers/ports.py；Expert provider 查询/解绑/修订递增移入 ExpertRepository；runtime_identity 过时 docstring 删除；U+FFFD 注释修复。
+  - RuntimeHomeError/RuntimeDataMigrationError 增加稳定 code；contract CLI 对 ContractGateError、RuntimeDataMigrationError、LegacyHomeCleanupError、BackupError 等统一输出 {status, code, message}。
+  - effective_expert 改为显式 frozen dataclass；revision 常量集中到 migration_revisions.py 并按有序列表比较；非迁移测试中的 Profile 变量/夹具命名清理。
+  - 前端 client 新增 listExperts/getExpert/updateExpert，App 运行时调用 /experts 并使用结果，Bootstrap experts 仅作失败兜底；Playwright 断言浏览器实际请求 /experts。
+- **延后项**：
+  - M-1 RuntimeConfigPatch Data Clumps：跨 schema/route/use case/port/adapter/store/repository，属于接口重构；本轮仅完成稳定性修复，未在不改变行为前提下安全收敛，明确延后。
+  - M-3 backup.py 拆分：1421 行涉及 manifest/schema/所有权/Home hash/恢复/基线多个关注点；拆分需要独立回归面与发布窗口，本轮继续以现有测试保护，明确延后而非声称已修。
+- **影响模块**：main/config/migrations_runner/contract_gate、0017/0018、runtime_identity/store/run/artifact、application provider/expert/workspace ports、repositories、contract CLI、前端 App/client/E2E、ADR-0030、H2 spec/Runbook、本 overview/history。
+- **兼容性**：0018 仍不可降级；空库不再自动到 0018，测试与 E2E 夹具显式调用受控入口；Run scope 列新增于未发布的 0017，不修改 0001–0015。
+- **验证**：后端全量 pytest、ruff、前端 tsc/Vitest/build、Expert + pre-contract Playwright、OpenAPI/TS 重新生成；新增空库/旧库停 0017、pre-contract 0017 API/真实浏览器历史读取、直接 Alembic CLI head 拦截、清理重试、E4 副本隔离、scope 回填、retention 值映射、/experts 调用回归。真实 Host/E4、真实用户数据根和真实外部模型未验证。
+- **关联链接**：[Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)、[验收测试](../../../app/backend/tests/test_h2_ticket09_acceptance.py)、[contract 测试](../../../app/backend/tests/test_h2_ticket09_contract.py)、[pre-contract E2E](../../../app/frontend/tests/e2e/precontract.spec.ts)。
+
 ## 2026-12-09 — H2-09 临时数据根 Host 边界验收与受控出口
 
 - **类型**：数据库 contract 迁移 / 运行身份收敛 / 文件清理 / 备份恢复 / 验收 / 文档
@@ -9,7 +31,7 @@
 - **背景与原因**：08 之后代码和 API 已使用 Expert，但数据库、备份白名单与运行身份仍保留迁移期映射和旧表；Expert 直属 Snapshot 仍从 `legacy_profile_expert_map.source_workspace_id` 推导 Workspace，导致删除映射后无法解析。09 必须先完成 Host 边界验收，再把来源 Workspace/受管工作根落到稳定字段，最后删除旧结构与旧 Home。
 - **变更内容**：
   - 新增 0018 contract 迁移：为 `experts` 增加 `source_workspace_id` 与 `working_root`，从旧映射回填并校验；以表重建删除 Conversation/Artifact 的 `profile_id`、WRC 的 `legacy_profile_id/legacy_agent_home`、WorkspaceRetention 的 `profile_id`，加入 Conversation/Artifact “恰好一个所有者”检查约束；最后删除旧表与映射。SQLite 父表重建期间关闭 FK，末尾执行 `foreign_key_check`；失败整批回滚，0018 降级明确不可逆。
-  - 普通启动只升到 0017。检测到旧 Profile/映射/WRC legacy 数据时，启动在服务前失败并输出人工 contract 指引；不应用 0018、不复制运行数据、不删除旧 Home。全新空库没有旧数据可破坏，可直接初始化到 0018。
+  - 普通启动只升到 0017。检测到旧 Profile/映射/WRC legacy 数据时，启动在服务前失败并输出人工 contract 指引；不应用 0018、不复制运行数据、不删除旧 Home。后续 review 修正了当时“空库可直接初始化 0018”的豁免：空库与旧库一样停在 0017。
   - 新增显式 `scripts/h2_contract_apply.py`：`--prepare` 只执行 04 文件复制到 0017；`--apply` 在 DDL 前校验 E0 v3 manifest、E4 报告（P0/P1=0、引用同一 backup_id、六个验收项 passed）、恢复演练（同一 backup_id、0017、完整性与外键通过）及当前 Home hash，并把当前 Host DB 与 E0 备份的六张稳定旧表（agent_profiles/conversations/runs/messages/artifacts/legacy_profile_expert_map）按 schema、行数和内容摘要绑定；E0 后任何稳定表写入都会失败。全部通过才应用 0018。清理失败保留 manifest，再次 `--apply` 只重试清理。
   - 0018 成功后才安全删除登记旧 Home；路径仍只接受精确 canonical `agents/<id>`，整批预校验，缺失/尾斜杠/逃逸/symlink/删除失败均保留并报错。
   - 新建 Workspace 不再创建旧 default Profile 镜像，默认会话直接以 `workspace_id` 建立；同时修复 journal 目录并发创建时 `mkdir` 与 `exists` 之间的竞态，保持 symlink 失败关闭。

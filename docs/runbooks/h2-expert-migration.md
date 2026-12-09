@@ -3,14 +3,21 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 受控出口已覆盖默认停机闸门、证据校验、升级、失败回滚、Host 读取、SQLite 解析、旧 Home 清理与备份恢复，尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-09`
+> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 受控出口已覆盖默认停机闸门、pre-contract 启动、证据校验、升级、失败回滚、Host 读取、SQLite 解析、旧 Home 清理与备份恢复，尚未在真实用户数据根执行
+> 对应版本或提交：`fix/h2-code-review`（集成基线 `feat/agent-workbench-h2-expert-migration@b10a189`）
 
 ## 1. 目的与边界
 
 本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节，E4 的 06 迁移后备份白名单与恢复见第 11 节，09 的契约删除与旧 Home 清理见第 12 节。
 
 本步骤只建立证据、恢复基线并执行受控数据身份切换。E0–E3 不改写旧 Agent Home；09 完成验收后删除登记旧 Home。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
+
+这里必须区分两份备份：
+
+- **原始 E0 v2**：部署 06 之前、使用 01/04 旧版本代码创建，按旧 schema 与旧 Home 解释，是回到 H2 前身份的唯一恢复点。当前 06 代码不接受它作为 0018 闸门证据。
+- **0017 pre-contract 快照（v3）**：在停写、`--prepare` 复制运行数据之后，用当前代码在 0017 旧结构上创建；包含旧 Profile/旧映射和新 Home hash，是 0018 contract 的 E0 证据。它不是原始 E0，不能把它的 0017 结构称为“迁移前原始状态”。
+
+0018 闸门要求 E4 在从该快照恢复出来的 0017 副本上执行；闸门另用六张稳定旧表的 schema/行数/内容摘要证明当前生产库在 E0 之后未被 E4 写入。`_builtin_skills` 只排除 hash，不属于业务数据。
 
 覆盖边界：
 
@@ -33,7 +40,7 @@
 
 ## 3. 执行迁移前基线备份（E0，升级到 06 前）
 
-> 本节描述 06 之前的历史 E0 v2 基线。09 的 contract 闸门使用第 12 节的 0017 旧结构 E0 v3 备份：先执行 `--prepare` 复制运行数据，再在当前代码创建并验证，不能把 06 前 v2 备份直接当作 09 闸门证据。
+> 本节描述 06 之前的历史 E0 v2 基线，是原始迁移前恢复点。09 的 contract 闸门使用第 12 节的 **0017 pre-contract 快照**（v3）：先执行 `--prepare` 复制运行数据，再在当前代码创建并验证。两者必须同时保留，不能把 06 前 v2 备份直接当作 09 闸门证据，也不能把 0017 快照称为原始 E0。
 
 > 06 起当前代码只创建/校验 v3 备份，并明确拒绝 v2。因此本节 E0 命令必须在部署 06 之前、使用 01/04 版本的代码执行；升级后仍可作为迁移后备份验证入口，但不能再对迁移前旧 schema 建基线。
 
@@ -179,7 +186,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 ## 10. E3 运行数据复制与 namespace 映射（04 受控步骤）
 
-04 不新增 Alembic revision。文件复制不能用 SQLite 事务回滚，因此采用 Host 启动期受控步骤：Alembic head 保持 0017，`create_app` 在 `run_migrations`、`ensure_bootstrap` 之后、开始服务之前调用 `migrate_runtime_data`。失败时 Host 不进入服务状态，旧 Home 和旧 WRC 指针保持原样。
+04 不新增 Alembic revision。文件复制不能用 SQLite 事务回滚，因此现在是**显式受控步骤**，不再由 `create_app` 自动执行：普通启动只停留 0017；操作者必须运行第 12 节的 `h2_contract_apply.py --prepare`，该命令在 0017 上调用 `migrate_runtime_data`。失败时命令非零退出，旧 Home 和旧 WRC 指针保持原样。历史 04 时期曾在启动期自动复制；09 之后不要按旧行为假设启动会复制。
 
 目标目录与权限：
 
@@ -269,9 +276,9 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 09 是不可逆出口，但普通 Host 启动不再自动越过闸门：
 
-- 默认启动只把旧库升级到 `0017_h2_rewrite_history_ownership`。检测到旧 `agent_profiles`、旧映射或 WRC legacy 列有数据时，启动直接失败并输出人工 contract 指引；不应用 0018，不复制运行数据，不删除旧 Home。
-- 全新空库没有可破坏的旧数据，启动可直接初始化到 0018；这不属于旧库删除路径。
+- 默认启动只把数据库升级到 `0017_h2_rewrite_history_ownership`。无论是否存在旧 Profile/映射/WRC legacy 数据（包括全新空库），普通启动都停在 0017 并输出人工 contract 指引；不应用 0018，不复制运行数据，不删除旧 Home。空库没有特殊自动豁免，测试夹具若直接准备 0018 必须在测试代码中显式调用受控入口。
 - 0018 只能由显式 `scripts/h2_contract_apply.py` 命令应用。0018 成功但旧 Home 清理未完成时，普通启动同样失败；再次执行同一命令才会重试清理，不自动重跑 DDL。
+- 反向验证：删除 `--prepare` 后的运行数据复制不再依赖启动自动执行；直接执行 `alembic upgrade head` 会在 0018 的 `upgrade()` 入口被拒绝，因此除 contract 命令外没有应用 0018 的 Alembic 路径。
 
 ### 12.1 操作顺序
 
@@ -285,7 +292,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --prepare
 ```
 
-3. 在 0017 旧结构上创建并验证 E0 备份。备份必须包含旧 Profile 表、旧映射和已复制的新 Home hash，且在停止写入后生成：
+3. 在 0017 旧结构上创建并验证 **pre-contract 快照**（v3）。备份必须包含旧 Profile 表、旧映射和已复制的新 Home hash，且在停止写入后生成；它不是原始 E0 v2：
 
 ```bash
 mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_migration_baseline.py \
@@ -295,7 +302,15 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
   --checkpoint-db ~/.syncore-ylx/experts/<expert-id>/.octop/checkpoints.sqlite
 ```
 
-4. 完成 E4 Host 边界验收与历史恢复演练，把结果写成两份 JSON 报告（bodies 见 12.2）。报告必须引用上一步的 `backup_id`，P0/P1 都为 0。
+4. 把上一步快照恢复到全新目录，在副本上启动 0017 pre-contract 验收模式。该模式只允许在恢复副本运行，不应用 0018，也不删除旧 Home：
+
+```bash
+SYNCore_DATA_DIR=<restore-dir> SYNCore_H2_PRECONTRACT_ACCEPTANCE=1 \
+  mise exec -- uv run --directory app/backend --no-sync \
+  uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+   完成 API/浏览器/历史恢复验收与恢复演练，把结果写成两份 JSON 报告（bodies 见 12.2）。报告必须引用上一步的 `backup_id`，P0/P1 都为 0；验收写入只发生在恢复副本，生产库保持停写。
 5. 显式应用 0018，并在同一命令内清理登记旧 Home：
 
 ```bash
@@ -353,10 +368,10 @@ E4 验收报告：
 
 `--apply` 在 0018 DDL、文件复制和旧 Home 删除之前依次校验：
 
-- E0 目录存在，`manifest.json` 自摘要、文件 hash、SQLite integrity/外键和迁移基线全部通过；
-- 基线 `schema_version` 为 0017，备份数据库仍含 `agent_profiles` 与 `legacy_profile_expert_map`；
-- 基线 Agent Home 已位于 `experts/<id>` 与 `workspaces/<id>/runtime`，且与当前文件 hash 一致（E0 后不得继续写入）；
-- 当前 `workbench.db` 与 E0 备份中六张稳定旧表（`agent_profiles`、`conversations`、`runs`、`messages`、`artifacts`、`legacy_profile_expert_map`）的列结构、行数和内容摘要一致；E0 后新增/删除/修改任一稳定旧表即失败，提示重新停写并重做 E0。04 只改 WRC/Expert 运行数据，不参与该比较，因此新 Home 复制不会误报；
+- pre-contract 快照目录存在，`manifest.json` 自摘要、文件 hash、SQLite integrity/外键和迁移基线全部通过；
+- 基线 `schema_version` 为 0017，备份数据库仍含 `agent_profiles` 与 `legacy_profile_expert_map`；这是 0017 快照而非原始 E0 v2；
+- 基线 Agent Home 已位于 `experts/<id>` 与 `workspaces/<id>/runtime`，且与当前文件 hash 一致（快照后不得继续写入生产库或 Home）；
+- 当前生产库 `workbench.db` 与该快照中六张稳定旧表（`agent_profiles`、`conversations`、`runs`、`messages`、`artifacts`、`legacy_profile_expert_map`）的列结构、行数和内容摘要一致；E4 只在恢复副本执行，若当前库在此之后新增/删除/修改任一稳定旧表即失败，提示重新停写并重做快照。04 只改 WRC/Expert 运行数据，不参与该比较，因此新 Home 复制不会误报；
 - E4 报告格式/版本正确，`status=passed`，`p0=0`、`p1=0`，`e0_backup_id` 与 manifest 的 `backup_id` 一致，六个验收项全部 passed；
 - 恢复报告引用同一 `backup_id`，恢复 schema 为 0017，`integrity_check=ok`、外键违规 0，历史与 checkpoint/memory 均已验证。
 
@@ -371,11 +386,13 @@ E4 验收报告：
 失败与恢复：
 
 - 0018 是 contract 迁移，`downgrade` 明确失败；不要尝试降级或手工重建旧表。
-- 证据失败、DDL 失败或清理失败都保留当前数据库与旧 Home，按第 5/6 节用迁移前备份恢复到全新目录，再启动当前 Host。
+- 证据失败、DDL 失败或清理失败都保留当前数据库与旧 Home。恢复到 H2 前身份只能使用原始 E0 v2；恢复到 0017 contract 前结构使用 pre-contract 快照，两者按第 5/6 节恢复到全新目录，再启动当前 Host。
+- 当前状态：临时数据根/Fake/受控 Provider 自动化验收已覆盖 pre-contract 启动与 contract 闸门；真实 Host/E4、真实外部模型和真实用户数据根尚未执行，不能据此宣称 H2 真实出口完成。
 - 删除成功后才可在验收记录中标记 H2 出口完成；旧备份仍需按保留策略保存。
 
 验证入口：
 
-- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；缺映射/活动 Run 时 0018 不留下半删结构；在多次表重建后注入 DDL 失败，断言 revision 仍为 0017、旧表/旧列/旧 Home 完整且临时表不残留。
-- `test_h2_ticket09_acceptance.py`：直接调用 `h2_contract_apply.py --prepare` 成功；默认启动停在 0017 且不删旧 Home；缺证据/无效 manifest/P0 报告在 DDL 前失败；E0 后新增 Message 或删除映射行触发 `h2_contract_current_db_changed`，恢复稳定旧表后才通过；有效证据才升级并清理；cleanup pending 无闸门不重试、清理失败可重试且不重跑 DDL；Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
+- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；WorkspaceRetention 的旧 Expert profile_id 值映射到新 expert_id；Run 的 scope_kind/scope_id 与所有权一致；缺映射/活动 Run 时 0018 不留下半删结构；真实 `python -m alembic -c <临时 ini> upgrade head` 在 env.py 被拒绝、revision 保持 0017；在多次表重建后注入 DDL 失败，断言 revision 仍为 0017、旧表/旧列/旧 Home 完整且临时表不残留。
+- `test_h2_ticket09_acceptance.py`：直接调用 `h2_contract_apply.py --prepare` 成功；普通空库和旧库启动都停在 0017 且不删旧 Home；`SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 只在 0017 恢复副本上开放 API 读取，不应用 0018；缺证据/无效 manifest/P0 报告在 DDL 前失败；快照后新增 Message 或删除映射行触发 `h2_contract_current_db_changed`，恢复稳定旧表后才通过；有效证据才升级并清理；cleanup pending 无闸门不重试、清理失败可重试且不重跑 DDL；Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
+- `tests/e2e/precontract.spec.ts`：在 0017 副本上启动真实 uvicorn 与生产构建，浏览器读取 Workspace/Expert 历史并实际请求 `/experts`；测试结束后断言 revision 仍为 0017 且 `agent_profiles` 仍在。
 - `test_backup.py`：0017 E0 备份与 post-09 必需表、manifest 所有权摘要、缺表、外键与恢复一致性。

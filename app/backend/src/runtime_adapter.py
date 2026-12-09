@@ -23,7 +23,6 @@ from approval_actions import (
 from artifacts import build_artifact_events
 from config import Settings
 from errors import ValidationError, WorkbenchError
-from observability import DisabledObservability
 from providers import ProviderService, normalize_base_url
 from reasoning import apply_reasoning_level, resolve_reasoning_level
 from runtime_backend import RuntimeWorkspaceBackend
@@ -47,22 +46,10 @@ class _RuntimeEntry:
 class OctopRuntime:
     """一个 HarnessAgentManager + 按 runtime/profile 隔离的懒加载 entries。"""
 
-    def __init__(self, settings: Settings, providers: ProviderService | None = None, observability=None):
+    def __init__(self, settings: Settings, providers: ProviderService, observability):
         self.settings = settings
-        self.observability = observability or DisabledObservability()
-        if providers is None:
-            from migrations_runner import run_migrations
-            from secret_store import SecretStore
-            from store import WorkbenchStore
-
-            settings.ensure_data_dir()
-            run_migrations(settings.resolved_database_url)
-            store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
-            providers = ProviderService(
-                store,
-                SecretStore(settings.data_dir, mode=settings.secret_store, environment=settings.environment),
-            )
         self.providers = providers
+        self.observability = observability
         self.projector = A2UIStreamProjector()
         self._manager = None
         self.entries: dict[str, _RuntimeEntry] = {}
@@ -641,8 +628,8 @@ class OctopRuntime:
 
 def create_runtime(
     settings: Settings,
-    providers: ProviderService | None = None,
-    observability=None,
+    providers: ProviderService,
+    observability,
 ) -> RuntimeAdapter:
     if settings.runtime == "fake":
         return FakeRuntime(settings)

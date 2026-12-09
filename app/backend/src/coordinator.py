@@ -15,7 +15,7 @@ from approval_actions import normalize_hitl_event
 from errors import ConflictError
 from logging_setup import log_context
 from profile_view import effective_profile
-from runtime_adapter import RuntimeAdapter
+from runtime_port import RuntimeAdapter
 from schemas import ConversationSnapshot
 from store import ACTIVE_STATUSES, TERMINAL_STATUSES, WorkbenchError, WorkbenchStore
 

@@ -101,18 +101,23 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    Main["main.py<br/>composition root"] --> Store["WorkbenchStore"]
+    Main --> Providers["ProviderService"]
+    Main --> Observability["Observability"]
+    Main --> Runtime["OctopRuntime"]
     Routes["HTTP / SSE Routes"] --> Service["WorkbenchService"]
     Service --> Coordinator["RunCoordinator"]
-    Service --> Store["WorkbenchStore"]
-    Coordinator --> Adapter["OctopRuntimeAdapter"]
-    Adapter --> Manager["HarnessAgentManager"]
-    Adapter --> Projector["事件投影器"]
+    Service --> Store
+    Coordinator --> Port["RuntimeAdapter port"]
+    Port -.-> Runtime
+    Runtime --> Manager["HarnessAgentManager"]
+    Runtime --> Projector["事件投影器"]
     Projector --> A2UI["A2UIStreamProjector"]
     Projector --> Events["WorkbenchEvent"]
     A2UI --> Events
 ```
 
-`OctopRuntimeAdapter` 集中处理 octop 类型与生命周期；Routes 和 Web 只使用工作台模型与事件。
+`main.py` 是唯一 composition root，显式创建并注入 Store、ProviderService、SecretStore、observability 和 runtime。`RunCoordinator` 只依赖 `runtime_port`；`OctopRuntime` 只消费注入的 ProviderService 与观测协作者，构造时不再迁移数据库或创建 Store/SecretStore。`create_runtime` 保留为 runtime 选择与装配工厂。Routes 和 Web 仍只使用工作台模型与事件。
 
 ### 3.3 Run 状态机
 
@@ -178,6 +183,8 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | A2UI React/Web Core | Web → renderer；运行时 | 受信组件渲染与 Surface 状态 | A2UI v1.0 | 必需 |
 | 应用 SQLite | backend → 本地存储；运行时 | 应用资源与 Web 读模型 | 版本化迁移 | 必需 |
 | `contracts` | 双方 → 公共契约；构建时 | 跨端事件和关联 ID | 当前技术 Envelope；工作台 Schema 待定义 | 必需 |
+
+后端内部依赖方向：`RunCoordinator` 直接依赖调用方拥有的 `runtime_port`，不导入具体 Octop adapter；`OctopRuntime` 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。
 
 ### 4.2 直接被依赖方
 
@@ -262,9 +269,10 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
-| RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复 |
+| RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复；只依赖 `runtime_port` |
 | WorkbenchStore | 应用 SQLite 访问、读模型和版本化迁移 |
-| OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化 |
+| OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化；ProviderService 与 observability 由 composition root 注入 |
+| Composition root（`main.py`） | 显式创建 Store、SecretStore、ProviderService、observability 与 runtime 并完成注入；保留 `create_runtime` 作为 runtime 装配工厂 |
 | A2UIStreamProjector | assistant 文本与 A2UI 的流式分离、Catalog 校验和错误降级 |
 | React renderer | Conversation/Run 视图、HITL、A2UI Surface 和 Artifact 展示 |
 | Topbar / Sidebar / ComposerDock / InspectorPanel / PendingBell | 顶栏、侧栏、输入区 dock（含审批卡接管）、检查器四页签与待处理提醒；`App.tsx` 只保留状态与装配 |
@@ -312,6 +320,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 工作台 M1 已通过 fake runtime、本地 mock Octop 和 Linux/Windows 浏览器验收；真实 Provider 已完成 Provider/Runtime 与 HTTP/SSE 三协议矩阵，真实文件工具 HITL、进程崩溃、多进程竞争和本地 Langfuse 成功/失败/HITL/取消 trace 已验证。浏览器 UI 三协议、外部网络/浏览器工具和平台观测能力仍按[项目路线图](../../roadmap.md)验收，启动、配置和恢复见[Agent 工作台使用手册](../../runbooks/agent-workbench.md)。
 
 G0–G4 的本地实施与集成验收已完成：Runtime 隔离/执行快照、真实 Octop + 本地 mock Provider 的 HITL/tool/usage/Artifact、事件单事务/SSE reset、条件状态机/取消/删除、Provider SQLite/SecretStore、Eval/备份/AST 边界和默认关闭的 Langfuse 均已落地。真实外部行为、平台差异和未验证项以[模块历史](history.md)与[项目路线图](../../roadmap.md)为准。
+
+H1-G1 composition root 验证（2026-12-09，Linux）：后端全量 241 项通过；新增回归覆盖 OctopRuntime 缺少 ProviderService/observability 时明确失败、构造不触发迁移/Store/SecretStore、`create_runtime` 必需显式协作者，以及 coordinator 不导入具体 runtime adapter；Ruff、AST 边界和 `pnpm generate:contracts` 重跑无差异通过。真实本地 mock Provider 的 Octop HITL/tool/checkpoint 用例包含在全量套件中。
 
 M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模型与思考、上下文用量、对话阅读重做和系统目录打开；HITL、A2UI、取消与主题回归通过。数据根与 Workspace/默认专家已按 ADR-0012/0013 迁移，Provider/模型配置按 ADR-0014 落地。
 

@@ -30,6 +30,8 @@ const workspace: Workspace = {
 
 const owner: ConversationOwner = {
   kind: 'workspace',
+  scope_kind: 'workspace',
+  scope_id: workspace.id,
   workspace_id: workspace.id,
   expert_owner_id: null,
   name: 'Syncore Studio',
@@ -278,6 +280,9 @@ function stubFetch(handler: FetchHandler) {
     }
     if (String(input).endsWith('/runtime-config') && (init?.method ?? 'GET') === 'GET') {
       return Promise.resolve(jsonResponse(activeRuntimeConfig));
+    }
+    if (String(input).endsWith('/api/workbench/experts') && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(jsonResponse(bootstrapWith().experts));
     }
     return handler(input, init);
   }));

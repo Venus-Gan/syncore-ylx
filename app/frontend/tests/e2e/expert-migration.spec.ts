@@ -41,8 +41,11 @@ test('Expert 直属会话在现有侧栏可见且浏览器不再请求 /profiles
       null, null, timestamp, timestamp,
     );
     const removed_profile_requests: string[] = [];
+    const expert_requests: string[] = [];
     page.on('request', incoming => {
-      if (new URL(incoming.url()).pathname.includes('/profiles')) removed_profile_requests.push(incoming.url());
+      const path = new URL(incoming.url()).pathname;
+      if (path.includes('/profiles')) removed_profile_requests.push(incoming.url());
+      if (path.endsWith('/api/workbench/experts')) expert_requests.push(incoming.url());
     });
 
     await page.goto('/');
@@ -53,6 +56,7 @@ test('Expert 直属会话在现有侧栏可见且浏览器不再请求 /profiles
     await row.click();
 
     await expect(page.locator('.stage-ruler')).toContainText(conversationId.slice(0, 8).toUpperCase());
+    await expect.poll(() => expert_requests.length).toBeGreaterThan(0);
     expect(removed_profile_requests).toEqual([]);
   } finally {
     try {

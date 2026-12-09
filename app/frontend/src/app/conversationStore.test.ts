@@ -43,6 +43,8 @@ function snapshotFor(seq = 8): Snapshot {
   return {
     owner: {
       kind: 'workspace',
+      scope_kind: 'workspace',
+      scope_id: 'workspace-1',
       workspace_id: 'workspace-1',
       expert_owner_id: null,
       name: '默认',

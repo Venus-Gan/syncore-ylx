@@ -126,6 +126,26 @@ describe('local token authorization', () => {
     expect(headerOf(fetchMock.mock.calls[3][1], 'X-Syncore-Token')).toBe('token-2');
   });
 
+  it('reads and updates experts through the new /experts API', async () => {
+    const calls: Array<{url: string; init?: RequestInit}> = [];
+    installFetch(async (url, init) => {
+      calls.push({url, init});
+      return jsonResponse(url.endsWith('/experts/expert-1') ? {id: 'expert-1'} : [{id: 'expert-1'}]);
+    });
+
+    await expect(workbenchApi.listExperts()).resolves.toEqual([{id: 'expert-1'}]);
+    await expect(workbenchApi.getExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.updateExpert('expert-1', {name: '新名称'})).resolves.toEqual({id: 'expert-1'});
+
+    expect(calls.map(call => String(call.url))).toEqual([
+      '/api/workbench/experts',
+      '/api/workbench/experts/expert-1',
+      '/api/workbench/experts/expert-1',
+    ]);
+    expect(calls[2].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({name: '新名称'});
+  });
+
   it('downloads an artifact as an authorized Blob', async () => {
     const fetchMock = installFetch(async (url) => {
       if (url.endsWith('/artifacts/artifact-1')) {

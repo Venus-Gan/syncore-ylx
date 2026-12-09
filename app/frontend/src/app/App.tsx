@@ -28,6 +28,7 @@ import type {
   Bootstrap,
   Conversation,
   ContextUsage,
+  Expert,
   RunEvent,
   RunStatus,
   RunTrace as HistoricalTrace,
@@ -104,6 +105,7 @@ export function App() {
   const [route, setRoute] = useState<Route>(parseRoute);
   const [settingsNavCollapsed, setSettingsNavCollapsed] = useState(false);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [experts, setExperts] = useState<Expert[] | null>(null);
   const [input, setInput] = useState('');
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
@@ -180,6 +182,15 @@ export function App() {
     if (!bootstrap) return;
     await workbenchApi.updateRuntimeConfig(bootstrap.current_workspace_id, body);
     await reloadBootstrap();
+  };
+
+  /** Expert 列表以 /experts 为运行时事实源；Bootstrap 仅作首屏 API 失败时的兜底。 */
+  const loadExperts = async () => {
+    try {
+      setExperts(await workbenchApi.listExperts());
+    } catch {
+      // 保留上一次 API 结果或 Bootstrap 兜底，不把本地读取失败伪装成空列表。
+    }
   };
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
@@ -335,6 +346,7 @@ export function App() {
       .then(data => {
         if (!alive || !conversationStore.isGenerationCurrent(token.generation)) return;
         setBootstrap(data);
+        void loadExperts();
         void loadRuntimeConfig(data.current_workspace_id);
         if (!conversationStore.applySnapshot(token, data.snapshot, true)) return;
         if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
@@ -430,6 +442,7 @@ export function App() {
     const data = await workbenchApi.bootstrap();
     if (!conversationStore.isGenerationCurrent(token.generation)) return;
     setBootstrap(data);
+    void loadExperts();
     void loadRuntimeConfig(data.current_workspace_id);
     setContextUsage(null);
     setContextError('');
@@ -919,7 +932,7 @@ export function App() {
         <Sidebar
           id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
-          experts={bootstrap.experts}
+          experts={experts ?? bootstrap.experts}
           conversations={bootstrap.conversations}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}

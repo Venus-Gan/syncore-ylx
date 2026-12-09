@@ -6,6 +6,7 @@ import type {
   CredentialStatus,
   DiscoverModelsRequest,
   DiscoverModelsResponse,
+  Expert,
   Provider,
   ProviderModel,
   ProviderPreset,
@@ -204,6 +205,19 @@ export const workbenchApi = {
   listProviders: () => request<Provider[]>('/providers'),
   providerPresets: () => request<ProviderPreset[]>('/providers/presets'),
   secretStoreStatus: () => request<SecretStoreStatus>('/providers/secret-store'),
+  listExperts: () => request<Expert[]>('/experts'),
+  getExpert: (expertId: string) => request<Expert>('/experts/' + expertId),
+  updateExpert: (
+    expertId: string,
+    body: {
+      name?: string;
+      prompt?: string;
+      provider_id?: string | null;
+      model?: string;
+      thinking?: boolean | null;
+      reasoning_level?: string | null;
+    },
+  ) => request<Expert>('/experts/' + expertId, {method: 'PATCH', body: JSON.stringify(body)}),
   createProvider: (body: {
     id?: string;
     name: string;

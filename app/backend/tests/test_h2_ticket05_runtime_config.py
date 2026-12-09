@@ -218,6 +218,8 @@ def test_provider_referenced_by_runtime_config_cannot_be_deleted(client):
     workspace_id = data["current_workspace_id"]
     provider = _create_provider(client, "config-referenced")
     current = _runtime_config(client, workspace_id).json()
+    workspace_default_model = current["model"]
+    assert workspace_default_model
     configured = client.patch(
         f"/api/workbench/workspaces/{workspace_id}/runtime-config",
         json={
@@ -240,7 +242,7 @@ def test_provider_referenced_by_runtime_config_cannot_be_deleted(client):
         },
     )
     assert cleared.status_code == 200, cleared.text
-    assert cleared.json()["model"] == "deepseek-chat"
+    assert cleared.json()["model"] == workspace_default_model
     # 旧 default Profile 是冻结投影；即使它仍保留 provider_id，也不能再阻塞 Provider 删除。
     with client.app.state.store.sessions.begin() as session:
         legacy_default = session.query(AgentProfileRecord).filter(AgentProfileRecord.kind == "default").one()

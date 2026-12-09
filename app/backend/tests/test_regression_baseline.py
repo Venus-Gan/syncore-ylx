@@ -13,6 +13,7 @@ from conftest import authorized_client
 from config import Settings
 from coordinator import RunCoordinator
 from main import create_app
+from observability import DisabledObservability
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
 from runtime_request import RuntimeRequest
 from store import WorkbenchStore
@@ -93,7 +94,7 @@ def test_octop_fixture_has_locked_version_and_all_event_types():
 async def test_runtime_adapter_ignores_unknown_events(settings):
     records = fixture_records()
     fixture_events = [record["event"] for record in records if record["kind"] == "event"]
-    runtime = OctopRuntime(settings)
+    runtime = OctopRuntime(settings, object(), DisabledObservability())
     runtime._manager = FixtureManager(
         [
             *fixture_events,

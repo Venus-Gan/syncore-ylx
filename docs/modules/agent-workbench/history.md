@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G1 显式 composition root 与 Runtime 依赖方向
+
+- **类型**：重构 / 依赖方向 / 运行时装配 / 测试
+- **状态或版本**：已实现；不改变 HTTP、SSE、数据库、工具白名单或专家模型
+- **背景与原因**：`RunCoordinator` 通过 `runtime_adapter` 间接获得 runtime port，`OctopRuntime` 在缺少 ProviderService 时又自行迁移数据库并创建 Store/SecretStore，导致应用层依赖具体 adapter、运行时构造带隐式持久化副作用。
+- **变更内容**：coordinator 改为直接导入 `runtime_port.RuntimeAdapter`；`OctopRuntime` 构造函数要求显式注入 ProviderService 与 observability，删除迁移、Store 和 SecretStore 自举路径；`main.py` 继续作为 composition root 创建并注入全部协作者；`create_runtime` 保留为 runtime 选择与装配工厂，但同样要求显式协作者。新增缺少依赖明确失败、构造不创建数据库/凭据存储和 coordinator 不导入具体 adapter 的回归测试。
+- **影响模块**：app/backend、docs；无公共契约、数据库、API、工具白名单或专家模型变化。
+- **兼容性**：直接构造 `OctopRuntime` 的测试和 smoke 脚本需显式传入 ProviderService/observability；正常应用启动路径仍由 `main.py` 装配，Run 行为不变。
+- **验证**：后端全量 241 项通过；Ruff check/format、交付根 AST 边界检查和 `pnpm generate:contracts` 重跑无差异通过。真实本地 mock Provider 的 Octop HITL/tool/checkpoint 用例包含在全量套件中。
+- **关联链接**：[模块总览](overview.md)、[RunCoordinator](../../../app/backend/src/coordinator.py)、[OctopRuntime](../../../app/backend/src/runtime_adapter.py)、[composition root](../../../app/backend/src/main.py)。
+
 ## 2026-12-08 — 普通 Harness 对话、折叠运行状态与统一 Provider 入口
 
 - **类型**：用户体验 / 前端信息架构 / 浏览器验收

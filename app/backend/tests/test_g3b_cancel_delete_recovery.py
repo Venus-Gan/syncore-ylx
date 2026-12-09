@@ -17,6 +17,7 @@ from db_models import ApprovalRecord, RunRecord, WorkspaceRecord, WorkspaceReten
 from errors import WorkbenchError
 from main import create_app
 from migrations_runner import run_migrations
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
 from runtime_request import RuntimeRequest
@@ -406,7 +407,7 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         provider_id_set=True,
     )
     profile = store.get_profile(profile.id)
-    runtime = OctopRuntime(settings, service)
+    runtime = OctopRuntime(settings, service, DisabledObservability())
     try:
         await runtime.prepare_request(profile)
         entry = runtime.entries[profile.id]
@@ -443,7 +444,11 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
         )
         connection.commit()
 
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "agent", runtime="octop"), providers=object())
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "agent", runtime="octop"),
+        providers=object(),
+        observability=DisabledObservability(),
+    )
     request = RuntimeRequest(
         runtime_id="profile-offline",
         workspace_id="workspace-offline",
@@ -480,7 +485,7 @@ def test_runtime_checkpoint_delete_unsupported_raises_instead_of_success(tmp_pat
         runtime_revision=1,
         config_hash="0" * 64,
     )
-    runtime = OctopRuntime(Settings(data_dir=tmp_path, runtime="octop"))
+    runtime = OctopRuntime(Settings(data_dir=tmp_path, runtime="octop"), object(), DisabledObservability())
     runtime.entries[request.runtime_id] = _RuntimeEntry(
         agent_id="agent-x", config_hash=request.config_hash, runtime_revision=1, provider_fingerprints={}
     )

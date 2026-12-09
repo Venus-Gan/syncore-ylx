@@ -24,6 +24,7 @@ from db_models import AgentProfileRecord, ConversationRecord
 from errors import ValidationError
 from main import create_app
 from migrations_runner import run_migrations
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime
 from runtime_request import RuntimeRequest
@@ -158,7 +159,9 @@ def recording_manager(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_profiles_use_isolated_agents_roots_and_provider_keys(tmp_path, provider_service, recording_manager):
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     first = make_profile(tmp_path, "a", "provider-a", "model-a")
     second = make_profile(tmp_path, "b", "provider-b", "model-b")
 
@@ -193,7 +196,9 @@ async def test_profiles_use_isolated_agents_roots_and_provider_keys(tmp_path, pr
 
 @pytest.mark.asyncio
 async def test_model_switch_is_request_level_and_does_not_rebuild_agent(tmp_path, provider_service, recording_manager):
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     profile = make_profile(tmp_path, "a", "provider-a", "model-a")
 
     await collect_events(runtime, profile, "conversation-a")
@@ -219,7 +224,9 @@ async def test_model_switch_is_request_level_and_does_not_rebuild_agent(tmp_path
 async def test_thinking_is_material_config_and_rebuilds_only_target_profile(
     tmp_path, provider_service, recording_manager
 ):
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     first = make_profile(tmp_path, "a", "provider-a", "model-a")
     second = make_profile(tmp_path, "b", "provider-b", "model-b")
     await collect_events(runtime, first, "conversation-a")
@@ -241,7 +248,9 @@ async def test_thinking_is_material_config_and_rebuilds_only_target_profile(
 
 
 def test_thinking_true_false_and_none_enter_selected_model_config(tmp_path, provider_service):
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     profile = make_profile(tmp_path, "a", "provider-a", "model-a")
     for thinking in (True, False, None):
         candidate = SimpleNamespace(**vars(profile))
@@ -253,7 +262,9 @@ def test_thinking_true_false_and_none_enter_selected_model_config(tmp_path, prov
 
 @pytest.mark.asyncio
 async def test_cancel_delete_and_close_target_one_runtime(tmp_path, provider_service, recording_manager):
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     first = make_profile(tmp_path, "a", "provider-a", "model-a")
     second = make_profile(tmp_path, "b", "provider-b", "model-b")
     await collect_events(runtime, first, "conversation-a")
@@ -613,7 +624,7 @@ async def test_run_admission_and_provider_change_share_one_profile_lock(settings
 
 class SnapshotExecutionRuntime(OctopRuntime):
     def __init__(self, settings: Settings):
-        super().__init__(settings)
+        super().__init__(settings, object(), DisabledObservability())
         self.execution_started = asyncio.Event()
         self.execution_release = asyncio.Event()
         self.executed_requests: list[RuntimeRequest] = []
@@ -668,6 +679,7 @@ def persisted_snapshot(run) -> tuple:
 async def test_execution_uses_persisted_snapshot_after_current_selection_changes(settings, recording_manager):
     runtime = SnapshotExecutionRuntime(settings)
     async with async_client(settings, runtime) as (client, app):
+        runtime.providers = app.state.providers
         provider = await create_bound_provider_async(client, "snapshot-execution")
         bootstrap = (await client.get("/api/workbench/bootstrap")).json()
         profile = bootstrap["snapshot"]["profile"]
@@ -769,7 +781,7 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         OPENAI_MODEL_NAME="env-model",
         stream_delay=0,
     )
-    runtime = OctopRuntime(settings)
+    runtime = OctopRuntime(settings, object(), DisabledObservability())
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'env.db').as_posix()}", settings.data_dir)
     store.create_all()
     profile, conversation = store.ensure_default("env-model", settings.workspace_dir)
@@ -824,7 +836,9 @@ def test_reasoning_level_changes_snapshot_and_is_rebuilt_from_run(tmp_path, prov
         ),
         "secret-key-a",
     )
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     profile = make_profile(tmp_path, "a", "reasoning-provider", "model-a")
 
     profile.reasoning_level = "high"
@@ -867,7 +881,9 @@ def test_reasoning_level_must_be_supported_by_selected_model(tmp_path, provider_
         ),
         "secret-key-a",
     )
-    runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service)
+    runtime = OctopRuntime(
+        Settings(data_dir=tmp_path / "data", runtime="octop"), provider_service, DisabledObservability()
+    )
     profile = make_profile(tmp_path, "a", "reasoning-provider", "model-a")
     profile.reasoning_level = "max"
 
@@ -892,7 +908,7 @@ def test_environment_provider_normalizes_root_base_url(tmp_path, base_url, expec
         OPENAI_BASE_URL=base_url,
         OPENAI_MODEL_NAME="env-model",
     )
-    runtime = OctopRuntime(settings, providers=object())
+    runtime = OctopRuntime(settings, providers=object(), observability=DisabledObservability())
     profile = SimpleNamespace(provider_id=None, model="env-model", thinking=None)
 
     configs, _fingerprints, provider_id, model = runtime._provider_configs(profile)

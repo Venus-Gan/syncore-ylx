@@ -14,6 +14,7 @@ from conftest import authorized_client
 from config import Settings
 from errors import ValidationError, WorkbenchError
 from migrations_runner import downgrade_migrations, run_migrations
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord, ProviderService
 from secret_store import (
     SecretStore,
@@ -213,6 +214,7 @@ def test_runtime_fingerprint_does_not_serialize_provider_secret(tmp_path):
     runtime = OctopRuntime(
         Settings(_env_file=None, data_dir=tmp_path / "runtime", runtime="octop"),
         service,
+        DisabledObservability(),
     )
     profile = SimpleNamespace(provider_id="fingerprint", model="model-a", thinking=None)
     configs, fingerprints, provider_id, model = runtime._provider_configs(profile)

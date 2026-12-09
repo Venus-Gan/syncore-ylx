@@ -6,6 +6,7 @@ import pytest
 from conftest import make_provider_service
 
 from config import Settings
+from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime
 
@@ -49,7 +50,7 @@ def test_provider_binding_maps_protocols_and_reads_secret_reference(tmp_path):
         ),
         "secret-value",
     )
-    runtime = OctopRuntime(Settings(data_dir=tmp_path, runtime="octop"), service)
+    runtime = OctopRuntime(Settings(data_dir=tmp_path, runtime="octop"), service, DisabledObservability())
     profile = SimpleNamespace(provider_id="custom", model="model-a", thinking=False)
     provider, model_id = runtime._provider_spec(profile)
     assert provider.id == "custom"

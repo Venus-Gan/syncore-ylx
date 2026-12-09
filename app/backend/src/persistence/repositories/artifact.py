@@ -3,7 +3,8 @@ from __future__ import annotations
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from db_models import ArtifactRecord, RunRecord
+from db_models import AgentProfileRecord, ArtifactRecord, RunRecord
+from persistence.repositories.ownership import profile_ownership
 
 
 class ArtifactRepository:
@@ -22,8 +23,12 @@ class ArtifactRepository:
         root_kind: str = "agent_home",
         content_hash: str | None = None,
     ) -> ArtifactRecord:
+        profile = session.get(AgentProfileRecord, profile_id)
+        workspace_id, expert_owner_id = profile_ownership(session, profile) if profile is not None else (None, None)
         artifact = ArtifactRecord(
             profile_id=profile_id,
+            ownership_workspace_id=workspace_id,
+            ownership_expert_owner_id=expert_owner_id,
             run_id=run.id,
             name=name,
             root_kind=root_kind,

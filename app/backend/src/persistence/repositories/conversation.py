@@ -12,6 +12,7 @@ from db_models import (
     iso_now,
 )
 from errors import WorkbenchError
+from persistence.repositories.ownership import profile_ownership
 
 
 class ConversationRepository:
@@ -27,7 +28,14 @@ class ConversationRepository:
         profile = session.get(AgentProfileRecord, profile_id)
         if profile is None:
             raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
-        conversation = ConversationRecord(profile=profile, profile_id=profile.id, title=title)
+        workspace_id, expert_owner_id = profile_ownership(session, profile)
+        conversation = ConversationRecord(
+            profile=profile,
+            profile_id=profile.id,
+            ownership_workspace_id=workspace_id,
+            ownership_expert_owner_id=expert_owner_id,
+            title=title,
+        )
         session.add(conversation)
         session.flush()
         return conversation

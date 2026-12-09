@@ -104,10 +104,13 @@ pnpm generate:contracts
 
 ```bash
 mise exec -- uv run --directory apps/cli --extra dev ylx test
+mise exec -- python scripts/check_internal_architecture.py
 mise exec -- pnpm --filter @syncore-ylx/web build
 mise exec -- python scripts/check_ui.py
 mise exec -- python scripts/check_docs.py
 ```
+
+`ylx test` 已包含交付根与后端内部 AST 检查；单独运行内部检查用于定位 layer、hard deny、重复 port 或 legacy baseline 漂移。CI 在有 PR base / push before 时追加 `--baseline-base-ref`，禁止通过扩大基线引入新依赖。
 
 当前已验证：后端 41 项、公共契约 22 项、Web 42 项、CLI 15 项测试，以及 16 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
 

@@ -1,0 +1,127 @@
+version: 1
+
+# app/backend 内部逻辑分层的唯一方向声明。source 按 dotted module 前缀匹配，
+# 因此 api 同时覆盖 api.py 兼容退出后的 api/ 包，runtime 覆盖 runtime/ 与根 adapter。
+source_roots: [src]
+unclassified: error
+baseline: architecture-baseline.yaml
+
+layers:
+  shared:
+    sources:
+      - config
+      - errors
+      - logging_setup
+      - observability
+      - runtime_request
+      - artifacts
+      - system_open
+      - reasoning
+    may_import: [shared]
+
+  domain:
+    sources: [domain]
+    may_import: [shared, domain]
+
+  application:
+    sources:
+      - application
+      - evaluations
+      - run_trace
+      - profile_view
+      - runtime_port
+    may_import: [shared, domain, application]
+
+  # G1–G5 遗留根 facade；只允许收缩，真实 application 包不得依赖这一层。
+  legacy:
+    sources:
+      - coordinator
+      - providers
+      - conversations
+      - workspaces
+    may_import: [shared, domain, application, legacy]
+
+  persistence:
+    sources:
+      - persistence
+      - store
+      - db_models
+      - secret_store
+      - sqlite_config
+      - migrations_runner
+      - backup
+    may_import: [shared, domain, persistence]
+
+  runtime:
+    sources:
+      - runtime
+      - runtime_adapter
+      - runtime_backend
+      - runtime_events
+      - runtime_fake
+      - security_policy
+      - a2ui_projector
+    may_import: [shared, domain, runtime, application.runs.ports, application.runs.execution]
+
+  execution:
+    sources: [execution]
+    may_import: [shared, domain, execution, application.runs.execution]
+
+  approval:
+    sources: [approval_actions]
+    may_import: [shared, domain, approval]
+
+  api:
+    sources: [api, schemas, local_security]
+    may_import: [shared, domain, application, api, composition]
+
+  # 唯一外层 facade：把具体 Store/Provider/Runtime/Artifact adapter 适配为 application ports。
+  composition:
+    sources: [composition]
+    may_import: [shared, domain, application, legacy, persistence, runtime, execution, approval, composition]
+
+  root:
+    sources: [main]
+    may_import: ["*"]
+
+# hard deny 不可登记 legacy 基线；这些依赖即使出现在 baseline 也视为配置错误。
+hard_deny:
+  - source: application
+    targets:
+      - legacy
+      - persistence
+      - runtime
+      - execution
+      - approval_actions
+      - api
+      - schemas
+      - local_security
+      - composition
+  - source: api
+    targets:
+      - legacy
+      - persistence
+      - runtime
+      - execution
+      - approval_actions
+      - composition.adapters
+      - composition.records
+  - source: runtime
+    targets: [persistence, execution, api, schemas, local_security, composition]
+  - source: execution
+    targets: [legacy, persistence, runtime, approval_actions, api, schemas, local_security, composition]
+  - source: persistence
+    targets: [legacy, runtime, api, schemas, local_security, composition]
+  - source: approval
+    targets: [legacy, persistence, api, schemas, local_security, composition]
+  - source: domain
+    targets: [application, legacy, persistence, runtime, execution, approval_actions, api, composition, root]
+  - source: shared
+    targets: [domain, application, legacy, persistence, runtime, execution, approval_actions, api, composition, root]
+
+exclude_dirs:
+  - .git
+  - .venv
+  - .pytest_cache
+  - .pytest_tmp
+  - __pycache__

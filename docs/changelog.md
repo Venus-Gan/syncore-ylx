@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H1-G6b 后端内部 AST 门禁
+
+- 后端内部依赖方向成为 `ylx test` 与 CI 的可执行门禁：共享 AST 解析器覆盖绝对/相对/别名/深层 import，hard deny 禁止 application→具体 adapter、api→records/session、runtime→persistence、domain/shared 反向依赖和重复 port。
+- 当前存量以 16 条逐项 legacy 基线登记，只允许删除或下调；新增同 target、条目消失或计数下降失败，CI 再用 PR base / push before 按 target 净增长拒绝扩张。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-08 — Provider 解绑删除与历史保留
 
 - Provider 删除不再把历史 Run 当成当前使用：仅活动 Run 阻止删除，无活动 Run 时解除当前绑定、清理凭据并使旧 Runtime 失效。

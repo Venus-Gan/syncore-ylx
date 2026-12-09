@@ -66,7 +66,8 @@ def test_test_covers_changed_module_consumers_and_contracts(tmp_path: Path):
     assert "packages/contracts" in steps[1]
     assert steps[2][-1] == "typecheck"
     assert steps[3][-1] == "test"
-    assert steps[-1][1:] == ["scripts/check_boundaries.py"]
+    assert steps[-2][1:] == ["scripts/check_boundaries.py"]
+    assert steps[-1][1:] == ["scripts/check_internal_architecture.py"]
 
 
 def test_nonzero_step_is_propagated(tmp_path: Path):

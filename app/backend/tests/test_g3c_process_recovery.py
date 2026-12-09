@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sys
 from pathlib import Path
 
+import pytest
 from conftest import authorized_client
 from sqlalchemy import select
 
@@ -15,6 +17,9 @@ from main import create_app
 from migrations_runner import run_migrations
 from store import WorkbenchStore
 from workspaces import WorkspaceService
+
+# 用例依赖 fork 出的子进程崩溃后共享同一份 SQLite 状态，Windows 无 fork 启动方式。
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Windows 不支持 fork 启动方式，无法复现进程崩溃场景")
 
 CTX = multiprocessing.get_context("fork")
 

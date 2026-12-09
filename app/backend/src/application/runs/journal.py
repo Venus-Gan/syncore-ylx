@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator, Callable, Iterable
+from typing import Any, Protocol
+
+from domain.execution import TERMINAL_STATUSES
+
+DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning"}
+TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
+SUBSCRIBER_CLOSED = object()
+logger = logging.getLogger("syncore.workbench.coordinator")
+
+
+class JournalStore(Protocol):
+    """EventJournal 所需的 durable event 能力；live buffer 不回流 Store。"""
+
+    def get_run(self, run_id: str) -> Any: ...
+
+    def append_event(
+        self,
+        run_id: str,
+        event_type: str,
+        payload: dict,
+        durable: bool = True,
+    ) -> tuple[int, str, str]: ...
+
+    def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
+
+
+class EventJournal:
+    """持久事件、有界 live buffer 与 SSE 订阅者边界的唯一所有者。
+
+    `store.append_event` 仍是 durable event 的事实源；本类在提交后广播，
+    并只把 delta/reasoning 放入有界 buffer。SSE 生成器通过同一游标读取
+    durable、buffer 与 live 事件，缺口生成 run.reset。
+    """
+
+    def __init__(
+        self,
+        store: JournalStore,
+        buffer_size: int = 2048,
+        heartbeat_seconds: float = 15.0,
+        *,
+        snapshot_provider: Callable[[str], dict],
+    ):
+        self.store = store
+        self.buffer_size = buffer_size
+        self.heartbeat_seconds = heartbeat_seconds
+        self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
+        self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
+        self.snapshot_provider = snapshot_provider
+
+    async def emit(self, run, event_type: str, payload: dict) -> dict:
+        durable = event_type not in DURABLE_EXCLUSIONS
+        seq, conversation_id, operation_id = self.store.append_event(
+            run.id,
+            event_type,
+            payload,
+            durable=durable,
+        )
+        event = {
+            "version": "1",
+            "run_id": run.id,
+            "conversation_id": conversation_id,
+            "operation_id": operation_id,
+            "seq": seq,
+            "type": event_type,
+            "payload": payload,
+        }
+        # 持久事件已提交后再进入 buffer/广播；delta 只进入有界 buffer。
+        self.buffers[run.id].append(event)
+        for queue in list(self.subscribers[run.id]):
+            if not self._offer(queue, event):
+                self._disconnect_subscriber(run.id, queue)
+        return event
+
+    @staticmethod
+    def _offer(queue: asyncio.Queue, event: dict) -> bool:
+        try:
+            queue.put_nowait(event)
+            return True
+        except asyncio.QueueFull:
+            return False
+
+    def _disconnect_subscriber(self, run_id: str, queue: asyncio.Queue) -> None:
+        """只断开该慢订阅者，不把 QueueFull 暴露给 Run 执行。"""
+        self.subscribers[run_id].discard(queue)
+        with contextlib.suppress(asyncio.QueueEmpty):
+            queue.get_nowait()
+        with contextlib.suppress(asyncio.QueueFull):
+            queue.put_nowait(SUBSCRIBER_CLOSED)
+        logger.warning(
+            "slow SSE subscriber disconnected",
+            extra={"event": "sse.subscriber_disconnected", "context": {"run_id": run_id}},
+        )
+
+    @staticmethod
+    def _event_dto(event) -> dict:
+        return {
+            "version": "1",
+            "run_id": event.run_id,
+            "conversation_id": event.conversation_id,
+            "operation_id": event.operation_id,
+            "seq": event.seq,
+            "type": event.type,
+            "payload": event.payload,
+        }
+
+    def _reset_event(self, run, latest_seq: int, reason: str) -> dict:
+        return {
+            "version": "1",
+            "run_id": run.id,
+            "conversation_id": run.conversation_id,
+            "operation_id": run.operation_id,
+            "seq": latest_seq,
+            "type": "run.reset",
+            "payload": {
+                "reason": reason,
+                "latest_seq": latest_seq,
+                "snapshot": self.snapshot_provider(run.conversation_id),
+            },
+        }
+
+    async def events(self, run_id: str, after: int) -> AsyncIterator[dict]:
+        """durable、buffer 与 live 共用一个游标；缺口用 run.reset 重新对齐。"""
+        self.store.get_run(run_id)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=256)
+        self.subscribers[run_id].add(queue)
+        cursor = after
+        try:
+            while True:
+                run = self.store.get_run(run_id)
+                available: dict[int, dict] = {}
+                for event in self.store.durable_events(run_id, cursor):
+                    if event.seq > cursor:
+                        available[event.seq] = self._event_dto(event)
+                for event in self.buffers[run_id]:
+                    if event["seq"] > cursor:
+                        available[event["seq"]] = event
+                next_seq = min(available) if available else None
+                latest_seq = run.seq
+
+                if latest_seq > cursor and (next_seq is None or next_seq > cursor + 1):
+                    reset = self._reset_event(run, latest_seq, "delta_gap")
+                    cursor = latest_seq
+                    yield reset
+                    continue
+
+                if next_seq is not None:
+                    event = available[next_seq]
+                    cursor = next_seq
+                    yield event
+                    if event["type"] in TERMINAL_EVENT_TYPES:
+                        return
+                    continue
+
+                if run.status in TERMINAL_STATUSES:
+                    return
+
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=self.heartbeat_seconds)
+                except TimeoutError:
+                    yield {"type": "heartbeat"}
+                    continue
+                if event is SUBSCRIBER_CLOSED:
+                    return
+        finally:
+            self.subscribers[run_id].discard(queue)

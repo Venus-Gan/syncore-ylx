@@ -67,31 +67,32 @@ def _limits(**overrides):
     return ExecutionLimits(**values)
 
 
-def _parent_policy():
-    from pathlib import Path
+def _abs(*parts: str) -> Path:
+    """构造当前平台可识别的绝对路径，供 SandboxPolicy 测试使用。"""
+    return Path(Path.cwd().anchor).joinpath(*parts)
 
+
+def _parent_policy():
     from domain.policy import SandboxPolicy
 
     return SandboxPolicy(
         mode="workspace_write",
-        readable_roots=(Path("/workspace"), Path("/cache")),
-        writable_roots=(Path("/workspace"),),
+        readable_roots=(_abs("workspace"), _abs("cache")),
+        writable_roots=(_abs("workspace"),),
         network="enabled",
         env_allowlist=frozenset({"HOME", "PATH"}),
-        additional_toolchain_roots=(Path("/opt/toolchain"),),
+        additional_toolchain_roots=(_abs("opt/toolchain"),),
         limits=_limits(),
     )
 
 
 def test_sandbox_policy_narrows_roots_network_env_mode_and_limits():
-    from pathlib import Path
-
     from domain.policy import SandboxPolicy
 
     parent = _parent_policy()
     child = SandboxPolicy(
         mode="read_only",
-        readable_roots=(Path("/workspace/docs"),),
+        readable_roots=(_abs("workspace/docs"),),
         writable_roots=(),
         network="disabled",
         env_allowlist=frozenset({"PATH"}),
@@ -101,20 +102,18 @@ def test_sandbox_policy_narrows_roots_network_env_mode_and_limits():
 
     assert parent.narrow(child) == child
     assert child.mode == "read_only"
-    assert child.readable_roots == (Path("/workspace/docs"),)
+    assert child.readable_roots == (_abs("workspace/docs"),)
     assert child.network == "disabled"
     assert child.env_allowlist == frozenset({"PATH"})
     assert child.limits.wall_seconds == 5.0
 
 
 def test_sandbox_policy_rejects_root_outside_parent():
-    from pathlib import Path
-
     from domain.policy import PolicyNarrowingError, SandboxPolicy
 
     child = SandboxPolicy(
         mode="read_only",
-        readable_roots=(Path("/etc"),),
+        readable_roots=(_abs("etc"),),
         writable_roots=(),
         network="disabled",
         env_allowlist=frozenset(),
@@ -131,7 +130,7 @@ def test_sandbox_policy_rejects_relative_and_traversal_roots():
 
     from domain.policy import SandboxPolicy
 
-    for bad in (Path("relative"), Path("/workspace/../etc")):
+    for bad in (Path("relative"), _abs("workspace/../etc")):
         with pytest.raises(ValueError, match="root"):
             SandboxPolicy(
                 mode="read_only",
@@ -150,7 +149,7 @@ def test_sandbox_policy_rejects_relative_and_traversal_roots():
         ({"mode": "workspace_write"}, "mode"),
         ({"network": "enabled"}, "network"),
         ({"env_allowlist": frozenset({"HOME", "PATH", "TOKEN"})}, "env_allowlist"),
-        ({"additional_toolchain_roots": (Path("/opt/other"),)}, "additional_toolchain_roots"),
+        ({"additional_toolchain_roots": (_abs("opt/other"),)}, "additional_toolchain_roots"),
         ({"limits": _limits(wall_seconds=120.0)}, "limits"),
     ],
 )
@@ -182,7 +181,6 @@ def test_sandbox_policy_rejects_permission_expansion(mutation, message):
 
 def test_policy_hash_is_stable_and_changes_with_policy_content():
     from dataclasses import replace
-    from pathlib import Path
 
     from domain.policy import policy_hash
 
@@ -196,7 +194,7 @@ def test_policy_hash_is_stable_and_changes_with_policy_content():
 
     assert len(digest) == 64
     assert digest == policy_hash(reordered)
-    assert digest != policy_hash(replace(parent, readable_roots=(Path("/workspace"),)))
+    assert digest != policy_hash(replace(parent, readable_roots=(_abs("workspace"),)))
 
 
 def test_host_security_snapshot_is_owned_by_domain_without_public_content_change():

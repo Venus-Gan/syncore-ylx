@@ -235,12 +235,12 @@ def _assembly(tmp_path):
     return ProviderModelAssembly(settings, object())
 
 
-def test_workspace_default_policy_is_explicitly_bounded():
+def test_workspace_default_policy_is_explicitly_bounded(tmp_path):
     from dataclasses import fields
 
     from domain.policy import workspace_sandbox_policy
 
-    workspace = Path("/workspace-policy-root")
+    workspace = tmp_path / "workspace-policy-root"
     policy = workspace_sandbox_policy(workspace)
 
     assert policy.mode == "workspace_write"

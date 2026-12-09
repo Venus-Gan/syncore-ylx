@@ -71,6 +71,16 @@ class WorkspaceRepository:
             )
         )
 
+    def get_runtime_config(self, session: Session, workspace_id: str) -> WorkspaceRuntimeConfigRecord:
+        config = session.scalar(
+            select(WorkspaceRuntimeConfigRecord).where(
+                WorkspaceRuntimeConfigRecord.workspace_id == workspace_id,
+            )
+        )
+        if config is None:
+            raise WorkbenchError("runtime_config_not_found", "Workspace 缺少运行配置", 500)
+        return config
+
     def ensure_default_runtime_config(
         self,
         session: Session,
@@ -96,8 +106,35 @@ class WorkspaceRepository:
             )
         )
 
-    def profiles_for_provider(self, session: Session, provider_id: str) -> set[str]:
+    def runtime_config_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(
+            session.scalars(
+                select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                    WorkspaceRuntimeConfigRecord.provider_id == provider_id,
+                )
+            )
+        )
+
+    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         return set(session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id)))
+
+    def bound_config_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        """当前仍绑定 Provider 的运行配置；冻结的 default Profile 不算。"""
+        profile_ids = set(
+            session.scalars(
+                select(AgentProfileRecord.id).where(
+                    AgentProfileRecord.provider_id == provider_id,
+                    AgentProfileRecord.kind != "default",
+                )
+            )
+        )
+        profile_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
+        return profile_ids
+
+    def profiles_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        profile_ids = self.profile_ids_for_provider(session, provider_id)
+        profile_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
+        return profile_ids
 
     def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         return self.profiles_for_provider(session, provider_id)

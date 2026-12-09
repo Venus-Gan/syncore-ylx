@@ -3,7 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from application.views import HomeFailure, HostHome, ProfileSummary, WorkspaceView
+from application.views import (
+    HomeFailure,
+    HostHome,
+    ProfileSummary,
+    WorkspaceRuntimeConfigView,
+    WorkspaceView,
+)
 
 
 class WorkspaceReader(Protocol):
@@ -13,17 +19,40 @@ class WorkspaceReader(Protocol):
 
     def get(self, workspace_id: str) -> WorkspaceView: ...
 
+    def runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigView: ...
+
 
 class WorkspaceWriter(Protocol):
     def create(self, root_path: str, name: str | None) -> WorkspaceView: ...
 
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView: ...
 
+    def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigView: ...
+
     def activate(self, workspace_id: str) -> WorkspaceView: ...
 
     def archive(self, workspace_id: str) -> WorkspaceView: ...
 
     def unarchive(self, workspace_id: str) -> WorkspaceView: ...
+
+
+class WorkspaceRuntimeBindings(Protocol):
+    def validate_binding(self, provider_id: str | None, model_id: str | None) -> None: ...
+
+    def validate_reasoning_level(self, provider_id: str, model_id: str, level: str | None) -> None: ...
 
 
 class WorkspaceDirectory(Protocol):

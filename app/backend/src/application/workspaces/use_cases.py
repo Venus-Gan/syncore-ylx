@@ -4,11 +4,12 @@ import logging
 from pathlib import Path
 
 from application.ports import ProfileLocks
-from application.views import WorkspaceView
+from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
     WorkspaceDirectory,
     WorkspaceReader,
+    WorkspaceRuntimeBindings,
     WorkspaceWriter,
 )
 from errors import ConflictError, WorkbenchError
@@ -31,6 +32,9 @@ class WorkspaceQueries:
     def get(self, workspace_id: str) -> WorkspaceView:
         return self.workspaces.get(workspace_id)
 
+    def runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigView:
+        return self.workspaces.runtime_config(workspace_id)
+
 
 class WorkspaceCommands:
     """Workspace 生命周期；删除与本地目录操作也属于资源用例。"""
@@ -42,12 +46,16 @@ class WorkspaceCommands:
         directory: WorkspaceDirectory,
         deletion: WorkspaceDeletionStore,
         locks: ProfileLocks,
+        bindings: WorkspaceRuntimeBindings,
+        default_model: str,
     ):
         self.reader = reader
         self.writer = writer
         self.directory = directory
         self.deletion = deletion
         self.locks = locks
+        self.bindings = bindings
+        self.default_model = default_model
 
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return self.writer.create(root_path, name)
@@ -81,6 +89,52 @@ class WorkspaceCommands:
 
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView:
         return self.writer.update(workspace_id, name, a2ui_enabled)
+
+    async def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigView:
+        initial = self.reader.runtime_config(workspace_id)
+        async with self.locks.locked_profiles({initial.runtime_id}):
+            current = self.reader.runtime_config(workspace_id)
+            next_provider = provider_id if provider_set else current.provider_id
+            next_model = model if model is not None else current.model
+            if provider_set and provider_id is None:
+                next_model = model or self.default_model
+            next_thinking = thinking if thinking_set else current.thinking
+            next_reasoning = reasoning_level if reasoning_level_set else current.reasoning_level
+
+            provider_or_model_changed = (provider_set and provider_id != current.provider_id) or (
+                model is not None and next_model != current.model
+            )
+            reasoning_changed = reasoning_level_set and next_reasoning != current.reasoning_level
+            if provider_or_model_changed:
+                self.bindings.validate_binding(next_provider, next_model)
+            if next_provider is not None and (provider_or_model_changed or reasoning_changed):
+                self.bindings.validate_reasoning_level(next_provider, next_model, next_reasoning)
+
+            return self.writer.update_runtime_config(
+                workspace_id,
+                prompt=prompt,
+                provider_id=provider_id,
+                provider_id_set=provider_set,
+                model=next_model,
+                thinking=next_thinking,
+                thinking_set=thinking_set,
+                reasoning_level=next_reasoning,
+                reasoning_level_set=reasoning_level_set,
+                expected_revision=expected_revision,
+            )
 
     async def archive(self, workspace_id: str) -> WorkspaceView:
         profiles = self.deletion.profiles_for_workspace(workspace_id)

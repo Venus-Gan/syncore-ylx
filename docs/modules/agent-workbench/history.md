@@ -2,6 +2,23 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-05 普通 Workspace runtime-config 读写切片
+
+- **类型**：API / 持久化写路径 / Provider 引用 / 前端设置 / 契约 / 测试 / 文档
+- **状态或版本**：已实现普通 Workspace runtime-config GET/PATCH 与设置入口；Alembic head 仍为 0017；`/profiles` 路由和 DTO 保留到 07，但 default 不再属于专家列表且不能经 Profile 更新
+- **背景与原因**：0016 已建立 `workspace_runtime_configs`，但普通 Workspace 的 default 配置仍由旧 Profile 写路径和过渡镜像维护；启动时 `ensure_workspace_runtime_config` 还会把旧 Profile 字段反向同步回 WRC，导致新写入口即使接上也容易被旧数据覆盖。设置页只有 Provider/外观，没有普通 Workspace 的提示词、模型与推理入口；Provider 删除也只保护活动 Run，可能静默解除 WRC 当前绑定。
+- **变更内容**：
+  - 新增 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 与独立 `WorkspaceRuntimeConfigDTO`/`WorkspaceRuntimeConfigUpdate`。GET 返回提示词、Provider/模型、thinking、reasoning、`runtime_revision` 和时间；PATCH 支持这些允许字段及可选 `expected_revision`，revision 只在 material change 时递增，陈旧 revision 返回 `runtime_config_conflict`。
+  - 写路径切换：WRC 成为普通 Workspace 唯一可编辑事实源；`ensure_workspace_runtime_config` 只补缺失行，不再用旧 Profile 覆盖已有配置；`store.update_profile` 不再镜像 WRC。default Profile 的 `/profiles/{id}` PATCH 返回 `profile_managed_by_workspace`，`GET /profiles` 过滤 default，Expert 列表不再混入运行配置。
+  - 冲突语义：活动 Run 阻止 material change 并返回 `runtime_config_busy`，相同值的重复 PATCH 幂等且不增 revision；归档 Workspace 的 GET/PATCH 均返回 `workspace_archived`；新 Run 仍通过运行身份解析读取 WRC，历史 Run 的 ExecutionSnapshot 字段不因后续配置更新而变化。
+  - Provider 引用：`WorkspaceRepository.profiles_for_provider` 同时覆盖 Profile 与 WRC 的 `runtime_id`，Provider 删除在活动 Run 之外新增 Profile/WRC 当前绑定保护，返回 `provider_in_use`；会话级覆盖仍可按旧语义解绑，历史 Run 快照保留。
+  - 前端：全屏设置新增“工作区运行配置”页和侧栏入口，编辑提示词、Provider、模型、思考模式与 Reasoning；App/Sidebar 的模型回退从 default Profile 改为当前 WRC，客户端新增 runtime-config 方法并移除 `updateProfile` 调用路径。同步 OpenAPI 与生成的 TypeScript。
+- **影响模块**：`app/backend/src/api/routes/workspaces.py`、`schemas.py`、`store.py`、`persistence/repositories/workspace.py`、`persistence/runtime_identity.py`、`application/workspaces`、`application/profiles`、`composition`、`providers.py`；`app/frontend/src` 的 App、Sidebar、SettingsPage、WorkspaceRuntimeSettings、api client/types、styles；OpenAPI/TS 生成物；后端 05 专项与受影响回归、前端 Vitest 与 Playwright；工作台 overview/history。
+- **兼容性**：`/profiles` 路由仍存在以服务 07 前非 default 迁移投影，但普通 Workspace 不再能经其修改配置；Bootstrap 的 `snapshot.profile` 仍使用旧 Profile 所有者投影（07 再切），模型回退由前端改用 WRC。旧 `agent_profiles`、旧 Agent Home、旧映射不删除；06 的备份白名单与备份 helper 仍待切换。
+- **验证**：新增 8 项 Host application boundary 回归，覆盖 GET/PATCH 与 revision、幂等重复、新 Run 使用 WRC、历史 Run 快照不变、活动 Run material change、归档冲突、未知 Workspace fail-closed、default 不出现在专家列表且不可经 Profile 更新、Provider 引用 WRC 时删除被拒、旧 Profile 不反向覆盖 WRC。后端全量 354 项、Ruff check/format 通过；前端 `tsc -b`、122 项 Vitest、生产构建通过；Playwright `management.spec.ts` 5/5 通过，包含新增的设置页 runtime-config 保存用例。
+- **未验证项**：未实现 07 的 Expert API/前端 DTO 硬切；06 的备份白名单、恢复 helper 与旧备份兼容未切换；未在真实用户数据根和真实模型上执行浏览器验收。
+- **关联链接**：[05 专项测试](../../../app/backend/tests/test_h2_ticket05_runtime_config.py)、[Workspace 路由](../../../app/backend/src/api/routes/workspaces.py)、[WRC 持久化](../../../app/backend/src/persistence/repositories/workspace.py)、[运行配置设置页](../../../app/frontend/src/app/WorkspaceRuntimeSettings.tsx)、[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-04 复制运行数据并验证新 Home 恢复
 
 - **类型**：数据迁移 / 文件系统 / memory namespace / 测试 / 文档

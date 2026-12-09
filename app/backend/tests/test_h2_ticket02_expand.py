@@ -448,7 +448,8 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
 
         profiles = client.get("/api/workbench/profiles")
         assert profiles.status_code == 200, profiles.text
-        assert {item["id"] for item in profiles.json()} == {"profile-default", "profile-expert"}
+        # default 是 Workspace 运行配置，不属于 Expert 列表；05 起只暴露用户 Expert。
+        assert {item["id"] for item in profiles.json()} == {"profile-expert"}
 
         created = client.post(
             "/api/workbench/conversations",

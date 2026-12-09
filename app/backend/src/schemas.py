@@ -43,8 +43,32 @@ class ProfileDTO(BaseModel):
     prompt: str
     workspace: str
     agent_home: str
+    runtime_revision: int = 1
     created_at: str
     updated_at: str
+
+
+class WorkspaceRuntimeConfigDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    workspace_id: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    prompt: str
+    runtime_revision: int
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceRuntimeConfigUpdate(BaseModel):
+    prompt: str | None = Field(default=None, min_length=1)
+    provider_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
 
 
 class ProfileUpdate(BaseModel):

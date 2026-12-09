@@ -18,6 +18,7 @@ from application.views import (
     RunTraceView,
     RunView,
     SnapshotView,
+    WorkspaceRuntimeConfigView,
     WorkspaceView,
 )
 
@@ -31,6 +32,22 @@ def workspace_view(record: Any) -> WorkspaceView:
         a2ui_enabled=record.a2ui_enabled,
         archived_at=record.archived_at,
         last_opened_at=record.last_opened_at,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def runtime_config_view(record: Any) -> WorkspaceRuntimeConfigView:
+    return WorkspaceRuntimeConfigView(
+        workspace_id=record.workspace_id,
+        runtime_id=record.runtime_id,
+        name=record.name,
+        model=record.model,
+        provider_id=record.provider_id,
+        thinking=record.thinking,
+        reasoning_level=record.reasoning_level,
+        prompt=record.prompt,
+        runtime_revision=record.runtime_revision or 1,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )

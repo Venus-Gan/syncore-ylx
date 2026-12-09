@@ -922,6 +922,17 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
 .settings-inline .settings-body { display: block; padding: 0; overflow: visible; }
 .settings-inline .provider-list-head { margin-top: 0; }
 .appearance-panel { max-width: 680px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); }
+.runtime-settings { max-width: 760px; }
+.runtime-revision { flex: none; padding: 3px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--text-faint); font: 9px/1.4 Consolas, monospace; }
+.runtime-settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.runtime-field { display: grid; gap: 6px; color: var(--text-soft); font-size: 10px; }
+.runtime-field-wide { grid-column: 1 / -1; }
+.runtime-field textarea, .runtime-field input, .runtime-field select { width: 100%; padding: 8px 9px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface-solid); color: var(--text); font: inherit; }
+.runtime-field textarea { resize: vertical; min-height: 110px; line-height: 1.6; }
+.runtime-settings-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.runtime-save-success { color: var(--success); font-size: 10px; }
+.runtime-save-error { color: var(--danger); font-size: 10px; }
+.runtime-settings-empty { margin: 0; color: var(--text-faint); font-size: 11px; }
 .appearance-heading { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
 .appearance-heading svg { color: var(--accent-readable); margin-top: 2px; }
 .appearance-heading h2 { margin: 0; font-size: 14px; }

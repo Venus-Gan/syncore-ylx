@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 普通 Workspace runtime-config 写路径切换
+
+- 新增 `GET/PATCH /api/workbench/workspaces/{id}/runtime-config`，普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 改由 WRC 读写；default 不再出现在专家列表，旧 `/profiles` 更新 default 返回 409。
+- 活动 Run 阻止 material change，归档 Workspace 拒绝读写，陈旧 revision 返回冲突；新 Run 使用 WRC，历史 Run 快照不变，旧 Profile 不再反向覆盖 WRC。Provider 删除增加 Profile/WRC 当前绑定保护。
+- 前端设置新增“工作区运行配置”，模型回退从 default Profile 切到 WRC；同步 OpenAPI 与 TypeScript。`/profiles` 路由硬切、备份白名单和旧结构删除仍由 06/07/09 完成。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-09 — H2 运行数据复制与新 Home 恢复
 
 - 新增 Host 启动期受控迁移：为 Expert 建 `experts/<expert-id>`、为 Workspace 建 `workspaces/<workspace-id>/runtime`，复制 checkpoint、memory、Artifact 和白名单运行状态；`.octop/_builtin_skills` 等可重建/未登记内容不迁。

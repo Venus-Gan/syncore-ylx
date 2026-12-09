@@ -3,6 +3,7 @@ from __future__ import annotations
 from application.ports import ProfileLocks
 from application.profiles.ports import ProfileBindings, ProfileReader, ProfileRuntime, ProfileWriter
 from application.views import ProfileView
+from errors import ConflictError
 
 
 class ProfileQueries:
@@ -48,13 +49,18 @@ class ProfileCommands:
         reasoning_level: str | None,
         reasoning_level_set: bool,
     ) -> ProfileView:
+        current = self.profiles.get(profile_id)
+        if current.kind == "default":
+            raise ConflictError(
+                "profile_managed_by_workspace",
+                "普通 Workspace 的运行配置请通过 workspace runtime-config API 修改",
+            )
         next_model = model
         async with self.locks.locked_profiles({profile_id}):
             if provider_set:
                 if provider_id is None:
                     next_model = model or self.default_model
                 self.bindings.validate_binding(provider_id, next_model)
-            current = self.profiles.get(profile_id)
             next_provider = provider_id if provider_set else current.provider_id
             effective_model = next_model or current.model
             next_level = reasoning_level if reasoning_level_set else current.reasoning_level

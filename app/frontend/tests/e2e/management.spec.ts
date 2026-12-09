@@ -160,6 +160,43 @@ test('configures a local provider with write-only credential and binds a model',
   await page.screenshot({path: output + '/provider-light.png', fullPage: true, animations: 'disabled'});
 });
 
+test('edits ordinary Workspace runtime config through settings', async ({page, request}) => {
+  // 共享 E2E 后端会跨用例保留 Run；先结算活动 Run，避免把其他用例的运行状态当成配置冲突。
+  const conversations = await request.get('/api/workbench/conversations').then(response => response.json());
+  for (const conversation of conversations) {
+    if (!conversation.active_run_status) continue;
+    const snapshot = await request.get('/api/workbench/conversations/' + conversation.id + '/snapshot')
+      .then(response => response.json());
+    if (!snapshot.active_run_id) continue;
+    await request.post('/api/workbench/runs/' + snapshot.active_run_id + '/cancel');
+    await expect.poll(async () => (
+      await request.get('/api/workbench/runs/' + snapshot.active_run_id)
+    ).json()).toMatchObject({status: 'cancelled'});
+  }
+  const bootstrap = await request.get('/api/workbench/bootstrap').then(response => response.json());
+  const workspaceId = bootstrap.current_workspace_id;
+  const configPath = '/api/workbench/workspaces/' + workspaceId + '/runtime-config';
+  const original = await request.get(configPath).then(response => response.json());
+  const nextPrompt = 'E2E Workspace 提示词 ' + Date.now();
+
+  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '工作区运行配置'}).click();
+  const panel = page.getByRole('region', {name: 'Workspace 运行配置'});
+  await expect(panel).toBeVisible();
+  await panel.getByLabel('Workspace 提示词').fill(nextPrompt);
+  await panel.getByRole('button', {name: '保存运行配置'}).click();
+  await expect(panel.getByRole('status')).toContainText('已保存');
+
+  const updated = await request.get(configPath).then(response => response.json());
+  expect(updated.prompt).toBe(nextPrompt);
+  expect(updated.runtime_revision).toBe(original.runtime_revision + 1);
+
+  const restored = await request.patch(configPath, {
+    data: {prompt: original.prompt, expected_revision: updated.runtime_revision},
+  });
+  expect(restored.ok()).toBeTruthy();
+});
+
 test('deletes an idle provider, clears the current selection and preserves conversation history', async ({page, request}) => {
   const created = await request.post('/api/workbench/providers', {
     data: {

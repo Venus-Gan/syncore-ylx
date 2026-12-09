@@ -89,6 +89,8 @@ def build_services(
             WorkspaceDirectoryAdapter(),
             workspace_store,
             coordinator,
+            binding,
+            settings.openai_model,
         ),
         profiles=ProfileQueries(profile_store),
         profile_commands=ProfileCommands(

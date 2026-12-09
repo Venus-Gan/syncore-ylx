@@ -439,10 +439,9 @@ async def test_provider_change_is_409_when_referenced_run_is_active(settings):
     async with async_client(settings, runtime) as (client, _app):
         provider = await create_bound_provider_async(client)
         bootstrap = (await client.get("/api/workbench/bootstrap")).json()
-        profile = bootstrap["snapshot"]["profile"]
         conversation_id = bootstrap["snapshot"]["conversation"]["id"]
         bound = await client.patch(
-            f"/api/workbench/profiles/{profile['id']}",
+            f"/api/workbench/workspaces/{bootstrap['current_workspace_id']}/runtime-config",
             json={"provider_id": provider["id"], "model": "model-a"},
         )
         assert bound.status_code == 200, bound.text
@@ -495,9 +494,8 @@ def test_new_run_persists_immutable_configuration_snapshot(client, monkeypatch):
         json={"provider_id": provider["id"], "model": "model-a", "thinking": True},
     )
     assert selected.status_code == 200, selected.text
-    profile_id = bootstrap["snapshot"]["profile"]["id"]
     configured = client.patch(
-        f"/api/workbench/profiles/{profile_id}",
+        f"/api/workbench/workspaces/{bootstrap['current_workspace_id']}/runtime-config",
         json={"prompt": "更新后的运行时提示词"},
     )
     assert configured.status_code == 200, configured.text
@@ -538,9 +536,10 @@ def test_provider_change_invalidates_only_referenced_idle_profiles(settings):
     runtime = InvalidationSpyRuntime(settings)
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         provider = create_bound_provider(client, "idle-provider")
-        profile = bootstrap(client)["snapshot"]["profile"]
+        data = bootstrap(client)
+        profile = data["snapshot"]["profile"]
         bound = client.patch(
-            f"/api/workbench/profiles/{profile['id']}",
+            f"/api/workbench/workspaces/{data['current_workspace_id']}/runtime-config",
             json={"provider_id": provider["id"], "model": "model-a"},
         )
         assert bound.status_code == 200, bound.text
@@ -578,10 +577,9 @@ async def test_run_admission_and_provider_change_share_one_profile_lock(settings
     async with async_client(settings, runtime) as (client, app):
         provider = await create_bound_provider_async(client, "locked-provider")
         bootstrap = (await client.get("/api/workbench/bootstrap")).json()
-        profile = bootstrap["snapshot"]["profile"]
         conversation_id = bootstrap["snapshot"]["conversation"]["id"]
         bound = await client.patch(
-            f"/api/workbench/profiles/{profile['id']}",
+            f"/api/workbench/workspaces/{bootstrap['current_workspace_id']}/runtime-config",
             json={"provider_id": provider["id"], "model": "model-a"},
         )
         assert bound.status_code == 200, bound.text

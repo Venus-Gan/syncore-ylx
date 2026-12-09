@@ -501,7 +501,18 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}")
     run_migrations(store.engine.url.render_as_string(hide_password=False))
     profile, conversation = store.ensure_default("mock-model", settings.workspace_dir)
-    store.update_profile(profile.id, None, None, provider_id="local", model="mock-model", provider_id_set=True)
+    store.update_workspace_runtime_config(
+        profile.workspace_id,
+        prompt=None,
+        provider_id="local",
+        provider_id_set=True,
+        model="mock-model",
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
+    )
     runtime = OctopRuntime(settings, service, DisabledObservability())
     coordinator = RunCoordinator(store, runtime)
     run, _ = await coordinator.admit_run(conversation.id, f"real-{prompt}-12345678", prompt)

@@ -3,7 +3,18 @@ import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {App} from './App';
 import {clearLocalToken} from '../api/client';
-import type {A2uiRecord, Bootstrap, Conversation, Profile, Provider, Run, RunEvent, Snapshot, Workspace} from '../api/types';
+import type {
+  A2uiRecord,
+  Bootstrap,
+  Conversation,
+  Profile,
+  Provider,
+  Run,
+  RunEvent,
+  Snapshot,
+  Workspace,
+  WorkspaceRuntimeConfig,
+} from '../api/types';
 import {WORKBENCH_CATALOG_ID} from '../features/a2ui/catalog';
 
 const workspace: Workspace = {
@@ -27,9 +38,24 @@ const profile: Profile = {
   prompt: 'test',
   workspace: workspace.root_path,
   agent_home: '/tmp/data/agents/profile-1',
+  runtime_revision: 1,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
+
+const runtimeConfig: WorkspaceRuntimeConfig = {
+  workspace_id: workspace.id,
+  name: 'Syncore Studio',
+  model: profile.model,
+  provider_id: null,
+  thinking: null,
+  reasoning_level: null,
+  prompt: 'test',
+  runtime_revision: 1,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+let activeRuntimeConfig = runtimeConfig;
 
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
   return {
@@ -243,6 +269,9 @@ function stubFetch(handler: FetchHandler) {
     if (String(input).endsWith('/api/workbench/local-token')) {
       return Promise.resolve(jsonResponse({token: 'test-local-token'}));
     }
+    if (String(input).endsWith('/runtime-config') && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(jsonResponse(activeRuntimeConfig));
+    }
     return handler(input, init);
   }));
 }
@@ -254,6 +283,7 @@ function showAllWorkspaces(sidebar: HTMLElement) {
 
 afterEach(() => {
   cleanup();
+  activeRuntimeConfig = runtimeConfig;
   clearLocalToken();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -283,6 +313,50 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('radio', {name: /明亮/}));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem('syncore-theme')).toBe('light');
+  });
+
+  it('saves ordinary Workspace runtime config from the settings entry', async () => {
+    const updated = {
+      ...runtimeConfig,
+      prompt: '新的 Workspace 提示词',
+      provider_id: provider.id,
+      model: 'deepseek-flash',
+      thinking: true,
+      runtime_revision: 2,
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({providers: [provider]})))
+      .mockResolvedValueOnce(jsonResponse(updated))
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({providers: [provider]})));
+    stubFetch(fetchMock);
+    window.location.hash = '#/settings/runtime';
+    render(<App />);
+
+    const panel = await screen.findByRole('region', {name: 'Workspace 运行配置'});
+    fireEvent.change(within(panel).getByLabelText('Workspace 提示词'), {
+      target: {value: '新的 Workspace 提示词'},
+    });
+    fireEvent.change(within(panel).getByLabelText('Workspace Provider'), {
+      target: {value: provider.id},
+    });
+    fireEvent.change(within(panel).getByLabelText('Workspace 思考模式'), {
+      target: {value: 'on'},
+    });
+    fireEvent.click(within(panel).getByRole('button', {name: '保存运行配置'}));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-1/runtime-config');
+    expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      prompt: '新的 Workspace 提示词',
+      provider_id: provider.id,
+      model: 'deepseek-flash',
+      thinking: true,
+      reasoning_level: null,
+      expected_revision: 1,
+    });
+    expect(await within(panel).findByRole('status')).toHaveTextContent('已保存，revision 2');
+    expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/profiles/'))).toBe(false);
   });
 
   it('groups conversations by workspace and marks the active one', async () => {
@@ -379,6 +453,7 @@ describe('App', () => {
   });
 
   it('saves model and thinking on the current conversation instead of the profile', async () => {
+    activeRuntimeConfig = {...runtimeConfig, provider_id: provider.id, model: 'deepseek-flash'};
     const base = bootstrapWith({
       providers: [provider],
       profiles: [providerProfile],
@@ -418,6 +493,7 @@ describe('App', () => {
   });
 
   it('keeps model selection isolated when switching conversations', async () => {
+    activeRuntimeConfig = {...runtimeConfig, provider_id: provider.id, model: 'deepseek-flash'};
     const conversationB = conversation({
       id: 'conversation-b',
       title: '会话 B',

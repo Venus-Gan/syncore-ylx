@@ -220,6 +220,24 @@ export type paths = {
         readonly patch: operations["update_workspace_api_workbench_workspaces__workspace_id__patch"];
         readonly trace?: never;
     };
+    readonly "/api/workbench/workspaces/{workspace_id}/runtime-config": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Workspace Runtime Config */
+        readonly get: operations["workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Workspace Runtime Config */
+        readonly patch: operations["update_workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_patch"];
+        readonly trace?: never;
+    };
     readonly "/api/workbench/workspaces/{workspace_id}/archive": {
         readonly parameters: {
             readonly query?: never;
@@ -995,6 +1013,11 @@ export type components = {
             readonly workspace: string;
             /** Agent Home */
             readonly agent_home: string;
+            /**
+             * Runtime Revision
+             * @default 1
+             */
+            readonly runtime_revision: number;
             /** Created At */
             readonly created_at: string;
             /** Updated At */
@@ -1332,6 +1355,44 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** WorkspaceRuntimeConfigDTO */
+        readonly WorkspaceRuntimeConfigDTO: {
+            /** Workspace Id */
+            readonly workspace_id: string;
+            /** Name */
+            readonly name: string;
+            /** Model */
+            readonly model: string;
+            /** Provider Id */
+            readonly provider_id: string | null;
+            /** Thinking */
+            readonly thinking: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level: string | null;
+            /** Prompt */
+            readonly prompt: string;
+            /** Runtime Revision */
+            readonly runtime_revision: number;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+        };
+        /** WorkspaceRuntimeConfigUpdate */
+        readonly WorkspaceRuntimeConfigUpdate: {
+            /** Prompt */
+            readonly prompt?: string | null;
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /** Model */
+            readonly model?: string | null;
+            /** Thinking */
+            readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+            /** Expected Revision */
+            readonly expected_revision?: number | null;
         };
         /** WorkspaceUpdate */
         readonly WorkspaceUpdate: {
@@ -1751,6 +1812,72 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["WorkspaceDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceRuntimeConfigDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["WorkspaceRuntimeConfigUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceRuntimeConfigDTO"];
                 };
             };
             /** @description Validation Error */

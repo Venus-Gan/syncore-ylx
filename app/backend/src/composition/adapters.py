@@ -35,6 +35,7 @@ from composition.records import (
     provider_view,
     run_trace_view,
     run_view,
+    runtime_config_view,
     snapshot_view,
     workspace_view,
 )
@@ -62,11 +63,43 @@ class WorkspaceStoreAdapter:
     def get(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.get(workspace_id))
 
+    def runtime_config(self, workspace_id: str):
+        return runtime_config_view(self.store.get_workspace_runtime_config(workspace_id))
+
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return workspace_view(self.service.create(root_path, name))
 
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView:
         return workspace_view(self.service.update(workspace_id, name, a2ui_enabled))
+
+    def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ):
+        return runtime_config_view(
+            self.store.update_workspace_runtime_config(
+                workspace_id,
+                prompt=prompt,
+                provider_id=provider_id,
+                provider_id_set=provider_id_set,
+                model=model,
+                thinking=thinking,
+                thinking_set=thinking_set,
+                reasoning_level=reasoning_level,
+                reasoning_level_set=reasoning_level_set,
+                expected_revision=expected_revision,
+            )
+        )
 
     def activate(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.activate(workspace_id))
@@ -227,7 +260,8 @@ class ProfileStoreAdapter:
         self.store = store
 
     def list(self) -> list[ProfileView]:
-        return [profile_view(item) for item in self.store.list_profiles()]
+        # 普通 Workspace 运行配置只通过 runtime-config API 暴露，不能混入 Expert 列表。
+        return [profile_view(item) for item in self.store.list_profiles() if item.kind != "default"]
 
     def get(self, profile_id: str) -> ProfileView:
         return profile_view(self.store.get_profile(profile_id))

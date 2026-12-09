@@ -9,12 +9,12 @@
 - **背景与原因**：review 发现普通启动在空库自动跨 0018、E4 无法在 0017 执行、直接 Alembic head 可绕过证据、Run 只保存裸 runtime_id、0018 retention 只改列名、前端仍依赖 Bootstrap experts，以及若干重复 port/仓储职责/稳定错误码问题。
 - **变更内容**：
   - 新增 Settings.h2_precontract_acceptance（环境变量 SYNCore_H2_PRECONTRACT_ACCEPTANCE）；仅 0017 恢复副本可启动 API/浏览器/历史读取，不应用 0018、不删旧 Home。普通启动（含空库）一律停在 0017 并要求显式 contract。
-  - 新增 `h2_contract_apply.py --initialize-empty`：只允许无旧表/旧映射/无任何业务行的空库显式初始化到 0018；带旧数据失败关闭。测试与 E2E 夹具改走该入口，不再把 `require_evidence=False` 当作普通空库路径。
+  - 新增 `h2_contract_apply.py --initialize-empty`：扫描除 alembic/SQLite 内部表外的全部业务表（含 retention、A2UI、approval、run_events、Provider 配置表），任一表有行即失败关闭；已是 0018 时也先验空，空库返回明确 no-op。空库夹具与 E2E 准备改走该入口；少数构造历史 schema 的测试只通过命名明确的 `apply_contract_upgrade_for_test` 跳过证据，该 helper 不进入生产或 CLI 路径。
   - run_migrations 默认目标改为 0017；env.py 在执行前拦截直接 alembic upgrade head，0018 upgrade() 在 DDL 前再次检查 contract_authorized。run_contract_migrations 在 DDL 前登记旧 Home manifest、成功后立即清理，清理失败保留 manifest 可重试。
   - 0017 给 runs 增加 scope_kind/scope_id 并从 Conversation 所有权回填；RuntimeIdentity、Run 创建/恢复、Artifact、Snapshot 使用显式 kind/id，不再按 WRC→Expert 查询顺序推断。0017 同时落 experts.source_workspace_id/working_root。
   - 0018 不再只在列名上改 retention：旧 Expert profile_id 值按 legacy_profile_expert_map 映射到新 expert_id，default 值保持不变；补值级回归。
-  - 0018 兼容 review 前的旧 0017 开发库：缺少 runs.scope_kind/scope_id 或 experts.source_workspace_id/working_root 时先补列并回填，再做 contract 预检；补列失败/映射缺失仍失败关闭，并补兼容回归。
-  - Playwright pre-contract 改为从 0017 pre-contract 快照 `restore_backup` 到独立目录，复制/重定位 Agent Home 与 Workspace 并改写副本 DB 路径；验收前后断言生产数据根、Host DB、Workspace 与 Home 内容 hash 不变。
+  - 0018 兼容 review 前的旧 0017 开发库：缺少 runs.scope_kind/scope_id 或 experts.source_workspace_id/working_root 时先补列并回填，再做 contract 预检；补列失败/映射缺失仍失败关闭，并补兼容回归。旧 0017 不能直接跑 pre-contract E4，pre-contract 启动会以 `h2_precontract_schema_legacy` 拒绝。
+  - Playwright pre-contract 改为从 0017 pre-contract 快照 `restore_backup` 到独立目录，复制/重定位 Agent Home 与 Workspace，改写副本 DB 的 WRC/Expert/mapping/Workspace 路径（含 experts.working_root）；验收前后断言生产数据根、Host DB、Workspace 与 Home 内容 hash 不变，并断言副本无生产路径残留。
   - 三个重复 ProviderBindings port 合并为 application/providers/ports.py；Expert provider 查询/解绑/修订递增移入 ExpertRepository；runtime_identity 过时 docstring 删除；U+FFFD 注释修复。
   - RuntimeHomeError/RuntimeDataMigrationError 增加稳定 code；contract CLI 对 ContractGateError、RuntimeDataMigrationError、LegacyHomeCleanupError、BackupError 等统一输出 {status, code, message}。
   - effective_expert 改为显式 frozen dataclass；revision 常量集中到 migration_revisions.py 并按有序列表比较；非迁移测试中的 Profile 变量/夹具命名清理。
@@ -24,7 +24,7 @@
   - M-3 backup.py 拆分：1421 行涉及 manifest/schema/所有权/Home hash/恢复/基线多个关注点；拆分需要独立回归面与发布窗口，本轮继续以现有测试保护，明确延后而非声称已修。
   - M-2 Expert/Workspace 绑定回退校验重复：两处 validation 对 provider 清空、default_model 与 reasoning 的边界语义并不完全一致；抽取公共函数需要先统一行为并扩大回归面，本轮明确延后，不声称已修。
 - **影响模块**：main/config/migrations_runner/contract_gate、0017/0018、runtime_identity/store/run/artifact、application provider/expert/workspace ports、repositories、contract CLI、前端 App/client/E2E、ADR-0030、H2 spec/Runbook、本 overview/history。
-- **兼容性**：0018 仍不可降级；空库不再自动到 0018，测试与 E2E 夹具显式调用受控入口；Run scope 列新增于未发布的 0017，不修改 0001–0015。
+- **兼容性**：0018 仍不可降级；空库不再自动到 0018，空库夹具与 E2E 准备显式调用受控入口，构造历史 schema 的测试只使用命名 test-only helper；Run scope 列新增于未发布的 0017，不修改 0001–0015。
 - **验证**：后端全量 pytest、ruff、前端 tsc/Vitest/build、Expert + 隔离 pre-contract Playwright、OpenAPI/TS 重新生成；新增空库/旧库停 0017、显式空库初始化、旧 0017 补列兼容、pre-contract 快照 restore_backup 独立副本 API/浏览器历史读取与生产 hash 隔离、直接 Alembic CLI head 拦截、清理重试、E4 副本隔离、scope 回填、retention 值映射、/experts 调用回归。真实 Host/E4、真实用户数据根和真实外部模型未验证。
 - **关联链接**：[Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)、[验收测试](../../../app/backend/tests/test_h2_ticket09_acceptance.py)、[contract 测试](../../../app/backend/tests/test_h2_ticket09_contract.py)、[pre-contract E2E](../../../app/frontend/tests/e2e/precontract.spec.ts)。
 

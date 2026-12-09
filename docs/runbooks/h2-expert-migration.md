@@ -282,7 +282,7 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 ### 12.1 全新空库的显式初始化
 
-普通启动对空库也与旧库一样停在 0017。空库没有 E0/E4 证据，不能用上述 `--apply` 闸门，也不能依赖测试夹具的 `require_evidence=False`；只能使用显式初始化命令：
+普通启动对空库也与旧库一样停在 0017。空库没有 E0/E4 证据，不能用上述 `--apply` 闸门，也不能依赖测试夹具的 `require_evidence=False` 捷径（该捷径已收敛为 test-only helper，仅用于测试自建 schema）；普通用户只能使用显式初始化命令：
 
 ```bash
 PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync \
@@ -291,7 +291,9 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --initialize-empty
 ```
 
-该命令会先确保 schema 到 0017，再检查 `agent_profiles`、`legacy_profile_expert_map`、Workspace/WRC/Expert/Conversation/Run/Message/Artifact 全部为空；只要存在旧表数据、旧映射或任何业务行就失败关闭，不会静默跨过 0018，也不删除旧 Home。成功后才把空库初始化到 0018，随后可正常启动。
+该命令会先确保 schema 到 0017，再扫描除 `alembic_version`/SQLite 内部表外的所有业务表（包括 retention、A2UI、approval、run_events、Provider 配置表），任一表有行就失败关闭，不会静默跨过 0018，也不删除旧 Home。成功后才把空库初始化到 0018，随后可正常启动。
+
+重复执行时：若已是 0018，仍会先验证所有业务表为空；空库返回 `mode=initialize_empty_noop`、`ddl_applied=false`，非空库失败关闭，不会因为 revision 已是 0018 就直接成功。
 
 ### 12.2 操作顺序
 
@@ -391,6 +393,8 @@ E4 验收报告：
 任一项失败时命令返回非零且不修改 schema。0018 DDL 中途失败由迁移事务整批回滚到 0017；旧 Home 保持不动。清理阶段失败时 0018 保持已应用、manifest 保留，修复路径后再次执行同一 `--apply` 只重试清理。
 
 兼容旧 0017 开发库：若数据库已应用 review 前的 0017、缺少 `runs.scope_kind/scope_id` 或 `experts.source_workspace_id/working_root`，0018 预检会先补列、回填 scope/来源 Workspace 与工作根，再执行 contract；无法回填（缺少映射/所有权不一致）时仍失败关闭。该兼容只处理字段补齐，不替代 pre-contract 快照和 E4 证据。
+
+限制：这种旧 0017 开发库不能直接运行 pre-contract E4。pre-contract 启动会检查 review 后的 0017 字段，缺失时以 `h2_precontract_schema_legacy` 失败关闭；必须先走显式 contract 补列，或从迁移前备份恢复并重新构建 0017 副本。不要用旧 0017 启动验收再据此生成 E4 报告。
 
 新 Home 与 schema：
 

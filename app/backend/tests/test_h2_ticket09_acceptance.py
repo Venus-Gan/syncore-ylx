@@ -615,3 +615,26 @@ def test_normal_empty_startup_stops_at_0017_and_requires_explicit_contract(tmp_p
     with authorized_client(create_app(settings)) as client:
         assert client.get("/api/workbench/bootstrap").status_code == 200
     assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+
+
+def test_precontract_startup_rejects_old_0017_missing_scope_columns(tmp_path):
+    data_dir, workspace_root = _seed_pre_h2(tmp_path)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            "DROP INDEX IF EXISTS ix_runs_scope;"
+            "ALTER TABLE runs DROP COLUMN scope_id;"
+            "ALTER TABLE runs DROP COLUMN scope_kind;"
+        )
+        connection.commit()
+
+    with (
+        pytest.raises(ContractGateError) as blocked,
+        authorized_client(_app(data_dir, workspace_root, precontract=True)),
+    ):
+        pass
+    assert blocked.value.code == "h2_precontract_schema_legacy"
+    assert "pre-contract E4" in blocked.value.message
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"

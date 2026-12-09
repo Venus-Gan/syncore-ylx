@@ -88,7 +88,8 @@ def main() -> int:
         except EXPECTED_FAILURES as exc:
             _print_failure(exc)
             return 2
-        print(json.dumps({"status": "initialized", **result}, ensure_ascii=False, indent=2))
+        status = "noop" if result.get("mode") == "initialize_empty_noop" else "initialized"
+        print(json.dumps({"status": status, **result}, ensure_ascii=False, indent=2))
         return 0
     revision = current_migration_revision(database_url)
     if revision not in (REVISION_0017, REVISION_0018):

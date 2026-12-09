@@ -137,11 +137,21 @@ test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async
     const restoreDatabase = new DatabaseSync(join(restoreData, 'workbench.db'));
     try {
       const paths = restoreDatabase.prepare(
-        'SELECT runtime_home AS home FROM workspace_runtime_configs '
-        + 'UNION ALL SELECT agent_home AS home FROM experts',
-      ).all() as Array<{home: string}>;
+        "SELECT 'wrc.runtime_home' AS field, runtime_home AS path FROM workspace_runtime_configs "
+        + "UNION ALL SELECT 'wrc.legacy_agent_home', legacy_agent_home FROM workspace_runtime_configs "
+        + "UNION ALL SELECT 'expert.agent_home', agent_home FROM experts "
+        + "UNION ALL SELECT 'expert.working_root', working_root FROM experts "
+        + "UNION ALL SELECT 'mapping.legacy_agent_home', legacy_agent_home FROM legacy_profile_expert_map "
+        + "UNION ALL SELECT 'workspace.root_path', root_path FROM workspaces",
+      ).all() as Array<{field: string; path: string}>;
       expect(paths.length).toBeGreaterThan(0);
-      expect(paths.every(item => item.home.startsWith(restoreData))).toBe(true);
+      for (const item of paths) {
+        expect(item.path.startsWith(restoreData), `${item.field} 必须位于恢复目录: ${item.path}`).toBe(true);
+        expect(item.path.includes(seeded.source_data), `${item.field} 残留生产数据根`).toBe(false);
+        expect(item.path.includes(seeded.source_workspace), `${item.field} 残留生产 Workspace`).toBe(false);
+      }
+      const expertRoots = paths.filter(item => item.field === 'expert.working_root');
+      expect(expertRoots.length).toBeGreaterThan(0);
     } finally {
       restoreDatabase.close();
       rmSync(root, {recursive: true, force: true});

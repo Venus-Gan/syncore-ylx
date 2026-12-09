@@ -4,10 +4,9 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from conftest import authorized_client
+from conftest import apply_contract_upgrade_for_test, authorized_client
 
 from config import Settings
-from contract_gate import apply_contract_upgrade
 from main import create_app
 from migrations_runner import run_migrations
 
@@ -416,7 +415,7 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         secret_store="file",
         stream_delay=0.001,
     )
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     app = create_app(settings)
     with authorized_client(app) as client:
         bootstrap = client.get("/api/workbench/bootstrap")

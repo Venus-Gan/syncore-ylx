@@ -304,6 +304,35 @@ def prepare_runtime_migration(database_url: str, data_dir: Path) -> dict[str, An
     return {"revision": revision, "prepared": True}
 
 
+def assert_precontract_schema(database_url: str) -> None:
+    """pre-contract 启动必须具备 review 后的 0017 字段；旧 0017 只能 contract 补列。"""
+    code = "h2_precontract_schema_legacy"
+    database = _sqlite_path(database_url, code=code)
+    if not database.is_file():
+        return
+    try:
+        with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
+            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "runs" in tables:
+                columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(runs)")}
+                if not {"scope_kind", "scope_id"} <= columns:
+                    raise ContractGateError(
+                        code,
+                        "旧 0017 开发库缺少 runs.scope_kind/scope_id，不能运行 pre-contract E4；"
+                        "请先用显式 contract 补列，或从迁移前备份恢复后重建 0017。",
+                    )
+            if "experts" in tables:
+                columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(experts)")}
+                if not {"source_workspace_id", "working_root"} <= columns:
+                    raise ContractGateError(
+                        code,
+                        "旧 0017 开发库缺少 experts.source_workspace_id/working_root，不能运行 "
+                        "pre-contract E4；请先用显式 contract 补列，或从迁移前备份恢复后重建 0017。",
+                    )
+    except sqlite3.DatabaseError as exc:
+        raise ContractGateError(code, f"pre-contract 启动前无法读取数据库: {exc}") from exc
+
+
 def _assert_empty_contract_database(database_url: str) -> None:
     code = "h2_contract_empty_initialize_forbidden"
     database = _sqlite_path(database_url, code=code)
@@ -311,25 +340,17 @@ def _assert_empty_contract_database(database_url: str) -> None:
         return
     try:
         with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
-            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            for table in (
-                "agent_profiles",
-                "legacy_profile_expert_map",
-                "workspaces",
-                "workspace_runtime_configs",
-                "experts",
-                "conversations",
-                "runs",
-                "messages",
-                "artifacts",
-            ):
-                if table not in tables:
-                    continue
+            tables = {
+                str(row[0])
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                if str(row[0]) != "alembic_version" and not str(row[0]).startswith("sqlite_")
+            }
+            for table in sorted(tables):
                 count = int(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
                 if count:
                     raise ContractGateError(
                         code,
-                        f"空库初始化只允许无业务数据的 0017 schema；{table} 仍有 {count} 行。"
+                        f"空库初始化只允许完全无业务数据的 0017 schema；{table} 仍有 {count} 行。"
                         "请使用 E0/E4 证据 contract，或从迁移前备份恢复。",
                     )
     except sqlite3.DatabaseError as exc:
@@ -351,7 +372,8 @@ def initialize_empty_contract(database_url: str, data_dir: Path) -> dict[str, An
     if revision not in {REVISION_0017, REVISION_0018}:
         raise ContractGateError("h2_contract_revision_invalid", f"数据库 revision 不受空库初始化支持: {revision}")
     if revision == REVISION_0018:
-        return {"mode": "initialize_empty", "revision_after": REVISION_0018, "ddl_applied": False}
+        _assert_empty_contract_database(database_url)
+        return {"mode": "initialize_empty_noop", "revision_after": REVISION_0018, "ddl_applied": False}
     _assert_empty_contract_database(database_url)
     deleted = run_contract_migrations(database_url, data_dir=data_root)
     return {

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.engine import Connection
 
-from contract_gate import ContractGateError, initialize_empty_contract
+from contract_gate import ContractGateError, assert_precontract_schema, initialize_empty_contract
 from migrations_runner import (
     ContractMigrationNotAuthorized,
     current_migration_revision,
@@ -348,6 +348,26 @@ def test_empty_initialize_cli_can_create_a_brand_new_database(tmp_path):
     with sqlite3.connect(data_dir / "workbench.db") as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018_h2_contract_cleanup",)
 
+    again = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "h2_contract_apply.py"),
+            "--data-dir",
+            str(data_dir),
+            "--initialize-empty",
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert again.returncode == 0, again.stderr + again.stdout
+    noop = json.loads(again.stdout)
+    assert noop["status"] == "noop"
+    assert noop["mode"] == "initialize_empty_noop"
+    assert noop["ddl_applied"] is False
+
 
 def test_old_0017_without_review_columns_is_backfilled_before_0018(tmp_path):
     database, database_url = _database(tmp_path)
@@ -383,3 +403,100 @@ def test_old_0017_without_review_columns_is_backfilled_before_0018(tmp_path):
             "workspace-1",
             str((tmp_path / "user-workspace").resolve()),
         )
+
+
+def _empty_initialization_rejects(tmp_path, name: str, statement: str) -> None:
+    data_dir = tmp_path / name / "data"
+    data_dir.mkdir(parents=True)
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.executescript(statement)
+        connection.commit()
+    with pytest.raises(ContractGateError) as forbidden:
+        initialize_empty_contract(database_url, data_dir)
+    assert forbidden.value.code == "h2_contract_empty_initialize_forbidden"
+    assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
+
+
+def test_empty_initialization_rejects_only_retention_row(tmp_path):
+    _empty_initialization_rejects(
+        tmp_path,
+        "retention-only",
+        "INSERT INTO workspace_retention_records "
+        "(id, workspace_id, workspace_name, workspace_root, profile_id, agent_home, reason, created_at) "
+        "VALUES ('ret-1', 'ws-1', '项目', '/tmp/project', 'legacy-default', '/tmp/home', "
+        "'agent_home_delete_failed', '2026-12-09T00:00:00+00:00')",
+    )
+
+
+def test_empty_initialization_rejects_only_provider_rows(tmp_path):
+    _empty_initialization_rejects(
+        tmp_path,
+        "provider-only",
+        "INSERT INTO provider_accounts (id, name, protocol, base_url, created_at, updated_at) "
+        "VALUES ('provider-1', '本地', 'openai', 'http://127.0.0.1:9/v1', "
+        "'2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00');"
+        "INSERT INTO provider_models (provider_id, id, display_name) "
+        "VALUES ('provider-1', 'model-1', 'Model 1')",
+    )
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "INSERT INTO a2ui_messages (id, conversation_id, run_id, surface_id, payload, created_at) "
+        "VALUES ('a2ui-1', 'c-1', 'r-1', 'surface-1', '{}', '2026-12-09T00:00:00+00:00')",
+        "INSERT INTO approvals (id, run_id, conversation_id, interrupt_id, action_hash, allowed_decisions, "
+        "created_at, updated_at) VALUES ('approval-1', 'r-1', 'c-1', 'interrupt-1', 'hash', '[]', "
+        "'2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00')",
+        "INSERT INTO run_events (run_id, seq, conversation_id, operation_id, type, payload, created_at) "
+        "VALUES ('r-1', 1, 'c-1', 'op-1', 'run.started', '{}', '2026-12-09T00:00:00+00:00')",
+    ],
+    ids=["a2ui-only", "approval-only", "run-events-only"],
+)
+def test_empty_initialization_rejects_only_runtime_child_rows(tmp_path, statement):
+    _empty_initialization_rejects(tmp_path, "runtime-child", statement)
+
+
+def test_empty_initialization_on_0018_noops_only_when_still_empty(tmp_path):
+    data_dir = tmp_path / "already-empty"
+    data_dir.mkdir()
+    database_url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
+    initialize_empty_contract(database_url, data_dir)
+    second = initialize_empty_contract(database_url, data_dir)
+    assert second["mode"] == "initialize_empty_noop"
+    assert second["ddl_applied"] is False
+
+    with sqlite3.connect(data_dir / "workbench.db") as connection:
+        connection.execute(
+            "INSERT INTO provider_accounts (id, name, protocol, base_url, created_at, updated_at) "
+            "VALUES ('provider-1', '本地', 'openai', 'http://127.0.0.1:9/v1', "
+            "'2026-12-09T00:00:00+00:00', '2026-12-09T00:00:00+00:00')"
+        )
+        connection.commit()
+    with pytest.raises(ContractGateError) as forbidden:
+        initialize_empty_contract(database_url, data_dir)
+    assert forbidden.value.code == "h2_contract_empty_initialize_forbidden"
+    assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"
+
+
+def test_precontract_rejects_old_0017_missing_scope_columns(tmp_path):
+    database, database_url = _database(tmp_path)
+    data_root = tmp_path / "data-root"
+    run_migrations(database_url, "0015_reasoning_level")
+    with sqlite3.connect(database) as connection:
+        _insert_base(connection, data_root)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            "DROP INDEX IF EXISTS ix_runs_scope;"
+            "ALTER TABLE runs DROP COLUMN scope_id;"
+            "ALTER TABLE runs DROP COLUMN scope_kind;"
+        )
+        connection.commit()
+    with pytest.raises(ContractGateError) as blocked:
+        assert_precontract_schema(database_url)
+    assert blocked.value.code == "h2_precontract_schema_legacy"
+    assert "pre-contract E4" in str(blocked.value)

@@ -190,8 +190,8 @@ def _restore_copy(source_data: Path, restore_data: Path, workspace_root: Path) -
             )
         for expert_row_id, agent_home in experts:
             connection.execute(
-                "UPDATE experts SET agent_home = ? WHERE id = ?",
-                (path_map[agent_home], expert_row_id),
+                "UPDATE experts SET agent_home = ?, working_root = ? WHERE id = ?",
+                (path_map[agent_home], str(restore_workspace.resolve()), expert_row_id),
             )
         for legacy_profile_id, legacy_home in mappings:
             connection.execute(

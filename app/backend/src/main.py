@@ -17,6 +17,7 @@ from composition import build_services
 from config import Settings, get_settings
 from contract_gate import (
     ContractGateError,
+    assert_precontract_schema,
     cleanup_guidance,
     cleanup_manifest_exists,
     contract_guidance,
@@ -86,7 +87,9 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
         elif settings.h2_precontract_acceptance:
             # 显式 pre-contract 验收只允许在恢复出来的 0017 E0 副本上运行；
-            # 不应用 0018，也不删除旧 Home。普通启动没有该开关。
+            # 不应用 0018，也不删除旧 Home。旧 0017 缺 review 字段时必须先 contract
+            # 补列或从备份重建，不能带着无法读取 Run 的 schema 跑 E4。
+            assert_precontract_schema(database_url)
             logger.warning(
                 "H2 pre-contract acceptance mode enabled; 0018 will not be applied",
                 extra={"event": "h2.precontract_acceptance", "context": {"revision": revision}},

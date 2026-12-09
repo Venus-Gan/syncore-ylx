@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from config import Settings
-from contract_gate import initialize_empty_contract
+from contract_gate import apply_contract_upgrade, initialize_empty_contract
 from local_security import TOKEN_HEADER
 from main import create_app as raw_create_app
+from migration_revisions import CONTRACT_REVISION
 
 LOCAL_BASE_URL = "http://127.0.0.1:8000"
 LOCAL_CLIENT = ("127.0.0.1", 50000)
@@ -47,9 +48,23 @@ def settings(tmp_path) -> Settings:
     )
 
 
+def apply_contract_upgrade_for_test(database_url: str, data_dir) -> None:
+    """测试专用捷径：跳过 E0/E4 证据，把测试自建 schema 直接推进到 0018。
+
+    生产启动、CLI 和普通空库初始化都不得调用；空库走 initialize_empty_contract，
+    有数据迁移必须走真实 contract 证据闸门。
+    """
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+
+
 def prepare_contract_database(settings: Settings) -> None:
     """测试夹具显式准备 0018 schema；不是生产启动路径，也不伪造 E4 证据。"""
     settings.ensure_data_dir()
+    from migrations_runner import current_migration_revision
+
+    if current_migration_revision(settings.resolved_database_url) == CONTRACT_REVISION:
+        # 测试可通过 apply_contract_upgrade_for_test 先构造带数据的 0018；不重复初始化。
+        return
     initialize_empty_contract(settings.resolved_database_url, settings.data_dir)
 
 

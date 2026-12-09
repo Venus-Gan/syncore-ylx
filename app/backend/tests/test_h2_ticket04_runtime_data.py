@@ -10,12 +10,11 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import authorized_client, prepare_contract_database
+from conftest import apply_contract_upgrade_for_test, authorized_client, prepare_contract_database
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from config import Settings
-from contract_gate import apply_contract_upgrade
 from errors import WorkbenchError
 from main import create_app as raw_create_app
 from migrations_runner import run_contract_migrations, run_migrations
@@ -340,7 +339,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         assert default_runtime_id == "legacy-default-1"
         assert Path(default_home) == old_homes["legacy-default-1"]
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     app = prepared_app(_settings(tmp_path, data_dir))
     with authorized_client(app) as client:
         artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
@@ -448,7 +447,7 @@ def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
         expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     with authorized_client(prepared_app(_settings(tmp_path, data_dir))) as client:
         assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
     first = _tree_digest(expert_home)
@@ -471,7 +470,7 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     with authorized_client(prepared_app(_settings(tmp_path, data_dir))):
         pass
 
@@ -560,7 +559,7 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
     with sqlite3.connect(database) as connection:
         expert_one = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         expert_two = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     with authorized_client(prepared_app(_settings(tmp_path, data_dir))):
         pass
 
@@ -831,7 +830,7 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
         connection.execute("DROP TABLE checkpoints")
         connection.commit()
 
-    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
+    apply_contract_upgrade_for_test(database_url, data_dir)
     settings = _settings(tmp_path, data_dir)
     with authorized_client(prepared_app(settings)):
         pass

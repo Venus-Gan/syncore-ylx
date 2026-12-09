@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 历史所有权与 Run 运行身份重写
+
+- 新增 0017 数据迁移：用户 Expert 的历史 Run `runtime_id` 改写为新 Expert ID，default Run 保持原 runtime_id 并由 WorkspaceRuntimeConfig 解释；Conversation/Artifact 所有权校验失败、活动 Run、映射或外键不一致时整批回滚。
+- 内部 Run/Artifact/Context usage 改用 WRC/Expert 运行身份解析，旧 Profile 仅保留 07 前 DTO 投影与过渡写镜像；旧表、旧 Home、旧映射和移动作业均保留。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 Expert 结构 Expand
 
 - 新增 0016 增量迁移：default Profile 迁入 `workspace_runtime_configs`，用户 Expert 分配新 ID 并建立旧 Profile 一一映射，Conversation/Artifact 增加并回填影子所有权列。旧 `ConversationRecord.workspace_id` 仍从 Profile 派生，Bootstrap、DTO 和 Run 快照读取保持原语义。

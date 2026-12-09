@@ -24,7 +24,7 @@ class ExecutionLoopStore(Protocol):
 
     def get_run(self, run_id: str) -> Any: ...
 
-    def get_profile(self, profile_id: str) -> Any: ...
+    def get_runtime_identity(self, runtime_id: str, *, workspace_id: str | None = None) -> Any: ...
 
     def get_conversation(self, conversation_id: str) -> Any: ...
 
@@ -116,7 +116,7 @@ class ExecutionLoop:
 
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         run = self.store.get_run(run_id)
-        profile = self.store.get_profile(run.runtime_id)
+        profile = self.store.get_runtime_identity(run.runtime_id, workspace_id=run.workspace_id)
         runtime_request = self.runtime.request_from_run(run, profile)
         with log_context(
             run_id=run.id,
@@ -363,7 +363,7 @@ class ExecutionLoop:
             },
         )
         conversation = self.store.get_conversation(run.conversation_id)
-        profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        profile = effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
         try:
             self.runtime.cancel(profile, run.conversation_id)
         except Exception:
@@ -393,7 +393,7 @@ class ExecutionLoop:
             try:
                 run = self.store.get_run(run_id)
                 conversation = self.store.get_conversation(run.conversation_id)
-                profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+                profile = effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
                 self.runtime.cancel(profile, run.conversation_id)
             except Exception:
                 logger.exception("runtime cancel failed during close", extra={"event": "run.cancel_runtime_failed"})

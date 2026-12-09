@@ -15,7 +15,7 @@ class AdmissionStore(Protocol):
 
     def get_conversation(self, conversation_id: str) -> Any: ...
 
-    def get_profile(self, profile_id: str) -> Any: ...
+    def runtime_identity_for_conversation(self, conversation: Any) -> Any: ...
 
     def get_workspace(self, workspace_id: str) -> Any: ...
 
@@ -53,15 +53,17 @@ class RunAdmission:
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         """在同一 Profile 锁内生成配置快照并持久化 Run。"""
         conversation = self.store.get_conversation(conversation_id)
-        initial_profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        initial_identity = self.store.runtime_identity_for_conversation(conversation)
+        initial_profile = effective_profile(initial_identity, conversation)
         async with self.locked_profiles({initial_profile.id}):
             current = self.store.get_conversation(conversation_id)
             if current.archived_at is not None:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
-            # 锁外到锁内的等待窗口里 Profile 可能已更新；锁 ID 可以使用初始 Profile，
-            # 但进入临界区后必须重新读取并重建 effective_profile，不能复用旧快照。
-            profile = effective_profile(self.store.get_profile(current.profile_id), current)
-            workspace = self.store.get_workspace(current.profile.workspace_id)
+            # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
+            # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
+            identity = self.store.runtime_identity_for_conversation(current)
+            profile = effective_profile(identity, current)
+            workspace = self.store.get_workspace(identity.workspace_id)
             if workspace.archived_at is not None:
                 raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:

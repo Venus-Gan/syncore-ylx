@@ -257,7 +257,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
         connection.execute(
             "INSERT INTO runs (id,conversation_id,operation_id,status,seq,runtime_revision,"
             "config_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            ("r1", "c1", "op-12345678", "waiting_for_approval", 0, 1, "cfg", now, now),
+            ("r1", "c1", "op-12345678", "cancelled", 0, 1, "cfg", now, now),
         )
         connection.execute(
             "INSERT INTO approvals (id,run_id,conversation_id,interrupt_id,kind,status,title,"
@@ -286,7 +286,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
         row = connection.execute(
             "SELECT decision_kind,runtime_revision,action_payload,risk FROM approvals WHERE id='a1'"
         ).fetchone()
-    assert version == "0016_h2_expert_runtime_expand"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert row[:2] == ("approval", 1)
     assert row[2] is None and row[3] is None
     downgrade_migrations(url, "0007_approvals")
@@ -311,6 +311,25 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
         "action_requests": [{"name": "write_file", "args": {"content": "sk-live-secret"}}],
     }
     with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO workspaces (id,name,root_path,kind,last_opened_at,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("w1", "W", str(tmp_path), "user", now, now, now),
+        )
+        connection.execute(
+            "INSERT INTO agent_profiles (id,workspace_id,kind,name,model,prompt,agent_home,"
+            "runtime_revision,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("p1", "w1", "default", "P", "m", "p", str(tmp_path), 1, now, now),
+        )
+        connection.execute(
+            "INSERT INTO conversations (id,profile_id,title,title_source,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+            ("c1", "p1", "C", "auto", now, now),
+        )
+        connection.execute(
+            "INSERT INTO runs (id,conversation_id,operation_id,status,seq,runtime_revision,"
+            "config_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("r1", "c1", "raw-run-12345678", "cancelled", 0, 1, "cfg", now, now),
+        )
         connection.execute(
             "INSERT INTO approvals (id,run_id,conversation_id,interrupt_id,kind,status,title,"
             "description,action,action_hash,action_payload,risk,decision_kind,runtime_revision,"
@@ -343,7 +362,7 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
         row = connection.execute(
             "SELECT action_payload,risk,status,error_code,resolved_at FROM approvals WHERE id='a-raw'"
         ).fetchone()
-    assert version == "0016_h2_expert_runtime_expand"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert row[0] is None and row[1] is None
     assert row[2] == "cancelled"
     assert row[3] == "approval_payload_redacted"

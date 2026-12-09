@@ -197,7 +197,7 @@ class ConversationProfilesAdapter:
 
     def effective_profile(self, conversation_id: str) -> RuntimeProfileView:
         conversation = self.store.get_conversation(conversation_id)
-        return effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        return effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
 
 
 class ConversationRuntimeAdapter:

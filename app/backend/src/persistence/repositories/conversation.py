@@ -29,11 +29,13 @@ class ConversationRepository:
         if profile is None:
             raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
         workspace_id, expert_owner_id = profile_ownership(session, profile)
+        if (workspace_id is None) == (expert_owner_id is None):
+            raise WorkbenchError("profile_owner_invalid", "Profile 没有唯一的新所有权", 500)
         conversation = ConversationRecord(
             profile=profile,
             profile_id=profile.id,
-            ownership_workspace_id=workspace_id,
-            ownership_expert_owner_id=expert_owner_id,
+            workspace_id=workspace_id,
+            expert_owner_id=expert_owner_id,
             title=title,
         )
         session.add(conversation)

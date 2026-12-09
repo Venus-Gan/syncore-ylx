@@ -2,6 +2,24 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-06 迁移后备份白名单与恢复链路
+
+- **类型**：数据迁移 / 备份恢复 / 测试 / 文档
+- **状态或版本**：已实现 06 备份白名单切换；Alembic head 仍为 0017，不新增数据库迁移；旧表、旧 Home 和旧映射继续保留到 09
+- **背景与原因**：01 的 manifest v2 仍要求 `agent_profiles` 并用旧 Profile/旧 Home 解释 runtime_id；02/03/04 已把运行身份切到 WRC/Expert，继续用旧白名单会让迁移后的备份把历史 Run/Artifact 所有者校验错，并可能漏掉 `experts`、WRC、映射与 `artifacts`。同时 manifest 版本若不区分迁移前后，旧 v2 备份会以缺表形式含糊失败。
+- **变更内容**：
+  - `REQUIRED_TABLES` 切到 `workspaces`、`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`、`conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`；不再要求或查询 `agent_profiles`。
+  - manifest 升到 v3，新增 `schema_phase=h2-post-migration`；基线格式升到 2。v2 以 `legacy_backup_incompatible` 明确拒绝，不静默降级读取。
+  - 所有权摘要改为 WorkspaceRuntimeConfig/Expert/映射/Conversation/Run/Artifact 的新表分组；每个 Run 的 `runtime_id_mapping` 记录 `runtime_kind`、`runtime_owner_id` 与会话所有权，不再记录 `profile_id`。
+  - 运行 Home 哈希改从 WRC `runtime_home` 与 Expert `agent_home` 读取；恢复后重新校验 runtime_id/所有权映射，确保历史消息、Run、Artifact 与所有者可读且未变化。
+  - 备份测试夹具改为直接建立 WRC/新所有权历史，旧 Profile Home 故意不创建，防止实现回退到旧路径；新增 Workspace/Expert 双所有权、v2 拒绝、缺新表与外键/hash 失败关闭用例。
+  - 数据库与 H2 Runbook 记录 v3 必需表、v2 版本边界、迁移后 checkpoint 参数和新覆盖限制；备份仍不包含 memory、Artifact 文件或运行 Home 文件本体。
+- **影响模块**：`app/backend/src/backup.py`、`app/backend/tests/test_backup.py`、`scripts/h2_migration_baseline.py`、数据库/H2 Runbook、工作台 overview/history、项目 changelog；无 HTTP/OpenAPI/TS、前端、数据库 schema、runtime-config API 或旧表删除。
+- **兼容性**：迁移后新备份只产生 v3；v2 迁移前备份必须由 01/04 版本代码复核和恢复。E0 基线需在升级到 06 前完成；06 起不能对迁移前旧 schema 新建基线。备份/恢复边界仍仅 Host DB 与显式 checkpoint DB。
+- **验证**：`test_backup.py` 18 项通过，覆盖 manifest v3、新表必需计数、WRC/Expert runtime_id 映射、Workspace/Expert 双所有权恢复、显式 checkpoint 复制、v2 拒绝、缺新表、外键违规、运行 Home hash 篡改、活动 Run 与恢复后所有者一致性；后端全量 349 项、Ruff、文档检查、交付边界与内部架构检查通过。
+- **未验证项**：未在真实用户数据根执行迁移后停写备份/恢复演练；未包含 memory/Artifact 文件本体；未切换 WRC runtime-config API（05）、Expert API（07）、命名收敛（08）或删除旧结构（09）。
+- **关联链接**：[备份实现](../../../app/backend/src/backup.py)、[备份测试](../../../app/backend/tests/test_backup.py)、[数据库 Runbook](../../runbooks/database-migrations.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-04 复制运行数据并验证新 Home 恢复
 
 - **类型**：数据迁移 / 文件系统 / memory namespace / 测试 / 文档

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""建立 H2 迁移前基线、备份 Host DB/checkpoint 并完成临时恢复验证。"""
+"""建立 H2 迁移后基线、备份 Host DB/checkpoint 并完成临时恢复验证。
+
+06 起备份只接受迁移后的新 schema；迁移前 v2 基线需在升级到 06 前用旧版本创建和
+复核。当前入口用于迁移后备份、恢复演练和日常 Host DB 备份验证。
+"""
 
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from backup import (  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="建立 H2 Expert 迁移前基线并验证备份恢复")
+    parser = argparse.ArgumentParser(description="建立 H2 Expert 迁移后基线并验证备份恢复")
     parser.add_argument(
         "--database",
         type=Path,
@@ -114,6 +118,7 @@ def main() -> int:
                         "status": "verified",
                         "backup_dir": str(Path(args.verify_only).expanduser().resolve()),
                         "schema_version": baseline["schema_version"],
+                        "schema_phase": baseline["schema_phase"],
                         "required_table_counts": baseline["required_table_counts"],
                         "runtime_id_count": len(baseline["runtime_id_mapping"]),
                         "agent_home_count": len(baseline["agent_homes"]),
@@ -140,6 +145,7 @@ def main() -> int:
             "manifest": str(result.backup.manifest_path),
             "baseline_report": str(result.baseline_path),
             "schema_version": result.baseline["schema_version"],
+            "schema_phase": result.baseline["schema_phase"],
             "required_table_counts": result.baseline["required_table_counts"],
             "runtime_id_count": len(result.baseline["runtime_id_mapping"]),
             "agent_home_count": len(result.baseline["agent_homes"]),

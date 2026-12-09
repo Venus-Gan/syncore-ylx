@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 迁移后备份白名单与恢复链路
+
+- 备份必需表切到迁移后新结构：`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`、Conversation/Run/消息/Artifact/事件等；`agent_profiles` 不再参与必需表或 runtime_id 映射。
+- manifest 升到 v3，记录新表计数、WRC/Expert 所有权摘要与 Run runtime_id 映射，并按 WRC/Expert 运行 Home 生成 hash 证据；恢复后复核所有者与映射。v2 以 `legacy_backup_incompatible` 明确拒绝，迁移前 E0 需用旧版本代码。
+- 覆盖边界不变：仍只备份 Host DB 与显式 checkpoint DB，不包含 memory、Artifact 文件或运行 Home 文件本体。详见[工作台历史](modules/agent-workbench/history.md)、[数据库 Runbook](runbooks/database-migrations.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 运行数据复制与新 Home 恢复
 
 - 新增 Host 启动期受控迁移：为 Expert 建 `experts/<expert-id>`、为 Workspace 建 `workspaces/<workspace-id>/runtime`，复制 checkpoint、memory、Artifact 和白名单运行状态；`.octop/_builtin_skills` 等可重建/未登记内容不迁。

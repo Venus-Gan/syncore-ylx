@@ -797,7 +797,7 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         assert before.runtime_revision == 1
         assert len(before.config_hash) == 64
 
-        request = runtime.request_from_run(before, expert)
+        request = runtime.request_from_run(before, store.get_runtime_identity(expert.runtime_id))
         assert request.provider_id is None
         assert request.model_ref is None
         assert request.model == "env-model"

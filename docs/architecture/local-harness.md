@@ -29,7 +29,7 @@ Workspace → Conversation → Run
 ### 2.2 专家直属主链
 
 ```text
-Expert（历史旧表 `agent_profiles`）→ 直属 Conversation → Run
+Expert（H2 后表 `experts`）→ 直属 Conversation → Run
         │
         └─ Expert Home、专家记忆与私有 runtime 状态
 ```

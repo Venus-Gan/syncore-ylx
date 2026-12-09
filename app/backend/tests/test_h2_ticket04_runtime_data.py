@@ -15,6 +15,7 @@ from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from config import Settings
+from contract_gate import apply_contract_upgrade
 from errors import WorkbenchError
 from main import create_app
 from migrations_runner import run_migrations
@@ -315,13 +316,10 @@ def _table_names(database: Path) -> set[str]:
 def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    old_before = {key: _tree_digest(path) for key, path in old_homes.items()}
     # 最后一个迁移本身只改 DB；真正的文件复制由 04 的受控步骤完成。
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         expert_home = Path(
             connection.execute("SELECT agent_home FROM experts WHERE id = ?", (expert_id,)).fetchone()[0]
         )
@@ -332,6 +330,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         assert default_runtime_id == "legacy-default-1"
         assert Path(default_home) == old_homes["legacy-default-1"]
 
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
     app = create_app(_settings(tmp_path, data_dir))
     with authorized_client(app) as client:
         artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
@@ -401,9 +400,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         expert_two_home = (
             data_dir
             / "experts"
-            / connection.execute(
-                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
-            ).fetchone()[0]
+            / connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
         )
     parsed = sqlite3.connect(expert_two_home / ".octop" / "checkpoints.sqlite")
     try:
@@ -429,20 +426,19 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         ("runtime_id", "legacy-default-1")
     ]
 
-    # 旧 Home 原样保留，完成前的旧数据没有被改写。
-    assert {key: _tree_digest(path) for key, path in old_homes.items()} == old_before
+    # 09 验收完成后旧 Home 才删除；新 Home 已承接历史文件。
+    assert all(not path.exists() for path in old_homes.values())
 
 
 def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
 
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
     with authorized_client(create_app(_settings(tmp_path, data_dir))) as client:
         assert client.get("/api/workbench/artifacts/artifact-expert-1").status_code == 200
     first = _tree_digest(expert_home)
@@ -455,18 +451,17 @@ def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
     assert json.loads(journal.read_text(encoding="utf-8"))["targets"] == first_journal["targets"]
     assert journal.stat().st_mode & 0o077 == 0
     for path in old_homes.values():
-        assert path.is_dir()
+        assert not path.exists()
 
 
 def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
         pass
 
@@ -490,11 +485,9 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
 def test_copy_failure_leaves_old_home_and_database_pointer_unchanged(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -525,11 +518,9 @@ def test_copy_failure_leaves_old_home_and_database_pointer_unchanged(tmp_path):
 def test_checkpoint_thread_from_another_scope_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -555,14 +546,11 @@ def test_checkpoint_thread_from_another_scope_fails_closed(tmp_path):
 def test_expert_and_workspace_homes_are_isolated(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_one = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
-        expert_two = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
-        ).fetchone()[0]
+        expert_one = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
+        expert_two = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
         pass
 
@@ -593,11 +581,9 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
 def test_copy_corruption_before_commit_fails_closed(tmp_path, monkeypatch):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -627,11 +613,9 @@ def test_copy_corruption_before_commit_fails_closed(tmp_path, monkeypatch):
 def test_existing_target_without_journal_must_match_source_exactly(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -656,17 +640,14 @@ def test_existing_target_without_journal_must_match_source_exactly(tmp_path):
 def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
-        pass
-    journal = data_dir / ".h2-runtime-migration" / "journal.json"
-    journal.unlink()
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     engine = sa.create_engine(database_url)
     try:
+        migrate_runtime_data(engine, data_dir)
+        journal = data_dir / ".h2-runtime-migration" / "journal.json"
+        journal.unlink()
         migrate_runtime_data(engine, data_dir)
     finally:
         engine.dispose()
@@ -677,45 +658,45 @@ def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path
 def test_symlink_in_journaled_target_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
-        pass
-    outside = tmp_path / "outside-journaled"
-    outside.mkdir()
-    (expert_home / "escape").symlink_to(outside, target_is_directory=True)
-    with pytest.raises(RuntimeError, match="符号链接"), authorized_client(create_app(_settings(tmp_path, data_dir))):
-        pass
+    engine = sa.create_engine(database_url)
+    try:
+        migrate_runtime_data(engine, data_dir)
+        outside = tmp_path / "outside-journaled"
+        outside.mkdir()
+        (expert_home / "escape").symlink_to(outside, target_is_directory=True)
+        with pytest.raises(RuntimeError, match="符号链接"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
 
 
 def test_corrupted_target_after_copy_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
-    with authorized_client(create_app(_settings(tmp_path, data_dir))):
-        pass
-    (expert_home / "MEMORY.md").write_text("tampered-after-copy", encoding="utf-8")
-    with pytest.raises(RuntimeError, match="目标文件"), authorized_client(create_app(_settings(tmp_path, data_dir))):
-        pass
+    engine = sa.create_engine(database_url)
+    try:
+        migrate_runtime_data(engine, data_dir)
+        (expert_home / "MEMORY.md").write_text("tampered-after-copy", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="目标文件"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
 
 
 def test_missing_legacy_home_fails_without_creating_target(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -737,11 +718,9 @@ def test_missing_legacy_home_fails_without_creating_target(tmp_path):
 def test_missing_required_memory_or_checkpoint_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -769,11 +748,9 @@ def test_missing_required_memory_or_checkpoint_fails_closed(tmp_path):
 def test_legacy_checkpoint_namespace_fails_closed(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -795,7 +772,7 @@ def test_legacy_checkpoint_namespace_fails_closed(tmp_path):
         ).fetchone() == (wrc_home,)
 
 
-def test_bootstrap_defers_target_creation_until_migration(tmp_path):
+def test_bootstrap_creates_wrc_and_runtime_home_without_legacy_profile(tmp_path):
     from store import WorkbenchStore
 
     data_dir = tmp_path / "app-data"
@@ -809,12 +786,13 @@ def test_bootstrap_defers_target_creation_until_migration(tmp_path):
             workspace_id, runtime_home = connection.execute(
                 "SELECT workspace_id, runtime_home FROM workspace_runtime_configs"
             ).fetchone()
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         target = Path(runtime_home)
         assert target == data_dir / "workspaces" / workspace_id / "runtime"
-        assert not target.exists()
-        migrate_runtime_data(store.engine, data_dir)
         assert target.is_dir()
         assert target.stat().st_mode & 0o777 == 0o700
+        assert "agent_profiles" not in tables
+        assert "legacy_profile_expert_map" not in tables
     finally:
         store.engine.dispose()
 
@@ -822,16 +800,15 @@ def test_bootstrap_defers_target_creation_until_migration(tmp_path):
 def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_two = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
-        ).fetchone()[0]
+        expert_two = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
     old_memory = data_dir / "agents" / "legacy-expert-2" / ".octop" / "memory.sqlite"
     with sqlite3.connect(old_memory) as connection:
         connection.execute("DROP TABLE checkpoints")
         connection.commit()
 
+    apply_contract_upgrade(database_url, data_dir, require_evidence=False)
     settings = _settings(tmp_path, data_dir)
     with authorized_client(create_app(settings)):
         pass
@@ -855,7 +832,7 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
 def test_workspaces_parent_symlink_is_rejected(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     outside = tmp_path / "outside-workspaces"
     outside.mkdir()
     (data_dir / "workspaces").symlink_to(outside, target_is_directory=True)
@@ -871,7 +848,7 @@ def test_workspaces_parent_symlink_is_rejected(tmp_path):
 def test_journal_parent_symlink_is_rejected(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     outside = tmp_path / "outside-journal"
     outside.mkdir()
     (data_dir / ".h2-runtime-migration").symlink_to(outside, target_is_directory=True)
@@ -887,11 +864,9 @@ def test_journal_parent_symlink_is_rejected(tmp_path):
 def test_no_journal_target_with_symlink_is_rejected(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()[0]
+        expert_id = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-1'").fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
@@ -948,7 +923,7 @@ def test_workspace_registration_failure_compensates_database_and_journal(tmp_pat
         with sqlite3.connect(data_dir / "workbench.db") as connection:
             before = tuple(
                 connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                for table in ("workspaces", "agent_profiles", "workspace_runtime_configs")
+                for table in ("workspaces", "experts", "workspace_runtime_configs")
             )
         _journal_path, before_journal = load_journal(data_dir)
         before_targets = set((data_dir / "workspaces").iterdir())
@@ -963,7 +938,7 @@ def test_workspace_registration_failure_compensates_database_and_journal(tmp_pat
         with sqlite3.connect(data_dir / "workbench.db") as connection:
             after = tuple(
                 connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                for table in ("workspaces", "agent_profiles", "workspace_runtime_configs")
+                for table in ("workspaces", "experts", "workspace_runtime_configs")
             )
         _journal_path, after_journal = load_journal(data_dir)
         assert after == before

@@ -36,21 +36,26 @@ class ExpertRepository:
         reasoning_level_set: bool,
     ) -> ExpertRecord:
         expert = self.get(session, expert_id)
+        # runtime_revision 只表示执行配置代次：prompt/provider/model/thinking/
+        # reasoning_level 变化递增；名称等展示字段不改变运行快照，不递增。
         material_change = False
         if name is not None and expert.name != name:
             expert.name = name
-            material_change = True
         if prompt is not None and expert.prompt != prompt:
             expert.prompt = prompt
             material_change = True
-        if provider_id_set:
+        if provider_id_set and expert.provider_id != provider_id:
             expert.provider_id = provider_id
-        if model is not None:
+            material_change = True
+        if model is not None and expert.model != model:
             expert.model = model
-        if thinking_set:
+            material_change = True
+        if thinking_set and expert.thinking != thinking:
             expert.thinking = thinking
-        if reasoning_level_set:
+            material_change = True
+        if reasoning_level_set and expert.reasoning_level != reasoning_level:
             expert.reasoning_level = reasoning_level
+            material_change = True
         if material_change:
             expert.runtime_revision = (expert.runtime_revision or 1) + 1
         expert.updated_at = iso_now()

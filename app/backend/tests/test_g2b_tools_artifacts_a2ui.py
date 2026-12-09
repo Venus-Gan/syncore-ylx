@@ -31,7 +31,7 @@ def fixture_events(event_type: str, scenario: str = "model_tool_custom_usage") -
 
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'g2b.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'g2b.db').as_posix()}", tmp_path / "agent")
     run_migrations(store.engine.url.render_as_string(hide_password=False))
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
@@ -199,16 +199,16 @@ def test_workspace_artifact_uses_relative_path_hash_and_legacy_agent_home(tmp_pa
 def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and_missing(tmp_path):
     store = make_store(tmp_path)
     conversation = store.list_conversations()[0]
-    expert = store.get_legacy_profile(conversation.legacy_profile_id)
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
     run, _ = store.create_run(conversation.id, "artifact-path-12345678", "artifact")
-    workspace = Path(expert.workspace)
+    workspace = Path(store.get_workspace(conversation.workspace_id).root_path)
     target = workspace / "artifacts" / "report.md"
     target.parent.mkdir(parents=True)
     target.write_text("body", encoding="utf-8")
     digest = hashlib.sha256(b"body").hexdigest()
     artifact = store.save_artifact(
         run,
-        expert.id,
+        config.runtime_id,
         "report.md",
         "artifacts/report.md",
         "text/markdown",
@@ -221,14 +221,14 @@ def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
     traversal = store.save_artifact(
-        run, expert.id, "outside.txt", "../outside.txt", "text/plain", 7, root_kind="workspace"
+        run, config.runtime_id, "outside.txt", "../outside.txt", "text/plain", 7, root_kind="workspace"
     )
     with pytest.raises(Exception) as escaped:
         resolve_artifact_path(store, traversal)
     assert getattr(escaped.value, "status_code", None) == 403
 
     unc = store.save_artifact(
-        run, expert.id, "unc.txt", r"\\server\share\unc.txt", "text/plain", 1, root_kind="workspace"
+        run, config.runtime_id, "unc.txt", r"\\server\share\unc.txt", "text/plain", 1, root_kind="workspace"
     )
     with pytest.raises(Exception) as unc_error:
         resolve_artifact_path(store, unc)
@@ -241,14 +241,14 @@ def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and
         link = None
     if link is not None:
         symlink = store.save_artifact(
-            run, expert.id, "link.md", "artifacts/link.md", "text/plain", 7, root_kind="workspace"
+            run, config.runtime_id, "link.md", "artifacts/link.md", "text/plain", 7, root_kind="workspace"
         )
         with pytest.raises(Exception) as symlink_error:
             resolve_artifact_path(store, symlink)
         assert getattr(symlink_error.value, "status_code", None) == 403
 
     missing = store.save_artifact(
-        run, expert.id, "missing.md", "artifacts/missing.md", "text/plain", 0, root_kind="workspace"
+        run, config.runtime_id, "missing.md", "artifacts/missing.md", "text/plain", 0, root_kind="workspace"
     )
     with pytest.raises(Exception) as missing_error:
         resolve_artifact_path(store, missing)
@@ -287,7 +287,7 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
             "VALUES (?,?,?,?,?,?,?,?)",
             ("a1", "p1", "r1", "old.txt", "old.txt", "text/plain", 3, now),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         workspace = connection.execute("SELECT a2ui_enabled FROM workspaces WHERE id='w1'").fetchone()
@@ -302,13 +302,13 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
 def test_legacy_agent_home_artifact_download_is_explicit(tmp_path):
     store = make_store(tmp_path)
     conversation = store.list_conversations()[0]
-    expert = store.get_legacy_profile(conversation.legacy_profile_id)
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
     run, _ = store.create_run(conversation.id, "legacy-artifact-12345678", "legacy")
-    home = Path(expert.agent_home)
+    home = Path(config.runtime_home)
     home.mkdir(parents=True, exist_ok=True)
     target = home / "old.txt"
     target.write_text("old", encoding="utf-8")
-    artifact = store.save_artifact(run, expert.id, "old.txt", "old.txt", "text/plain", 3)
+    artifact = store.save_artifact(run, config.runtime_id, "old.txt", "old.txt", "text/plain", 3)
     assert artifact.root_kind == "agent_home"
     assert resolve_artifact_path(store, artifact) == target
 
@@ -329,14 +329,14 @@ def test_workspace_artifact_http_download_streams_large_file(tmp_path):
         data = client.get("/api/workbench/bootstrap").json()
         store = client.app.state.store
         conversation = store.get_conversation(data["snapshot"]["conversation"]["id"])
-        expert = store.get_legacy_profile(conversation.legacy_profile_id)
+        config = store.runtime_config_for_workspace(conversation.workspace_id)
         run, _ = store.create_run(conversation.id, "large-artifact-12345678", "large")
         body = "x" * (1024 * 1024)
-        target = Path(expert.workspace) / "large.txt"
+        target = Path(store.get_workspace(conversation.workspace_id).root_path) / "large.txt"
         target.write_bytes(body.encode())
         artifact = store.save_artifact(
             run,
-            expert.id,
+            config.runtime_id,
             "large.txt",
             "large.txt",
             "text/plain",

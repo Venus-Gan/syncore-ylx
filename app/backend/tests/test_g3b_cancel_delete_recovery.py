@@ -91,7 +91,7 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
-    assert version == "0017_h2_rewrite_history_ownership"
+    assert version == "0018_h2_contract_cleanup"
     assert "ix_workspace_retention_records_workspace_id" in indexes
 
 
@@ -285,9 +285,10 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "artifact-delete-12345678", "artifact")
         store.transition(run.id, "pending", "cancelled")
+        config = store.runtime_config_for_workspace(conversation.workspace_id)
         artifact = store.save_artifact(
             store.get_run(run.id),
-            conversation.legacy_profile_id,
+            config.runtime_id,
             "kept.txt",
             "kept.txt",
             "text/plain",
@@ -327,15 +328,7 @@ def test_workspace_delete_removes_agent_homes_without_loading_runtime(tmp_path):
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         workspace, _conversations = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
-        with store.sessions() as session:
-            from db_models import LegacyProfileRecord
-
-            homes = [
-                Path(expert.agent_home)
-                for expert in session.scalars(
-                    select(LegacyProfileRecord).where(LegacyProfileRecord.workspace_id == workspace["id"])
-                )
-            ]
+        homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
         assert homes and all(path.is_dir() for path in homes)
         assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
         assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
@@ -355,15 +348,7 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         workspace, _ = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
-        with store.sessions() as session:
-            from db_models import LegacyProfileRecord
-
-            homes = [
-                Path(expert.agent_home)
-                for expert in session.scalars(
-                    select(LegacyProfileRecord).where(LegacyProfileRecord.workspace_id == workspace["id"])
-                )
-            ]
+        homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
         assert homes and all(path.is_dir() for path in homes)
         assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
         assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
@@ -395,18 +380,22 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         ),
         "test-key",
     )
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real-delete.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real-delete.db').as_posix()}", settings.data_dir)
     store.create_all()
     expert, _conversation = store.ensure_default("checkpoint-model", settings.workspace_dir)
-    store.update_legacy_profile(
-        expert.id,
-        None,
-        None,
+    store.update_workspace_runtime_config(
+        expert.workspace_id,
+        prompt=None,
         provider_id="local-checkpoint",
-        model="checkpoint-model",
         provider_id_set=True,
+        model="checkpoint-model",
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
     )
-    expert = store.get_legacy_profile(expert.id)
+    expert = store.get_runtime_identity(expert.runtime_id)
     runtime = OctopRuntime(settings, service, DisabledObservability())
     try:
         await runtime.prepare_request(expert)

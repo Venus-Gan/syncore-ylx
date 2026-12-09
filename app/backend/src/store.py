@@ -14,14 +14,12 @@ from db_models import (
     ArtifactRecord,
     Base,
     ConversationRecord,
-    LegacyProfileRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
-    new_id,
 )
 from domain.execution import (
     ACTIVE_STATUSES,
@@ -36,7 +34,6 @@ from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
 from persistence.repositories.conversation import ConversationRepository
 from persistence.repositories.expert import ExpertRepository
-from persistence.repositories.ownership import legacy_profile_ownership
 from persistence.repositories.run import (
     ConversationRunStatus,
     EventRepository,
@@ -112,47 +109,38 @@ class WorkbenchStore:
         model: str,
         workspace_root: Path,
         workspace_name: str = "默认工作区",
-    ) -> tuple[LegacyProfileRecord, ConversationRecord]:
+    ) -> tuple[WorkspaceRuntimeConfigRecord, ConversationRecord]:
         current = self.ensure_workspace(workspace_root, workspace_name)
+        runtime_data_dir = self._runtime_data_dir or self.data_dir
         with self.sessions.begin() as session:
             workspaces = self._workspaces.latest_active(session)
             for workspace in workspaces:
-                legacy_profile = self._workspaces.legacy_default_profile(session, workspace.id)
-                if legacy_profile is None:
-                    legacy_profile_id = new_id()
-                    legacy_profile = LegacyProfileRecord(
-                        id=legacy_profile_id,
-                        workspace_id=workspace.id,
-                        kind="default",
-                        name=DEFAULT_WORKSPACE_AGENT_NAME,
-                        model=model,
-                        prompt=DEFAULT_WORKSPACE_AGENT_PROMPT,
-                        agent_home=str(self.data_dir / "agents" / legacy_profile_id),
-                    )
-                    session.add(legacy_profile)
-                    session.flush()
-                expected_home = self.data_dir / "agents" / legacy_profile.id
-                if not legacy_profile.agent_home or not Path(legacy_profile.agent_home).exists():
-                    legacy_profile.agent_home = str(expected_home)
-                self._ensure_private_dir(Path(legacy_profile.agent_home))
-                # 过渡镜像：旧 default Profile 仍是旧 Home 的锚点，default Run 已按 WRC 解析；
-                # 09 删除旧表前保留，不能作为 Expert 业务事实源。
-                self._workspaces.ensure_default_runtime_config(session, legacy_profile, data_dir=self._runtime_data_dir)
+                self._workspaces.ensure_default_runtime_config(
+                    session,
+                    workspace,
+                    data_dir=runtime_data_dir,
+                    name=DEFAULT_WORKSPACE_AGENT_NAME,
+                    model=model,
+                    prompt=DEFAULT_WORKSPACE_AGENT_PROMPT,
+                )
 
             current = session.get(WorkspaceRecord, current.id)
             if current is None or current.archived_at is not None:
                 current = workspaces[0] if workspaces else None
             if current is None:
                 raise WorkbenchError("workspace_not_found", "当前没有活跃 Workspace", 404)
-            legacy_profile = self._workspaces.legacy_default_profile(session, current.id)
-            if legacy_profile is None:
-                raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认运行身份", 500)
+            config = self._workspaces.get_runtime_config(session, current.id)
             conversation = self._conversations.default_for_workspace(session, current.id)
             if conversation is None:
-                conversation = self._conversations.create(session, legacy_profile.id, "探索 Agent 工作台")
-            return legacy_profile, conversation
+                conversation = self._conversations.create(
+                    session,
+                    workspace_id=current.id,
+                    expert_owner_id=None,
+                    title="探索 Agent 工作台",
+                )
+            return config, conversation
 
-    def ensure_default(self, model: str, workspace: Path) -> tuple[LegacyProfileRecord, ConversationRecord]:
+    def ensure_default(self, model: str, workspace: Path) -> tuple[WorkspaceRuntimeConfigRecord, ConversationRecord]:
         return self.ensure_bootstrap(model, workspace)
 
     def list_workspaces(self, archived: bool = False) -> list[WorkspaceRecord]:
@@ -222,22 +210,14 @@ class WorkbenchStore:
             raise WorkbenchError("workspace_not_found", "当前没有可用 Workspace", 500)
         return workspaces[0].id
 
-    def legacy_default_profile_for_workspace(self, workspace_id: str | None) -> LegacyProfileRecord:
-        """读取冻结的旧 default Profile；仅服务迁移期的默认会话创建。"""
+    def runtime_config_for_workspace(self, workspace_id: str | None) -> WorkspaceRuntimeConfigRecord:
+        """读取普通 Workspace 的唯一运行配置；用于默认会话创建。"""
         resolved_id = workspace_id or self.current_workspace_id()
         workspace = self.get_workspace(resolved_id)
         if workspace.archived_at is not None:
             raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions() as session:
-            legacy_profile = self._workspaces.legacy_default_profile(session, resolved_id)
-            if legacy_profile is None:
-                raise WorkbenchError("profile_not_found", "Workspace 没有默认运行身份", 404)
-            return legacy_profile
-
-    def list_legacy_profiles(self) -> list[LegacyProfileRecord]:
-        """列出冻结的旧 agent_profiles；仅供迁移校验与 09 清理。"""
-        with self.sessions() as session:
-            return self._workspaces.list_legacy_profiles(session)
+            return self._workspaces.get_runtime_config(session, resolved_id)
 
     def list_experts(self):
         with self.sessions() as session:
@@ -298,11 +278,6 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._runs.attach_conversation_statuses(session, [conversation])[0]
 
-    def get_legacy_profile(self, legacy_profile_id: str) -> LegacyProfileRecord:
-        """读取冻结的旧 Profile 记录；运行身份解析不得调用本方法。"""
-        with self.sessions() as session:
-            return self._workspaces.get_legacy_profile(session, legacy_profile_id)
-
     def get_runtime_identity(
         self,
         runtime_id: str,
@@ -314,13 +289,14 @@ class WorkbenchStore:
             return resolve_runtime_identity(session, runtime_id, workspace_id=workspace_id)
 
     def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
-        """按 Conversation 的真实所有权选择运行身份，不读取旧 profile_id 的 kind。"""
+        """按 Conversation 的真实所有权选择 WRC 或 Expert 运行身份。"""
         with self.sessions() as session:
             if conversation.expert_owner_id is not None:
                 return resolve_runtime_identity(session, conversation.expert_owner_id)
-            return resolve_runtime_identity(
-                session, conversation.legacy_profile_id, workspace_id=conversation.workspace_id
-            )
+            if conversation.workspace_id is None:
+                raise WorkbenchError("conversation_owner_invalid", "Conversation 没有运行身份所有者", 500)
+            config = self._workspaces.get_runtime_config(session, conversation.workspace_id)
+            return resolve_runtime_identity(session, config.runtime_id, workspace_id=conversation.workspace_id)
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
@@ -339,53 +315,18 @@ class WorkbenchStore:
             return self._runs.active_for_conversation(session, conversation_id)
 
     def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
-        legacy_profile = self.legacy_default_profile_for_workspace(workspace_id)
+        resolved_id = workspace_id or self.current_workspace_id()
+        workspace = self.get_workspace(resolved_id)
+        if workspace.archived_at is not None:
+            raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions.begin() as session:
-            return self._conversations.create(session, legacy_profile.id, title)
-
-    def update_legacy_profile(
-        self,
-        legacy_profile_id: str,
-        name: str | None,
-        prompt: str | None,
-        provider_id: str | None = None,
-        model: str | None = None,
-        provider_id_set: bool = False,
-        thinking: bool | None = None,
-        thinking_set: bool = False,
-        reasoning_level: str | None = None,
-        reasoning_level_set: bool = False,
-    ) -> LegacyProfileRecord:
-        """直接更新冻结的旧 Profile 记录；迁移期测试与 09 清理 seam，不是业务写路径。"""
-        with self.sessions.begin() as session:
-            legacy_profile = self._workspaces.get_legacy_profile(session, legacy_profile_id)
-            workspace_owner, expert_owner = legacy_profile_ownership(session, legacy_profile)
-            busy = (
-                self._runs.has_active_for_expert(session, expert_owner)
-                if expert_owner is not None
-                else self._runs.has_active_for_workspace(session, workspace_owner or "")
+            self._workspaces.get_runtime_config(session, resolved_id)
+            return self._conversations.create(
+                session,
+                workspace_id=resolved_id,
+                expert_owner_id=None,
+                title=title,
             )
-            if busy:
-                raise WorkbenchError("profile_busy", "旧 Profile 仍有活动 Run，不能更新配置")
-            material_change = False
-            if name is not None and legacy_profile.name != name:
-                legacy_profile.name = name
-                material_change = True
-            if prompt is not None and legacy_profile.prompt != prompt:
-                legacy_profile.prompt = prompt
-                material_change = True
-            if material_change:
-                legacy_profile.runtime_revision = (legacy_profile.runtime_revision or 1) + 1
-            if provider_id_set:
-                legacy_profile.provider_id = provider_id
-            if model is not None:
-                legacy_profile.model = model
-            if thinking_set:
-                legacy_profile.thinking = thinking
-            if reasoning_level_set:
-                legacy_profile.reasoning_level = reasoning_level
-            legacy_profile.updated_at = iso_now()
-            return legacy_profile
 
     def create_run(
         self,

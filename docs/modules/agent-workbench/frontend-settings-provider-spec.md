@@ -307,7 +307,7 @@ metadata_sources: Record<string, 'preset' | 'discovered' | 'default' | 'manual'>
 - `provider_models.reasoning_levels` JSON，默认 `[]`；
 - `provider_models.default_reasoning_level` String，nullable；
 - `provider_models.metadata_sources` JSON，默认 `{}`；
-- `agent_profiles.reasoning_level` String，nullable；
+- `agent_profiles.reasoning_level` String，nullable（0015 历史字段；09 已随旧表删除，当前 Expert 使用 `experts.reasoning_level`）；
 - `conversations.reasoning_level` String，nullable；
 - `runs.reasoning_level` String，nullable；
 - 保留 `thinking` 列，旧数据不删除。

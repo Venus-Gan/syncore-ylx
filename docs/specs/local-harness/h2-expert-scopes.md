@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；未实施
+> 状态：accepted；H2 命名/身份迁移与 09 出口清理已实施；Expert CRUD、WorkspaceExpert、RunComposition 等能力仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -24,7 +24,7 @@ Workspace Conversation
   主 Agent = Expert
 ```
 
-普通 Workspace Conversation 的 profile_id 不再承担永久所有权；H2 迁移期只用于解析旧 runtime 身份，出口前删除。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
+普通 Workspace Conversation 的 profile_id 不再承担永久所有权；H2 迁移期只用于解析旧 runtime 身份，09 出口已删除。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
 
 ### 1.2 Workspace 专家参与由 Host 管理子调用
 
@@ -81,6 +81,10 @@ created_at / updated_at
 目标不再存在强制 workspace_id。default_workspace_id 如确有需要，只能作为新建直属会话的默认目录提示，不能形成所有权；首版可以不增加。
 
 当前 kind=default 的记录不是用户专家，迁移时转为 Workspace 内部 runtime 配置，不出现在 Expert CRUD。
+
+`runtime_revision` 只表示执行配置代次：`prompt`、`provider_id`、`model`、`thinking`、`reasoning_level` 变化时递增；`name`、`description` 等展示字段不递增。已经写入 Run 的 revision 与 ExecutionSnapshot 不因后续 Expert 或 WRC 更新而改变。
+
+Expert 的稳定来源字段为 `source_workspace_id`（来源 Workspace）与 `working_root`（受管工作根）；09 删除迁移映射后，RuntimeIdentity、Snapshot 与 Run/Artifact 解析只读这两个字段，不再反查 `legacy_profile_expert_map`。
 
 ### 2.2 WorkspaceRuntimeConfig（新内部模型）
 
@@ -163,10 +167,11 @@ ExecutionSnapshot 统一保存 scope、runtime_revision、config_hash、resolved
 - 备份工具的必需表白名单切换到新表；旧 `agent_profiles` 不再作为运行路径。
 - 所有新 Run 保存 scope_kind/scope_id 和配置快照。
 
-### E4：真实验收与删除旧结构
+### E4：Host 边界验收与受控删除旧结构
 
-- 按第 7 节验收矩阵完成真实运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练。
-- 验收通过后，删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
+- 按第 7 节验收矩阵完成 Host 边界运行、历史消息/Run/Artifact、checkpoint/memory 恢复与备份恢复演练；09 自动化证据来自临时数据根与 Fake/受控 Provider，不替代真实用户数据根或真实外部模型验收。
+- 普通 Host 启动只升到 0017。0018 只能由显式 contract 命令应用，且在 DDL 前校验 E0 备份、E4 报告无 P0/P1、恢复演练与当前 Home hash；任一缺失或无效即失败关闭。
+- 闸门通过后才删除旧 `agent_profiles`、旧 `agents/<profile-id>` 目录、旧 memory/checkpoint 与旧 ID 映射；删除旧结构是 H2 出口的一部分。
 - 未通过历史恢复演练或旧到新映射校验前，不删除旧表或旧运行数据。
 - API、runtime、删除、备份和前端全部不再读取 Conversation.profile_id 或旧 `agent_profiles.workspace_id` 推导所有权。
 

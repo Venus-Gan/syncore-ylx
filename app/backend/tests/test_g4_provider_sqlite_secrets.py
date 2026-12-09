@@ -92,8 +92,8 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
     database = tmp_path / "provider-migration.db"
     url = f"sqlite:///{database.as_posix()}"
     run_migrations(url, "0011_g3b_deletion_retention")
-    run_migrations(url)
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]

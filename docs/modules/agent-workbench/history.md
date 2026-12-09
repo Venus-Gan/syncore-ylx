@@ -2,6 +2,28 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2-09 临时数据根 Host 边界验收与受控出口
+
+- **类型**：数据库 contract 迁移 / 运行身份收敛 / 文件清理 / 备份恢复 / 验收 / 文档
+- **状态或版本**：已实现 09 受控出口；Alembic head 升到 0018；显式 contract 命令通过证据闸门后删除旧 `agent_profiles`、`legacy_profile_expert_map`、Conversation/Artifact `profile_id`、WRC legacy 列与 WorkspaceRetention 旧 profile 字段；默认启动不应用 0018、不删除旧 Home
+- **背景与原因**：08 之后代码和 API 已使用 Expert，但数据库、备份白名单与运行身份仍保留迁移期映射和旧表；Expert 直属 Snapshot 仍从 `legacy_profile_expert_map.source_workspace_id` 推导 Workspace，导致删除映射后无法解析。09 必须先完成 Host 边界验收，再把来源 Workspace/受管工作根落到稳定字段，最后删除旧结构与旧 Home。
+- **变更内容**：
+  - 新增 0018 contract 迁移：为 `experts` 增加 `source_workspace_id` 与 `working_root`，从旧映射回填并校验；以表重建删除 Conversation/Artifact 的 `profile_id`、WRC 的 `legacy_profile_id/legacy_agent_home`、WorkspaceRetention 的 `profile_id`，加入 Conversation/Artifact “恰好一个所有者”检查约束；最后删除旧表与映射。SQLite 父表重建期间关闭 FK，末尾执行 `foreign_key_check`；失败整批回滚，0018 降级明确不可逆。
+  - 普通启动只升到 0017。检测到旧 Profile/映射/WRC legacy 数据时，启动在服务前失败并输出人工 contract 指引；不应用 0018、不复制运行数据、不删除旧 Home。全新空库没有旧数据可破坏，可直接初始化到 0018。
+  - 新增显式 `scripts/h2_contract_apply.py`：`--prepare` 只执行 04 文件复制到 0017；`--apply` 在 DDL 前校验 E0 v3 manifest、E4 报告（P0/P1=0、引用同一 backup_id、六个验收项 passed）、恢复演练（同一 backup_id、0017、完整性与外键通过）及当前 Home hash，并把当前 Host DB 与 E0 备份的六张稳定旧表（agent_profiles/conversations/runs/messages/artifacts/legacy_profile_expert_map）按 schema、行数和内容摘要绑定；E0 后任何稳定表写入都会失败。全部通过才应用 0018。清理失败保留 manifest，再次 `--apply` 只重试清理。
+  - 0018 成功后才安全删除登记旧 Home；路径仍只接受精确 canonical `agents/<id>`，整批预校验，缺失/尾斜杠/逃逸/symlink/删除失败均保留并报错。
+  - 新建 Workspace 不再创建旧 default Profile 镜像，默认会话直接以 `workspace_id` 建立；同时修复 journal 目录并发创建时 `mkdir` 与 `exists` 之间的竞态，保持 symlink 失败关闭。
+  - `RuntimeIdentity` 改用 `experts.source_workspace_id/working_root`；Artifact 下载在 Run 缺 runtime_id 时失败关闭；Workspace 删除守卫直接查 Expert 来源字段，不再依赖映射。
+  - 旧 Home 清理只接受数据根内精确 canonical 的 `agents/<profile-id>`，整批预校验；缺失、尾斜杠、路径逃逸、symlink 或删除失败均保留并报错，manifest 支持后续重试。
+  - 备份必需表白名单移除 `legacy_profile_expert_map`，所有权摘要改为 Expert 来源 Workspace 分组；新增 post-09 备份/临时恢复回归。
+  - Expert 更新 revision 语义固定为：prompt/provider/model/thinking/reasoning_level 变化递增，名称等展示字段不递增。
+  - `scripts/migrate_legacy_workbench.py` 改为只读检查与备份恢复指引，不再写入已删除旧表。
+- **影响模块**：`app/backend/src/main.py`、store/workspaces/conversations/runtime identity/repositories、`legacy_contract.py`、0018 迁移、备份与后端测试；H2 spec、Runbook、glossary、changelog、工作台 overview/history 与 ADR-0030 状态。
+- **兼容性**：破坏性出口。旧库升级后 `/profiles`、旧表、旧列和旧 `agents/<profile-id>` 不再存在；降级不可恢复，只能使用迁移前备份恢复到新目录。Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能未在本票实现。
+- **验证**：新增 09 contract/验收回归，覆盖默认启动不越 0017、CLI `--prepare` 直接调用、缺备份/缺验收/P0 报告/无效 manifest 在 DDL 前失败、E0 后新增 Message/删除映射导致当前库绑定失败、有效证据才升级并清理、cleanup pending 无闸门不重试、0018 缺映射/活动 Run 回滚及表重建后注入 DDL 失败整批回滚；旧库升级、历史消息/Run/Artifact、备份恢复与旧 Home 安全均在 tmp_path 临时数据根验证，未操作真实 `~/.syncore-ylx`。后端全量、Ruff、前端 tsc/Vitest/build、Playwright、OpenAPI/TS、文档/链接、交付边界与内部架构检查见提交记录。
+- **未验证项**：真实用户数据根上的停写迁移/恢复演练与真实外部模型未执行；所谓 09 验收是 tmp_path 临时数据根上的 Host 边界测试，使用 Fake/受控 Provider，不代表真实模型质量，也不构成真实 E4 报告。
+- **关联链接**：[0018 迁移](../../../app/backend/migrations/versions/0018_h2_contract_cleanup.py)、[旧 Home 清理](../../../app/backend/src/legacy_contract.py)、[09 验收测试](../../../app/backend/tests/test_h2_ticket09_acceptance.py)、[contract 测试](../../../app/backend/tests/test_h2_ticket09_contract.py)、[H2 Runbook](../../runbooks/h2-expert-migration.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2-08 Profile 到 Expert 命名收敛
 
 - **类型**：宽重构 / 命名 / 测试 / 文档

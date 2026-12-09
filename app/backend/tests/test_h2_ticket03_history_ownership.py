@@ -8,6 +8,7 @@ import pytest
 from conftest import authorized_client
 
 from config import Settings
+from contract_gate import apply_contract_upgrade
 from main import create_app
 from migrations_runner import downgrade_migrations, run_migrations
 
@@ -192,29 +193,6 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
 def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert_homes(tmp_path):
     database, database_url = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
-
-    with sqlite3.connect(database) as connection:
-        default_config = connection.execute(
-            "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
-        ).fetchone()
-        assert default_config is not None
-        default_runtime_id, _legacy_runtime_home = default_config
-        assert default_runtime_id == "legacy-default-1"
-
-        expert_one = connection.execute(
-            "SELECT m.expert_id, e.agent_home FROM legacy_profile_expert_map m "
-            "JOIN experts e ON e.id = m.expert_id WHERE m.legacy_profile_id = 'legacy-expert-1'"
-        ).fetchone()
-        expert_two = connection.execute(
-            "SELECT m.expert_id, e.agent_home FROM legacy_profile_expert_map m "
-            "JOIN experts e ON e.id = m.expert_id WHERE m.legacy_profile_id = 'legacy-expert-2'"
-        ).fetchone()
-        assert expert_one is not None and expert_two is not None
-        assert expert_one[0] != "legacy-expert-1"
-        assert expert_two[0] != "legacy-expert-2"
-
-        # 04 的受控迁移会复制旧 Home；这里只验证 Host 读路径使用新身份。
 
     settings = Settings(
         data_dir=database.parent,
@@ -223,8 +201,28 @@ def test_host_boundary_reads_history_through_workspace_runtime_config_and_expert
         secret_store="file",
         stream_delay=0.001,
     )
+    apply_contract_upgrade(database_url, database.parent, require_evidence=False)
     app = create_app(settings)
     with authorized_client(app) as client:
+        with sqlite3.connect(database) as connection:
+            default_config = connection.execute(
+                "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+            ).fetchone()
+            assert default_config is not None
+            default_runtime_id, _runtime_home = default_config
+            assert default_runtime_id == "legacy-default-1"
+            expert_one = connection.execute(
+                "SELECT id, agent_home FROM experts WHERE source_workspace_id = 'workspace-1' "
+                "AND name = '名称-legacy-expert-1'"
+            ).fetchone()
+            expert_two = connection.execute(
+                "SELECT id, agent_home FROM experts WHERE source_workspace_id = 'workspace-2' "
+                "AND name = '名称-legacy-expert-2'"
+            ).fetchone()
+            assert expert_one is not None and expert_two is not None
+            assert expert_one[0] != "legacy-expert-1"
+            assert expert_two[0] != "legacy-expert-2"
+
         default_artifact = client.get("/api/workbench/artifacts/artifact-default-1")
         assert default_artifact.status_code == 200, default_artifact.text
         assert default_artifact.text == "default-from-legacy-legacy_profile"
@@ -360,7 +358,7 @@ def test_inconsistent_ownership_and_active_runs_fail_closed_before_rewrite(tmp_p
 def test_0017_downgrade_restores_legacy_runtime_ids_and_reupgrade_is_idempotent(tmp_path):
     database, database_url = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
             "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
@@ -379,7 +377,7 @@ def test_0017_downgrade_restores_legacy_runtime_ids_and_reupgrade_is_idempotent(
             "legacy-default-1",
         )
 
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
             "0017_h2_rewrite_history_ownership",

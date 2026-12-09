@@ -30,10 +30,10 @@ def test_migrations_are_repeatable_and_active_runs_are_interrupted(tmp_path):
     assert store.interrupt_active_runs() == 0
 
 
-def test_archive_migration_upgrades_and_downgrades(tmp_path):
+def test_archive_migration_upgrades_and_downgrades_before_contract(tmp_path):
     database = tmp_path / "archive.db"
     database_url = f"sqlite:///{database.as_posix()}"
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
 
     def columns(table: str) -> set[str]:
         with sqlite3.connect(database) as connection:
@@ -51,20 +51,45 @@ def test_archive_migration_upgrades_and_downgrades(tmp_path):
     assert "archived_at" in columns("conversations")
 
 
-def test_legacy_profile_cannot_change_while_run_is_active(tmp_path):
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}")
+def test_workspace_runtime_config_cannot_change_while_run_is_active(tmp_path):
+    store = WorkbenchStore(
+        f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}",
+        tmp_path / "data-root",
+    )
     store.create_all()
-    legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
+    config, conversation = store.ensure_default("deepseek-chat", tmp_path / "workspace")
     run, replay = store.create_run(conversation.id, "legacy-12345678", "hello")
     assert replay is False
     try:
-        store.update_legacy_profile(legacy_profile.id, None, "new prompt")
+        store.update_workspace_runtime_config(
+            config.workspace_id,
+            prompt="new prompt",
+            provider_id=None,
+            provider_id_set=False,
+            model=None,
+            thinking=None,
+            thinking_set=False,
+            reasoning_level=None,
+            reasoning_level_set=False,
+            expected_revision=None,
+        )
     except Exception as exc:
-        assert getattr(exc, "code", None) == "profile_busy"
+        assert getattr(exc, "code", None) == "runtime_config_busy"
     else:
-        raise AssertionError("活动 Run 不应允许更新 Profile")
+        raise AssertionError("活动 Run 不应允许更新 Workspace 运行配置")
     store.set_run_status(run.id, "cancelled")
-    updated = store.update_legacy_profile(legacy_profile.id, None, "new prompt")
+    updated = store.update_workspace_runtime_config(
+        config.workspace_id,
+        prompt="new prompt",
+        provider_id=None,
+        provider_id_set=False,
+        model=None,
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
+    )
     assert updated.prompt == "new prompt"
 
 
@@ -93,13 +118,18 @@ def test_legacy_0001_expert_is_backfilled_into_a_workspace(tmp_path):
     workspaces = store.list_workspaces()
     assert len(workspaces) == 1
     assert workspaces[0].root_path == str(legacy_workspace.resolve())
-    legacy_profile = store.list_legacy_profiles()[0]
-    assert legacy_profile.workspace_id == workspaces[0].id
-    assert legacy_profile.kind == "default"
-    assert legacy_profile.workspace == str(legacy_workspace.resolve())
-    assert legacy_profile.agent_home == str((tmp_path / "data-root" / "agents" / legacy_profile.id).resolve())
+    config = store.runtime_config_for_workspace(workspaces[0].id)
+    assert config.workspace_id == workspaces[0].id
+    assert config.runtime_home == str((tmp_path / "agents" / "legacy-legacy").resolve())
     conversation = store.get_conversation("conversation-legacy")
     assert conversation.workspace_id == workspaces[0].id
+    with store.sessions() as session:
+        tables = {
+            str(row[0])
+            for row in session.connection().exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+    assert "agent_profiles" not in tables
+    assert "legacy_profile_expert_map" not in tables
 
 
 def test_default_data_root_is_user_home_and_can_be_overridden(tmp_path, monkeypatch):
@@ -119,8 +149,8 @@ def test_each_workspace_has_one_default_expert_and_derived_conversations(tmp_pat
     store.ensure_bootstrap("deepseek-chat", tmp_path / "two", "项目二")
     store.ensure_bootstrap("deepseek-chat", tmp_path / "two", "项目二")
 
-    defaults = [legacy_profile for legacy_profile in store.list_legacy_profiles() if legacy_profile.kind == "default"]
-    assert {legacy_profile.workspace_id for legacy_profile in defaults} == {first.id, second.id}
+    defaults = [store.runtime_config_for_workspace(first.id), store.runtime_config_for_workspace(second.id)]
+    assert {config.workspace_id for config in defaults} == {first.id, second.id}
     assert len(defaults) == 2
 
     implicit = store.create_conversation(None, "当前 Workspace")
@@ -147,6 +177,11 @@ def test_legacy_multiple_experts_keep_one_default_per_workspace(tmp_path):
 
     run_migrations(database_url)
     store = WorkbenchStore(database_url, tmp_path / "data-root")
-    legacy_profiles = store.list_legacy_profiles()
-    assert [legacy_profile.kind for legacy_profile in legacy_profiles] == ["default", "expert"]
-    assert {legacy_profile.workspace_id for legacy_profile in legacy_profiles} == {legacy_profiles[0].workspace_id}
+    workspaces = store.list_workspaces()
+    assert len(workspaces) == 1
+    configs = [store.runtime_config_for_workspace(workspaces[0].id)]
+    experts = store.list_experts()
+    assert len(configs) == 1
+    assert len(experts) == 1
+    assert experts[0].source_workspace_id == workspaces[0].id
+    assert experts[0].working_root == workspaces[0].root_path

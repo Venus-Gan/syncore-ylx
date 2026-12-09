@@ -14,13 +14,13 @@ from sqlalchemy.orm import Session
 
 from db_models import (
     ExpertRecord,
-    LegacyProfileExpertMapRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
+    iso_now,
     new_id,
 )
 from errors import WorkbenchError
-from runtime_homes import workspace_runtime_home
+from runtime_homes import ensure_private_dir, workspace_runtime_home
 
 
 @dataclass(frozen=True)
@@ -79,22 +79,16 @@ def _expert_identity(
     *,
     workspace_id: str | None,
 ) -> RuntimeIdentity:
-    resolved_workspace_id = workspace_id
-    if resolved_workspace_id is None:
-        mapping = session.scalar(
-            select(LegacyProfileExpertMapRecord)
-            .where(LegacyProfileExpertMapRecord.expert_id == expert.id)
-            .order_by(LegacyProfileExpertMapRecord.created_at)
-        )
-        resolved_workspace_id = mapping.source_workspace_id if mapping is not None else None
-    if resolved_workspace_id is None:
-        raise WorkbenchError("runtime_workspace_not_found", "用户 Expert 缺少有效 Workspace 归属", 500)
-    workspace = _workspace(session, resolved_workspace_id)
+    resolved_workspace_id = expert.source_workspace_id or workspace_id
+    workspace = _workspace(session, resolved_workspace_id) if resolved_workspace_id else None
+    working_root = expert.working_root or (workspace.root_path if workspace is not None else None)
+    if workspace is None and not working_root:
+        raise WorkbenchError("runtime_workspace_not_found", "用户 Expert 缺少稳定的 Workspace/工作根", 500)
     return RuntimeIdentity(
         runtime_id=expert.id,
         kind="expert",
-        workspace_id=workspace.id,
-        workspace=workspace.root_path,
+        workspace_id=workspace.id if workspace is not None else (resolved_workspace_id or ""),
+        workspace=working_root or "",
         agent_home=expert.agent_home,
         name=expert.name,
         prompt=expert.prompt,
@@ -103,7 +97,7 @@ def _expert_identity(
         thinking=expert.thinking,
         reasoning_level=expert.reasoning_level,
         runtime_revision=expert.runtime_revision or 1,
-        a2ui_enabled=bool(workspace.a2ui_enabled),
+        a2ui_enabled=bool(workspace.a2ui_enabled) if workspace is not None else True,
     )
 
 
@@ -127,51 +121,50 @@ def resolve_runtime_identity(
     raise WorkbenchError("runtime_not_found", "Run 的运行身份不存在", 404)
 
 
+def find_workspace_runtime_config(
+    session: Session,
+    workspace_id: str,
+) -> WorkspaceRuntimeConfigRecord | None:
+    return session.scalar(
+        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.workspace_id == workspace_id)
+    )
+
+
 def ensure_workspace_runtime_config(
     session: Session,
-    legacy_profile,
+    workspace: WorkspaceRecord,
     *,
-    data_dir: Path | None = None,
-) -> WorkspaceRuntimeConfigRecord | None:
-    """为尚无 WRC 的旧 default Profile 建立初始配置。
+    data_dir: Path,
+    name: str,
+    model: str,
+    prompt: str,
+) -> WorkspaceRuntimeConfigRecord:
+    """为尚无 WRC 的 Workspace 建立默认执行配置并创建受控运行 Home。
 
-    05 之后 WRC 是普通 Workspace 的唯一可编辑事实源；这里只做缺失创建，
-    绝不能用冻结的旧 Profile 反向覆盖已经更新的 WRC。
+    09 之后 WRC 是普通 Workspace 的唯一运行身份，不再创建或镜像旧 Profile。
     """
-    if getattr(legacy_profile, "kind", None) != "default":
-        return None
-    existing = session.scalar(
-        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.legacy_profile_id == legacy_profile.id)
-    )
-    if existing is None:
-        runtime_home = (
-            str(workspace_runtime_home(data_dir, legacy_profile.workspace_id))
-            if data_dir is not None
-            else legacy_profile.agent_home
-        )
-        existing = WorkspaceRuntimeConfigRecord(
-            id=new_id(),
-            workspace_id=legacy_profile.workspace_id,
-            legacy_profile_id=legacy_profile.id,
-            runtime_id=legacy_profile.id,
-            name=legacy_profile.name,
-            model=legacy_profile.model,
-            prompt=legacy_profile.prompt,
-            provider_id=legacy_profile.provider_id,
-            thinking=legacy_profile.thinking,
-            reasoning_level=legacy_profile.reasoning_level,
-            runtime_revision=legacy_profile.runtime_revision or 1,
-            runtime_home=runtime_home,
-            legacy_agent_home=legacy_profile.agent_home,
-            created_at=legacy_profile.created_at,
-            updated_at=legacy_profile.updated_at,
-        )
-        session.add(existing)
-        session.flush()
+    existing = find_workspace_runtime_config(session, workspace.id)
+    if existing is not None:
         return existing
-    # 迁移完成后的旧 Profile 是冻结快照，不能把旧字段同步回新配置表。
-    if not existing.runtime_home:
-        existing.runtime_home = legacy_profile.agent_home
-    if not existing.legacy_agent_home:
-        existing.legacy_agent_home = legacy_profile.agent_home
-    return existing
+    runtime_home = workspace_runtime_home(data_dir, workspace.id)
+    ensure_private_dir(runtime_home)
+    now = iso_now()
+    runtime_id = new_id()
+    config = WorkspaceRuntimeConfigRecord(
+        id=runtime_id,
+        workspace_id=workspace.id,
+        runtime_id=runtime_id,
+        name=name,
+        model=model,
+        prompt=prompt,
+        provider_id=None,
+        thinking=None,
+        reasoning_level=None,
+        runtime_revision=1,
+        runtime_home=str(runtime_home),
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(config)
+    session.flush()
+    return config

@@ -97,7 +97,7 @@ def test_merge_preserves_manual_field_only():
 def test_reasoning_migration_upgrades_and_rolls_back(tmp_path):
     url = f"sqlite:///{(tmp_path / 'reasoning.db').as_posix()}"
     run_migrations(url, "0014_workspace_conversation_archive")
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
 
     with sqlite3.connect(tmp_path / "reasoning.db") as connection:
         for table in ("agent_profiles", "conversations", "runs"):

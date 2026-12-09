@@ -2,6 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
+> 实施状态：09 已实施命名/身份迁移与受控出口删除；验收证据来自 tmp_path 临时数据根与 Fake/受控 Provider，真实用户数据根和真实外部模型未验证
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无
@@ -37,7 +38,7 @@ H2 出口使用以下名称，不保留长期兼容别名：
 
 `WorkspaceExpert`、`WorkspaceRuntimeConfig`、`ConversationParticipant` 和 `AgentInvocation` 继续按 H2 spec 命名。
 
-代码目录、路由文件、测试目录和前端模块中仍以 Profile 表达“专家定义”的名称，随同一次命名收敛改为 Expert；只保留描述历史迁移对象时使用的 `legacy_profile_id` 或旧库映射名，不作为业务类型名。
+代码目录、路由文件、测试目录和前端模块中仍以 Profile 表达“专家定义”的名称，随同一次命名收敛改为 Expert；09 后只允许在历史迁移、历史说明和迁移前备份描述中出现 `legacy_profile_id` 或旧库映射名，当前 schema、业务类型与运行目录不再使用。
 
 ### 2. 两个模型分开
 
@@ -70,7 +71,7 @@ H2 出口使用以下名称，不保留长期兼容别名：
 4. **真实运行与验收**：覆盖普通 Workspace、Expert 直属、WorkspaceExpert 参与/切换、历史 Run/Artifact/checkpoint/memory、备份恢复演练；无 P0/P1 缺陷。
 5. **删除旧结构**：确认旧运行数据不再被引用后，删除旧 `agent_profiles`、旧 Agent Home、旧 ID 映射，关闭 H2。
 
-旧表删除属于 H2 出口，不留给 H3；未完成真实运行验收和恢复演练，不得删除旧表或旧运行数据。
+旧表删除属于 H2 出口，不留给 H3；未完成 Host 边界验收（真实用户数据根/外部模型需另行验收）和恢复演练，不得删除旧表或旧运行数据。
 
 ### 6. 验收硬门禁
 
@@ -78,7 +79,8 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - Conversation、Artifact、Run 的行数、外键和旧到新映射逐项一致。
 - 历史 checkpoint/memory 在新 Expert Home 下可解析，至少每类 scope 抽一个历史 Run 完成恢复验证。
 - API、前端、OpenAPI/TypeScript 生成物和备份白名单没有旧名称残留。
-- 真实运行覆盖 H2 验收矩阵，且不存在未关闭的 P0/P1 缺陷。
+- Host 边界验收覆盖 H2 验收矩阵，且不存在未关闭的 P0/P1 缺陷；真实用户数据根/外部模型必须另行验收，不能由临时数据根测试替代。
+- 0018 只能由显式 contract 命令应用：在 DDL 前校验 E0 备份、E4 报告、恢复演练和当前 Home hash；普通启动不得自动越过 0017。
 - 任一门禁失败立即停止，按迁移 Runbook 人工恢复；不自动回滚，不通过降低校验掩盖失败。
 
 ## 备选方案
@@ -103,9 +105,10 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - [H2 专家作用域 spec](../specs/local-harness/h2-expert-scopes.md)
 - [ADR-0028：Workspace RunComposition 与记忆边界](0028-workspace-run-composition-and-memory.md)
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
-- 08 后旧结构入口只剩：`app/backend/src/db_models.py` 的 `LegacyProfileRecord`/旧列映射、`app/backend/src/main.py` 的历史 `/profiles` 404 守卫、备份/迁移脚本与 09 清理逻辑；旧 API 路由与 application Profile 包已删除。
+- 09 后旧结构入口只剩：0001–0017 历史迁移、历史文档、迁移前备份说明与 `scripts/migrate_legacy_workbench.py` 的只读恢复指引；当前 `db_models` 不再有 Profile ORM 类型或旧列，`/profiles` 404 守卫只作为历史契约注释。
+- 0018 contract 迁移删除旧表、旧列、旧映射与登记旧 Home；`RuntimeIdentity` 使用 `experts.source_workspace_id/working_root`。删除不可降级，恢复只能使用迁移前备份。普通启动只到 0017；0018 由 `scripts/h2_contract_apply.py` 在证据闸门通过后显式应用。
 
-本 ADR 记录目标决策。截至 08，Expert API、所有权 DTO 与代码命名收敛已实施；旧表、旧 Home 与旧映射的删除仍留给 09 真实验收后完成。
+本 ADR 记录目标决策。截至 09，Expert API、所有权 DTO、代码命名收敛、Host 边界验收与旧结构删除已实施；完整 Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能仍未实现。
 
 ## 验证与复审
 

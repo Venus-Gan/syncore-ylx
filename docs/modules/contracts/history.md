@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H2 出口清理确认无契约差异
+
+- **类型**：数据库 contract 迁移 / 契约一致性
+- **变更内容**：09 新增 0018，只能由显式 contract 命令在 E0 备份/E4 报告/恢复演练闸门通过后应用，删除旧 Profile 表、映射、Conversation/Artifact `profile_id` 与迁移期旧列；默认启动只到 0017。OpenAPI、SSE Schema、ExpertDTO、Bootstrap/Snapshot owner 与 Workspace runtime-config 字段未改变。
+- **兼容性**：无新增/删除 HTTP 路径或字段；`/api/workbench/profiles` 继续 404；旧表/旧列不进入对外契约。旧库升级后不能降级，恢复只依赖迁移前备份。
+- **迁移与回滚**：Alembic head 为 0018；0018 contract 迁移不可逆，需回退时使用备份恢复到新目录，不回滚历史迁移。
+- **验证**：OpenAPI/TS 生成物无差异；后端全量、Ruff、前端 tsc/Vitest/build、Playwright、契约与文档检查见提交记录。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 命名收敛确认无契约差异
 
 - **类型**：内部命名重构 / 契约一致性

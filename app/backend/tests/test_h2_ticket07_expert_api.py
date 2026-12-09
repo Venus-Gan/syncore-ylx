@@ -2,13 +2,7 @@ from __future__ import annotations
 
 from conftest import operation_id
 
-from db_models import (
-    ConversationRecord,
-    ExpertRecord,
-    LegacyProfileExpertMapRecord,
-    LegacyProfileRecord,
-    new_id,
-)
+from db_models import ConversationRecord, ExpertRecord, new_id
 
 
 def _bootstrap(client) -> dict:
@@ -17,57 +11,41 @@ def _bootstrap(client) -> dict:
     return response.json()
 
 
-def _seed_expert(store, workspace_id: str, *, name: str = "旧用户专家") -> tuple[str, str]:
+def _seed_expert(store, workspace_id: str, *, name: str = "旧用户专家") -> tuple[str, None]:
     expert_id = new_id()
-    legacy_id = new_id()
     home = store.data_dir / "experts" / expert_id
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    workspace = store.get_workspace(workspace_id)
     with store.sessions.begin() as session:
-        expert = ExpertRecord(
-            id=expert_id,
-            kind="custom",
-            name=name,
-            description="迁移前的用户专家",
-            prompt="你是迁移后的专家",
-            model="fake-model",
-            agent_home=str(home),
-        )
-        legacy = LegacyProfileRecord(
-            id=legacy_id,
-            workspace_id=workspace_id,
-            kind="expert",
-            name=name,
-            model="fake-model",
-            prompt="旧提示词",
-            agent_home=str(home),
-        )
-        session.add_all([expert, legacy])
-        session.flush()
         session.add(
-            LegacyProfileExpertMapRecord(
-                legacy_profile_id=legacy_id,
-                expert_id=expert_id,
+            ExpertRecord(
+                id=expert_id,
+                kind="custom",
+                name=name,
+                description="迁移后的用户专家",
+                prompt="你是迁移后的专家",
+                model="fake-model",
+                agent_home=str(home),
                 source_workspace_id=workspace_id,
-                legacy_agent_home=str(home),
+                working_root=workspace.root_path,
             )
         )
-    return expert_id, legacy_id
+    return expert_id, None
 
 
 def _seed_expert_conversation(store, workspace_id: str, *, title: str = "专家直属会话") -> tuple[str, str, str]:
-    expert_id, legacy_id = _seed_expert(store, workspace_id)
+    expert_id, _ = _seed_expert(store, workspace_id)
     conversation_id = new_id()
     with store.sessions.begin() as session:
         session.add(
             ConversationRecord(
                 id=conversation_id,
-                legacy_profile_id=legacy_id,
                 workspace_id=None,
                 expert_owner_id=expert_id,
                 title=title,
             )
         )
-    return expert_id, legacy_id, conversation_id
+    return expert_id, None, conversation_id
 
 
 def test_experts_list_get_update_and_default_runtime_config_is_absent(client):
@@ -178,7 +156,7 @@ def test_expert_direct_conversation_is_visible_with_owner_and_artifacts(client):
 
 def test_workspace_archive_and_delete_follow_conversation_workspace_owner(client, tmp_path):
     store = client.app.state.store
-    initial = _bootstrap(client)
+    _bootstrap(client)
     created = client.post(
         "/api/workbench/workspaces",
         json={"name": "待删除工作区", "root_path": str(tmp_path / "delete-workspace")},
@@ -189,10 +167,6 @@ def test_workspace_archive_and_delete_follow_conversation_workspace_owner(client
         "/api/workbench/conversations",
         json={"title": "待删除工作区会话", "workspace_id": workspace_id},
     ).json()
-
-    initial_expert = store.legacy_default_profile_for_workspace(initial["current_workspace_id"])
-    with store.sessions.begin() as session:
-        session.get(ConversationRecord, conversation["id"]).legacy_profile_id = initial_expert.id
 
     run, _ = store.create_run(conversation["id"], operation_id("workspace-owner-busy"), "hold")
     blocked = client.post(f"/api/workbench/workspaces/{workspace_id}/archive")
@@ -209,7 +183,7 @@ def test_workspace_archive_and_delete_follow_conversation_workspace_owner(client
 def test_provider_references_use_experts_and_runtime_config_not_frozen_legacy_profiles(client):
     data = _bootstrap(client)
     store = client.app.state.store
-    expert_id, legacy_id = _seed_expert(store, data["current_workspace_id"])
+    expert_id, _ = _seed_expert(store, data["current_workspace_id"])
     created = client.post(
         "/api/workbench/providers",
         json={
@@ -232,8 +206,51 @@ def test_provider_references_use_experts_and_runtime_config_not_frozen_legacy_pr
     with store.sessions.begin() as session:
         expert = session.get(ExpertRecord, expert_id)
         expert.provider_id = None
-        legacy = session.get(LegacyProfileRecord, legacy_id)
-        legacy.provider_id = "expert-provider"
-        legacy.model = "expert-model"
     removed = client.delete("/api/workbench/providers/expert-provider")
     assert removed.status_code == 204, removed.text
+
+
+def test_expert_runtime_revision_only_tracks_execution_configuration(client):
+    data = _bootstrap(client)
+    expert_id, _ = _seed_expert(client.app.state.store, data["current_workspace_id"])
+    created_provider = client.post(
+        "/api/workbench/providers",
+        json={
+            "id": "revision-provider",
+            "name": "Revision Provider",
+            "protocol": "openai-chat",
+            "base_url": "https://revision.example.test/v1",
+            "models": [
+                {"id": "fake-model", "display_name": "Fake Model"},
+                {
+                    "id": "model-b",
+                    "display_name": "Model B",
+                    "reasoning_levels": ["low", "high"],
+                    "default_reasoning_level": "low",
+                },
+            ],
+        },
+    )
+    assert created_provider.status_code == 201, created_provider.text
+    initial = client.get(f"/api/workbench/experts/{expert_id}").json()
+    revision = initial["runtime_revision"]
+
+    renamed = client.patch(f"/api/workbench/experts/{expert_id}", json={"name": "仅改名"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["runtime_revision"] == revision
+
+    for payload in (
+        {"prompt": "新的执行提示词"},
+        {"model": "model-b"},
+        {"provider_id": "revision-provider", "model": "model-b"},
+        {"thinking": True},
+        {"reasoning_level": "high"},
+    ):
+        revision += 1
+        response = client.patch(f"/api/workbench/experts/{expert_id}", json=payload)
+        assert response.status_code == 200, response.text
+        assert response.json()["runtime_revision"] == revision, payload
+
+    unchanged = client.patch(f"/api/workbench/experts/{expert_id}", json={"model": "model-b"})
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["runtime_revision"] == revision

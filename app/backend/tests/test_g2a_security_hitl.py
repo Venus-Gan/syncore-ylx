@@ -40,7 +40,7 @@ def fixture_event() -> dict:
 
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}", tmp_path / "agent")
     run_migrations(store.engine.url.render_as_string(hide_password=False))
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
@@ -280,7 +280,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
                 now,
             ),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         row = connection.execute(
@@ -356,7 +356,7 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
                 now,
             ),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         row = connection.execute(
@@ -498,7 +498,7 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
         runtime="octop",
         stream_delay=0,
     )
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}", settings.data_dir)
     run_migrations(store.engine.url.render_as_string(hide_password=False))
     profile, conversation = store.ensure_default("mock-model", settings.workspace_dir)
     store.update_workspace_runtime_config(

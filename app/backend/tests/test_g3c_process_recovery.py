@@ -62,15 +62,25 @@ def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue
         service.delete_host(workspace_id, retain_agent_homes=True)
         queue.put("ok")
     except Exception as exc:  # noqa: BLE001 - child reports only a code
-        queue.put(getattr(exc, "code", type(exc).__name__))
+        # 并发删除时另一个进程可能已提交；只要目标 Workspace 已不存在，就按幂等 404 处理。
+        try:
+            check = WorkbenchStore(database_url)
+            try:
+                with check.sessions() as session:
+                    gone = session.get(WorkspaceRecord, workspace_id) is None
+            finally:
+                check.engine.dispose()
+        except Exception:  # noqa: BLE001 - 原错误优先
+            gone = False
+        queue.put("workspace_not_found" if gone else (getattr(exc, "code", None) or type(exc).__name__))
 
 
 def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     run_migrations(url)
     store = WorkbenchStore(url, tmp_path)
     _, conversation = store.ensure_default("model-a", workspace)
-    legacy_profile = store.get_legacy_profile(conversation.legacy_profile_id)
-    octop = Path(legacy_profile.agent_home) / ".octop"
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
+    octop = Path(config.runtime_home) / ".octop"
     octop.mkdir(mode=0o700, parents=True, exist_ok=True)
     with sqlite3.connect(octop / "memory.sqlite") as connection:
         connection.execute(

@@ -70,7 +70,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端以扁平应用模块为主，`api/` 是已确定的 HTTP/SSE 入口包，其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端仍以扁平应用模块为主，`domain/` 已承载 Run 状态与安全/沙箱策略，`api/` 是 HTTP/SSE 入口包；其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **目标领域模型**：见[ADR-0017](../../adr/0017-workspace-conversation-run.md)。
@@ -140,7 +140,7 @@ stateDiagram-v2
     cancelling --> interrupted: 后端重启时发现未完成
 ```
 
-`succeeded`、`failed`、`cancelled` 和 `interrupted` 是当前终态。重试通过新的 Run 或明确的后续恢复操作表达，不把终态直接改回 `running`。
+`succeeded`、`failed`、`cancelled` 和 `interrupted` 是当前终态。重试通过新的 Run 或明确的后续恢复操作表达，不把终态直接改回 `running`。状态集合、默认状态与合法迁移的唯一事实源是 `domain/execution.py`；`WorkbenchStore` 只执行条件迁移，`store` 的常量导出仅作迁移兼容。
 
 ### 3.4 执行与 HITL 时序
 
@@ -270,6 +270,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkbenchStore | Run、事件、消息、A2UI、Artifact 与快照的持久化 |
 | RunCoordinator | 每会话串行约束、后台执行、取消、HITL、事件顺序和启动恢复；只依赖 `runtime_port` |
+| domain/execution.py | RunStatus、ACTIVE/TERMINAL、默认状态与合法迁移的领域事实源 |
+| domain/policy.py | Host 工具安全底线、公共安全快照、SandboxPolicy 收窄与 policy_hash |
+| security_policy.py | 仅把领域安全底线适配为 Octop SecurityPolicy |
 | WorkbenchStore | 应用 SQLite 访问、读模型和版本化迁移 |
 | OctopRuntimeAdapter | manager 生命周期、Agent 装配、执行、历史、取消和 octop 事件归一化；ProviderService 与 observability 由 composition root 注入 |
 | Composition root（`main.py`） | 显式创建 Store、SecretStore、ProviderService、observability 与 runtime 并完成注入；保留 `create_runtime` 作为 runtime 装配工厂 |
@@ -292,7 +295,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 - 本地后端默认仅绑定 loopback，并限制可信 Web Origin；无登录体系不等于可以监听公开网络。
 - backend 必须显式设置文件工具 `root_dir`，不能依赖可访问整机的默认配置。
+- 工具白名单、HITL 工具和敏感路径由 `domain/policy.py` 单源定义；`security_policy.py` 只做 Octop 适配，公共 `security_snapshot` 字段保持既有内容。
 - 内置文件工具默认拒绝 `/.octop/**` 与敏感环境文件；runtime 自身的私有读写不经过该工具通道。
+- `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 只覆盖结构字段与 env allowlist 名称，不包含环境变量值；H1 未把 Shell 加入工具白名单。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。
 - Provider key、MCP secret 和配置中的敏感 header 不进入 Web、A2UI 或日志。
@@ -352,6 +357,8 @@ M1 验收范围：
 - 使用 Python 3.13 与 Node 26 的安装、导入、构建和首个真实模型 smoke 验证版本基线。
 
 最近验证（2026-12-08，Linux）：后端 235 项、前端 119 项、浏览器 E2E 23 项通过（1 项按设计跳过）、生产构建、Ruff、TypeScript、文档一致性和 AST 边界检查通过；清空 `HTTP(S)_PROXY/ALL_PROXY/NO_PROXY` 后后端全量通过。真实网关下三协议 Provider/Runtime 与 HTTP/SSE 矩阵返回正文与 usage，真实 write_file HITL approve/reject 通过；环境 Provider 根路径补 `/v1` 后 `live_smoke.py` 返回正文、reasoning 和 usage。此前 2026-12-07 的 200 项、CLI 21 项保留为上一轮记录；Windows 已在 2026-12-06 完成同范围核心与浏览器验收。Linux Secret Service Keychain 往返已通过；真实 OS 进程崩溃、HITL 重启和多进程删除竞争已覆盖。本地 Docker Langfuse 4.94.0 已验证成功、失败、HITL、取消 trace/session/run metadata 与不可用隔离；成功和取消 smoke 均使用唯一 session 并断言观测已启用。真实用户 UI 已完成三种协议的 Provider 配置、模型发现/选择、成功对话和刷新恢复，并覆盖失败对话、取消恢复、HITL 和归档；401 错误详情、保存引导和配置跳转均已验证。Linux 原生目录选择器已由用户实机确认，macOS/Windows 分支仍待对应平台验证；真实外部网络/浏览器工具仍未覆盖；Reasoning adapter 已实现，off/low/high 真实矩阵与 high 档工具/UI 快照已通过，其他档位继续按模型补实测。
+
+H1-G2 验证（2026-12-09，Linux）：后端全量 257 项通过；新增领域状态、迁移表、策略收窄、非法 root、policy_hash 与 sensitive preimage 测试，G2a/G2b/HITL/path/action_hash/Store 回归 86 项通过；Ruff、交付边界和文档检查通过；`pnpm generate:contracts` 重跑无差异。本票无前端、HTTP、SSE 或数据库语义变化，未重复浏览器 E2E。
 
 前端改造验证（2026-12-07，Linux）：`app/frontend` typecheck 与 Vite 构建通过，vitest 12 个文件 111 项通过；后端全量 pytest 套件 200 项通过；`pnpm generate:contracts` 重跑后无新增差异。浏览器 E2E 22 项通过、1 项按设计跳过；样式改动未经人工视觉验收。
 

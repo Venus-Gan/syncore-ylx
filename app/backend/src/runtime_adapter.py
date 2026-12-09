@@ -12,16 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from a2ui_projector import A2UIStreamProjector, part_payload
-from approval_actions import (
-    ALLOWED_TOOL_NAMES,
-    DISABLED_TOOL_NAMES,
-    build_resume_decisions,
-    normalize_hitl_event,
-    security_policy,
-    security_snapshot,
-)
+from approval_actions import build_resume_decisions, normalize_hitl_event
 from artifacts import build_artifact_events
 from config import Settings
+from domain.policy import ALLOWED_TOOL_NAMES, DISABLED_TOOL_NAMES, security_snapshot
 from errors import ValidationError, WorkbenchError
 from providers import ProviderService, normalize_base_url
 from reasoning import apply_reasoning_level, resolve_reasoning_level
@@ -30,6 +24,7 @@ from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_fake import FakeRuntime
 from runtime_port import RuntimeAdapter
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
+from security_policy import security_policy
 
 logger = logging.getLogger("syncore.workbench.runtime")
 

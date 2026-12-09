@@ -25,22 +25,17 @@ from db_models import (
     iso_now,
     new_id,
 )
+from domain.execution import (
+    ACTIVE_STATUSES,
+    DEFAULT_RUN_STATUS,
+    RUN_STATUSES,
+    RUN_TRANSITIONS,
+    TERMINAL_STATUSES,
+    run_transition_sources,
+)
 from errors import ConflictError, WorkbenchError
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
-ACTIVE_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling")
-TERMINAL_STATUSES = ("succeeded", "failed", "cancelled", "interrupted")
-RUN_STATUSES = ("pending", "running", "waiting_for_approval", "cancelling", *TERMINAL_STATUSES)
-RUN_TRANSITIONS: dict[str, frozenset[str]] = {
-    "pending": frozenset({"running", "waiting_for_approval", "cancelling", "cancelled", "interrupted", "failed"}),
-    "running": frozenset({"waiting_for_approval", "cancelling", "succeeded", "failed", "cancelled", "interrupted"}),
-    "waiting_for_approval": frozenset({"running", "cancelling", "failed", "cancelled", "interrupted"}),
-    "cancelling": frozenset({"cancelled", "interrupted"}),
-    "succeeded": frozenset(),
-    "failed": frozenset(),
-    "cancelled": frozenset(),
-    "interrupted": frozenset(),
-}
 DEFAULT_PROFILE_NAME = "Syncore Studio"
 
 
@@ -449,7 +444,7 @@ class WorkbenchStore:
                 run = RunRecord(
                     conversation_id=conversation_id,
                     operation_id=operation_id,
-                    status="pending",
+                    status=DEFAULT_RUN_STATUS,
                     **snapshot,
                 )
                 session.add(run)
@@ -589,7 +584,7 @@ class WorkbenchStore:
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         expected_statuses = {expected} if isinstance(expected, str) else set(expected)
-        allowed_sources = {status for status in expected_statuses if target in RUN_TRANSITIONS.get(status, frozenset())}
+        allowed_sources = run_transition_sources(target) & expected_statuses
         with self.sessions.begin() as session:
             run = session.get(RunRecord, run_id)
             if run is None:

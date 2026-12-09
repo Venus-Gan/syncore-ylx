@@ -4,16 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-RunStatus = Literal[
-    "pending",
-    "running",
-    "waiting_for_approval",
-    "cancelling",
-    "succeeded",
-    "failed",
-    "cancelled",
-    "interrupted",
-]
+from domain.execution import RunStatus
 
 
 class WorkspaceDTO(BaseModel):

@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — H1-G2 Run 领域状态与安全策略归属
+
+- **类型**：重构 / 领域边界 / 安全策略 / 测试
+- **状态或版本**：已实现；HTTP、SSE、数据库、工具白名单与审批行为保持等价
+- **背景与原因**：Run 状态常量、默认值和迁移表与 Store 混在一起，Coordinator 与读模型各自依赖旧导出；Octop SecurityPolicy 构造、公共安全快照和审批 DTO 适配也集中在 approval_actions，无法形成单一领域事实源。
+- **变更内容**：新增 `domain/execution.py`，集中 RunStatus、ACTIVE/TERMINAL、默认 `pending` 状态与合法迁移；Store 只调用领域迁移来源集合执行原子条件更新，其余模块直接消费领域常量。新增 `domain/policy.py`，承载工具/文件/HITL 安全底线、公共安全快照、SandboxPolicy/ExecutionLimits、权限收窄校验和稳定 `policy_hash`；Octop `SecurityPolicy` 构造移到 `security_policy.py` 适配器，`approval_actions` 保留脱敏、HITL normalize、resume 与旧 import 兼容导出。
+- **影响模块**：app/backend、docs；无迁移、OpenAPI、SSE、前端或运行时事件变化。
+- **兼容性**：`store` 仍导出旧状态常量，`approval_actions` 仍导出工具/策略函数；公共 `security_snapshot` 规范化内容与 9f4aa3e 基线逐字段一致（内容哈希 `cb7ea0ad1e1eef47ad7862facec1d3cb3b37f19f376754e4e8ea1946f93f0032`）。新增领域/策略导出不改变审批 action_hash 输入中已脱敏的 payload。
+- **验证**：新增 16 项领域/策略测试；G2a/G2b/HITL/path/action_hash/Store 专项 86 项通过；后端全量 257 项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 无差异。真实 Octop + 本地 mock Provider 的 HITL/tool 用例包含在全量套件中。
+- **未验证项**：未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无前端、HTTP、SSE 或数据库语义变化；H1 仍不开放 Shell/ExecutionBackend。
+- **关联链接**：[模块总览](overview.md)、[Run 领域](../../../app/backend/src/domain/execution.py)、[策略领域](../../../app/backend/src/domain/policy.py)、[Octop 策略适配](../../../app/backend/src/security_policy.py)、[审批适配](../../../app/backend/src/approval_actions.py)、[领域测试](../../../app/backend/tests/test_h1_g2_domain_policy.py)。
+
 ## 2026-12-09 — H1-G1 显式 composition root 与 Runtime 依赖方向
 
 - **类型**：重构 / 依赖方向 / 运行时装配 / 测试

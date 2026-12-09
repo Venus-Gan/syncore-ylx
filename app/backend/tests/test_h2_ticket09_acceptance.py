@@ -19,6 +19,7 @@ from contract_gate import (
     ContractEvidence,
     ContractGateError,
     apply_contract_upgrade,
+    initialize_empty_contract,
     prepare_runtime_migration,
 )
 from legacy_contract import (
@@ -609,8 +610,8 @@ def test_normal_empty_startup_stops_at_0017_and_requires_explicit_contract(tmp_p
     assert current_migration_revision(database_url) == "0017_h2_rewrite_history_ownership"
     assert "agent_profiles" in _tables(database)
 
-    # 空库也没有普通启动豁免；测试夹具显式走受控入口准备 post-contract schema。
-    apply_contract_upgrade(database_url, settings.data_dir, require_evidence=False)
+    # 空库也没有普通启动豁免；只能走显式空库初始化命令，不伪造 E0/E4 证据。
+    initialize_empty_contract(database_url, settings.data_dir)
     with authorized_client(create_app(settings)) as client:
         assert client.get("/api/workbench/bootstrap").status_code == 200
     assert current_migration_revision(database_url) == "0018_h2_contract_cleanup"

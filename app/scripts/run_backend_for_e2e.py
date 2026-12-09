@@ -16,7 +16,7 @@ sys.path.insert(0, str(BACKEND / "src"))
 
 import uvicorn  # noqa: E402
 from config import Settings  # noqa: E402
-from contract_gate import apply_contract_upgrade  # noqa: E402
+from contract_gate import initialize_empty_contract  # noqa: E402
 from main import create_app  # noqa: E402
 
 
@@ -35,6 +35,6 @@ settings = Settings()
 # E2E 使用临时数据根，显式准备 post-contract schema；不是生产启动豁免，也不能
 # 作为真实 E4 验收证据。
 settings.ensure_data_dir()
-apply_contract_upgrade(settings.resolved_database_url, settings.data_dir, require_evidence=False)
+initialize_empty_contract(settings.resolved_database_url, settings.data_dir)
 port = int(os.environ.get("SYNCore_E2E_BACKEND_PORT", "8000"))
 uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")

@@ -304,6 +304,65 @@ def prepare_runtime_migration(database_url: str, data_dir: Path) -> dict[str, An
     return {"revision": revision, "prepared": True}
 
 
+def _assert_empty_contract_database(database_url: str) -> None:
+    code = "h2_contract_empty_initialize_forbidden"
+    database = _sqlite_path(database_url, code=code)
+    if not database.is_file():
+        return
+    try:
+        with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as connection:
+            tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            for table in (
+                "agent_profiles",
+                "legacy_profile_expert_map",
+                "workspaces",
+                "workspace_runtime_configs",
+                "experts",
+                "conversations",
+                "runs",
+                "messages",
+                "artifacts",
+            ):
+                if table not in tables:
+                    continue
+                count = int(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+                if count:
+                    raise ContractGateError(
+                        code,
+                        f"空库初始化只允许无业务数据的 0017 schema；{table} 仍有 {count} 行。"
+                        "请使用 E0/E4 证据 contract，或从迁移前备份恢复。",
+                    )
+    except sqlite3.DatabaseError as exc:
+        raise ContractGateError(code, f"空库初始化前无法读取数据库: {exc}") from exc
+
+
+def initialize_empty_contract(database_url: str, data_dir: Path) -> dict[str, Any]:
+    """显式初始化一个无旧数据的空库到 0018，不伪造 E0/E4 证据。
+
+    该入口先升到 0017，再确认旧表、旧映射与所有业务表为空；任何旧数据或既有
+    Workspace/Run 都会失败关闭。它不是普通启动路径，也不接受带数据的开发库。
+    """
+    data_root = Path(data_dir).expanduser().resolve()
+    data_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    revision = current_migration_revision(database_url)
+    if revision is None or not is_at_or_after(revision, REVISION_0017):
+        run_migrations(database_url, REVISION_0017)
+        revision = REVISION_0017
+    if revision not in {REVISION_0017, REVISION_0018}:
+        raise ContractGateError("h2_contract_revision_invalid", f"数据库 revision 不受空库初始化支持: {revision}")
+    if revision == REVISION_0018:
+        return {"mode": "initialize_empty", "revision_after": REVISION_0018, "ddl_applied": False}
+    _assert_empty_contract_database(database_url)
+    deleted = run_contract_migrations(database_url, data_dir=data_root)
+    return {
+        "mode": "initialize_empty",
+        "revision_before": REVISION_0017,
+        "revision_after": REVISION_0018,
+        "ddl_applied": True,
+        "deleted_legacy_homes": deleted,
+    }
+
+
 def apply_contract_upgrade(
     database_url: str,
     data_dir: Path,

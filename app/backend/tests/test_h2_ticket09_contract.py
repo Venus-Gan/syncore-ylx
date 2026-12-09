@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 from sqlalchemy.engine import Connection
 
-from migrations_runner import ContractMigrationNotAuthorized, run_contract_migrations, run_migrations
+from contract_gate import ContractGateError, initialize_empty_contract
+from migrations_runner import (
+    ContractMigrationNotAuthorized,
+    current_migration_revision,
+    run_contract_migrations,
+    run_migrations,
+)
 
 NOW = "2026-12-09T00:00:00+00:00"
 
@@ -288,3 +294,92 @@ def test_contract_cli_apply_failure_is_stable_json(tmp_path):
     payload = json.loads(completed.stdout)
     assert payload["status"] == "failed"
     assert payload["code"] == "h2_contract_backup_invalid"
+
+
+def test_explicit_empty_initialization_allows_clean_0017_and_rejects_legacy_data(tmp_path):
+    clean_root = tmp_path / "clean-data"
+    clean_root.mkdir(mode=0o700)
+    clean_url = f"sqlite:///{(clean_root / 'workbench.db').as_posix()}"
+    run_migrations(clean_url, "0017_h2_rewrite_history_ownership")
+    result = initialize_empty_contract(clean_url, clean_root)
+    assert result["ddl_applied"] is True
+    with sqlite3.connect(clean_root / "workbench.db") as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018_h2_contract_cleanup",)
+        assert "agent_profiles" not in _tables(connection)
+
+    legacy_dir = tmp_path / "legacy-empty-check"
+    legacy_dir.mkdir()
+    legacy_database, legacy_url = _database(legacy_dir)
+    run_migrations(legacy_url, "0015_reasoning_level")
+    with sqlite3.connect(legacy_database) as connection:
+        _insert_base(connection, tmp_path / "legacy-empty-check" / "data-root")
+    run_migrations(legacy_url, "0017_h2_rewrite_history_ownership")
+    with pytest.raises(ContractGateError) as forbidden:
+        initialize_empty_contract(legacy_url, legacy_database.parent)
+    assert forbidden.value.code == "h2_contract_empty_initialize_forbidden"
+    assert current_migration_revision(legacy_url) == "0017_h2_rewrite_history_ownership"
+    with sqlite3.connect(legacy_database) as connection:
+        assert "agent_profiles" in _tables(connection)
+
+
+def test_empty_initialize_cli_can_create_a_brand_new_database(tmp_path):
+    data_dir = tmp_path / "new-empty"
+    repo_root = Path(__file__).resolve().parents[3]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root / "app" / "backend" / "src")
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(repo_root / "scripts" / "h2_contract_apply.py"),
+            "--data-dir",
+            str(data_dir),
+            "--initialize-empty",
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "initialized"
+    assert payload["revision_after"] == "0018_h2_contract_cleanup"
+    with sqlite3.connect(data_dir / "workbench.db") as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018_h2_contract_cleanup",)
+
+
+def test_old_0017_without_review_columns_is_backfilled_before_0018(tmp_path):
+    database, database_url = _database(tmp_path)
+    data_root = tmp_path / "data-root"
+    run_migrations(database_url, "0015_reasoning_level")
+    with sqlite3.connect(database) as connection:
+        _insert_base(connection, data_root)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.executescript(
+            "DROP INDEX IF EXISTS ix_runs_scope;"
+            "DROP INDEX IF EXISTS ix_experts_source_workspace_id;"
+            "ALTER TABLE runs DROP COLUMN scope_id;"
+            "ALTER TABLE runs DROP COLUMN scope_kind;"
+            "ALTER TABLE experts DROP COLUMN working_root;"
+            "ALTER TABLE experts DROP COLUMN source_workspace_id;"
+        )
+        connection.commit()
+        assert "scope_kind" not in _columns(connection, "runs")
+        assert "source_workspace_id" not in _columns(connection, "experts")
+
+    run_contract_migrations(database_url, data_dir=data_root)
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018_h2_contract_cleanup",)
+        assert {"scope_kind", "scope_id"} <= _columns(connection, "runs")
+        assert {"source_workspace_id", "working_root"} <= _columns(connection, "experts")
+        assert (
+            connection.execute("SELECT scope_kind, scope_id FROM runs WHERE id = 'run-legacy-expert'").fetchone()[0]
+            == "expert"
+        )
+        assert connection.execute("SELECT source_workspace_id, working_root FROM experts").fetchone() == (
+            "workspace-1",
+            str((tmp_path / "user-workspace").resolve()),
+        )

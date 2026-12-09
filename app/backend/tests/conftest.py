@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from config import Settings
-from contract_gate import apply_contract_upgrade
+from contract_gate import initialize_empty_contract
 from local_security import TOKEN_HEADER
 from main import create_app as raw_create_app
 
@@ -50,11 +50,7 @@ def settings(tmp_path) -> Settings:
 def prepare_contract_database(settings: Settings) -> None:
     """测试夹具显式准备 0018 schema；不是生产启动路径，也不伪造 E4 证据。"""
     settings.ensure_data_dir()
-    apply_contract_upgrade(
-        settings.resolved_database_url,
-        settings.data_dir,
-        require_evidence=False,
-    )
+    initialize_empty_contract(settings.resolved_database_url, settings.data_dir)
 
 
 def create_test_app(settings: Settings, runtime=None):

@@ -23,6 +23,7 @@ from contract_gate import (  # noqa: E402
     ContractEvidence,
     ContractGateError,
     apply_contract_upgrade,
+    initialize_empty_contract,
     prepare_runtime_migration,
 )
 from legacy_contract import LegacyHomeCleanupError  # noqa: E402
@@ -62,20 +63,33 @@ def main() -> int:
     parser.add_argument("--data-dir", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="只执行 04 文件复制到 0017，不应用 0018")
+    mode.add_argument(
+        "--initialize-empty",
+        action="store_true",
+        help="仅对无旧表/旧映射/无业务数据的空库显式初始化到 0018；不接受 E0/E4 证据",
+    )
     mode.add_argument("--apply", action="store_true", help="确认执行不可逆 0018")
-    parser.add_argument("--backup-dir", type=Path, help="已验证的 E0 v3 备份目录")
+    parser.add_argument("--backup-dir", type=Path, help="已验证的 0017 pre-contract 快照目录")
     parser.add_argument("--acceptance-report", type=Path, help="E4 验收报告 JSON")
     parser.add_argument("--recovery-report", type=Path, help="历史恢复演练报告 JSON")
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     database = data_dir / "workbench.db"
-    if not args.apply and not args.prepare:
-        print("未提供 --prepare 或 --apply；未修改任何数据。")
+    if not args.apply and not args.prepare and not args.initialize_empty:
+        print("未提供 --prepare、--initialize-empty 或 --apply；未修改任何数据。")
         return 2
-    if not database.is_file():
+    if not database.is_file() and not args.initialize_empty:
         print(f"数据库不存在: {database}", file=sys.stderr)
         return 2
     database_url = f"sqlite:///{database.as_posix()}"
+    if args.initialize_empty:
+        try:
+            result = initialize_empty_contract(database_url, data_dir)
+        except EXPECTED_FAILURES as exc:
+            _print_failure(exc)
+            return 2
+        print(json.dumps({"status": "initialized", **result}, ensure_ascii=False, indent=2))
+        return 0
     revision = current_migration_revision(database_url)
     if revision not in (REVISION_0017, REVISION_0018):
         print(

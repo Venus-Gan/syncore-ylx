@@ -278,9 +278,22 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 - 默认启动只把数据库升级到 `0017_h2_rewrite_history_ownership`。无论是否存在旧 Profile/映射/WRC legacy 数据（包括全新空库），普通启动都停在 0017 并输出人工 contract 指引；不应用 0018，不复制运行数据，不删除旧 Home。空库没有特殊自动豁免，测试夹具若直接准备 0018 必须在测试代码中显式调用受控入口。
 - 0018 只能由显式 `scripts/h2_contract_apply.py` 命令应用。0018 成功但旧 Home 清理未完成时，普通启动同样失败；再次执行同一命令才会重试清理，不自动重跑 DDL。
-- 反向验证：删除 `--prepare` 后的运行数据复制不再依赖启动自动执行；直接执行 `alembic upgrade head` 会在 0018 的 `upgrade()` 入口被拒绝，因此除 contract 命令外没有应用 0018 的 Alembic 路径。
+- 反向验证：删除 `--prepare` 后的运行数据复制不再依赖启动自动执行；直接执行 `alembic upgrade head` 会被 env.py 拒绝，因此除 contract 命令外没有应用 0018 的 Alembic 路径。
 
-### 12.1 操作顺序
+### 12.1 全新空库的显式初始化
+
+普通启动对空库也与旧库一样停在 0017。空库没有 E0/E4 证据，不能用上述 `--apply` 闸门，也不能依赖测试夹具的 `require_evidence=False`；只能使用显式初始化命令：
+
+```bash
+PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync \
+  python ../../scripts/h2_contract_apply.py \
+  --data-dir ~/.syncore-ylx \
+  --initialize-empty
+```
+
+该命令会先确保 schema 到 0017，再检查 `agent_profiles`、`legacy_profile_expert_map`、Workspace/WRC/Expert/Conversation/Run/Message/Artifact 全部为空；只要存在旧表数据、旧映射或任何业务行就失败关闭，不会静默跨过 0018，也不删除旧 Home。成功后才把空库初始化到 0018，随后可正常启动。
+
+### 12.2 操作顺序
 
 1. 停写并确认无活动 Run。启动一次当前 Host，让旧库升到 0017 后按指引停止；或确认现有 revision 已是 0017。
 2. 显式复制运行数据到新 Home（不应用 0018、不删除旧 Home）：
@@ -310,7 +323,7 @@ SYNCore_DATA_DIR=<restore-dir> SYNCore_H2_PRECONTRACT_ACCEPTANCE=1 \
   uvicorn main:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
-   完成 API/浏览器/历史恢复验收与恢复演练，把结果写成两份 JSON 报告（bodies 见 12.2）。报告必须引用上一步的 `backup_id`，P0/P1 都为 0；验收写入只发生在恢复副本，生产库保持停写。
+   完成 API/浏览器/历史恢复验收与恢复演练，把结果写成两份 JSON 报告（bodies 见 12.3）。报告必须引用上一步的 `backup_id`，P0/P1 都为 0；验收写入只发生在恢复副本，生产库保持停写。
 5. 显式应用 0018，并在同一命令内清理登记旧 Home：
 
 ```bash
@@ -325,7 +338,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
 
 6. 重新启动 Host。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
-### 12.2 证据格式
+### 12.3 证据格式
 
 E4 验收报告：
 
@@ -364,7 +377,7 @@ E4 验收报告：
 }
 ```
 
-### 12.3 闸门检查
+### 12.4 闸门检查
 
 `--apply` 在 0018 DDL、文件复制和旧 Home 删除之前依次校验：
 
@@ -376,6 +389,8 @@ E4 验收报告：
 - 恢复报告引用同一 `backup_id`，恢复 schema 为 0017，`integrity_check=ok`、外键违规 0，历史与 checkpoint/memory 均已验证。
 
 任一项失败时命令返回非零且不修改 schema。0018 DDL 中途失败由迁移事务整批回滚到 0017；旧 Home 保持不动。清理阶段失败时 0018 保持已应用、manifest 保留，修复路径后再次执行同一 `--apply` 只重试清理。
+
+兼容旧 0017 开发库：若数据库已应用 review 前的 0017、缺少 `runs.scope_kind/scope_id` 或 `experts.source_workspace_id/working_root`，0018 预检会先补列、回填 scope/来源 Workspace 与工作根，再执行 contract；无法回填（缺少映射/所有权不一致）时仍失败关闭。该兼容只处理字段补齐，不替代 pre-contract 快照和 E4 证据。
 
 新 Home 与 schema：
 
@@ -392,7 +407,7 @@ E4 验收报告：
 
 验证入口：
 
-- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；WorkspaceRetention 的旧 Expert profile_id 值映射到新 expert_id；Run 的 scope_kind/scope_id 与所有权一致；缺映射/活动 Run 时 0018 不留下半删结构；真实 `python -m alembic -c <临时 ini> upgrade head` 在 env.py 被拒绝、revision 保持 0017；在多次表重建后注入 DDL 失败，断言 revision 仍为 0017、旧表/旧列/旧 Home 完整且临时表不残留。
+- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过；WorkspaceRetention 的旧 Expert profile_id 值映射到新 expert_id；Run 的 scope_kind/scope_id 与所有权一致；缺映射/活动 Run 时 0018 不留下半删结构；真实 `python -m alembic -c <临时 ini> upgrade head` 在 env.py 被拒绝、revision 保持 0017；旧 0017 开发库缺 review 列时补列回填后再 contract；空库 `--initialize-empty` 成功而带旧数据时失败；在多次表重建后注入 DDL 失败，断言 revision 仍为 0017、旧表/旧列/旧 Home 完整且临时表不残留。
 - `test_h2_ticket09_acceptance.py`：直接调用 `h2_contract_apply.py --prepare` 成功；普通空库和旧库启动都停在 0017 且不删旧 Home；`SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 只在 0017 恢复副本上开放 API 读取，不应用 0018；缺证据/无效 manifest/P0 报告在 DDL 前失败；快照后新增 Message 或删除映射行触发 `h2_contract_current_db_changed`，恢复稳定旧表后才通过；有效证据才升级并清理；cleanup pending 无闸门不重试、清理失败可重试且不重跑 DDL；Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
-- `tests/e2e/precontract.spec.ts`：在 0017 副本上启动真实 uvicorn 与生产构建，浏览器读取 Workspace/Expert 历史并实际请求 `/experts`；测试结束后断言 revision 仍为 0017 且 `agent_profiles` 仍在。
+- `tests/e2e/precontract.spec.ts`：先生成 0017 pre-contract 快照，再用 `restore_backup` 恢复到独立目录，复制并重定位 Agent Home/Workspace，把副本 DB 的 WRC/Expert Home 指到副本内；在副本上启动真实 uvicorn 与生产构建，浏览器读取 Workspace/Expert 历史并实际请求 `/experts`；测试前后断言生产数据根、生产 Host DB、生产 Workspace 与 Agent Home 内容 hash 完全不变，生产 revision 仍为 0017。
 - `test_backup.py`：0017 E0 备份与 post-09 必需表、manifest 所有权摘要、缺表、外键与恢复一致性。

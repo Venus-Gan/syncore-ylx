@@ -1,5 +1,6 @@
 import {execFileSync, spawn} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -8,6 +9,29 @@ import {expect, test} from './fixtures';
 const repoRoot = resolve(process.cwd(), '../..');
 const python = join(repoRoot, 'app', 'backend', '.venv', 'bin', 'python');
 const seed = join(repoRoot, 'app', 'backend', 'tests', 'precontract_e2e_seed.py');
+
+function fileHash(path: string) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function treeHash(root: string): string {
+  const digest = createHash('sha256');
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory).sort()) {
+      const path = join(directory, entry);
+      const relative = path.slice(root.length + 1).replaceAll('\\', '/');
+      const stat = statSync(path);
+      if (stat.isDirectory()) {
+        digest.update('D:' + relative + '\n');
+        walk(path);
+      } else if (stat.isFile()) {
+        digest.update('F:' + relative + ':' + fileHash(path) + '\n');
+      }
+    }
+  };
+  walk(root);
+  return digest.digest('hex');
+}
 
 async function waitForBackend(port: number) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -22,11 +46,24 @@ async function waitForBackend(port: number) {
   throw new Error('pre-contract 后端未在超时内启动');
 }
 
-test('0017 pre-contract 副本可用浏览器读取历史且不应用 0018', async ({page}) => {
+test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async ({page}) => {
   const root = mkdtempSync(join(tmpdir(), 'syncore-precontract-'));
-  const dataDir = join(root, 'data');
-  const seeded = JSON.parse(execFileSync(python, [seed, dataDir], {cwd: repoRoot, encoding: 'utf8'}));
+  const sourceData = join(root, 'production', 'data');
+  const restoreData = join(root, 'restore');
+  const seeded = JSON.parse(
+    execFileSync(python, [seed, sourceData, restoreData], {cwd: repoRoot, encoding: 'utf8'}),
+  );
   expect(seeded.revision).toBe('0017_h2_rewrite_history_ownership');
+  expect(seeded.restore_db).toBe(join(restoreData, 'workbench.db'));
+
+  const sourceDb = seeded.source_database as string;
+  const sourceHomes = seeded.source_homes as Record<string, string>;
+  const before = {
+    data: treeHash(seeded.source_data),
+    database: fileHash(sourceDb),
+    workspace: treeHash(seeded.source_workspace),
+    homes: Object.fromEntries(Object.entries(sourceHomes).map(([id, path]) => [id, treeHash(path)])),
+  };
 
   const port = 18000 + Math.floor(Math.random() * 1000);
   const server = spawn(
@@ -43,8 +80,8 @@ test('0017 pre-contract 副本可用浏览器读取历史且不应用 0018', asy
       env: {
         ...process.env,
         PYTHONPATH: join(repoRoot, 'app', 'backend', 'src'),
-        SYNCore_DATA_DIR: dataDir,
-        SYNCore_WORKSPACE_DIR: seeded.workspace_dir,
+        SYNCore_DATA_DIR: restoreData,
+        SYNCore_WORKSPACE_DIR: seeded.restore_workspace,
         SYNCore_RUNTIME: 'fake',
         SYNCore_SECRET_STORE: 'file',
         SYNCore_STREAM_DELAY: '0.001',
@@ -59,8 +96,7 @@ test('0017 pre-contract 副本可用浏览器读取历史且不应用 0018', asy
 
   try {
     await waitForBackend(port);
-    // fixture 的 page 默认给所有请求加了 8000 后端 token；这里必须清掉，
-    // 让前端从当前 pre-contract 端口重新获取 token。
+    // fixture 的 page 默认给所有请求加了 8000 后端 token；这里必须清掉。
     await page.context().setExtraHTTPHeaders({});
     const expertRequests: string[] = [];
     const profileRequests: string[] = [];
@@ -79,15 +115,35 @@ test('0017 pre-contract 副本可用浏览器读取历史且不应用 0018', asy
     expect(profileRequests).toEqual([]);
   } finally {
     server.kill('SIGTERM');
-    await new Promise(resolvePromise => setTimeout(resolvePromise, 200));
-    const database = new DatabaseSync(join(dataDir, 'workbench.db'));
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 300));
+    const after = {
+      data: treeHash(seeded.source_data),
+      database: fileHash(sourceDb),
+      workspace: treeHash(seeded.source_workspace),
+      homes: Object.fromEntries(Object.entries(sourceHomes).map(([id, path]) => [id, treeHash(path)])),
+    };
+    expect(after).toEqual(before);
+
+    const sourceDatabase = new DatabaseSync(sourceDb);
     try {
-      expect(database.prepare('SELECT version_num FROM alembic_version').get()?.version_num).toBe(
+      expect(sourceDatabase.prepare('SELECT version_num FROM alembic_version').get()?.version_num).toBe(
         '0017_h2_rewrite_history_ownership',
       );
-      expect(database.prepare('SELECT COUNT(*) AS count FROM agent_profiles').get()?.count).toBe(2);
+      expect(sourceDatabase.prepare('SELECT COUNT(*) AS count FROM agent_profiles').get()?.count).toBe(2);
     } finally {
-      database.close();
+      sourceDatabase.close();
+    }
+
+    const restoreDatabase = new DatabaseSync(join(restoreData, 'workbench.db'));
+    try {
+      const paths = restoreDatabase.prepare(
+        'SELECT runtime_home AS home FROM workspace_runtime_configs '
+        + 'UNION ALL SELECT agent_home AS home FROM experts',
+      ).all() as Array<{home: string}>;
+      expect(paths.length).toBeGreaterThan(0);
+      expect(paths.every(item => item.home.startsWith(restoreData))).toBe(true);
+    } finally {
+      restoreDatabase.close();
       rmSync(root, {recursive: true, force: true});
     }
   }

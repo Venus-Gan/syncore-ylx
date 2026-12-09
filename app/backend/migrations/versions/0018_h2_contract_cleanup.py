@@ -1,9 +1,10 @@
 """0018：H2 出口契约迁移，删除旧 Profile 表、映射与迁移期旧列。
 
 执行前必须已经完成 0017（历史所有权已锁定）、运行数据复制与备份恢复验收。
-本迁移把 Expert 的来源 Workspace 与受管工作根落到稳定字段，然后以表重建方式
-删除 conversations/artifacts.profile_id、WRC 的 legacy 列、WorkspaceRetention
-的旧 profile 字段，并删除 agent_profiles 与 legacy_profile_expert_map。
+Expert 的来源 Workspace、受管工作根以及 Run 的 scope_kind/scope_id 由 0017
+写入；本迁移只在旧 0017 开发库缺少这些列时补列回填，然后以表重建方式删除
+conversations/artifacts.profile_id、WRC 的 legacy 列、WorkspaceRetention 的
+旧 profile 字段，并删除 agent_profiles 与 legacy_profile_expert_map。
 
 SQLite 的父表重建在外键校验关闭的连接中执行；迁移末尾执行 foreign_key_check，
 任一预检、计数、外键或所有权校验失败都抛错并整批回滚。契约删除不可逆，恢复只能
@@ -57,6 +58,50 @@ def _snapshot_counts(bind) -> dict[str, int]:
     )
     available = _tables(bind)
     return {table: _count(bind, f"SELECT COUNT(*) FROM {table}") for table in tables if table in available}
+
+
+def _ensure_precontract_columns(bind) -> None:
+    """兼容旧 0017 开发库：补齐 0017 review 新增的稳定字段后再做 contract 预检。"""
+    run_columns = _columns(bind, "runs")
+    if "scope_kind" not in run_columns:
+        bind.exec_driver_sql(
+            "ALTER TABLE runs ADD COLUMN scope_kind VARCHAR(16) "
+            "CHECK (scope_kind IS NULL OR scope_kind IN ('workspace', 'expert'))"
+        )
+    if "scope_id" not in run_columns:
+        bind.exec_driver_sql("ALTER TABLE runs ADD COLUMN scope_id VARCHAR(32)")
+    bind.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_runs_scope ON runs (scope_kind, scope_id)")
+    bind.execute(
+        sa.text(
+            "UPDATE runs SET "
+            "scope_kind = (SELECT CASE WHEN c.workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END "
+            "FROM conversations c WHERE c.id = runs.conversation_id), "
+            "scope_id = (SELECT COALESCE(c.workspace_id, c.expert_owner_id) "
+            "FROM conversations c WHERE c.id = runs.conversation_id)"
+        )
+    )
+
+    tables = _tables(bind)
+    if "experts" in tables and "legacy_profile_expert_map" in tables:
+        expert_columns = _columns(bind, "experts")
+        if "source_workspace_id" not in expert_columns:
+            bind.exec_driver_sql(
+                "ALTER TABLE experts ADD COLUMN source_workspace_id VARCHAR(32) REFERENCES workspaces(id)"
+            )
+        if "working_root" not in expert_columns:
+            bind.exec_driver_sql("ALTER TABLE experts ADD COLUMN working_root TEXT")
+        bind.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_experts_source_workspace_id ON experts (source_workspace_id)"
+        )
+        bind.execute(
+            sa.text(
+                "UPDATE experts SET "
+                "source_workspace_id = (SELECT m.source_workspace_id FROM legacy_profile_expert_map m "
+                "WHERE m.expert_id = experts.id), "
+                "working_root = (SELECT w.root_path FROM legacy_profile_expert_map m "
+                "JOIN workspaces w ON w.id = m.source_workspace_id WHERE m.expert_id = experts.id)"
+            )
+        )
 
 
 def _validate_before_contract(bind) -> None:
@@ -341,6 +386,7 @@ def upgrade() -> None:
     except sa.exc.OperationalError as exc:
         if "within a transaction" not in str(exc):
             raise
+    _ensure_precontract_columns(bind)
     _validate_before_contract(bind)
     before = _snapshot_counts(bind)
     _rebuild_conversations(bind)

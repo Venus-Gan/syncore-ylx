@@ -192,7 +192,8 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
     historical, _ = store.create_run(conversation_id, "delete-history-0001", "hello")
     store.transition(historical.id, ["pending"], "running")
     store.transition(historical.id, ["running"], "succeeded")
-    profile_id = client.get("/api/workbench/bootstrap").json()["snapshot"]["profile"]["id"]
+    workspace_id = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
+    runtime_id = store.get_workspace_runtime_config(workspace_id).runtime_id
     invalidated = []
 
     async def invalidate(profile_ids):
@@ -204,7 +205,6 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
     assert denied.status_code == 409, denied.text
     assert denied.json()["error"]["code"] == "provider_in_use"
 
-    workspace_id = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
     cleared = client.patch(
         f"/api/workbench/workspaces/{workspace_id}/runtime-config",
         json={"provider_id": None},
@@ -220,7 +220,7 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
     assert bootstrap["snapshot"]["conversation"]["reasoning_level"] is None
     assert store.get_run(historical.id).provider_id == "delete-provider"
     assert store.get_run(historical.id).model == "model-a"
-    assert invalidated == [{profile_id}]
+    assert invalidated == [{runtime_id}]
 
 
 def test_delete_provider_is_rejected_only_for_active_run(client):

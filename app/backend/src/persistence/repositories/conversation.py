@@ -7,8 +7,10 @@ from db_models import (
     A2UIMessageRecord,
     AgentProfileRecord,
     ConversationRecord,
+    ExpertRecord,
     MessageRecord,
     WorkspaceRecord,
+    WorkspaceRuntimeConfigRecord,
     iso_now,
 )
 from errors import WorkbenchError
@@ -42,31 +44,37 @@ class ConversationRepository:
         session.flush()
         return conversation
 
-    def list_for_profile(
+    def list_for_owner(
         self,
         session: Session,
-        profile_id: str | None = None,
         *,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
         archived: bool = False,
     ) -> list[ConversationRecord]:
         query = (
             select(ConversationRecord)
-            .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
-            .join(WorkspaceRecord, WorkspaceRecord.id == AgentProfileRecord.workspace_id)
-            .where(WorkspaceRecord.archived_at.is_(None))
+            .outerjoin(WorkspaceRecord, WorkspaceRecord.id == ConversationRecord.workspace_id)
+            .outerjoin(ExpertRecord, ExpertRecord.id == ConversationRecord.expert_owner_id)
+            .where(
+                (ConversationRecord.workspace_id.is_not(None) & WorkspaceRecord.archived_at.is_(None))
+                | (ConversationRecord.expert_owner_id.is_not(None) & ExpertRecord.archived_at.is_(None))
+            )
         )
         query = query.where(
             ConversationRecord.archived_at.is_not(None) if archived else ConversationRecord.archived_at.is_(None)
         )
-        if profile_id:
-            query = query.where(ConversationRecord.profile_id == profile_id)
+        if workspace_id:
+            query = query.where(ConversationRecord.workspace_id == workspace_id)
+        if expert_owner_id:
+            query = query.where(ConversationRecord.expert_owner_id == expert_owner_id)
         return list(session.scalars(query.order_by(desc(ConversationRecord.updated_at))))
 
-    def default_for_profile(self, session: Session, profile_id: str) -> ConversationRecord | None:
+    def default_for_workspace(self, session: Session, workspace_id: str) -> ConversationRecord | None:
         return session.scalar(
             select(ConversationRecord)
             .where(
-                ConversationRecord.profile_id == profile_id,
+                ConversationRecord.workspace_id == workspace_id,
                 ConversationRecord.archived_at.is_(None),
             )
             .order_by(ConversationRecord.created_at)
@@ -143,9 +151,27 @@ class ConversationRepository:
         conversation.updated_at = iso_now()
 
     def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(
-            session.scalars(select(ConversationRecord.profile_id).where(ConversationRecord.provider_id == provider_id))
+        conversations = list(
+            session.scalars(select(ConversationRecord).where(ConversationRecord.provider_id == provider_id))
         )
+        runtime_ids: set[str] = set()
+        workspace_ids = {
+            conversation.workspace_id
+            for conversation in conversations
+            if conversation.workspace_id is not None and conversation.expert_owner_id is None
+        }
+        if workspace_ids:
+            runtime_ids.update(
+                session.scalars(
+                    select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                        WorkspaceRuntimeConfigRecord.workspace_id.in_(workspace_ids)
+                    )
+                )
+            )
+        runtime_ids.update(
+            conversation.expert_owner_id for conversation in conversations if conversation.expert_owner_id is not None
+        )
+        return runtime_ids
 
     def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         return set(session.scalars(select(ConversationRecord.id).where(ConversationRecord.provider_id == provider_id)))

@@ -195,22 +195,22 @@ def test_unknown_workspace_runtime_config_fails_closed(client):
     assert response.json()["error"]["code"] == "workspace_not_found"
 
 
-def test_default_config_is_not_listed_as_expert_and_profiles_cannot_update_it(client):
+def test_default_config_is_not_listed_as_expert_and_experts_cannot_update_it(client):
     data = _bootstrap(client)
-    profile = data["snapshot"]["profile"]
-    assert profile["kind"] == "default"
+    owner = data["snapshot"]["owner"]
+    assert owner["kind"] == "workspace"
+    assert owner["workspace_id"] == data["current_workspace_id"]
 
-    listed = client.get("/api/workbench/profiles")
+    listed = client.get("/api/workbench/experts")
     assert listed.status_code == 200, listed.text
-    assert all(item["id"] != profile["id"] for item in listed.json())
-    assert all(item["kind"] != "default" for item in listed.json())
+    assert listed.json() == []
 
     rejected = client.patch(
-        f"/api/workbench/profiles/{profile['id']}",
-        json={"prompt": "不能再通过 Profile 改普通 Workspace"},
+        f"/api/workbench/experts/{owner['workspace_id']}",
+        json={"prompt": "不能通过 Expert API 改普通 Workspace"},
     )
-    assert rejected.status_code == 409
-    assert rejected.json()["error"]["code"] == "profile_managed_by_workspace"
+    assert rejected.status_code == 404
+    assert rejected.json()["error"]["code"] == "expert_not_found"
 
 
 def test_provider_referenced_by_runtime_config_cannot_be_deleted(client):

@@ -12,6 +12,7 @@ import yaml
 from conftest import authorized_client
 
 from config import Settings
+from db_models import ExpertRecord, new_id
 from errors import ValidationError, WorkbenchError
 from migrations_runner import downgrade_migrations, run_migrations
 from observability import DisabledObservability
@@ -278,11 +279,17 @@ def test_legacy_import_rejects_missing_provider_references_and_rolls_back(tmp_pa
     settings = _settings(tmp_path)
     app = __import__("main").create_app(settings)
     with authorized_client(app) as client:
-        profile = client.get("/api/workbench/bootstrap").json()["snapshot"]["profile"]
         with client.app.state.store.sessions.begin() as session:
-            row = session.get(__import__("db_models").AgentProfileRecord, profile["id"])
-            row.provider_id = "missing-provider"
-            row.model = "missing-model"
+            session.add(
+                ExpertRecord(
+                    id=new_id(),
+                    name="引用缺失 Provider 的 Expert",
+                    prompt="prompt",
+                    model="missing-model",
+                    provider_id="missing-provider",
+                    agent_home=str(tmp_path / "experts" / "missing-provider"),
+                )
+            )
         _write_legacy(settings.data_dir, _legacy_provider(), {"legacy": "legacy-secret"})
         with pytest.raises(WorkbenchError):
             client.app.state.providers.import_legacy_config()

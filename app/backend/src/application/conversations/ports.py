@@ -7,7 +7,13 @@ from application.views import ConversationView, SnapshotView
 
 
 class ConversationReader(Protocol):
-    def list(self, profile_id: str | None = None, *, archived: bool = False) -> list[ConversationView]: ...
+    def list(
+        self,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
+        *,
+        archived: bool = False,
+    ) -> list[ConversationView]: ...
 
     def get(self, conversation_id: str) -> ConversationView: ...
 

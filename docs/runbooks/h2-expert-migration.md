@@ -159,8 +159,8 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 过渡期兼容与后续票：
 
-- 旧 Profile 写 API 在 05 前仍工作，default Profile 新建/更新/解绑会过渡镜像到 WRC；05 切换 WRC runtime-config 写路径后删除镜像。
-- Bootstrap、Conversation/Artifact DTO 与 `/api/workbench/profiles` 仍是旧 Profile 投影，07 才做 Expert API/DTO 硬切；这些字段不参与内部运行/Artifact 解析。
+- 05 已把普通 Workspace 的写路径切到 WRC runtime-config；default Profile 只作为旧库冻结快照，不再服务可编辑配置。
+- 07 已上线 `/api/workbench/experts` 的列表/读取/更新，并删除 `/api/workbench/profiles`；Bootstrap 的 `experts`、Snapshot 的 `owner`、Conversation/Artifact 的 `workspace_id|expert_owner_id` 是唯一 HTTP 所有权契约，不再由旧 `profile_id` 推导 Workspace。旧表、旧 Home、旧映射仍保留到 09。
 - 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
 - 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；迁移后备份/恢复见第 11 节。
 

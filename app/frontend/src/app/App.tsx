@@ -919,6 +919,7 @@ export function App() {
         <Sidebar
           id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
+          experts={bootstrap.experts}
           conversations={bootstrap.conversations}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}

@@ -17,10 +17,11 @@ from conftest import (
     make_provider_service,
     operation_id,
 )
+from sqlalchemy import select
 
 from config import Settings
 from coordinator import RunCoordinator
-from db_models import AgentProfileRecord, ConversationRecord
+from db_models import ConversationRecord, WorkspaceRuntimeConfigRecord
 from errors import ValidationError
 from main import create_app
 from migrations_runner import run_migrations
@@ -508,7 +509,10 @@ def test_new_run_persists_immutable_configuration_snapshot(client, monkeypatch):
     run_id = created.json()["run"]["id"]
     run = client.app.state.store.get_run(run_id)
     assert run.workspace_id == bootstrap["current_workspace_id"]
-    assert run.runtime_id == bootstrap["snapshot"]["profile"]["id"]
+    assert (
+        run.runtime_id
+        == client.app.state.store.get_workspace_runtime_config(bootstrap["current_workspace_id"]).runtime_id
+    )
     assert run.provider_id == provider["id"]
     assert run.model == "model-a"
     assert run.thinking is True
@@ -537,7 +541,7 @@ def test_provider_change_invalidates_only_referenced_idle_profiles(settings):
     with authorized_client(create_app(settings, runtime=runtime)) as client:
         provider = create_bound_provider(client, "idle-provider")
         data = bootstrap(client)
-        profile = data["snapshot"]["profile"]
+        runtime_id = client.app.state.store.get_workspace_runtime_config(data["current_workspace_id"]).runtime_id
         bound = client.patch(
             f"/api/workbench/workspaces/{data['current_workspace_id']}/runtime-config",
             json={"provider_id": provider["id"], "model": "model-a"},
@@ -550,7 +554,7 @@ def test_provider_change_invalidates_only_referenced_idle_profiles(settings):
             json={"name": "Idle changed"},
         )
         assert changed.status_code == 200, changed.text
-        assert runtime.invalidated == [{profile["id"]}]
+        assert runtime.invalidated == [{runtime_id}]
 
         runtime.invalidated.clear()
         unrelated = client.post(
@@ -648,17 +652,19 @@ class SnapshotResumeRuntime(FakeRuntime):
             yield event
 
 
-def mutate_current_selection(app, *, conversation_id: str, profile_id: str, model: str, thinking: bool) -> None:
+def mutate_current_selection(app, *, conversation_id: str, workspace_id: str, model: str, thinking: bool) -> None:
     """绕过在线更新守卫，模拟准入后当前选择已变化。"""
     with app.state.store.sessions.begin() as session:
         conversation = session.get(ConversationRecord, conversation_id)
-        profile = session.get(AgentProfileRecord, profile_id)
-        assert conversation is not None and profile is not None
+        config = session.scalar(
+            select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.workspace_id == workspace_id)
+        )
+        assert conversation is not None and config is not None
         conversation.model = model
         conversation.thinking = thinking
-        profile.model = model
-        profile.thinking = thinking
-        profile.runtime_revision = (profile.runtime_revision or 1) + 1
+        config.model = model
+        config.thinking = thinking
+        config.runtime_revision = (config.runtime_revision or 1) + 1
 
 
 def persisted_snapshot(run) -> tuple:
@@ -680,7 +686,6 @@ async def test_execution_uses_persisted_snapshot_after_current_selection_changes
         runtime.providers = app.state.providers
         provider = await create_bound_provider_async(client, "snapshot-execution")
         bootstrap = (await client.get("/api/workbench/bootstrap")).json()
-        profile = bootstrap["snapshot"]["profile"]
         conversation_id = bootstrap["snapshot"]["conversation"]["id"]
         selected = await client.patch(
             f"/api/workbench/conversations/{conversation_id}/model",
@@ -696,7 +701,7 @@ async def test_execution_uses_persisted_snapshot_after_current_selection_changes
         mutate_current_selection(
             app,
             conversation_id=conversation_id,
-            profile_id=profile["id"],
+            workspace_id=bootstrap["current_workspace_id"],
             model="model-b",
             thinking=False,
         )
@@ -727,7 +732,6 @@ async def test_hitl_resume_uses_persisted_snapshot_after_current_selection_chang
     async with async_client(settings, runtime) as (client, app):
         provider = await create_bound_provider_async(client, "snapshot-resume")
         bootstrap = (await client.get("/api/workbench/bootstrap")).json()
-        profile = bootstrap["snapshot"]["profile"]
         conversation_id = bootstrap["snapshot"]["conversation"]["id"]
         selected = await client.patch(
             f"/api/workbench/conversations/{conversation_id}/model",
@@ -748,7 +752,7 @@ async def test_hitl_resume_uses_persisted_snapshot_after_current_selection_chang
         mutate_current_selection(
             app,
             conversation_id=conversation_id,
-            profile_id=profile["id"],
+            workspace_id=bootstrap["current_workspace_id"],
             model="model-b",
             thinking=False,
         )

@@ -105,7 +105,7 @@ Topbar
 
 - 本切片不实现专家、专家团及其管理页面；设计稿不得出现具名专家、专家头像、专家 chip 或专家选择器。
 - 助手消息统一显示「云灵汐」，Composer 明示本地 Harness 普通对话；不显示具名专家、专家角色或模型名片。会话侧栏只显示状态、时间和 token，不显示专家名。
-- 当前 `AgentProfile` 是每个 Workspace 的执行主体，不等同于用户可选择的专家；不得把它当作专家功能展示。
+- 普通 Workspace 的运行时配置不是用户可选择或管理的 Expert；不得把 WRC 当作专家功能展示。
 - 对话的专家绑定从模型层开始就是可选的，未来使用 `expert_id` / `expert_team_id` 两个 nullable 字段：
   - 两者都为 null：不绑定专家，正常对话；
   - 只设置 `expert_id`：绑定单个专家；
@@ -338,7 +338,7 @@ metadata_sources: Record<string, 'preset' | 'discovered' | 'default' | 'manual'>
 ### 6.4 会话/运行级 reasoning
 
 - `PATCH /api/workbench/conversations/{id}/model` 增加 `reasoning_level: string | null`；
-- `ConversationDTO`、`ProfileDTO`、`RunDTO` 增加 `reasoning_level`；
+- `ConversationDTO`、`ExpertDTO`、`RunDTO` 增加 `reasoning_level`；
 - 活动 Run 中禁止改 level，保持现有 409 语义；
 - 空值回退模型默认档，再回退到旧 `thinking`；
 - 运行快照和 `RuntimeRequest` 增加 `reasoning_level`。
@@ -415,7 +415,7 @@ type RunTraceDTO = {
 | `GET /providers` / `POST` / `PATCH` | 按新字段读写 | OpenAPI/TS 重生成 |
 | `POST /providers/discover-models` | 返回默认值与逐字段来源 | 可选增量 |
 | `PATCH /conversations/{id}/model` | 增加 `reasoning_level` | 可选增量；旧字段保留 |
-| `ConversationDTO` / `ProfileDTO` / `RunDTO` | 增加 `reasoning_level` | 可选增量 |
+| `ConversationDTO` / `ExpertDTO` / `RunDTO` | 增加 `reasoning_level` | 可选增量 |
 | `GET /runs/{id}/trace` | 新增 | additive |
 | `RunEvent` | 不改事件类型 | 无变化 |
 
@@ -476,7 +476,7 @@ type RunTraceDTO = {
 3. **S2 壳层与设置路由**：导轨、`#/settings/*`、全屏设置、外观页、顶栏清理、侧栏 affordance。
 4. **S3 Provider 页面**：主从列表/详情、预设/自定义、图标资产、模型表。
 5. **S4 模型能力**：8 档编辑、模态、默认/Manual/Upstream、保存校验。
-6. **S5 会话级 level**：Composer 选择器、Profile/Conversation/Run 快照、Runtime 请求。（依赖 S0/S1）
+6. **S5 会话级 level**：Composer 选择器、Expert/Conversation/Run 快照、Runtime 请求。（依赖 S0/S1）
 7. **S6 RunTrace 与顶栏状态**：trace 接口、双态组件、历史回读。
 8. **S7 验证与文档**：单测、契约、E2E、模块 overview/history、变更记录。
 

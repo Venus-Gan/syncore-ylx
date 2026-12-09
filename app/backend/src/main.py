@@ -143,6 +143,17 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     app.add_middleware(LocalApiSecurityMiddleware)
 
     @app.middleware("http")
+    async def removed_profile_api(request: Request, call_next):
+        # 路由已删除；静态前端 mount 会把 PATCH/DELETE 变成 405，这里统一为 404。
+        path = request.url.path
+        if path == "/api/workbench/profiles" or path.startswith("/api/workbench/profiles/"):
+            return JSONResponse(
+                status_code=404,
+                content={"error": {"code": "not_found", "message": "Not Found", "details": {}}},
+            )
+        return await call_next(request)
+
+    @app.middleware("http")
     async def correlation(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
         trace_id = request.headers.get("x-trace-id") or uuid.uuid4().hex

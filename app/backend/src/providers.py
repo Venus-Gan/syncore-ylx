@@ -16,12 +16,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from db_models import (
-    AgentProfileRecord,
     ConversationRecord,
+    ExpertRecord,
     ProviderAccountRecord,
     ProviderConfigImportRecord,
     ProviderModelRecord,
     RunRecord,
+    WorkspaceRuntimeConfigRecord,
 )
 from errors import ConflictError, NotFoundError, ValidationError
 from reasoning import REASONING_LEVELS, resolve_reasoning_level
@@ -957,12 +958,22 @@ class ProviderService:
         return [self.get(record.id) for record in records]
 
     def _validate_references(self, session, provider_ids: set[str], models: dict[str, set[str]]) -> None:
-        profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.provider_id.is_not(None))))
+        experts = list(session.scalars(select(ExpertRecord).where(ExpertRecord.provider_id.is_not(None))))
+        runtime_configs = list(
+            session.scalars(
+                select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.provider_id.is_not(None))
+            )
+        )
         conversations = list(
             session.scalars(select(ConversationRecord).where(ConversationRecord.provider_id.is_not(None)))
         )
         runs = list(session.scalars(select(RunRecord).where(RunRecord.provider_id.is_not(None))))
-        for label, rows in (("profile", profiles), ("conversation", conversations), ("run", runs)):
+        for label, rows in (
+            ("expert", experts),
+            ("runtime_config", runtime_configs),
+            ("conversation", conversations),
+            ("run", runs),
+        ):
             for row in rows:
                 provider_id = row.provider_id
                 if provider_id not in provider_ids:

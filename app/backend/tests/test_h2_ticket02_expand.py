@@ -429,27 +429,34 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
         bootstrap = client.get("/api/workbench/bootstrap")
         assert bootstrap.status_code == 200, bootstrap.text
         body = bootstrap.json()
-        assert body["snapshot"]["conversation"]["id"] == "conversation-expert"
-        assert body["snapshot"]["conversation"]["workspace_id"] == "workspace-1"
-        assert body["snapshot"]["profile"]["id"] == "profile-expert"
+        # Bootstrap 打开当前 Workspace 的默认会话；Expert 直属会话通过统一列表保留入口。
+        assert body["snapshot"]["conversation"]["id"] == "conversation-legacy"
+        assert body["snapshot"]["owner"]["kind"] == "workspace"
+        assert body["snapshot"]["owner"]["workspace_id"] == "workspace-1"
+        expert_id = body["experts"][0]["id"]
         listed = {item["id"]: item for item in body["conversations"]}
-        assert listed["conversation-expert"]["workspace_id"] == "workspace-1"
+        assert listed["conversation-expert"]["workspace_id"] is None
+        assert listed["conversation-expert"]["expert_owner_id"] == expert_id
         assert listed["conversation-legacy"]["workspace_id"] == "workspace-1"
+        assert listed["conversation-legacy"]["expert_owner_id"] is None
 
         conversations = client.get("/api/workbench/conversations")
         assert conversations.status_code == 200, conversations.text
         dto = {item["id"]: item for item in conversations.json()}
-        assert dto["conversation-expert"]["workspace_id"] == "workspace-1"
+        assert dto["conversation-expert"]["workspace_id"] is None
+        assert dto["conversation-expert"]["expert_owner_id"] == expert_id
         assert dto["conversation-legacy"]["workspace_id"] == "workspace-1"
 
         snapshot = client.get("/api/workbench/conversations/conversation-expert/snapshot")
         assert snapshot.status_code == 200, snapshot.text
-        assert snapshot.json()["conversation"]["workspace_id"] == "workspace-1"
+        assert snapshot.json()["owner"]["kind"] == "expert"
+        assert snapshot.json()["owner"]["expert_owner_id"] == expert_id
+        assert snapshot.json()["owner"]["workspace_id"] is None
 
-        profiles = client.get("/api/workbench/profiles")
-        assert profiles.status_code == 200, profiles.text
-        # default 是 Workspace 运行配置，不属于 Expert 列表；05 起只暴露用户 Expert。
-        assert {item["id"] for item in profiles.json()} == {"profile-expert"}
+        experts = client.get("/api/workbench/experts")
+        assert experts.status_code == 200, experts.text
+        assert {item["id"] for item in experts.json()} == {expert_id}
+        assert client.get("/api/workbench/profiles").status_code == 404
 
         created = client.post(
             "/api/workbench/conversations",

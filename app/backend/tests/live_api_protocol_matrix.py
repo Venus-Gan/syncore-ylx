@@ -114,7 +114,7 @@ def main() -> None:
             client.headers[TOKEN_HEADER_NAME] = token_response.json()["token"]
             bootstrap = client.get("/api/workbench/bootstrap")
             bootstrap.raise_for_status()
-            profile_id = bootstrap.json()["snapshot"]["profile"]["id"]
+            workspace_id = bootstrap.json()["current_workspace_id"]
 
             for protocol, provider_id, base_url, credential in cases:
                 created = client.post(
@@ -126,7 +126,7 @@ def main() -> None:
                     results.append({"protocol": protocol, "provider_status": created.status_code})
                     continue
                 bound = client.patch(
-                    f"/api/workbench/profiles/{profile_id}",
+                    f"/api/workbench/workspaces/{workspace_id}/runtime-config",
                     json={"provider_id": provider_id, "model": model},
                 )
                 conversation = client.post(
@@ -137,7 +137,7 @@ def main() -> None:
                     failures.append(
                         {
                             "protocol": protocol,
-                            "error": f"profile={bound.status_code} conversation={conversation.status_code}",
+                            "error": f"runtime_config={bound.status_code} conversation={conversation.status_code}",
                         }
                     )
                     continue

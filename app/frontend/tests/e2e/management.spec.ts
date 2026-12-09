@@ -140,7 +140,7 @@ test('configures a local provider with write-only credential and binds a model',
   await expect(page.locator('.model-picker-trigger')).toContainText('e2e-model');
   const bound = await request.get('/api/workbench/bootstrap').then(response => response.json());
   expect(bound.snapshot.conversation.model).toBe('e2e-model');
-  expect(bound.snapshot.profile.model).toBe('deepseek-chat');
+  expect(bound.snapshot.owner.model).toBe('deepseek-chat');
 
   // 这会话是后续用例共享的当前会话，绑完模型后必须恢复，避免审批用例误走本地假 Provider。
   await request.patch('/api/workbench/conversations/' + originalConversation.id + '/model', {

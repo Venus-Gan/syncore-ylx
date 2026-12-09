@@ -80,7 +80,7 @@ export function PendingBell({conversations, workspaceNames, onSelect}: PendingBe
                       <span className="bell-item-copy">
                         <strong>{item.title}</strong>
                         <small>
-                          {STATUS_LABELS[key]} · {workspaceNames.get(item.workspace_id) ?? '未归属'}
+                          {STATUS_LABELS[key]} · {(item.workspace_id ? workspaceNames.get(item.workspace_id) : null) ?? '未归属'}
                         </small>
                       </span>
                     </button>

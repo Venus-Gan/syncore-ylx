@@ -40,6 +40,39 @@ class ProfileView:
 
 
 @dataclass(frozen=True)
+class ExpertView:
+    id: str
+    kind: str
+    name: str
+    description: str | None
+    prompt: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    agent_home: str
+    archived_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class ConversationOwnerView:
+    """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
+
+    kind: str
+    workspace_id: str | None
+    expert_owner_id: str | None
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+
+
+@dataclass(frozen=True)
 class WorkspaceRuntimeConfigView:
     workspace_id: str
     runtime_id: str
@@ -63,8 +96,8 @@ class ProfileSummary:
 @dataclass(frozen=True)
 class ConversationView:
     id: str
-    profile_id: str
-    workspace_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     title: str
     title_source: str
     provider_id: str | None
@@ -227,7 +260,8 @@ class A2UIView:
 @dataclass(frozen=True)
 class ArtifactView:
     id: str
-    profile_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     run_id: str
     name: str
     root_kind: str | None
@@ -258,7 +292,7 @@ class ApprovalView:
 
 @dataclass(frozen=True)
 class SnapshotView:
-    profile: ProfileView
+    owner: ConversationOwnerView
     conversation: ConversationView
     runs: list[RunView]
     messages: list[MessageView]
@@ -275,7 +309,7 @@ class BootstrapView:
     workspaces: list[WorkspaceView]
     providers: list[ProviderView]
     current_workspace_id: str
-    profiles: list[ProfileView]
+    experts: list[ExpertView]
     conversations: list[ConversationView]
     snapshot: SnapshotView
     runtime: str

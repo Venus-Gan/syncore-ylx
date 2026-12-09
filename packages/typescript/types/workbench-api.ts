@@ -72,15 +72,15 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/workbench/profiles": {
+    readonly "/api/workbench/experts": {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** Profiles */
-        readonly get: operations["profiles_api_workbench_profiles_get"];
+        /** Experts */
+        readonly get: operations["experts_api_workbench_experts_get"];
         readonly put?: never;
         readonly post?: never;
         readonly delete?: never;
@@ -89,21 +89,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/workbench/profiles/{profile_id}": {
+    readonly "/api/workbench/experts/{expert_id}": {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
             readonly path?: never;
             readonly cookie?: never;
         };
-        readonly get?: never;
+        /** Expert */
+        readonly get: operations["expert_api_workbench_experts__expert_id__get"];
         readonly put?: never;
         readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
-        /** Update Profile */
-        readonly patch: operations["update_profile_api_workbench_profiles__profile_id__patch"];
+        /** Update Expert */
+        readonly patch: operations["update_expert_api_workbench_experts__expert_id__patch"];
         readonly trace?: never;
     };
     readonly "/api/workbench/conversations": {
@@ -759,8 +760,10 @@ export type components = {
         readonly ArtifactDTO: {
             /** Id */
             readonly id: string;
-            /** Profile Id */
-            readonly profile_id: string;
+            /** Workspace Id */
+            readonly workspace_id: string | null;
+            /** Expert Owner Id */
+            readonly expert_owner_id: string | null;
             /** Run Id */
             readonly run_id: string;
             /** Name */
@@ -786,8 +789,8 @@ export type components = {
             readonly providers: readonly components["schemas"]["ProviderDTO"][];
             /** Current Workspace Id */
             readonly current_workspace_id: string;
-            /** Profiles */
-            readonly profiles: readonly components["schemas"]["ProfileDTO"][];
+            /** Experts */
+            readonly experts: readonly components["schemas"]["ExpertDTO"][];
             /** Conversations */
             readonly conversations: readonly components["schemas"]["ConversationDTO"][];
             readonly snapshot: components["schemas"]["ConversationSnapshot"];
@@ -848,10 +851,10 @@ export type components = {
         readonly ConversationDTO: {
             /** Id */
             readonly id: string;
-            /** Profile Id */
-            readonly profile_id: string;
             /** Workspace Id */
-            readonly workspace_id: string;
+            readonly workspace_id: string | null;
+            /** Expert Owner Id */
+            readonly expert_owner_id: string | null;
             /** Title */
             readonly title: string;
             /** Title Source */
@@ -897,9 +900,33 @@ export type components = {
             /** Reasoning Level */
             readonly reasoning_level?: string | null;
         };
+        /** ConversationOwnerDTO */
+        readonly ConversationOwnerDTO: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "workspace" | "expert";
+            /** Workspace Id */
+            readonly workspace_id: string | null;
+            /** Expert Owner Id */
+            readonly expert_owner_id: string | null;
+            /** Name */
+            readonly name: string;
+            /** Model */
+            readonly model: string;
+            /** Provider Id */
+            readonly provider_id: string | null;
+            /** Thinking */
+            readonly thinking: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level: string | null;
+            /** Runtime Revision */
+            readonly runtime_revision: number;
+        };
         /** ConversationSnapshot */
         readonly ConversationSnapshot: {
-            readonly profile: components["schemas"]["ProfileDTO"];
+            readonly owner: components["schemas"]["ConversationOwnerDTO"];
             readonly conversation: components["schemas"]["ConversationDTO"];
             /** Runs */
             readonly runs: readonly components["schemas"]["RunDTO"][];
@@ -962,6 +989,55 @@ export type components = {
             /** Warning */
             readonly warning?: string | null;
         };
+        /** ExpertDTO */
+        readonly ExpertDTO: {
+            /** Id */
+            readonly id: string;
+            /** Kind */
+            readonly kind: string;
+            /** Name */
+            readonly name: string;
+            /** Description */
+            readonly description?: string | null;
+            /** Prompt */
+            readonly prompt: string;
+            /** Provider Id */
+            readonly provider_id: string | null;
+            /** Model */
+            readonly model: string;
+            /** Thinking */
+            readonly thinking: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+            /**
+             * Runtime Revision
+             * @default 1
+             */
+            readonly runtime_revision: number;
+            /** Agent Home */
+            readonly agent_home: string;
+            /** Archived At */
+            readonly archived_at?: string | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+        };
+        /** ExpertUpdate */
+        readonly ExpertUpdate: {
+            /** Name */
+            readonly name?: string | null;
+            /** Prompt */
+            readonly prompt?: string | null;
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /** Model */
+            readonly model?: string | null;
+            /** Thinking */
+            readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+        };
         /** HTTPValidationError */
         readonly HTTPValidationError: {
             /** Detail */
@@ -988,55 +1064,6 @@ export type components = {
             readonly status: string;
             /** Created At */
             readonly created_at: string;
-        };
-        /** ProfileDTO */
-        readonly ProfileDTO: {
-            /** Id */
-            readonly id: string;
-            /** Workspace Id */
-            readonly workspace_id: string;
-            /** Kind */
-            readonly kind: string;
-            /** Name */
-            readonly name: string;
-            /** Model */
-            readonly model: string;
-            /** Provider Id */
-            readonly provider_id: string | null;
-            /** Thinking */
-            readonly thinking: boolean | null;
-            /** Reasoning Level */
-            readonly reasoning_level?: string | null;
-            /** Prompt */
-            readonly prompt: string;
-            /** Workspace */
-            readonly workspace: string;
-            /** Agent Home */
-            readonly agent_home: string;
-            /**
-             * Runtime Revision
-             * @default 1
-             */
-            readonly runtime_revision: number;
-            /** Created At */
-            readonly created_at: string;
-            /** Updated At */
-            readonly updated_at: string;
-        };
-        /** ProfileUpdate */
-        readonly ProfileUpdate: {
-            /** Name */
-            readonly name?: string | null;
-            /** Prompt */
-            readonly prompt?: string | null;
-            /** Provider Id */
-            readonly provider_id?: string | null;
-            /** Model */
-            readonly model?: string | null;
-            /** Thinking */
-            readonly thinking?: boolean | null;
-            /** Reasoning Level */
-            readonly reasoning_level?: string | null;
         };
         /** ProviderCreate */
         readonly ProviderCreate: {
@@ -1501,7 +1528,7 @@ export interface operations {
             };
         };
     };
-    readonly profiles_api_workbench_profiles_get: {
+    readonly experts_api_workbench_experts_get: {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
@@ -1516,23 +1543,54 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": readonly components["schemas"]["ProfileDTO"][];
+                    readonly "application/json": readonly components["schemas"]["ExpertDTO"][];
                 };
             };
         };
     };
-    readonly update_profile_api_workbench_profiles__profile_id__patch: {
+    readonly expert_api_workbench_experts__expert_id__get: {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
             readonly path: {
-                readonly profile_id: string;
+                readonly expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_expert_api_workbench_experts__expert_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly expert_id: string;
             };
             readonly cookie?: never;
         };
         readonly requestBody: {
             readonly content: {
-                readonly "application/json": components["schemas"]["ProfileUpdate"];
+                readonly "application/json": components["schemas"]["ExpertUpdate"];
             };
         };
         readonly responses: {
@@ -1542,7 +1600,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["ProfileDTO"];
+                    readonly "application/json": components["schemas"]["ExpertDTO"];
                 };
             };
             /** @description Validation Error */
@@ -1559,7 +1617,8 @@ export interface operations {
     readonly conversations_api_workbench_conversations_get: {
         readonly parameters: {
             readonly query?: {
-                readonly profile_id?: string | null;
+                readonly workspace_id?: string | null;
+                readonly expert_owner_id?: string | null;
                 readonly archived?: boolean;
             };
             readonly header?: never;

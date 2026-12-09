@@ -56,7 +56,8 @@ def test_health_and_bootstrap(client):
     assert len(data["workspaces"]) == 1
     assert data["current_workspace_id"] == data["workspaces"][0]["id"]
     assert data["snapshot"]["conversation"]["workspace_id"] == data["current_workspace_id"]
-    assert data["snapshot"]["profile"]["workspace_id"] == data["current_workspace_id"]
+    assert data["snapshot"]["owner"]["kind"] == "workspace"
+    assert data["snapshot"]["owner"]["workspace_id"] == data["current_workspace_id"]
     assert Path(data["workspaces"][0]["root_path"]).parts[-1] == "workspace"
 
 

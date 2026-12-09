@@ -96,10 +96,10 @@
         }
       }
     },
-    "/api/workbench/profiles": {
+    "/api/workbench/experts": {
       "get": {
-        "summary": "Profiles",
-        "operationId": "profiles_api_workbench_profiles_get",
+        "summary": "Experts",
+        "operationId": "experts_api_workbench_experts_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -107,10 +107,10 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProfileDTO"
+                    "$ref": "#/components/schemas/ExpertDTO"
                   },
                   "type": "array",
-                  "title": "Response Profiles Api Workbench Profiles Get"
+                  "title": "Response Experts Api Workbench Experts Get"
                 }
               }
             }
@@ -118,18 +118,55 @@
         }
       }
     },
-    "/api/workbench/profiles/{profile_id}": {
-      "patch": {
-        "summary": "Update Profile",
-        "operationId": "update_profile_api_workbench_profiles__profile_id__patch",
+    "/api/workbench/experts/{expert_id}": {
+      "get": {
+        "summary": "Expert",
+        "operationId": "expert_api_workbench_experts__expert_id__get",
         "parameters": [
           {
-            "name": "profile_id",
+            "name": "expert_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Profile Id"
+              "title": "Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Expert",
+        "operationId": "update_expert_api_workbench_experts__expert_id__patch",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
             }
           }
         ],
@@ -138,7 +175,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProfileUpdate"
+                "$ref": "#/components/schemas/ExpertUpdate"
               }
             }
           }
@@ -149,7 +186,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileDTO"
+                  "$ref": "#/components/schemas/ExpertDTO"
                 }
               }
             }
@@ -173,7 +210,7 @@
         "operationId": "conversations_api_workbench_conversations_get",
         "parameters": [
           {
-            "name": "profile_id",
+            "name": "workspace_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -185,7 +222,23 @@
                   "type": "null"
                 }
               ],
-              "title": "Profile Id"
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "expert_owner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expert Owner Id"
             }
           },
           {
@@ -1969,9 +2022,27 @@
             "type": "string",
             "title": "Id"
           },
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
           },
           "run_id": {
             "type": "string",
@@ -2023,7 +2094,8 @@
         "type": "object",
         "required": [
           "id",
-          "profile_id",
+          "workspace_id",
+          "expert_owner_id",
           "run_id",
           "name",
           "relative_path",
@@ -2053,12 +2125,12 @@
             "type": "string",
             "title": "Current Workspace Id"
           },
-          "profiles": {
+          "experts": {
             "items": {
-              "$ref": "#/components/schemas/ProfileDTO"
+              "$ref": "#/components/schemas/ExpertDTO"
             },
             "type": "array",
-            "title": "Profiles"
+            "title": "Experts"
           },
           "conversations": {
             "items": {
@@ -2084,7 +2156,7 @@
           "workspaces",
           "providers",
           "current_workspace_id",
-          "profiles",
+          "experts",
           "conversations",
           "snapshot",
           "runtime",
@@ -2163,13 +2235,27 @@
             "type": "string",
             "title": "Id"
           },
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
-          },
           "workspace_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
           },
           "title": {
             "type": "string",
@@ -2306,8 +2392,8 @@
         "type": "object",
         "required": [
           "id",
-          "profile_id",
           "workspace_id",
+          "expert_owner_id",
           "title",
           "title_source",
           "created_at",
@@ -2369,10 +2455,102 @@
         "type": "object",
         "title": "ConversationModelUpdate"
       },
+      "ConversationOwnerDTO": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "expert"
+            ],
+            "title": "Kind"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "workspace_id",
+          "expert_owner_id",
+          "name",
+          "model",
+          "provider_id",
+          "thinking",
+          "reasoning_level",
+          "runtime_revision"
+        ],
+        "title": "ConversationOwnerDTO"
+      },
       "ConversationSnapshot": {
         "properties": {
-          "profile": {
-            "$ref": "#/components/schemas/ProfileDTO"
+          "owner": {
+            "$ref": "#/components/schemas/ConversationOwnerDTO"
           },
           "conversation": {
             "$ref": "#/components/schemas/ConversationDTO"
@@ -2438,7 +2616,7 @@
         },
         "type": "object",
         "required": [
-          "profile",
+          "owner",
           "conversation",
           "runs",
           "messages",
@@ -2587,6 +2765,193 @@
         ],
         "title": "DiscoverModelsResponse"
       },
+      "ExpertDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision",
+            "default": 1
+          },
+          "agent_home": {
+            "type": "string",
+            "title": "Agent Home"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "prompt",
+          "provider_id",
+          "model",
+          "thinking",
+          "agent_home",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ExpertDTO"
+      },
+      "ExpertUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          }
+        },
+        "type": "object",
+        "title": "ExpertUpdate"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2662,181 +3027,6 @@
           "created_at"
         ],
         "title": "MessageDTO"
-      },
-      "ProfileDTO": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "workspace_id": {
-            "type": "string",
-            "title": "Workspace Id"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "provider_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provider Id"
-          },
-          "thinking": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thinking"
-          },
-          "reasoning_level": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Level"
-          },
-          "prompt": {
-            "type": "string",
-            "title": "Prompt"
-          },
-          "workspace": {
-            "type": "string",
-            "title": "Workspace"
-          },
-          "agent_home": {
-            "type": "string",
-            "title": "Agent Home"
-          },
-          "runtime_revision": {
-            "type": "integer",
-            "title": "Runtime Revision",
-            "default": 1
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "workspace_id",
-          "kind",
-          "name",
-          "model",
-          "provider_id",
-          "thinking",
-          "prompt",
-          "workspace",
-          "agent_home",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "ProfileDTO"
-      },
-      "ProfileUpdate": {
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 120,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "prompt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt"
-          },
-          "provider_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provider Id"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "thinking": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thinking"
-          },
-          "reasoning_level": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Level"
-          }
-        },
-        "type": "object",
-        "title": "ProfileUpdate"
       },
       "ProviderCreate": {
         "properties": {

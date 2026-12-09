@@ -7,7 +7,7 @@ from typing import Any
 
 from application.artifacts.use_cases import ArtifactDownloads
 from application.conversations.use_cases import ConversationCommands, ConversationQueries
-from application.profiles.use_cases import ProfileCommands, ProfileQueries
+from application.experts.use_cases import ExpertCommands, ExpertQueries
 from application.providers.use_cases import ProviderCommands, ProviderQueries
 from application.runs.api_use_cases import RunCommands, RunQueries
 from application.workbench.use_cases import ArchiveQueries, BootstrapQueries
@@ -17,8 +17,8 @@ from composition.adapters import (
     ConversationProfilesAdapter,
     ConversationRuntimeAdapter,
     ConversationStoreAdapter,
-    ProfileRuntimeAdapter,
-    ProfileStoreAdapter,
+    ExpertRuntimeAdapter,
+    ExpertStoreAdapter,
     ProviderBindingAdapter,
     ProviderCatalogAdapter,
     ProviderReferenceAdapter,
@@ -40,8 +40,8 @@ class ApplicationServices:
     archives: ArchiveQueries
     workspaces: WorkspaceQueries
     workspace_commands: WorkspaceCommands
-    profiles: ProfileQueries
-    profile_commands: ProfileCommands
+    experts: ExpertQueries
+    expert_commands: ExpertCommands
     conversations: ConversationQueries
     conversation_commands: ConversationCommands
     providers: ProviderQueries
@@ -62,7 +62,7 @@ def build_services(
     settings: Any,
 ) -> ApplicationServices:
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
-    profile_store = ProfileStoreAdapter(store)
+    expert_store = ExpertStoreAdapter(store)
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
     conversation_profiles = ConversationProfilesAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)
@@ -75,7 +75,7 @@ def build_services(
     return ApplicationServices(
         bootstrap=BootstrapQueries(
             workspace_store,
-            profile_store,
+            expert_store,
             conversation_store,
             conversation_store,
             provider_catalog,
@@ -92,11 +92,11 @@ def build_services(
             binding,
             settings.openai_model,
         ),
-        profiles=ProfileQueries(profile_store),
-        profile_commands=ProfileCommands(
-            profile_store,
-            profile_store,
-            ProfileRuntimeAdapter(coordinator),
+        experts=ExpertQueries(expert_store),
+        expert_commands=ExpertCommands(
+            expert_store,
+            expert_store,
+            ExpertRuntimeAdapter(coordinator, store),
             binding,
             coordinator,
             settings.openai_model,

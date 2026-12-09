@@ -7,17 +7,8 @@ import pytest
 from conftest import authorized_client
 
 from config import Settings
-from db_models import (
-    ArtifactRecord,
-    ConversationRecord,
-    ExpertRecord,
-    LegacyProfileExpertMapRecord,
-    LegacyProfileRecord,
-    RunRecord,
-)
 from main import create_app
 from migrations_runner import run_migrations
-from store import WorkbenchStore
 
 
 def _database(tmp_path: Path) -> tuple[Path, str]:
@@ -146,7 +137,7 @@ def test_legacy_default_profile_becomes_workspace_runtime_config_without_enterin
         _insert_conversation(connection, "conversation-1", "legacy-default")
         _insert_run_and_artifact(connection, "run-1", "conversation-1", "artifact-1", "legacy-default")
 
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
 
     with sqlite3.connect(database) as connection:
         configs = connection.execute(
@@ -242,7 +233,7 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
             "legacy-expert-2",
         )
 
-    run_migrations(database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         counts = {
             table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
@@ -320,8 +311,8 @@ def test_user_experts_get_new_ids_across_workspaces_and_migrate_idempotently(tmp
             (old_experts["workspace-2"], str(old_homes["legacy-expert-2"])),
         ]
 
-    # Alembic 已到 head 后再次运行不重复生成映射或配置。
-    run_migrations(database_url)
+    # 0017 已是当前目标后再次运行不重复生成映射或配置。
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone() == (2,)
         assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (2,)
@@ -479,9 +470,8 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM workspace_runtime_configs").fetchone() == (1,)
         assert connection.execute("SELECT COUNT(*) FROM experts").fetchone() == (1,)
-        expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert'"
-        ).fetchone()[0]
+        expert_id, source_workspace_id = connection.execute("SELECT id, source_workspace_id FROM experts").fetchone()
+        assert source_workspace_id == "workspace-1"
         expert_ownership = connection.execute(
             "SELECT workspace_id, expert_owner_id FROM conversations WHERE id = 'conversation-expert'"
         ).fetchone()
@@ -495,103 +485,3 @@ def test_old_api_bootstrap_and_conversation_creation_still_work_after_expand(tmp
             (conversation_id,),
         ).fetchone()
         assert ownership == ("workspace-1", None)
-
-
-def test_old_write_paths_fill_workspace_and_expert_ownership_columns(tmp_path):
-    store = WorkbenchStore(
-        f"sqlite:///{(tmp_path / 'orm.db').as_posix()}",
-        tmp_path / "data-root",
-    )
-    store.create_all()
-    workspace = store.ensure_workspace(tmp_path / "project", "项目")
-    with store.sessions.begin() as session:
-        default_expert = LegacyProfileRecord(
-            workspace_id=workspace.id,
-            kind="default",
-            name="默认配置",
-            model="deepseek-chat",
-            prompt="prompt",
-            agent_home=str(tmp_path / "old-home" / "default"),
-        )
-        session.add(default_expert)
-        session.flush()
-        default_expert_id = default_expert.id
-
-        expert = ExpertRecord(
-            id="expert-new",
-            name="用户专家",
-            model="deepseek-chat",
-            prompt="expert prompt",
-            agent_home=str(tmp_path / "experts" / "expert-new"),
-        )
-        session.add(expert)
-        expert_expert = LegacyProfileRecord(
-            workspace_id=workspace.id,
-            kind="expert",
-            name="用户专家",
-            model="deepseek-chat",
-            prompt="expert prompt",
-            agent_home=str(tmp_path / "old-home" / "expert"),
-        )
-        session.add(expert_expert)
-        session.flush()
-        session.add(
-            LegacyProfileExpertMapRecord(
-                legacy_profile_id=expert_expert.id,
-                expert_id=expert.id,
-                source_workspace_id=workspace.id,
-                legacy_agent_home=expert_expert.agent_home,
-                created_at="2026-12-09T00:00:00+00:00",
-            )
-        )
-        expert_expert_id = expert_expert.id
-
-    default_conversation = store.create_conversation(workspace.id, "默认会话")
-    with store.sessions.begin() as session:
-        default_conversation_row = session.get(ConversationRecord, default_conversation.id)
-        assert default_conversation_row.workspace_id == workspace.id
-        assert default_conversation_row.ownership_workspace_id == workspace.id
-        assert default_conversation_row.ownership_expert_owner_id is None
-        default_run = RunRecord(
-            conversation_id=default_conversation.id,
-            operation_id="default-operation",
-            status="running",
-        )
-        session.add(default_run)
-        session.flush()
-        default_run_id = default_run.id
-
-    # 旧入口仍只按 Workspace 选择 default Profile；这里直接验证 expert Profile 的写路径。
-    from persistence.repositories.conversation import ConversationRepository
-
-    with store.sessions.begin() as session:
-        expert_conversation = ConversationRepository().create(session, expert_expert_id, "专家直连")
-    assert expert_conversation.workspace_id is None
-    assert expert_conversation.ownership_workspace_id is None
-    assert expert_conversation.ownership_expert_owner_id == "expert-new"
-
-    default_run = store.get_run(default_run_id)
-    store.save_artifact(default_run, default_expert_id, "默认报告", "default.txt", "text/plain", 1)
-    with store.sessions.begin() as session:
-        expert_run = RunRecord(
-            conversation_id=expert_conversation.id,
-            operation_id="expert-operation",
-            status="running",
-        )
-        session.add(expert_run)
-        session.flush()
-        expert_run_id = expert_run.id
-    expert_run = store.get_run(expert_run_id)
-    store.save_artifact(expert_run, expert_expert_id, "专家报告", "expert.txt", "text/plain", 1)
-
-    with store.sessions.begin() as session:
-        default_artifact = session.query(ArtifactRecord).filter_by(name="默认报告").one()
-        expert_artifact = session.query(ArtifactRecord).filter_by(name="专家报告").one()
-        assert (default_artifact.ownership_workspace_id, default_artifact.ownership_expert_owner_id) == (
-            workspace.id,
-            None,
-        )
-        assert (expert_artifact.ownership_workspace_id, expert_artifact.ownership_expert_owner_id) == (
-            None,
-            "expert-new",
-        )

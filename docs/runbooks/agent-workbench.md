@@ -145,19 +145,9 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 - Langfuse：默认 `SYNCore_LANGFUSE_ENABLED=false`，不构造客户端且零上报。显式开启时安装 `observability` dependency group，配置 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 或对应 secret_ref；运行 metadata 包含 operation/run/conversation/workspace/config hash。初始化、上报和 flush 失败只降级，不改变本地 Run 终态。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 
-默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。
+默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个 WorkspaceRuntimeConfig；Conversation 直接保存 `workspace_id` 或 `expert_owner_id`，09 后不再有 `profile_id`。
 
-旧开发数据需要显式迁移，启动过程不会扫描或覆盖旧目录：
-
-```bash
-# 先停止后端；目标目录必须为空
-mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
-  --source .var/agent \
-  --target ~/.syncore-ylx \
-  --workspace-root ~/syncore-workspace
-```
-
-脚本先用 SQLite backup 复制数据库，再执行 Alembic 升级，把旧 Workspace 文件复制到目标 Workspace，把 runtime/artifacts 复制到 `agents/<profile-id>/`，最后写入迁移清单。`--dry-run` 只检查计划；目标非空或源库不是 `0001_initial` 时直接拒绝。
+09 已删除旧 Profile 表与旧 `agents/<profile-id>`，不再提供自动旧数据导入。旧开发数据只能先按 [H2 迁移手册](h2-expert-migration.md) 使用迁移前备份恢复到全新目录，再由当前 Host 启动升级。`scripts/migrate_legacy_workbench.py` 现在只做只读检查并输出恢复指引，不会写目标库或复制旧目录；`--dry-run` 仅用于检查。
 
 后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
 

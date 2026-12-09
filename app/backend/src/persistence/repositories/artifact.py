@@ -23,7 +23,7 @@ class ArtifactRepository:
         root_kind: str = "agent_home",
         content_hash: str | None = None,
     ) -> ArtifactRecord:
-        # runtime_id 是当前调用方的运行身份参数；旧 Artifact.profile_id 由会话继承，
+        # runtime_id 是当前调用方的运行身份参数；Artifact 所有权由会话继承，
         # 不从该值反推，保留参数以维持既有调用 seam。
         del runtime_id
         conversation = session.get(ConversationRecord, run.conversation_id)
@@ -34,8 +34,6 @@ class ArtifactRepository:
         if (workspace_id is None) == (expert_owner_id is None):
             raise WorkbenchError("conversation_owner_invalid", "Artifact 所属会话没有唯一所有权", 500)
         artifact = ArtifactRecord(
-            # 保留旧列 profile_id 供迁移校验；新所有权由会话继承。
-            legacy_profile_id=conversation.legacy_profile_id,
             workspace_id=workspace_id,
             expert_owner_id=expert_owner_id,
             run_id=run.id,
@@ -49,15 +47,6 @@ class ArtifactRepository:
         session.add(artifact)
         session.flush()
         return artifact
-
-    def list_for_legacy_profile(self, session: Session, legacy_profile_id: str) -> list[ArtifactRecord]:
-        return list(
-            session.scalars(
-                select(ArtifactRecord)
-                .where(ArtifactRecord.legacy_profile_id == legacy_profile_id)
-                .order_by(desc(ArtifactRecord.created_at))
-            )
-        )
 
     def list_for_owner(
         self,

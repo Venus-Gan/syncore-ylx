@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
@@ -14,8 +14,6 @@ from db_models import (
     ArtifactRecord,
     ConversationRecord,
     ExpertRecord,
-    LegacyProfileExpertMapRecord,
-    LegacyProfileRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -27,11 +25,14 @@ from db_models import (
 )
 from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
-from runtime_homes import RuntimeHomeError, register_new_runtime_home
+from runtime_homes import (
+    RuntimeHomeError,
+    register_new_runtime_home,
+    workspace_runtime_home,
+)
 from store import (
     DEFAULT_WORKSPACE_AGENT_NAME,
     DEFAULT_WORKSPACE_AGENT_PROMPT,
-    ensure_workspace_runtime_config,
 )
 
 
@@ -39,38 +40,6 @@ from store import (
 class RuntimeHome:
     runtime_id: str
     runtime_home: str
-
-
-def private_dir(path: Path) -> Path:
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(path, 0o700)
-    return path.resolve()
-
-
-def create_legacy_default_profile(
-    session: Session,
-    workspace: WorkspaceRecord,
-    data_dir: Path,
-    model: str,
-) -> LegacyProfileRecord:
-    """为新 Workspace 建立冻结的旧 default Profile 记录与 WRC 过渡镜像。"""
-    legacy_profile_id = new_id()
-    legacy_profile = LegacyProfileRecord(
-        id=legacy_profile_id,
-        workspace_id=workspace.id,
-        kind="default",
-        name=DEFAULT_WORKSPACE_AGENT_NAME,
-        model=model,
-        provider_id=None,
-        prompt=DEFAULT_WORKSPACE_AGENT_PROMPT,
-        agent_home=str(data_dir / "agents" / legacy_profile_id),
-    )
-    session.add(legacy_profile)
-    session.flush()
-    private_dir(Path(legacy_profile.agent_home))
-    # 过渡镜像：新 Workspace 也必须能解析 default Run；09 删除旧表前保留。
-    ensure_workspace_runtime_config(session, legacy_profile, data_dir=data_dir)
-    return legacy_profile
 
 
 class WorkspaceService:
@@ -139,37 +108,45 @@ class WorkspaceService:
             )
             session.add(workspace)
             session.flush()
-            legacy_profile = create_legacy_default_profile(session, workspace, self.data_dir, self.default_model)
-            legacy_profile_id = legacy_profile.id
-            legacy_profile_home = Path(legacy_profile.agent_home)
+            runtime_home = workspace_runtime_home(self.data_dir, workspace.id)
+            runtime_id = new_id()
+            config = WorkspaceRuntimeConfigRecord(
+                id=runtime_id,
+                workspace_id=workspace.id,
+                runtime_id=runtime_id,
+                name=DEFAULT_WORKSPACE_AGENT_NAME,
+                model=self.default_model,
+                prompt=DEFAULT_WORKSPACE_AGENT_PROMPT,
+                provider_id=None,
+                thinking=None,
+                reasoning_level=None,
+                runtime_revision=1,
+                runtime_home=str(runtime_home),
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(config)
+            session.flush()
         try:
             register_new_runtime_home(
                 self.data_dir,
                 kind="workspace",
                 owner_id=workspace.id,
-                runtime_id=legacy_profile_id,
-                source_home=legacy_profile_home,
+                runtime_id=config.runtime_id,
+                source_home=runtime_home,
             )
         except RuntimeHomeError as exc:
-            self._compensate_failed_runtime_home(workspace.id, legacy_profile_id, legacy_profile_home)
+            self._compensate_failed_runtime_home(workspace.id, runtime_home)
             raise WorkbenchError("workspace_runtime_init_failed", "Workspace 运行目录初始化失败", 500) from exc
         return workspace
 
-    def _compensate_failed_runtime_home(
-        self,
-        workspace_id: str,
-        legacy_profile_id: str,
-        legacy_profile_home: Path,
-    ) -> None:
+    def _compensate_failed_runtime_home(self, workspace_id: str, runtime_home: Path) -> None:
         """journal/Home 初始化失败时回收同一创建事务已提交的 Workspace 记录。"""
         try:
             with self.sessions.begin() as session:
                 session.query(WorkspaceRuntimeConfigRecord).filter(
                     WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
                 ).delete(synchronize_session=False)
-                legacy_profile = session.get(LegacyProfileRecord, legacy_profile_id)
-                if legacy_profile is not None:
-                    session.delete(legacy_profile)
                 workspace = session.get(WorkspaceRecord, workspace_id)
                 if workspace is not None:
                     session.delete(workspace)
@@ -177,14 +154,10 @@ class WorkspaceService:
             raise WorkbenchError(
                 "workspace_runtime_init_compensation_failed", "Workspace 运行目录补偿失败", 500
             ) from exc
-        agent_root = (self.data_dir / "agents").resolve()
         try:
-            if (
-                agent_root in legacy_profile_home.resolve().parents
-                and legacy_profile_home.exists()
-                and not any(legacy_profile_home.iterdir())
-            ):
-                legacy_profile_home.rmdir()
+            if runtime_home.exists() and not any(runtime_home.iterdir()):
+                runtime_home.rmdir()
+                runtime_home.parent.rmdir()
         except OSError:
             pass
 
@@ -291,26 +264,16 @@ class WorkspaceService:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
             if workspace.archived_at is None:
                 raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
-            mapped_expert = session.scalar(
-                select(ExpertRecord.id)
-                .join(LegacyProfileExpertMapRecord, LegacyProfileExpertMapRecord.expert_id == ExpertRecord.id)
-                .where(LegacyProfileExpertMapRecord.source_workspace_id == workspace_id)
-                .limit(1)
+            source_expert = session.scalar(
+                select(ExpertRecord.id).where(ExpertRecord.source_workspace_id == workspace_id).limit(1)
             )
-            if mapped_expert is not None:
-                # Expert 不是 Workspace 的从属资源；07 尚未提供 Expert 归属迁移，
-                # 删除来源 Workspace 会让直属会话失去运行目录，因此先失败关闭。
+            if source_expert is not None:
+                # Expert 一旦从该 Workspace 迁移出来就是独立资源；当前删除守卫保留，
+                # 直接读取 experts.source_workspace_id，不再依赖旧映射表。
                 raise ConflictError(
                     "workspace_has_experts",
                     "该工作区仍是用户 Expert 的来源归属，暂不能永久删除",
                 )
-            legacy_profiles = list(
-                session.scalars(
-                    select(LegacyProfileRecord)
-                    .where(LegacyProfileRecord.workspace_id == workspace_id)
-                    .order_by(LegacyProfileRecord.created_at)
-                )
-            )
             conversation_ids = list(
                 session.scalars(select(ConversationRecord.id).where(ConversationRecord.workspace_id == workspace_id))
             )
@@ -353,7 +316,6 @@ class WorkspaceService:
             home_entries: list[tuple[str, Path]] = []
             if config is not None:
                 home_entries.append((config.runtime_id, Path(config.runtime_home)))
-            home_entries.extend((item.id, Path(item.agent_home)) for item in legacy_profiles)
             seen_homes: set[Path] = set()
             for runtime_id, home in home_entries:
                 if home in seen_homes:
@@ -368,39 +330,20 @@ class WorkspaceService:
                             workspace_id=workspace.id,
                             workspace_name=workspace.name,
                             workspace_root=workspace.root_path,
-                            legacy_profile_id=runtime_id,
+                            runtime_id=runtime_id,
                             agent_home=str(home),
                             reason=reason,
                             detail="删除 Workspace 时保留运行 Home；用户 Workspace 目录不受影响。",
                         )
                     )
-            if legacy_profiles:
-                session.query(ArtifactRecord).filter(ArtifactRecord.workspace_id == workspace_id).delete(
-                    synchronize_session=False
-                )
-                session.query(LegacyProfileRecord).filter(LegacyProfileRecord.workspace_id == workspace_id).delete(
-                    synchronize_session=False
-                )
+            session.query(ArtifactRecord).filter(ArtifactRecord.workspace_id == workspace_id).delete(
+                synchronize_session=False
+            )
             session.query(WorkspaceRuntimeConfigRecord).filter(
                 WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
             ).delete(synchronize_session=False)
             session.delete(workspace)
             return homes
-
-    def record_retention(self, workspace, legacy_profile, reason: str, detail: str) -> WorkspaceRetentionRecord:
-        with self.sessions.begin() as session:
-            record = WorkspaceRetentionRecord(
-                workspace_id=workspace.id,
-                workspace_name=workspace.name,
-                workspace_root=workspace.root_path,
-                legacy_profile_id=legacy_profile.id,
-                agent_home=legacy_profile.agent_home,
-                reason=reason,
-                detail=detail,
-            )
-            session.add(record)
-            session.flush()
-            return record
 
     def _canonical_runtime_home(self, raw_home: str | Path) -> Path | None:
         """只接受三类精确 canonical Home；拒绝数据根、中间目录、尾斜杠与 symlink。"""

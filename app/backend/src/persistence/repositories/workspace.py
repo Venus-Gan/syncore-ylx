@@ -7,17 +7,19 @@ from sqlalchemy.orm import Session
 
 from db_models import (
     ExpertRecord,
-    LegacyProfileRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
 from errors import WorkbenchError
-from persistence.runtime_identity import ensure_workspace_runtime_config
+from persistence.runtime_identity import (
+    ensure_workspace_runtime_config,
+    find_workspace_runtime_config,
+)
 
 
 class WorkspaceRepository:
-    """Workspace、WRC 与冻结旧 agent_profiles 的持久化细节；事务由调用方持有。"""
+    """Workspace 与 WRC 的持久化细节；事务由调用方持有。"""
 
     def ensure(self, session: Session, root_path: Path | str, name: str, kind: str = "user") -> WorkspaceRecord:
         resolved = Path(root_path).expanduser().resolve()
@@ -69,21 +71,11 @@ class WorkspaceRepository:
             )
         )
 
-    def legacy_default_profile(self, session: Session, workspace_id: str) -> LegacyProfileRecord | None:
-        """读取冻结的旧 default Profile；仅用于迁移与 09 清理。"""
-        return session.scalar(
-            select(LegacyProfileRecord).where(
-                LegacyProfileRecord.workspace_id == workspace_id,
-                LegacyProfileRecord.kind == "default",
-            )
-        )
+    def find_runtime_config(self, session: Session, workspace_id: str) -> WorkspaceRuntimeConfigRecord | None:
+        return find_workspace_runtime_config(session, workspace_id)
 
     def get_runtime_config(self, session: Session, workspace_id: str) -> WorkspaceRuntimeConfigRecord:
-        config = session.scalar(
-            select(WorkspaceRuntimeConfigRecord).where(
-                WorkspaceRuntimeConfigRecord.workspace_id == workspace_id,
-            )
-        )
+        config = self.find_runtime_config(session, workspace_id)
         if config is None:
             raise WorkbenchError("runtime_config_not_found", "Workspace 缺少运行配置", 500)
         return config
@@ -91,26 +83,20 @@ class WorkspaceRepository:
     def ensure_default_runtime_config(
         self,
         session: Session,
-        legacy_profile: LegacyProfileRecord,
+        workspace: WorkspaceRecord,
         *,
-        data_dir: Path | None = None,
-    ) -> WorkspaceRuntimeConfigRecord | None:
-        return ensure_workspace_runtime_config(session, legacy_profile, data_dir=data_dir)
-
-    def get_legacy_profile(self, session: Session, legacy_profile_id: str) -> LegacyProfileRecord:
-        legacy_profile = session.get(LegacyProfileRecord, legacy_profile_id)
-        if legacy_profile is None:
-            raise WorkbenchError("profile_not_found", "旧 Profile 记录不存在", 404)
-        return legacy_profile
-
-    def list_legacy_profiles(self, session: Session) -> list[LegacyProfileRecord]:
-        return list(
-            session.scalars(
-                select(LegacyProfileRecord).order_by(
-                    LegacyProfileRecord.workspace_id,
-                    LegacyProfileRecord.created_at,
-                )
-            )
+        data_dir: Path,
+        name: str,
+        model: str,
+        prompt: str,
+    ) -> WorkspaceRuntimeConfigRecord:
+        return ensure_workspace_runtime_config(
+            session,
+            workspace,
+            data_dir=data_dir,
+            name=name,
+            model=model,
+            prompt=prompt,
         )
 
     def runtime_config_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
@@ -126,7 +112,7 @@ class WorkspaceRepository:
         return set(session.scalars(select(ExpertRecord.id).where(ExpertRecord.provider_id == provider_id)))
 
     def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        """返回当前 Expert 与 WRC 的运行身份 ID，不读取旧 agent_profiles。"""
+        """返回当前 Expert 与 WRC 的运行身份 ID。"""
         runtime_ids = self.expert_ids_for_provider(session, provider_id)
         runtime_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
         return runtime_ids

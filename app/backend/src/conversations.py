@@ -8,7 +8,7 @@ from db_models import (
     ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
-    LegacyProfileRecord,
+    ExpertRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -38,19 +38,22 @@ class ConversationService:
             raise ConflictError("conversation_archived", "会话已归档，请先恢复后再操作")
 
     @staticmethod
-    def _workspace(session, conversation: ConversationRecord) -> WorkspaceRecord | None:
-        # 旧 profile_id 仅用于读取默认 Workspace 归属；Expert 所有权已在服务层解析。
-        legacy_profile = session.get(LegacyProfileRecord, conversation.legacy_profile_id)
-        return session.get(WorkspaceRecord, legacy_profile.workspace_id) if legacy_profile is not None else None
+    def _owner_archived(session, conversation: ConversationRecord) -> bool:
+        if conversation.workspace_id is not None:
+            workspace = session.get(WorkspaceRecord, conversation.workspace_id)
+            return workspace is None or workspace.archived_at is not None
+        if conversation.expert_owner_id is not None:
+            expert = session.get(ExpertRecord, conversation.expert_owner_id)
+            return expert is None or expert.archived_at is not None
+        return True
 
     def archive(self, conversation_id: str) -> ConversationRecord:
         with self.sessions.begin() as session:
             conversation = session.get(ConversationRecord, conversation_id)
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
-            workspace = self._workspace(session, conversation)
-            if workspace is None or workspace.archived_at is not None:
-                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复工作区")
+            if self._owner_archived(session, conversation):
+                raise ConflictError("workspace_archived", "所属工作区或 Expert 已归档，请先恢复")
             if conversation.archived_at is not None:
                 return conversation
             active = session.scalar(
@@ -71,9 +74,8 @@ class ConversationService:
             conversation = session.get(ConversationRecord, conversation_id)
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
-            workspace = self._workspace(session, conversation)
-            if workspace is None or workspace.archived_at is not None:
-                raise ConflictError("workspace_archived", "请先恢复所属工作区，再恢复会话")
+            if self._owner_archived(session, conversation):
+                raise ConflictError("workspace_archived", "请先恢复所属工作区或 Expert，再恢复会话")
             if conversation.archived_at is not None:
                 conversation.archived_at = None
                 conversation.updated_at = iso_now()

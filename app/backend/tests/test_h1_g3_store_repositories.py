@@ -26,24 +26,24 @@ def test_run_and_event_repositories_preserve_state_and_sequence_semantics(tmp_pa
     import pytest
     from sqlalchemy import select
 
-    from db_models import ConversationRecord, LegacyProfileRecord, RunEventRecord, RunRecord
+    from db_models import ConversationRecord, RunEventRecord, RunRecord
     from errors import ConflictError
     from persistence.repositories.run import EventRepository, RunRepository
 
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'run.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'run.db').as_posix()}", tmp_path / "agent")
     store.create_all()
     workspace = store.ensure_workspace(tmp_path / "run-project", "项目")
     with store.sessions.begin() as session:
-        legacy_profile = LegacyProfileRecord(
-            workspace_id=workspace.id,
+        config = store._workspaces.ensure_default_runtime_config(
+            session,
+            workspace,
+            data_dir=tmp_path / "agent",
             name="默认专家",
             model="deepseek-chat",
             prompt="prompt",
-            agent_home=str(tmp_path / "agent"),
         )
-        session.add(legacy_profile)
-        session.flush()
-        conversation = ConversationRecord(legacy_profile_id=legacy_profile.id, title="会话")
+        assert config.runtime_id
+        conversation = ConversationRecord(workspace_id=workspace.id, title="会话")
         session.add(conversation)
         session.flush()
         run = RunRecord(conversation_id=conversation.id, operation_id="operation-1", status="pending")
@@ -73,27 +73,16 @@ def test_run_and_event_repositories_preserve_state_and_sequence_semantics(tmp_pa
 
 
 def test_conversation_repository_owns_messages_and_archive_visibility(tmp_path):
-    from db_models import LegacyProfileRecord, RunRecord
+    from db_models import RunRecord
     from persistence.repositories.conversation import ConversationRepository
 
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'conversation.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'conversation.db').as_posix()}", tmp_path / "agent")
     store.create_all()
     workspace = store.ensure_workspace(tmp_path / "conversation-project", "项目")
-    with store.sessions.begin() as session:
-        legacy_profile = LegacyProfileRecord(
-            workspace_id=workspace.id,
-            name="默认专家",
-            model="deepseek-chat",
-            prompt="prompt",
-            agent_home=str(tmp_path / "agent"),
-        )
-        session.add(legacy_profile)
-        session.flush()
-        profile_id = legacy_profile.id
 
     repository = ConversationRepository()
     with store.sessions.begin() as session:
-        conversation = repository.create(session, profile_id, "讨论")
+        conversation = repository.create(session, workspace_id=workspace.id, expert_owner_id=None, title="讨论")
         run = RunRecord(conversation_id=conversation.id, operation_id="a2ui-operation", status="running")
         session.add(run)
         session.flush()
@@ -107,7 +96,7 @@ def test_conversation_repository_owns_messages_and_archive_visibility(tmp_path):
         conversation = repository.get(session, conversation_id)
         conversation.archived_at = "2026-12-09T00:00:00+00:00"
     with store.sessions() as session:
-        assert repository.list_for_owner(session, workspace_id=legacy_profile.workspace_id) == []
+        assert repository.list_for_owner(session, workspace_id=workspace.id) == []
         assert [message.content for message in repository.messages(session, conversation_id)] == ["你好"]
         assert [message.surface_id for message in repository.a2ui_messages(session, conversation_id)] == ["surface-1"]
 
@@ -156,19 +145,19 @@ def test_approval_repository_claims_pending_record_once(tmp_path):
     assert consumed.value.code == "approval_not_pending"
 
 
-def test_artifact_repository_persists_metadata_for_legacy_profile_and_run(tmp_path):
+def test_artifact_repository_persists_metadata_for_workspace_owner_and_run(tmp_path):
     from persistence.repositories.artifact import ArtifactRepository
 
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'artifact.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'artifact.db').as_posix()}", tmp_path / "agent")
     store.create_all()
-    legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path / "artifact-workspace")
+    config, conversation = store.ensure_default("deepseek-chat", tmp_path / "artifact-workspace")
     run, _ = store.create_run(conversation.id, "artifact-operation", "生成文件")
     repository = ArtifactRepository()
     with store.sessions.begin() as session:
         artifact = repository.save(
             session,
             run,
-            legacy_profile.id,
+            config.runtime_id,
             "报告",
             "artifacts/report.txt",
             "text/plain",
@@ -178,7 +167,7 @@ def test_artifact_repository_persists_metadata_for_legacy_profile_and_run(tmp_pa
         )
         artifact_id = artifact.id
     with store.sessions() as session:
-        records = repository.list_for_legacy_profile(session, legacy_profile.id)
+        records = repository.list_for_owner(session, workspace_id=conversation.workspace_id, expert_owner_id=None)
     assert [record.id for record in records] == [artifact_id]
     assert records[0].root_kind == "workspace"
     assert records[0].content_hash == "a" * 64

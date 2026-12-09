@@ -2,6 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
+> 实施状态：09 已实施命名/身份迁移与出口删除
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无
@@ -37,7 +38,7 @@ H2 出口使用以下名称，不保留长期兼容别名：
 
 `WorkspaceExpert`、`WorkspaceRuntimeConfig`、`ConversationParticipant` 和 `AgentInvocation` 继续按 H2 spec 命名。
 
-代码目录、路由文件、测试目录和前端模块中仍以 Profile 表达“专家定义”的名称，随同一次命名收敛改为 Expert；只保留描述历史迁移对象时使用的 `legacy_profile_id` 或旧库映射名，不作为业务类型名。
+代码目录、路由文件、测试目录和前端模块中仍以 Profile 表达“专家定义”的名称，随同一次命名收敛改为 Expert；09 后只允许在历史迁移、历史说明和迁移前备份描述中出现 `legacy_profile_id` 或旧库映射名，当前 schema、业务类型与运行目录不再使用。
 
 ### 2. 两个模型分开
 
@@ -103,9 +104,10 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - [H2 专家作用域 spec](../specs/local-harness/h2-expert-scopes.md)
 - [ADR-0028：Workspace RunComposition 与记忆边界](0028-workspace-run-composition-and-memory.md)
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
-- 08 后旧结构入口只剩：`app/backend/src/db_models.py` 的 `LegacyProfileRecord`/旧列映射、`app/backend/src/main.py` 的历史 `/profiles` 404 守卫、备份/迁移脚本与 09 清理逻辑；旧 API 路由与 application Profile 包已删除。
+- 09 后旧结构入口只剩：0001–0017 历史迁移、历史文档、迁移前备份说明与 `scripts/migrate_legacy_workbench.py` 的只读恢复指引；当前 `db_models` 不再有 Profile ORM 类型或旧列，`/profiles` 404 守卫只作为历史契约注释。
+- 0018 contract 迁移删除旧表、旧列、旧映射与登记旧 Home；`RuntimeIdentity` 使用 `experts.source_workspace_id/working_root`。删除不可降级，恢复只能使用迁移前备份。
 
-本 ADR 记录目标决策。截至 08，Expert API、所有权 DTO 与代码命名收敛已实施；旧表、旧 Home 与旧映射的删除仍留给 09 真实验收后完成。
+本 ADR 记录目标决策。截至 09，Expert API、所有权 DTO、代码命名收敛、Host 边界验收与旧结构删除已实施；完整 Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能仍未实现。
 
 ## 验证与复审
 

@@ -3,14 +3,14 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制和 06 迁移后备份白名单已覆盖升级、失败回滚、降级重升、Host 读取、SQLite 解析与备份恢复，尚未在真实用户数据根执行
-> 对应版本或提交：`feat/h2-ticket-06`
+> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 出口清理已覆盖升级、失败回滚、Host 读取、SQLite 解析、旧 Home 清理与备份恢复，尚未在真实用户数据根执行
+> 对应版本或提交：`feat/h2-ticket-09`
 
 ## 1. 目的与边界
 
-本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节，E4 的 06 迁移后备份白名单与恢复见第 11 节。
+本手册用于 H2 Expert 命名与身份迁移：E0 在停写窗口内记录迁移前 schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射和 Agent Home 文件 hash，备份 Host DB 与显式 checkpoint DB，并在全新临时目录完成恢复验证；E1 的 0016 结构映射见第 8 节，E2 的 0017 历史运行身份重写见第 9 节，E3 的 04 运行数据复制见第 10 节，E4 的 06 迁移后备份白名单与恢复见第 11 节，09 的契约删除与旧 Home 清理见第 12 节。
 
-本步骤只建立证据、恢复基线并执行受控数据身份切换，不改写 Agent Home 文件。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
+本步骤只建立证据、恢复基线并执行受控数据身份切换。E0–E3 不改写旧 Agent Home；09 完成验收后删除登记旧 Home。任何门禁失败都停止迁移，不自动回滚；原 Host DB 不被本工具改写。
 
 覆盖边界：
 
@@ -155,15 +155,15 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - default Run 的非空 `runtime_id` 保持不变；后续由 `workspace_runtime_configs.runtime_id` 解析配置和 `runtime_home`。仅对缺失运行快照的历史合成行，按所属 WRC 回填空值，不改已有 ID。
 - 用户 Expert Run 的 `runtime_id` 统一改写为 `experts.id`；后续由 `experts.agent_home` 解析运行 Home。
 - Store/Repository 的 Run 恢复、Context usage、取消和 Artifact 下载统一使用 `RuntimeIdentity` 解析器，不再以 `run.runtime_id` 查旧 `agent_profiles`。
-- 旧 `agent_profiles`、旧 `agents/<profile-id>`、旧 `legacy_profile_expert_map` 全部保留；0017 不复制 checkpoint/memory/Artifact 文件。
+- 0017 当时保留旧 `agent_profiles`、旧 `agents/<profile-id>` 与旧 `legacy_profile_expert_map`，且不复制 checkpoint/memory/Artifact 文件；09 完成复制与验收后已删除。
 
 过渡期兼容与后续票：
 
 - 05 已把普通 Workspace 的写路径切到 WRC runtime-config；default Profile 只作为旧库冻结快照，不再服务可编辑配置。
-- 07 已上线 `/api/workbench/experts` 的列表/读取/更新，并删除 `/api/workbench/profiles`；Bootstrap 的 `experts`、Snapshot 的 `owner`、Conversation/Artifact 的 `workspace_id|expert_owner_id` 是唯一 HTTP 所有权契约，不再由旧 `profile_id` 推导 Workspace。旧表、旧 Home、旧映射仍保留到 09。
-- 08 已把 application 用例、运行端口、Store/Repository、测试和前端夹具中仍表达专家定义的 Profile 命名收敛为 Expert/Runtime；旧 `agent_profiles` ORM 冻结为 `LegacyProfileRecord`，数据库表/旧列/旧 Home/旧映射未重命名。`scripts/migrate_legacy_workbench.py` 仍只支持 0001，已显式标为遗留导入器，09 再决定删除或重写。
+- 07 已上线 `/api/workbench/experts` 的列表/读取/更新，并删除 `/api/workbench/profiles`；Bootstrap 的 `experts`、Snapshot 的 `owner`、Conversation/Artifact 的 `workspace_id|expert_owner_id` 是唯一 HTTP 所有权契约，不再由旧 `profile_id` 推导 Workspace。旧表、旧 Home、旧映射已在 09 删除。
+- 08 已把 application 用例、运行端口、Store/Repository、测试和前端夹具中仍表达专家定义的 Profile 命名收敛为 Expert/Runtime；09 删除了旧 ORM 类型、旧表、旧列、旧 Home 与旧映射。`scripts/migrate_legacy_workbench.py` 现在只做只读检查与备份恢复指引。
 - 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
-- 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；迁移后备份/恢复见第 11 节。
+- 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；09 后必需表不再含旧映射，迁移后备份/恢复见第 11/12 节。
 
 降级与重升级：
 
@@ -207,7 +207,7 @@ journal、幂等与失败边界：
 - `.h2-runtime-migration/journal.json` 记录每个目标的路径、源/目标文件大小与 SHA-256、数据库 hash/行摘要、namespace 与 checkpoint thread；首次复制完成后重新读取 staging 核对目标 size/hash。重复启动校验不可变文件的 size/hash，数据库校验 integrity/namespace/checkpoint 证据；`.octop/agents/**` 与 `.octop/sessions/**` 作为运行期可变状态只查存在。
 - 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home。目标目录已存在但无 journal 时必须先按同一白名单复制到 staging 并与目标逐文件一致，才允许接管；空目标、部分目标、不一致目标或目标内任意 symlink 一律失败。有历史 Run 的作用域缺少旧 Home、`memory.sqlite` 或可解析 checkpoint 时失败，不生成空目标后切换指针。
 - 启动后新建 Workspace 的 journal 注册使用进程锁、跨进程文件锁和原子 journal 写；注册失败会删除刚创建的目标并补偿已提交的 Workspace/Profile/WRC 记录，避免 DB 已提交但 journal 缺失的半套状态。
-- 旧 `agents/<profile-id>`、旧 memory/checkpoint、旧映射和旧 API 全部保留到 09；本步骤不删除、不改写旧 Home。手工恢复仍按第 5/6 节执行，不自动回滚。
+- 旧 `agents/<profile-id>`、旧 memory/checkpoint、旧映射和旧 API 在 04 阶段仍保留；09 完成 Host 验收后才删除登记旧 Home、旧表与旧映射。本步骤不删除、不改写旧 Home。手工恢复仍按第 5/6 节执行，不自动回滚。
 
 验证入口：
 
@@ -220,14 +220,14 @@ journal、幂等与失败边界：
 
 必需表：
 
-- `workspaces`、`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`。
+- `workspaces`、`workspace_runtime_configs`、`experts`。
 - `conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`。
-- `agent_profiles` 不再是必需表，也不参与 runtime_id 映射或运行 Home 统计。
+- 09 后 `agent_profiles` 与 `legacy_profile_expert_map` 不再是必需表，也不参与 runtime_id 映射或运行 Home 统计；二者不应再出现在备份数据库中。
 
 manifest v3 与基线：
 
 - 顶层 `format_version=3`、`schema_phase=h2-post-migration`；基线格式版本同步升到 2。
-- `required_table_counts` 记录上述新表；`ownership` 记录 WRC/Expert/映射/Conversation/Run/Artifact 的计数与分组。
+- `required_table_counts` 记录上述新表；`ownership` 记录 WRC/Expert（含来源 Workspace 分组）/Conversation/Run/Artifact 的计数与分组。
 - `runtime_id_mapping` 为每个 Run 记录 `runtime_id`、`runtime_kind`（workspace/expert）、`runtime_owner_id`、会话所有权类型与所有者；恢复前后必须一致。
 - `agent_homes` 改为按 WRC（`runtime_home`）与 Expert（`agent_home`）统计文件数、总大小和 SHA-256；仍排除 `.octop/_builtin_skills`。这只是 hash 证据，不代表备份包含 Home 文件。
 - `coverage.octop_memory`、`coverage.artifact_files`、`coverage.agent_home_files` 必须为 false；manifest 不得声称 memory、Artifact 文件或完整 Agent Home 已备份。
@@ -262,3 +262,33 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 - 恢复副本必须能读取历史消息、Run、Artifact 和 A2UI，重算的所有者与 runtime_id 映射保持一致；活动 Run 只在副本中改为 `interrupted`。
 - 备份不复制 memory、Artifact 文件或运行 Home 文件；需要它们继续可解析时，依赖 04 的受控复制与校验，不能把本备份当作全量运行数据备份。
 - `app/backend/tests/test_backup.py` 覆盖迁移后 Workspace/Expert 双所有权、新表白名单、WRC/Expert 运行 Home、v2 拒绝、缺表、外键和 hash 篡改。
+
+## 12. E4 契约删除、旧 Home 清理与关闭 H2（09）
+
+09 在 Host 边界验收通过后执行，属于不可逆出口。执行前必须已有迁移前备份、完成第 10/11 节的运行数据与恢复验证，并确认没有活动 Run。
+
+启动顺序由 Host 自动固定：
+
+1. 旧库先升级到 0017，运行 04 的受控 Home 复制并校验。
+2. 从 WRC 的 `legacy_agent_home` 与旧 Expert 映射登记中采集旧 Home；只接受数据根内精确 canonical 的 `agents/<profile-id>`。
+3. 应用 0018：新增 `experts.source_workspace_id/working_root`，重建 Conversation/Artifact/WRC 表，删除 `profile_id`、WRC legacy 列与 WorkspaceRetention 旧字段，最后删除 `agent_profiles` 与 `legacy_profile_expert_map`。
+4. 删除采集到 manifest 的旧 Home；缺失、尾斜杠、路径逃逸、symlink 或删除失败时整批预校验失败并保留剩余目录，不得手工绕过。
+5. 正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+
+新 Home 与 schema：
+
+- Expert 直属 Home 为 `experts/<expert-id>`，来源 Workspace 与受管工作根保存在 `experts.source_workspace_id` / `experts.working_root`；RuntimeIdentity、Run Snapshot 与 Artifact 下载不再查旧映射。
+- Workspace 默认运行 Home 为 `workspaces/<workspace-id>/runtime`；WRC 只保留 `runtime_id/runtime_home` 等新字段。
+- `conversations` 与 `artifacts` 由“恰好一个所有者”检查约束保护；旧 `profile_id` 不存在。
+
+失败与恢复：
+
+- 0018 是 contract 迁移，`downgrade` 明确失败；不要尝试降级或手工重建旧表。
+- 失败时保留当前数据库和旧 Home，按第 5/6 节用迁移前备份恢复到全新目录，再启动当前 Host。
+- 删除成功后才可在验收记录中标记 H2 出口完成；旧备份仍需按保留策略保存。
+
+验证入口：
+
+- `test_h2_ticket09_contract.py`：旧库升级到 post-09、旧表/旧列/映射消失、历史消息/Run/Artifact 与所有者保留、外键检查通过。
+- `test_h2_ticket09_acceptance.py`：Workspace 与 Expert 历史数据可读、WRC 可编辑、Expert 直属 Run 快照可解析、`/profiles` 404、post-09 备份/临时恢复、旧 Home 失败门禁。
+- `test_backup.py`：post-09 必需表、manifest 所有权摘要、缺表、外键与恢复一致性。

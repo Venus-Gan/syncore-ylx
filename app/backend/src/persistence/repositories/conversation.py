@@ -7,14 +7,12 @@ from db_models import (
     A2UIMessageRecord,
     ConversationRecord,
     ExpertRecord,
-    LegacyProfileRecord,
     MessageRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
 from errors import WorkbenchError
-from persistence.repositories.ownership import legacy_profile_ownership
 
 
 class ConversationRepository:
@@ -26,16 +24,17 @@ class ConversationRepository:
             raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
         return conversation
 
-    def create(self, session: Session, legacy_profile_id: str, title: str) -> ConversationRecord:
-        legacy_profile = session.get(LegacyProfileRecord, legacy_profile_id)
-        if legacy_profile is None:
-            raise WorkbenchError("profile_not_found", "旧 default Profile 不存在", 404)
-        workspace_id, expert_owner_id = legacy_profile_ownership(session, legacy_profile)
+    def create(
+        self,
+        session: Session,
+        *,
+        workspace_id: str | None,
+        expert_owner_id: str | None,
+        title: str,
+    ) -> ConversationRecord:
         if (workspace_id is None) == (expert_owner_id is None):
-            raise WorkbenchError("profile_owner_invalid", "旧 Profile 没有唯一的新所有权", 500)
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 必须恰好有一个所有者", 500)
         conversation = ConversationRecord(
-            legacy_profile=legacy_profile,
-            legacy_profile_id=legacy_profile.id,
             workspace_id=workspace_id,
             expert_owner_id=expert_owner_id,
             title=title,

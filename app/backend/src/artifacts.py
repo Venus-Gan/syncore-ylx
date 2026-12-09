@@ -124,8 +124,9 @@ def artifact_root(store, record) -> Path:
         if not run.workspace_id:
             raise WorkbenchError("artifact_forbidden", "Artifact 缺少 Workspace 归属", 409)
         return Path(store.get_workspace(run.workspace_id).root_path)
-    runtime_id = run.runtime_id or record.legacy_profile_id
-    identity = store.get_runtime_identity(runtime_id, workspace_id=run.workspace_id)
+    if not run.runtime_id:
+        raise WorkbenchError("artifact_forbidden", "Artifact 所属 Run 缺少运行身份", 409)
+    identity = store.get_runtime_identity(run.runtime_id, workspace_id=run.workspace_id)
     return Path(identity.agent_home)
 
 

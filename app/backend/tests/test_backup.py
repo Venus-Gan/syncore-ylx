@@ -20,14 +20,7 @@ from backup import (
     verify_backup,
     verify_migration_baseline,
 )
-from db_models import (
-    ConversationRecord,
-    ExpertRecord,
-    LegacyProfileExpertMapRecord,
-    LegacyProfileRecord,
-    WorkspaceRuntimeConfigRecord,
-    new_id,
-)
+from db_models import ConversationRecord, ExpertRecord, WorkspaceRuntimeConfigRecord, new_id
 from migrations_runner import run_migrations
 from store import WorkbenchStore
 
@@ -40,7 +33,6 @@ class HostFixture:
     workspace_id: str
     runtime_id: str
     runtime_home: Path
-    legacy_profile_id: str
 
     def __iter__(self):
         # 保留既有测试的 (database, store, conversation) 解包方式。
@@ -59,49 +51,30 @@ class ExpertFixture:
 
 
 def _host_database(tmp_path: Path) -> HostFixture:
-    """以当前 WRC/所有权路径构造 Host，不依赖 ensure_default 的旧 Profile 写入口。
-
-    legacy Profile 行只作为 07 前 Conversation/Artifact 外键的冻结快照，旧 Home
-    故意不创建；备份若仍读取旧 Profile 或旧 Agent Home，会直接失败。
-    """
+    """以 post-09 的 WRC/Expert 所有权路径构造 Host，不创建任何旧 Profile 行。"""
     database = tmp_path / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_migrations(database_url)
     store = WorkbenchStore(database_url, data_dir=tmp_path / "data")
     workspace = store.ensure_workspace(tmp_path / "workspace", "测试工作区")
     runtime_id = new_id()
-    legacy_home = store.data_dir / "agents" / runtime_id
     runtime_home = store.data_dir / "workspaces" / workspace.id / "runtime"
     runtime_home.mkdir(mode=0o700, parents=True)
     with store.sessions.begin() as session:
         session.add(
-            LegacyProfileRecord(
-                id=runtime_id,
-                workspace_id=workspace.id,
-                kind="default",
-                name="默认 Agent",
-                model="deepseek-chat",
-                prompt="",
-                agent_home=str(legacy_home),
-            )
-        )
-        session.add(
             WorkspaceRuntimeConfigRecord(
                 id=new_id(),
                 workspace_id=workspace.id,
-                legacy_profile_id=runtime_id,
                 runtime_id=runtime_id,
                 name="默认 Agent",
                 model="deepseek-chat",
                 prompt="",
                 runtime_home=str(runtime_home),
-                legacy_agent_home=str(legacy_home),
             )
         )
         session.flush()
         conversation = ConversationRecord(
             id=new_id(),
-            legacy_profile_id=runtime_id,
             workspace_id=workspace.id,
             title="历史会话",
         )
@@ -116,7 +89,6 @@ def _host_database(tmp_path: Path) -> HostFixture:
         workspace_id=workspace.id,
         runtime_id=runtime_id,
         runtime_home=runtime_home,
-        legacy_profile_id=runtime_id,
     )
 
 
@@ -169,7 +141,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
         assert manifest["format_version"] == 3
         assert manifest["schema_phase"] == "h2-post-migration"
-        assert manifest["database"]["schema"]["alembic_version"] == "0017_h2_rewrite_history_ownership"
+        assert manifest["database"]["schema"]["alembic_version"] == "0018_h2_contract_cleanup"
         assert {"experts", "workspace_runtime_configs", "artifacts"} <= set(
             manifest["database"]["schema"]["required_table_counts"]
         )
@@ -439,22 +411,10 @@ def test_restore_copies_explicit_checkpoint_databases(tmp_path):
 def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
     """追加一个 Expert 所有权的历史 Run/消息/Artifact，验证恢复后所有者不串。"""
     expert_id = new_id()
-    legacy_profile_id = new_id()
-    legacy_home = fixture.store.data_dir / "agents" / legacy_profile_id
     expert_home = fixture.store.data_dir / "experts" / expert_id
     expert_home.mkdir(mode=0o700, parents=True)
+    workspace = fixture.store.get_workspace(fixture.workspace_id)
     with fixture.store.sessions.begin() as session:
-        session.add(
-            LegacyProfileRecord(
-                id=legacy_profile_id,
-                workspace_id=fixture.workspace_id,
-                kind="expert",
-                name="历史专家",
-                model="deepseek-chat",
-                prompt="",
-                agent_home=str(legacy_home),
-            )
-        )
         session.add(
             ExpertRecord(
                 id=expert_id,
@@ -463,20 +423,13 @@ def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
                 prompt="",
                 model="deepseek-chat",
                 agent_home=str(expert_home),
+                source_workspace_id=fixture.workspace_id,
+                working_root=workspace.root_path,
             )
         )
         session.flush()
-        session.add(
-            LegacyProfileExpertMapRecord(
-                legacy_profile_id=legacy_profile_id,
-                expert_id=expert_id,
-                source_workspace_id=fixture.workspace_id,
-                legacy_agent_home=str(legacy_home),
-            )
-        )
         conversation = ConversationRecord(
             id=new_id(),
-            legacy_profile_id=legacy_profile_id,
             workspace_id=None,
             expert_owner_id=expert_id,
             title="专家历史会话",
@@ -494,7 +447,7 @@ def _add_expert_history(fixture: HostFixture) -> ExpertFixture:
     artifact_file.write_text("expert historical artifact", encoding="utf-8")
     artifact = fixture.store.save_artifact(
         run,
-        legacy_profile_id,
+        expert_id,
         "expert-report.txt",
         "artifacts/expert-report.txt",
         "text/plain",
@@ -550,13 +503,12 @@ def test_post_migration_baseline_records_new_tables_ownership_and_runtime_home(t
             temp_parent=tmp_path / "baseline-restores",
         )
         baseline = result.baseline
-        assert baseline["schema"]["alembic_version"] == "0017_h2_rewrite_history_ownership"
+        assert baseline["schema"]["alembic_version"] == "0018_h2_contract_cleanup"
         assert baseline["schema"]["missing_tables"] == []
         assert set(baseline["schema"]["required_table_counts"]) >= {
             "workspaces",
             "workspace_runtime_configs",
             "experts",
-            "legacy_profile_expert_map",
             "conversations",
             "runs",
             "messages",
@@ -564,7 +516,8 @@ def test_post_migration_baseline_records_new_tables_ownership_and_runtime_home(t
             "artifacts",
             "run_events",
         }
-        assert "agent_profiles" not in baseline["schema"]["required_table_counts"]
+        assert "agent_profiles" not in baseline["schema"]["tables"]
+        assert "legacy_profile_expert_map" not in baseline["schema"]["tables"]
         assert baseline["ownership"]["workspace_runtime_configs"]["total"] == 1
         assert baseline["ownership"]["experts"]["total"] == 0
         assert baseline["ownership"]["conversations"]["by_owner_kind"] == {"workspace": 1}
@@ -629,7 +582,7 @@ def test_post_migration_backup_restores_workspace_and_expert_ownership(tmp_path)
         assert manifest["database"]["schema"]["required_table_counts"]["experts"] == 1
         assert manifest["database"]["schema"]["required_table_counts"]["workspace_runtime_configs"] == 1
         assert manifest["baseline"]["ownership"]["experts"]["total"] == 1
-        assert manifest["baseline"]["ownership"]["experts"]["mapped"] == 1
+        assert manifest["baseline"]["ownership"]["experts"]["by_source_workspace"] == {fixture.workspace_id: 1}
         assert manifest["baseline"]["ownership"]["conversations"]["by_owner_kind"] == {
             "expert": 1,
             "workspace": 1,
@@ -827,7 +780,7 @@ def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
             verify_backup(foreign_key_copy)
         assert error.value.code == "foreign_key_violations"
 
-        for table in ("run_events", "workspace_runtime_configs", "legacy_profile_expert_map"):
+        for table in ("run_events", "workspace_runtime_configs", "messages"):
             missing_table_copy = tmp_path / f"missing-{table}"
             shutil.copytree(result.backup_dir, missing_table_copy)
             with sqlite3.connect(missing_table_copy / "host.sqlite3") as connection:

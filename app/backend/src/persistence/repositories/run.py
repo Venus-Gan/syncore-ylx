@@ -141,8 +141,8 @@ class RunRepository:
             )
         )
 
-    def active_runtime_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
-        """返回仍有活动 Run 的运行身份 ID；不读取旧 Conversation.profile_id。"""
+    def active_runtime_ids(self, session: Session, runtime_ids: set[str] | None = None) -> set[str]:
+        """返回仍有活动 Run 的运行身份 ID；不读取旧 Conversation 所有权列。"""
         rows = session.execute(
             select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
             .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
@@ -163,9 +163,9 @@ class RunRepository:
                     )
                 )
             )
-        if profile_ids is None:
+        if runtime_ids is None:
             return active
-        return active & profile_ids
+        return active & runtime_ids
 
     def attach_conversation_statuses(
         self,

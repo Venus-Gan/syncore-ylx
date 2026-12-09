@@ -18,6 +18,7 @@ from config import Settings, get_settings
 from conversations import ConversationService
 from coordinator import RunCoordinator
 from errors import WorkbenchError
+from legacy_contract import cleanup_pending_legacy_agent_homes, collect_legacy_agent_homes
 from local_security import (
     LocalApiSecurityMiddleware,
     LocalSecurityState,
@@ -26,7 +27,7 @@ from local_security import (
     load_or_create_local_token,
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
-from migrations_runner import run_migrations
+from migrations_runner import current_migration_revision, run_migrations
 from observability import create_observability
 from providers import ProviderService
 from runtime_adapter import create_runtime
@@ -68,11 +69,24 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             "local API security ready",
             extra={"event": "local_api.ready", "context": {"bind_host": settings.bind_host}},
         )
-        run_migrations(settings.resolved_database_url)
+        database_url = settings.resolved_database_url
+        revision = current_migration_revision(database_url)
+        if revision is None or revision < "0017_h2_rewrite_history_ownership":
+            # 先升到 0017，让运行数据复制仍能读取旧 Home/映射；契约删除在复制之后。
+            run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+            revision = "0017_h2_rewrite_history_ownership"
+        if revision < "0018_h2_contract_cleanup":
+            precontract_store = WorkbenchStore(database_url, settings.data_dir)
+            migrate_runtime_data(precontract_store.engine, settings.data_dir)
+            collect_legacy_agent_homes(precontract_store.engine, settings.data_dir)
+            run_migrations(database_url)
+            cleanup_pending_legacy_agent_homes(settings.data_dir)
+        else:
+            # 契约迁移已应用；只重试上次未完成的旧 Home 清理，不重新读取旧表。
+            cleanup_pending_legacy_agent_homes(settings.data_dir)
         settings.secure_database_file()
-        store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
+        store = WorkbenchStore(database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
-        migrate_runtime_data(store.engine, settings.data_dir)
         secrets = SecretStore(
             settings.data_dir,
             mode=settings.secret_store,

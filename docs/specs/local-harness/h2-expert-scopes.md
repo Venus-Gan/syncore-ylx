@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；未实施
+> 状态：accepted；H2 命名/身份迁移与 09 出口清理已实施；Expert CRUD、WorkspaceExpert、RunComposition 等能力仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -24,7 +24,7 @@ Workspace Conversation
   主 Agent = Expert
 ```
 
-普通 Workspace Conversation 的 profile_id 不再承担永久所有权；H2 迁移期只用于解析旧 runtime 身份，出口前删除。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
+普通 Workspace Conversation 的 profile_id 不再承担永久所有权；H2 迁移期只用于解析旧 runtime 身份，09 出口已删除。两类 Conversation 共用 Host SQLite 的 messages/runs/events，但查询与目录作用域分开。
 
 ### 1.2 Workspace 专家参与由 Host 管理子调用
 
@@ -81,6 +81,10 @@ created_at / updated_at
 目标不再存在强制 workspace_id。default_workspace_id 如确有需要，只能作为新建直属会话的默认目录提示，不能形成所有权；首版可以不增加。
 
 当前 kind=default 的记录不是用户专家，迁移时转为 Workspace 内部 runtime 配置，不出现在 Expert CRUD。
+
+`runtime_revision` 只表示执行配置代次：`prompt`、`provider_id`、`model`、`thinking`、`reasoning_level` 变化时递增；`name`、`description` 等展示字段不递增。已经写入 Run 的 revision 与 ExecutionSnapshot 不因后续 Expert 或 WRC 更新而改变。
+
+Expert 的稳定来源字段为 `source_workspace_id`（来源 Workspace）与 `working_root`（受管工作根）；09 删除迁移映射后，RuntimeIdentity、Snapshot 与 Run/Artifact 解析只读这两个字段，不再反查 `legacy_profile_expert_map`。
 
 ### 2.2 WorkspaceRuntimeConfig（新内部模型）
 

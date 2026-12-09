@@ -2,7 +2,8 @@
 """建立 H2 迁移后基线、备份 Host DB/checkpoint 并完成临时恢复验证。
 
 06 起备份只接受迁移后的新 schema；迁移前 v2 基线需在升级到 06 前用旧版本创建和
-复核。当前入口用于迁移后备份、恢复演练和日常 Host DB 备份验证。
+复核。09 后必需表不再包含旧 Profile 映射，旧表若存在会按 schema 差异失败。当前入口
+用于迁移后备份、恢复演练和日常 Host DB 备份验证。
 """
 
 from __future__ import annotations

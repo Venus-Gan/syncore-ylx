@@ -56,7 +56,7 @@ app/frontend/src → HTTP 命令 / SSE 事件 → app/backend
                                       └─ 进程内 HarnessAgentManager → octop-harness
 ```
 
-当前 `app/` 是联合交付的完整本地产品根。后端目标在同一应用内划分 domain、application、persistence、runtime、execution、api 等模块，并拥有应用读模型和条件化 A2UI 投影，见[本地 Harness 架构](local-harness.md)。普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert（历史旧表 `agent_profiles`），Workspace 专家通过 WorkspaceExpert 参与；每个 Conversation 同时最多一个活动 Run，HITL 延续原 Run。ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
+当前 `app/` 是联合交付的完整本地产品根。后端目标在同一应用内划分 domain、application、persistence、runtime、execution、api 等模块，并拥有应用读模型和条件化 A2UI 投影，见[本地 Harness 架构](local-harness.md)。普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert（H2 后使用 `experts`，旧 `agent_profiles` 仅存在于历史迁移），Workspace 专家通过 WorkspaceExpert 参与；每个 Conversation 同时最多一个活动 Run，HITL 延续原 Run。ACP、AG-UI、A2A、云端用户体系和日常独立 runtime sidecar 当前不启用。
 
 应用 SQLite 与 octop 自有 checkpoint、memory、session JSONL 分离。本地数据根固定为 `~/.syncore-ylx`，专家直属状态与 Workspace runtime 按所有权分目录，见 [ADR-0028](../adr/0028-workspace-run-composition-and-memory.md)；Provider 权威配置目标进入 Host SQLite，见 [ADR-0019](../adr/0019-provider-sqlite-secret-reference.md)。完整目标结构、状态机和失败语义见[Agent 工作台总览](../modules/agent-workbench/overview.md)，应用与传输取舍见[ADR-0016](../adr/0016-app-product-root.md)和[ADR-0020](../adr/0020-conditional-a2ui-hybrid-events.md)。`services/api` 只承担未来平台层服务，不属于当前工作台链路。
 

@@ -46,7 +46,6 @@ REQUIRED_TABLES: Final = (
     "workspaces",
     "workspace_runtime_configs",
     "experts",
-    "legacy_profile_expert_map",
     "conversations",
     "runs",
     "messages",
@@ -354,13 +353,10 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "WHERE a.workspace_id IS NOT c.workspace_id "
                 "OR a.expert_owner_id IS NOT c.expert_owner_id"
             ),
-            "legacy_mappings_without_expert": (
-                "SELECT COUNT(*) FROM legacy_profile_expert_map m "
-                "LEFT JOIN experts e ON e.id = m.expert_id WHERE e.id IS NULL"
-            ),
-            "legacy_mappings_without_workspace": (
-                "SELECT COUNT(*) FROM legacy_profile_expert_map m "
-                "LEFT JOIN workspaces w ON w.id = m.source_workspace_id WHERE w.id IS NULL"
+            "experts_without_valid_source_workspace": (
+                "SELECT COUNT(*) FROM experts e "
+                "LEFT JOIN workspaces w ON w.id = e.source_workspace_id "
+                "WHERE e.source_workspace_id IS NOT NULL AND w.id IS NULL"
             ),
             "messages_without_conversation": (
                 "SELECT COUNT(*) FROM messages m "
@@ -450,27 +446,9 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "by_kind": _grouped_counts(
                     connection, "SELECT kind, COUNT(*) FROM experts GROUP BY kind ORDER BY kind"
                 ),
-                "mapped": int(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM experts e JOIN legacy_profile_expert_map m ON m.expert_id = e.id"
-                    ).fetchone()[0]
-                    or 0
-                ),
-                "unmapped": int(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM experts e "
-                        "LEFT JOIN legacy_profile_expert_map m ON m.expert_id = e.id "
-                        "WHERE m.expert_id IS NULL"
-                    ).fetchone()[0]
-                    or 0
-                ),
-            },
-            "legacy_mappings": {
-                "total": int(connection.execute("SELECT COUNT(*) FROM legacy_profile_expert_map").fetchone()[0] or 0),
                 "by_source_workspace": _grouped_counts(
                     connection,
-                    "SELECT source_workspace_id, COUNT(*) FROM legacy_profile_expert_map "
-                    "GROUP BY source_workspace_id ORDER BY source_workspace_id",
+                    "SELECT COALESCE(source_workspace_id, ''), COUNT(*) FROM experts GROUP BY 1 ORDER BY 1",
                 ),
             },
             "conversations": {

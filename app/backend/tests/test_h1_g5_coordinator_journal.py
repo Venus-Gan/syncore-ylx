@@ -41,15 +41,16 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
 
 async def test_admission_refreshes_expert_after_waiting_for_runtime_lock(tmp_path):
     store, coordinator = make_coordinator(tmp_path)
-    legacy_profile = store.list_legacy_profiles()[0]
-    conversation = store.list_conversations(workspace_id=legacy_profile.workspace_id)[0]
-    stale_request = await coordinator.runtime.prepare_request(legacy_profile)
+    config = store.runtime_config_for_workspace(store.current_workspace_id())
+    identity = store.get_runtime_identity(config.runtime_id)
+    conversation = store.list_conversations(workspace_id=config.workspace_id)[0]
+    stale_request = await coordinator.runtime.prepare_request(identity)
 
-    async with coordinator.locked_runtimes({legacy_profile.id}):
+    async with coordinator.locked_runtimes({identity.id}):
         admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-legacy-race", "hello"))
         await asyncio.sleep(0)
         store.update_workspace_runtime_config(
-            legacy_profile.workspace_id,
+            config.workspace_id,
             prompt="锁内刷新后的提示词",
             provider_id=None,
             provider_id_set=False,

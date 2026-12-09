@@ -31,19 +31,17 @@ def run_migrations_online() -> None:
     install_sqlite_pragmas(connectable)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
-        legacy_rebuild = (
-            connection.dialect.name == "sqlite" and context.get_context().get_current_revision() == "0001_initial"
-        )
-        # SQLite 的重建表迁移要求在建表事务之外临时关闭 FK 校验；迁移结束后立即恢复并校验。
-        if legacy_rebuild:
+        sqlite_rebuild = connection.dialect.name == "sqlite"
+        # SQLite 的父表重建要求在建表事务之外临时关闭 FK 校验；迁移结束后立即恢复并校验。
+        if sqlite_rebuild:
             connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
         try:
             with context.begin_transaction():
                 context.run_migrations()
         finally:
-            if connection.dialect.name == "sqlite":
+            if sqlite_rebuild:
                 connection.exec_driver_sql("PRAGMA foreign_keys=ON")
-        if legacy_rebuild:
+        if sqlite_rebuild:
             broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
             if broken:
                 raise RuntimeError(f"迁移后存在外键违规: {broken}")

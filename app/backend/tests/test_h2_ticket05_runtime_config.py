@@ -4,8 +4,6 @@ import sqlite3
 
 from conftest import operation_id
 
-from db_models import LegacyProfileRecord
-
 
 def _bootstrap(client):
     response = client.get("/api/workbench/bootstrap")
@@ -243,10 +241,6 @@ def test_provider_referenced_by_runtime_config_cannot_be_deleted(client):
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["model"] == workspace_default_model
-    # 旧 default Profile 是冻结投影；即使它仍保留 provider_id，也不能再阻塞 Provider 删除。
-    with client.app.state.store.sessions.begin() as session:
-        legacy_default = session.query(LegacyProfileRecord).filter(LegacyProfileRecord.kind == "default").one()
-        legacy_default.provider_id = provider["id"]
     removed = client.delete(f"/api/workbench/providers/{provider['id']}")
     assert removed.status_code == 204, removed.text
 

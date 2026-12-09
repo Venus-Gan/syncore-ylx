@@ -52,6 +52,7 @@ layers:
       - migrations_runner
       - runtime_data_migration
       - runtime_sqlite_migration
+      - legacy_contract
       - backup
     may_import: [shared, domain, persistence]
 

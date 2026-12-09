@@ -4,12 +4,12 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：draft  
-> 最后验证：2026-12-09，临时数据库自动化测试；H2 0016/0017 与 04 运行数据复制已覆盖升级/回滚，06 已切换备份白名单；真实用户数据根尚未执行
+> 最后验证：2026-12-09，临时数据库自动化测试；H2 0016/0017、04 运行数据复制、06 备份白名单与 09 契约删除已覆盖升级/回滚与临时恢复；真实用户数据根尚未执行
 > 对应版本或提交：`feat/h2-ticket-06`
 
 ## 1. 当前可用范围
 
-本地工作台已有 Alembic 执行器、0001–0017 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写和 04 运行数据复制已建立 Expert/WorkspaceRuntimeConfig 与受控运行 Home；06 已把备份必需表和 manifest 切到迁移后新 schema，但旧 API/写路径与旧结构删除仍未完成；迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
+本地工作台已有 Alembic 执行器、0001–0018 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写、04 运行数据复制、06 备份白名单与 09 契约删除已建立 Expert/WorkspaceRuntimeConfig、受控运行 Home 并移除旧 Profile 结构；0018 是 contract 迁移，降级不可逆，失败只能使用迁移前备份恢复到新目录；迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
 Git 回退只恢复迁移源码，不会撤销已经应用的数据库变化。生产恢复不能默认依赖 `downgrade`。
 
@@ -93,7 +93,7 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 manifest 版本语义：v2 是 01 引入的 H2 迁移前备份，按旧 Profile 和旧 Agent Home 解释数据；06 起当前代码只接受 v3，v2 会以 `legacy_backup_incompatible` 明确拒绝，不静默回退。需要在 H2 前恢复 v2 备份时，必须使用创建该备份的旧版本代码；升级到 06 前应先完成 E0 迁移前基线。
 
-必需表白名单：`workspaces`、`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`、`conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`。旧 `agent_profiles` 不再参与备份必需表或运行身份映射。
+必需表白名单：`workspaces`、`workspace_runtime_configs`、`experts`、`conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`。09 后 `legacy_profile_expert_map` 与 `agent_profiles` 不应再存在，也不参与备份必需表或运行身份映射。
 
 覆盖边界：备份包含 Host DB 与显式 checkpoint DB；基线报告只记录 WRC/Expert 运行 Home 的文件数、大小和 hash，不包含 Octop memory、Artifact 文件或 Agent Home 文件本身。providers.yaml、credentials.json、.env、local-api-token 等凭据文件不复制。数据库内部已有内容按原样备份，备份目录仍属敏感数据。恢复目标已存在时拒绝覆盖，损坏 manifest/hash/路径逃逸、缺新表、外键违规或基线不一致明确失败。
 

@@ -23,7 +23,8 @@ from db_models import (
     new_id,
 )
 from domain.execution import ACTIVE_STATUSES
-from errors import ConflictError, NotFoundError, ValidationError
+from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
+from runtime_homes import RuntimeHomeError, register_new_runtime_home
 from store import DEFAULT_PROFILE_NAME, DEFAULT_PROFILE_PROMPT, ensure_workspace_runtime_config
 
 
@@ -124,8 +125,20 @@ class WorkspaceService:
             )
             session.add(workspace)
             session.flush()
-            create_default_profile(session, workspace, self.data_dir, self.default_model)
-            return workspace
+            profile = create_default_profile(session, workspace, self.data_dir, self.default_model)
+            profile_id = profile.id
+            profile_home = Path(profile.agent_home)
+        try:
+            register_new_runtime_home(
+                self.data_dir,
+                kind="workspace",
+                owner_id=workspace.id,
+                runtime_id=profile_id,
+                source_home=profile_home,
+            )
+        except RuntimeHomeError as exc:
+            raise WorkbenchError("workspace_runtime_init_failed", "Workspace 运行目录初始化失败", 500) from exc
+        return workspace
 
     def update(self, workspace_id: str, name: str | None = None, a2ui_enabled: bool | None = None) -> WorkspaceRecord:
         with self.sessions.begin() as session:

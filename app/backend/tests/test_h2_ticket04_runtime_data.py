@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -194,8 +195,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
             conversations[profile_id],
             artifact_text=f"artifact-{profile_id}",
         )
-    # 第二个 Expert 的 checkpoint 位于独立 checkpoints.sqlite，覆盖双库读取路径。
-    (old_homes["profile-expert-2"] / ".octop" / "memory.sqlite").unlink(missing_ok=True)
+    # 第二个 Expert 额外复制一份独立 checkpoints.sqlite，覆盖双库读取路径。
     _write_checkpoint(
         old_homes["profile-expert-2"] / ".octop" / "checkpoints.sqlite",
         "conversation-expert-2",
@@ -587,7 +587,218 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
         assert (home / ".octop" / "memory.sqlite").exists() or (home / ".octop" / "checkpoints.sqlite").exists()
 
 
-def test_fresh_workspace_uses_new_runtime_home(tmp_path):
+def test_copy_corruption_before_commit_fails_closed(tmp_path, monkeypatch):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+
+    original_copy = shutil.copy2
+
+    def corrupt_copy(source, destination, *args, **kwargs):
+        result = original_copy(source, destination, *args, **kwargs)
+        Path(destination).write_text("corrupted-during-copy", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr("runtime_data_migration.shutil.copy2", corrupt_copy)
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="复制后"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_existing_target_without_journal_must_match_source_exactly(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    target = data_dir / "experts" / expert_id
+    target.mkdir(mode=0o700, parents=True)
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="无 journal"):
+            migrate_runtime_data(engine, data_dir)
+        (target / "MEMORY.md").write_text("partial-and-wrong", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="无 journal"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert (target / "MEMORY.md").read_text(encoding="utf-8") == "partial-and-wrong"
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+    journal = data_dir / ".h2-runtime-migration" / "journal.json"
+    journal.unlink()
+    engine = sa.create_engine(database_url)
+    try:
+        migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert (data_dir / "experts" / expert_id / "MEMORY.md").read_text(encoding="utf-8") == ("memory-profile-expert-1")
+    assert journal.is_file()
+
+
+def test_corrupted_target_after_copy_fails_closed(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+    expert_home = data_dir / "experts" / expert_id
+    with authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+    (expert_home / "MEMORY.md").write_text("tampered-after-copy", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="目标文件"), authorized_client(create_app(_settings(tmp_path, data_dir))):
+        pass
+
+
+def test_missing_legacy_home_fails_without_creating_target(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    shutil.rmtree(old_homes["profile-expert-1"])
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="旧 Agent Home 缺失"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_missing_required_memory_or_checkpoint_fails_closed(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    memory = old_homes["profile-expert-1"] / ".octop" / "memory.sqlite"
+    memory.unlink()
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="memory.sqlite"):
+            migrate_runtime_data(engine, data_dir)
+        with sqlite3.connect(memory) as connection:
+            connection.execute("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)")
+            connection.commit()
+        with pytest.raises(RuntimeError, match="可解析 checkpoint"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_legacy_checkpoint_namespace_fails_closed(tmp_path):
+    database, database_url, data_dir = _database(tmp_path)
+    old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url)
+    with sqlite3.connect(database) as connection:
+        expert_id = connection.execute(
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+        ).fetchone()[0]
+        wrc_home = connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone()[0]
+    old_namespace = runtime_memory_namespace("profile-expert-1")
+    with sqlite3.connect(old_homes["profile-expert-1"] / ".octop" / "memory.sqlite") as connection:
+        connection.execute("UPDATE checkpoints SET checkpoint_ns = ?", (old_namespace,))
+        connection.commit()
+    engine = sa.create_engine(database_url)
+    try:
+        with pytest.raises(RuntimeError, match="checkpoint_ns"):
+            migrate_runtime_data(engine, data_dir)
+    finally:
+        engine.dispose()
+    assert not (data_dir / "experts" / expert_id).exists()
+    assert not (data_dir / "workspaces" / "workspace-1" / "runtime").exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
+        ).fetchone() == (wrc_home,)
+
+
+def test_bootstrap_defers_target_creation_until_migration(tmp_path):
+    from store import WorkbenchStore
+
+    data_dir = tmp_path / "app-data"
+    data_dir.mkdir(mode=0o700)
+    database_url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
+    run_migrations(database_url)
+    store = WorkbenchStore(database_url, data_dir)
+    try:
+        store.ensure_bootstrap("model-a", tmp_path / "fresh-workspace")
+        with sqlite3.connect(data_dir / "workbench.db") as connection:
+            workspace_id, runtime_home = connection.execute(
+                "SELECT workspace_id, runtime_home FROM workspace_runtime_configs"
+            ).fetchone()
+        target = Path(runtime_home)
+        assert target == data_dir / "workspaces" / workspace_id / "runtime"
+        assert not target.exists()
+        migrate_runtime_data(store.engine, data_dir)
+        assert target.is_dir()
+        assert target.stat().st_mode & 0o777 == 0o700
+    finally:
+        store.engine.dispose()
+
+
+def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path):
     data_dir = tmp_path / "app-data"
     settings = Settings(
         data_dir=data_dir,
@@ -596,13 +807,40 @@ def test_fresh_workspace_uses_new_runtime_home(tmp_path):
         secret_store="file",
         stream_delay=0.001,
     )
+    app = create_app(settings)
+    with authorized_client(app) as client:
+        workspace = app.state.workspaces.create(str(tmp_path / "fresh-second"), "fresh-second")
+        with sqlite3.connect(data_dir / "workbench.db") as connection:
+            runtime_id, runtime_home = connection.execute(
+                "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = ?",
+                (workspace.id,),
+            ).fetchone()
+        target = Path(runtime_home)
+        assert target == data_dir / "workspaces" / workspace.id / "runtime"
+        assert target.is_dir()
+        assert target.stat().st_mode & 0o777 == 0o700
+        journal = json.loads((data_dir / ".h2-runtime-migration" / "journal.json").read_text(encoding="utf-8"))
+        assert journal["targets"][f"workspace-{workspace.id}"]["origin"] == "created"
+        conversation = client.post(
+            "/api/workbench/conversations",
+            json={"workspace_id": workspace.id, "title": "fresh runtime"},
+        )
+        assert conversation.status_code == 200, conversation.text
+        conversation_id = conversation.json()["id"]
+        _write_checkpoint(target / ".octop" / "memory.sqlite", conversation_id, runtime_id)
+
+    # 重启后，fresh Workspace 的真实 runtime 文件仍可解析，journal 不会误判为未知目标。
     with authorized_client(create_app(settings)):
         pass
+    checkpoint_database = target / ".octop" / "memory.sqlite"
+    assert checkpoint_database.is_file()
+    with sqlite3.connect(checkpoint_database) as connection:
+        checkpoint_tuple = SqliteSaver(connection).get_tuple(
+            {"configurable": {"thread_id": conversation_id, "checkpoint_ns": ""}}
+        )
+    assert checkpoint_tuple is not None
     with sqlite3.connect(data_dir / "workbench.db") as connection:
-        workspace_id = connection.execute("SELECT id FROM workspaces").fetchone()[0]
-        runtime_home = connection.execute(
-            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = ?", (workspace_id,)
-        ).fetchone()[0]
-    assert Path(runtime_home) == data_dir / "workspaces" / workspace_id / "runtime"
-    assert Path(runtime_home).is_dir()
-    assert Path(runtime_home).stat().st_mode & 0o777 == 0o700
+        assert connection.execute(
+            "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = ?",
+            (workspace.id,),
+        ).fetchone() == (str(target),)

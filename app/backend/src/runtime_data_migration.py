@@ -8,7 +8,6 @@ WRC/Expert/旧映射，把旧 Agent Home 的白名单运行数据复制到新 Ho
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import shutil
@@ -22,17 +21,23 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 
-from runtime_homes import ensure_private_dir, expert_runtime_home, workspace_runtime_home
+from runtime_homes import (
+    JOURNAL_DIR,
+    RuntimeHomeError,
+    ensure_private_dir,
+    expert_runtime_home,
+    load_journal,
+    workspace_runtime_home,
+    write_journal,
+)
 from runtime_request import runtime_memory_namespace
 from runtime_sqlite_migration import copy_runtime_database
 
 logger = logging.getLogger("syncore.workbench.migration")
 
-JOURNAL_DIR = ".h2-runtime-migration"
-JOURNAL_NAME = "journal.json"
-JOURNAL_VERSION = 1
 ROOT_RUNTIME_FILES = ("AGENTS.md", "BOOTSTRAP.md", "MEMORY.md", "USER.md", "PROACTIVE.md")
 OCTOP_TREE_DIRS = ("agents", "sessions")
+_MUTABLE_OCTOP_PREFIXES = (".octop/agents/", ".octop/sessions/")
 _SENSITIVE_DIRS = {".aws", ".git", ".gnupg", ".octop", ".ssh"}
 _SENSITIVE_NAMES = {
     ".env",
@@ -74,12 +79,13 @@ class RuntimeTarget:
     expected_threads: frozenset[str]
     artifact_paths: tuple[str, ...]
     expected_owner: str
+    run_count: int
 
 
 @dataclass
 class _PreparedTarget:
     target: RuntimeTarget
-    staging: Path | None = None
+    staging: Path
     entry: dict[str, Any] = field(default_factory=dict)
 
 
@@ -133,20 +139,41 @@ def _artifact_parts(raw: str) -> tuple[str, ...]:
     return parts
 
 
-def _copy_file(source: Path, destination: Path, source_home: Path, manifest: dict[str, dict[str, Any]]) -> None:
+def _is_mutable_path(relative: str) -> bool:
+    return relative.startswith(_MUTABLE_OCTOP_PREFIXES)
+
+
+def _copy_file(
+    source: Path,
+    destination: Path,
+    source_home: Path,
+    manifest: dict[str, dict[str, Any]],
+) -> None:
     _assert_no_symlink(source, source_home)
     if not source.is_file():
         _fail(f"白名单文件不存在: {source.relative_to(source_home).as_posix()}")
     relative = source.relative_to(source_home).as_posix()
-    digest = _sha256_file(source)
+    source_size = source.stat().st_size
+    source_digest = _sha256_file(source)
     if relative in manifest:
-        if manifest[relative]["sha256"] != digest:
+        if manifest[relative]["source_sha256"] != source_digest:
             _fail(f"同一路径出现不同内容: {relative}")
         return
     ensure_private_dir(destination.parent)
     shutil.copy2(source, destination)
     os.chmod(destination, 0o600)
-    manifest[relative] = {"size": destination.stat().st_size, "sha256": digest}
+    target_size = destination.stat().st_size
+    target_digest = _sha256_file(destination)
+    if target_size != source_size or target_digest != source_digest:
+        _fail(f"文件复制后内容与源不一致: {relative}")
+    manifest[relative] = {
+        "source_size": source_size,
+        "source_sha256": source_digest,
+        "target_size": target_size,
+        "target_sha256": target_digest,
+        "mutable": _is_mutable_path(relative),
+        "database": False,
+    }
 
 
 def _copy_tree(
@@ -171,6 +198,59 @@ def _copy_tree(
             _copy_file(source, target_dir / relative, source_home, manifest)
 
 
+def _has_checkpoint_table(database: Path) -> bool:
+    if not database.is_file() or database.is_symlink():
+        return False
+    connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        return (
+            connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'checkpoints'").fetchone()
+            is not None
+        )
+    finally:
+        connection.close()
+
+
+def _validate_required_runtime_state(target: RuntimeTarget) -> None:
+    if target.run_count <= 0:
+        return
+    memory = target.source_home / ".octop" / "memory.sqlite"
+    checkpoints = target.source_home / ".octop" / "checkpoints.sqlite"
+    if not memory.is_file() or memory.is_symlink():
+        _fail("有历史 Run 的运行作用域缺少 memory.sqlite")
+    if not _has_checkpoint_table(memory) and not _has_checkpoint_table(checkpoints):
+        _fail("有历史 Run 的运行作用域缺少可解析 checkpoint")
+
+
+def _verify_staged_files(staging: Path) -> None:
+    if not staging.is_dir():
+        _fail("staging Home 不存在")
+    for path in staging.rglob("*"):
+        if path.is_symlink():
+            _fail(f"staging 包含符号链接: {path.relative_to(staging).as_posix()}")
+
+
+def _files_map(root: Path) -> dict[str, tuple[int, str]]:
+    result: dict[str, tuple[int, str]] = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_dir():
+            continue
+        if path.is_symlink() or not path.is_file():
+            _fail(f"目标 Home 包含不支持的路径: {path.relative_to(root).as_posix()}")
+        result[path.relative_to(root).as_posix()] = (path.stat().st_size, _sha256_file(path))
+    return result
+
+
+def _assert_target_matches_staging(staging: Path, target_home: Path) -> None:
+    staging_files = _files_map(staging)
+    target_files = _files_map(target_home)
+    if staging_files != target_files:
+        missing = sorted(set(staging_files) - set(target_files))
+        extra = sorted(set(target_files) - set(staging_files))
+        detail = f"缺失 {missing[:3]}，多余 {extra[:3]}"
+        _fail(f"目标 Home 无 journal 且与源复制结果不一致: {detail}")
+
+
 def _prepare_target(
     target: RuntimeTarget,
     staging: Path,
@@ -182,50 +262,66 @@ def _prepare_target(
     manifest: dict[str, dict[str, Any]] = {}
     databases: dict[str, dict[str, Any]] = {}
     source_home = target.source_home
-    if source_home.exists():
-        if source_home.is_symlink() or not source_home.is_dir():
-            _fail("旧 Agent Home 不是受控目录")
-        _ensure_within(source_home, data_root)
-    elif source_home.is_symlink():
-        _fail("旧 Agent Home 不能是符号链接")
+    if not source_home.exists():
+        _fail("旧 Agent Home 缺失")
+    if source_home.is_symlink() or not source_home.is_dir():
+        _fail("旧 Agent Home 不是受控目录")
+    _ensure_within(source_home, data_root)
+    _validate_required_runtime_state(target)
 
-    if source_home.is_dir():
-        for filename in ROOT_RUNTIME_FILES:
-            source = source_home / filename
-            if source.exists():
-                _copy_file(source, staging / filename, source_home, manifest)
-        octop = source_home / ".octop"
-        if octop.exists():
-            if octop.is_symlink() or not octop.is_dir():
-                _fail(".octop 不是受控目录")
-            for database_path in sorted(octop.glob("*.sqlite")):
-                if database_path.is_symlink():
-                    _fail(f"runtime 数据库是符号链接: {database_path.name}")
-                relative = database_path.relative_to(source_home).as_posix()
-                destination = staging / relative
-                ensure_private_dir(destination.parent)
-                entry = copy_runtime_database(
-                    database_path,
-                    destination,
-                    old_runtime_id=target.legacy_runtime_id,
-                    new_runtime_id=target.runtime_id,
-                    old_namespace=runtime_memory_namespace(target.legacy_runtime_id),
-                    new_namespace=runtime_memory_namespace(target.runtime_id),
-                    expected_threads=set(target.expected_threads),
-                    owner_by_thread=owner_by_thread,
-                    expected_owner=target.expected_owner,
-                )
-                databases[relative] = entry
-                manifest[relative] = {
-                    "size": destination.stat().st_size,
-                    "sha256": entry["target_sha256"],
-                }
-            for dirname in OCTOP_TREE_DIRS:
-                _copy_tree(octop / dirname, staging / ".octop" / dirname, source_home, manifest)
-        for relative_path in target.artifact_paths:
-            parts = _artifact_parts(relative_path)
-            source = source_home.joinpath(*parts)
-            _copy_file(source, staging.joinpath(*parts), source_home, manifest)
+    for filename in ROOT_RUNTIME_FILES:
+        source = source_home / filename
+        if source.exists():
+            _copy_file(source, staging / filename, source_home, manifest)
+    octop = source_home / ".octop"
+    if octop.exists():
+        if octop.is_symlink() or not octop.is_dir():
+            _fail(".octop 不是受控目录")
+        for database_path in sorted(octop.glob("*.sqlite")):
+            if database_path.is_symlink():
+                _fail(f"runtime 数据库是符号链接: {database_path.name}")
+            relative = database_path.relative_to(source_home).as_posix()
+            destination = staging / relative
+            ensure_private_dir(destination.parent)
+            entry = copy_runtime_database(
+                database_path,
+                destination,
+                old_runtime_id=target.legacy_runtime_id,
+                new_runtime_id=target.runtime_id,
+                old_namespace=runtime_memory_namespace(target.legacy_runtime_id),
+                new_namespace=runtime_memory_namespace(target.runtime_id),
+                expected_threads=set(target.expected_threads),
+                owner_by_thread=owner_by_thread,
+                expected_owner=target.expected_owner,
+            )
+            databases[relative] = entry
+            manifest[relative] = {
+                "source_size": entry["source_size"],
+                "source_sha256": entry["source_sha256"],
+                "target_size": entry["target_size"],
+                "target_sha256": entry["target_sha256"],
+                "mutable": True,
+                "database": True,
+            }
+        for dirname in OCTOP_TREE_DIRS:
+            _copy_tree(octop / dirname, staging / ".octop" / dirname, source_home, manifest)
+    for relative_path in target.artifact_paths:
+        parts = _artifact_parts(relative_path)
+        source = source_home.joinpath(*parts)
+        _copy_file(source, staging.joinpath(*parts), source_home, manifest)
+
+    # 首次复制完成后重新读取 staging，核对 copy 时写入的源记录与目标大小/hash。
+    for relative, metadata in manifest.items():
+        path = staging.joinpath(*PurePosixPath(relative).parts)
+        if path.stat().st_size != metadata["target_size"]:
+            _fail(f"复制后目标文件大小与记录不一致: {relative}")
+        if _sha256_file(path) != metadata["target_sha256"]:
+            _fail(f"复制后目标文件 hash 与记录不一致: {relative}")
+        if not metadata["database"] and (
+            metadata["source_size"] != metadata["target_size"] or metadata["source_sha256"] != metadata["target_sha256"]
+        ):
+            _fail(f"复制后目标文件与源不一致: {relative}")
+    _verify_staged_files(staging)
 
     return {
         "key": target.key,
@@ -235,7 +331,7 @@ def _prepare_target(
         "legacy_runtime_id": target.legacy_runtime_id,
         "source_home": str(source_home),
         "target_home": str(target.target_home),
-        "pre_existing": False,
+        "origin": "migrated",
         "files": manifest,
         "databases": databases,
         "completed_at": _iso_now(),
@@ -245,11 +341,19 @@ def _prepare_target(
 def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
     if entry.get("target_home") != str(target.target_home):
         _fail("迁移 journal 的目标 Home 与当前配置不一致")
-    for relative in entry.get("files", {}):
+    for relative, metadata in entry.get("files", {}).items():
         path = target.target_home.joinpath(*PurePosixPath(relative).parts)
         if path.is_symlink() or not path.is_file():
             _fail(f"迁移 journal 记录的文件缺失: {relative}")
-    for relative in entry.get("databases", {}):
+        if metadata.get("database"):
+            continue
+        if metadata.get("mutable"):
+            continue
+        if path.stat().st_size != metadata.get("target_size"):
+            _fail(f"迁移 journal 记录的目标文件大小不一致: {relative}")
+        if _sha256_file(path) != metadata.get("target_sha256"):
+            _fail(f"迁移 journal 记录的目标文件 hash 不一致: {relative}")
+    for relative, metadata in entry.get("databases", {}).items():
         path = target.target_home.joinpath(*PurePosixPath(relative).parts)
         if path.is_symlink() or not path.is_file():
             _fail(f"迁移 journal 记录的数据库缺失: {relative}")
@@ -257,57 +361,42 @@ def _verify_entry(entry: dict[str, Any], target: RuntimeTarget) -> None:
         try:
             if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 _fail(f"迁移 journal 记录的数据库 integrity_check 失败: {relative}")
+            namespace = str(metadata.get("namespace") or "")
+            if namespace:
+                current_tables = {
+                    str(row[0])
+                    for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                    if str(row[0]).startswith(f"{namespace}_")
+                }
+                expected_tables = {f"{namespace}_{suffix}" for suffix in metadata.get("namespace_tables", [])}
+                if not expected_tables.issubset(current_tables):
+                    _fail(f"迁移 journal 记录的 namespace 表缺失: {relative}")
+            legacy_runtime_id = str(entry.get("legacy_runtime_id") or "")
+            legacy_namespace = runtime_memory_namespace(legacy_runtime_id) if legacy_runtime_id else ""
+            if legacy_runtime_id:
+                namespaces = connection.execute(
+                    "SELECT checkpoint_ns FROM checkpoints WHERE checkpoint_ns IS NOT NULL AND checkpoint_ns != ''"
+                ).fetchall()
+                if any(legacy_runtime_id in str(row[0]) or legacy_namespace in str(row[0]) for row in namespaces):
+                    _fail(f"迁移后的 checkpoint_ns 仍包含旧运行身份: {relative}")
+            expected_threads = set(metadata.get("checkpoint_threads", []))
+            if expected_threads:
+                current_threads = {
+                    str(row[0]) for row in connection.execute("SELECT DISTINCT thread_id FROM checkpoints")
+                }
+                if not expected_threads.issubset(current_threads):
+                    _fail(f"迁移 journal 记录的 checkpoint thread 缺失: {relative}")
         finally:
             connection.close()
 
 
-def _verify_existing(target: RuntimeTarget, entry: dict[str, Any] | None) -> dict[str, Any]:
+def _verify_existing(target: RuntimeTarget, entry: dict[str, Any]) -> dict[str, Any]:
     home = target.target_home
     if home.is_symlink() or not home.is_dir():
         _fail("目标 Home 已存在但不是受控目录")
     ensure_private_dir(home)
-    if entry is not None:
-        _verify_entry(entry, target)
-        return entry
-    return {
-        "key": target.key,
-        "kind": target.kind,
-        "owner_id": target.owner_id,
-        "runtime_id": target.runtime_id,
-        "legacy_runtime_id": target.legacy_runtime_id,
-        "source_home": str(target.source_home),
-        "target_home": str(home),
-        "pre_existing": True,
-        "files": {},
-        "databases": {},
-        "completed_at": _iso_now(),
-    }
-
-
-def _load_journal(data_root: Path) -> tuple[Path, dict[str, Any]]:
-    journal_dir = data_root / JOURNAL_DIR
-    ensure_private_dir(journal_dir)
-    path = journal_dir / JOURNAL_NAME
-    if not path.exists():
-        return path, {"version": JOURNAL_VERSION, "targets": {}}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        _fail(f"迁移 journal 无法读取: {exc}")
-    if payload.get("version") != JOURNAL_VERSION or not isinstance(payload.get("targets"), dict):
-        _fail("迁移 journal 版本或结构不受支持")
-    return path, payload
-
-
-def _write_journal(path: Path, payload: dict[str, Any]) -> None:
-    ensure_private_dir(path.parent)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+    _verify_entry(entry, target)
+    return entry
 
 
 def _load_targets(engine: Engine, data_root: Path) -> tuple[list[RuntimeTarget], dict[str, str]]:
@@ -344,6 +433,15 @@ def _load_targets(engine: Engine, data_root: Path) -> tuple[list[RuntimeTarget],
                 )
             ).mappings()
         )
+        run_rows = list(
+            connection.execute(
+                sa.text(
+                    "SELECT c.workspace_id, c.expert_owner_id, COUNT(r.id) AS run_count "
+                    "FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+                    "GROUP BY c.workspace_id, c.expert_owner_id"
+                )
+            ).mappings()
+        )
 
     owner_by_thread: dict[str, str] = {}
     threads_by_owner: dict[str, set[str]] = {}
@@ -368,6 +466,16 @@ def _load_targets(engine: Engine, data_root: Path) -> tuple[list[RuntimeTarget],
             continue
         paths_by_owner.setdefault(owner, set()).add(str(row["relative_path"]))
 
+    runs_by_owner: dict[str, int] = {}
+    for row in run_rows:
+        if row["workspace_id"] is not None:
+            owner = f"workspace:{row['workspace_id']}"
+        elif row["expert_owner_id"] is not None:
+            owner = f"expert:{row['expert_owner_id']}"
+        else:
+            continue
+        runs_by_owner[owner] = int(row["run_count"])
+
     targets: list[RuntimeTarget] = []
     for row in workspace_rows:
         workspace_id = str(row["workspace_id"])
@@ -387,6 +495,7 @@ def _load_targets(engine: Engine, data_root: Path) -> tuple[list[RuntimeTarget],
                 expected_threads=frozenset(threads_by_owner.get(owner, set())),
                 artifact_paths=tuple(sorted(paths_by_owner.get(owner, set()))),
                 expected_owner=owner,
+                run_count=runs_by_owner.get(owner, 0),
             )
         )
     for row in expert_rows:
@@ -405,9 +514,24 @@ def _load_targets(engine: Engine, data_root: Path) -> tuple[list[RuntimeTarget],
                 expected_threads=frozenset(threads_by_owner.get(owner, set())),
                 artifact_paths=tuple(sorted(paths_by_owner.get(owner, set()))),
                 expected_owner=owner,
+                run_count=runs_by_owner.get(owner, 0),
             )
         )
     return targets, owner_by_thread
+
+
+def _load_journal(data_root: Path) -> tuple[Path, dict[str, Any]]:
+    try:
+        return load_journal(data_root)
+    except RuntimeHomeError as exc:
+        _fail(str(exc))
+
+
+def _write_journal(path: Path, payload: dict[str, Any]) -> None:
+    try:
+        write_journal(path, payload)
+    except RuntimeHomeError as exc:
+        _fail(str(exc))
 
 
 def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
@@ -436,12 +560,24 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
     )
     try:
         for target in targets:
+            if not target.source_home.exists() or target.source_home.is_symlink():
+                _fail(f"旧 Agent Home 缺失或不是受控目录: {target.source_home}")
             existing = journal_targets.get(target.key)
             if target.target_home.exists() or target.target_home.is_symlink():
-                if existing is not None:
-                    journal_targets[target.key] = _verify_existing(target, existing)
+                if existing is None:
+                    staging = staging_root / f"{target.key}-{uuid.uuid4().hex}"
+                    entry = _prepare_target(
+                        target,
+                        staging,
+                        data_root=data_root,
+                        owner_by_thread=owner_by_thread,
+                    )
+                    _assert_target_matches_staging(staging, target.target_home)
+                    journal_targets[target.key] = entry
+                    shutil.rmtree(staging, ignore_errors=True)
+                    ensure_private_dir(target.target_home)
                 else:
-                    journal_targets[target.key] = _verify_existing(target, None)
+                    journal_targets[target.key] = _verify_existing(target, existing)
                 continue
             if existing is not None:
                 _fail(f"迁移 journal 记录的目标 Home 已消失: {target.target_home}")
@@ -454,9 +590,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
             )
             prepared.append(_PreparedTarget(target=target, staging=staging, entry=entry))
 
-        # 所有复制与校验完成后再原子落到最终路径；任一失败时不留下半套目标 Home。
         for item in prepared:
-            assert item.staging is not None
             ensure_private_dir(item.target.target_home.parent)
             if item.target.target_home.exists() or item.target.target_home.is_symlink():
                 _fail(f"目标 Home 在迁移期间出现: {item.target.target_home}")
@@ -504,7 +638,7 @@ def migrate_runtime_data(engine: Engine, data_dir: Path) -> dict[str, Any]:
         raise
     finally:
         for item in prepared:
-            if item.staging is not None and item.staging.exists():
+            if item.staging.exists():
                 shutil.rmtree(item.staging, ignore_errors=True)
         for stale in staging_root.iterdir():
             if stale.is_dir() and not stale.is_symlink():

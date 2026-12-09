@@ -183,6 +183,26 @@ def _validate_fts(connection: sqlite3.Connection, prefix: str) -> None:
             _fail(f"FTS 表 {name} 完整性校验失败: {exc}")
 
 
+def _checkpoint_namespaces(connection: sqlite3.Connection) -> dict[str, str]:
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'checkpoints'").fetchone():
+        return {}
+    rows = connection.execute(
+        "SELECT rowid, checkpoint_ns FROM checkpoints "
+        "WHERE checkpoint_ns IS NOT NULL AND checkpoint_ns != '' ORDER BY rowid"
+    ).fetchall()
+    return {str(rowid): str(value) for rowid, value in rows}
+
+
+def _reject_legacy_checkpoint_namespaces(
+    connection: sqlite3.Connection,
+    old_runtime_id: str,
+    old_namespace: str,
+) -> None:
+    for rowid, value in _checkpoint_namespaces(connection).items():
+        if old_runtime_id in value or old_namespace in value:
+            _fail(f"checkpoint rowid={rowid} 的 checkpoint_ns 仍包含旧运行身份")
+
+
 def _checkpoint_threads(connection: sqlite3.Connection) -> set[str]:
     if not connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'checkpoints'").fetchone():
         return set()
@@ -272,14 +292,18 @@ def copy_runtime_database(
     _backup_database(source, destination)
     os.chmod(destination, 0o600)
     source_sha256 = hashlib.sha256(destination.read_bytes()).hexdigest()
+    source_size = destination.stat().st_size
     source_threads: set[str]
     source_checkpoint_digest: str
     source_namespace_digest: dict[str, str] | None = None
+    source_checkpoint_namespaces: dict[str, str] = {}
     source_connection = _connect_read_only(destination)
     try:
         _check_sqlite(source_connection, "复制副本")
+        _reject_legacy_checkpoint_namespaces(source_connection, old_runtime_id, old_namespace)
         source_threads = _checkpoint_threads(source_connection)
         source_checkpoint_digest = _checkpoint_digest(source_connection)
+        source_checkpoint_namespaces = _checkpoint_namespaces(source_connection)
         source_namespace_digest, _schemas = _namespace_digest(source_connection, old_namespace)
     finally:
         source_connection.close()
@@ -311,6 +335,8 @@ def copy_runtime_database(
             _fail("checkpoint thread 集合在复制后发生变化")
         if _checkpoint_digest(connection) != source_checkpoint_digest:
             _fail("checkpoint 非 metadata 数据在复制后发生变化")
+        if _checkpoint_namespaces(connection) != source_checkpoint_namespaces:
+            _fail("checkpoint_ns 在复制后发生变化")
         for thread_id in target_threads:
             if thread_id in expected_threads:
                 continue
@@ -324,13 +350,17 @@ def copy_runtime_database(
             json.dumps(source_namespace_digest or {}, sort_keys=True).encode("utf-8")
         ).hexdigest()
         return {
+            "source_size": source_size,
             "source_sha256": source_sha256,
+            "target_size": destination.stat().st_size,
             "target_sha256": target_sha256,
             "row_digest": row_digest,
             "checkpoint_threads": sorted(target_threads),
             "checkpoint_count": len(target_threads),
+            "checkpoint_namespaces": source_checkpoint_namespaces,
             "metadata_rewritten": rewritten,
             "namespace": new_namespace,
+            "namespace_tables": sorted((source_namespace_digest or {}).keys()),
         }
     finally:
         connection.close()

@@ -20,7 +20,7 @@ from db_models import (
     new_id,
 )
 from errors import WorkbenchError
-from runtime_homes import ensure_private_dir, workspace_runtime_home
+from runtime_homes import workspace_runtime_home
 
 
 @dataclass(frozen=True)
@@ -143,8 +143,6 @@ def ensure_workspace_runtime_config(
         runtime_home = (
             str(workspace_runtime_home(data_dir, profile.workspace_id)) if data_dir is not None else profile.agent_home
         )
-        if data_dir is not None:
-            ensure_private_dir(Path(runtime_home))
         existing = WorkspaceRuntimeConfigRecord(
             id=new_id(),
             workspace_id=profile.workspace_id,

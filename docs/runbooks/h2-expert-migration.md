@@ -199,11 +199,11 @@ namespace 与恢复规则：
 journal、幂等与失败边界：
 
 - 每个目标先复制到 `.h2-runtime-migration/staging/`，完成文件 SHA-256、数据库行摘要和 checkpoint 证据后才 `rename` 到最终路径。
-- `.h2-runtime-migration/journal.json` 记录每个目标的路径、文件大小/hash、数据库 hash/行摘要、namespace 与 checkpoint thread；重复启动先校验 journal、目标文件存在性与可打开数据库的 SQLite 完整性，不重复复制。运行期 Home 可变，因此 copy-time hash 只作为复制证据，不在后续启动中强制重比。
-- 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home；目标目录已存在但无 journal 时保留既有内容并登记为 pre-existing，不覆盖。
+- `.h2-runtime-migration/journal.json` 记录每个目标的路径、源/目标文件大小与 SHA-256、数据库 hash/行摘要、namespace 与 checkpoint thread；首次复制完成后重新读取 staging 核对目标 size/hash。重复启动校验不可变文件的 size/hash，数据库校验 integrity/namespace/checkpoint 证据；`.octop/agents/**` 与 `.octop/sessions/**` 作为运行期可变状态只查存在。
+- 所有目标都完成并通过校验后才更新 `workspace_runtime_configs.runtime_home` 和 `experts.agent_home`。任一复制/校验失败时不更新 WRC 指针，不覆盖旧 Home。目标目录已存在但无 journal 时必须先按同一白名单复制到 staging 并与目标逐文件一致，才允许接管；空目标、部分目标或不一致目标一律失败。有历史 Run 的作用域缺少旧 Home、`memory.sqlite` 或可解析 checkpoint 时失败，不生成空目标后切换指针。
 - 旧 `agents/<profile-id>`、旧 memory/checkpoint、旧映射和旧 API 全部保留到 09；本步骤不删除、不改写旧 Home。手工恢复仍按第 5/6 节执行，不自动回滚。
 
 验证入口：
 
-- `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、重复启动、复制失败回滚与 fresh Workspace 新路径。
+- `app/backend/tests/test_h2_ticket04_runtime_data.py` 覆盖 default、单/多 Expert、多 Workspace、Artifact 下载、旧 Home 原样保留、namespace/FTS/trigger 映射、checkpoint metadata 回填与 LangGraph `SqliteSaver` 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、重复启动与 fresh Workspace 真实 checkpoint。
 - 后端全量、Ruff、交付边界和内部架构检查必须通过；真实用户数据根停写复制与真实 Octop 继续会话仍需按 E0 备份后人工执行。

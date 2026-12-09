@@ -212,12 +212,12 @@ def test_request_timeout_returns_504(tmp_path):
 
 
 def test_directory_picker_is_not_cut_by_general_request_timeout(tmp_path, monkeypatch):
-    import api as api_module
+    import composition.adapters as adapter_module
 
     picked = tmp_path / "picked"
     picked.mkdir()
     settings = make_settings(tmp_path, request_timeout_seconds=0.2)
-    monkeypatch.setattr(api_module, "choose_directory", lambda: (time.sleep(0.5), picked)[1])
+    monkeypatch.setattr(adapter_module, "choose_directory", lambda: (time.sleep(0.5), picked)[1])
 
     with authorized_client(create_app(settings)) as client:
         response = client.post("/api/workbench/workspaces/pick")

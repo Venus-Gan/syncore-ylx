@@ -71,7 +71,7 @@ M1 界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端仍以扁平应用模块为主，`domain/` 已承载 Run 状态、安全/沙箱策略与执行作用域；`application/runs/` 拥有 execution port、公开 RuntimeAdapter port、RunAdmission/ExecutionLoop/EventJournal 与各自用例级持久化 Protocol，`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出；`api/` 是 HTTP/SSE 入口包；其他子包随真实职责增加。不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端已按领域、应用与适配分层：`domain/` 承载 Run 状态、安全/沙箱策略与执行作用域；`application/` 按 Workspace、Provider、Conversation、Run、Profile、Artifact 用例拆分，拥有调用方 ports 与显式 views DTO，不导入 store/persistence/db_models、runtime/provider/approval 具体 adapter 或 FastAPI/API schemas；`api/` 是 HTTP/SSE 入口包，`api/routes/` 按资源拆分并只依赖应用用例集合。`composition/` 是唯一外层 facade，把 Store、ProviderService、Runtime 与 Artifact resolver 适配为 application ports；`main.py` 仍是唯一 composition root。`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出。其他子包随真实职责增加；不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **目标领域模型**：见[ADR-0017](../../adr/0017-workspace-conversation-run.md)。
@@ -191,7 +191,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | `persistence/repositories` | WorkbenchStore → 内部持久化；进程内 | 按 Workspace/Conversation/Run/Approval/Event/Artifact 聚合承载查询与写入 | 调用方持有的 SQLAlchemy Session；repository 不自行提交 | 必需 |
 | `contracts` | 双方 → 公共契约；构建时 | 跨端事件和关联 ID | 当前技术 Envelope；工作台 Schema 待定义 | 必需 |
 
-后端内部依赖方向：`RunCoordinator` 直接依赖 application/runs 拥有的 `RuntimeAdapter` port，不导入具体 Octop adapter；`runtime_port` 仅作兼容入口。`OctopRuntime` facade 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 同样由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。`RunCoordinator` 只保留 facade；`RunAdmission`、`ExecutionLoop` 与 `EventJournal` 同属 application/runs，分别通过调用方拥有的 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 最小 Protocol 使用持久化能力，`WorkbenchStore` 以结构化实现注入而不被显式继承。application 不导入 store、persistence、db_models、runtime implementation、approval_actions、FastAPI/StreamingResponse 或 API schemas；`WorkbenchError` 从 errors 导入，HITL 重放规范化由 coordinator 以 Callable 注入。draft 与执行任务归 ExecutionLoop，durable 事件由 Store 事务写入、live buffer 与 SSE 订阅归 EventJournal。Octop 1.0.14 的 `_file_capture` / `_workspace` 私有访问只允许出现在 `runtime/octop/private_access.py`，升级重证范围不扩散。
+后端内部依赖方向：`api/routes/` 只通过 `api.dependencies` 取得按资源拆分的应用用例，不直接读取 Store、ArtifactRecord、effective_profile、coordinator.runtime 或持久化 Session；`application/` 只依赖 domain、调用方 ports、显式 views DTO、共享错误与标准库，不导入 store/persistence/db_models、runtime/provider/approval 具体 adapter、FastAPI/Starlette 或 API schemas。`composition/` 是唯一外层 facade，具体 Store/ProviderService/Runtime/Artifact resolver 只在此适配并注入；`main.py` 是唯一 composition root。`RunCoordinator` 直接依赖 application/runs 拥有的 `RuntimeAdapter` port，不导入具体 Octop adapter；`runtime_port` 仅作兼容入口。`OctopRuntime` facade 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 同样由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。`RunCoordinator` 只保留 facade；`RunAdmission`、`ExecutionLoop` 与 `EventJournal` 同属 application/runs，分别通过调用方拥有的 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 最小 Protocol 使用持久化能力，`WorkbenchStore` 以结构化实现注入而不被显式继承。application 不导入 store、persistence、db_models、runtime implementation、approval_actions、FastAPI/StreamingResponse 或 API schemas；`WorkbenchError` 从 errors 导入，HITL 重放规范化由 coordinator 以 Callable 注入。draft 与执行任务归 ExecutionLoop，durable 事件由 Store 事务写入、live buffer 与 SSE 订阅归 EventJournal。Octop 1.0.14 的 `_file_capture` / `_workspace` 私有访问只允许出现在 `runtime/octop/private_access.py`，升级重证范围不扩散。
 
 ### 4.2 直接被依赖方
 
@@ -276,6 +276,10 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | WorkspaceService | Workspace 创建、切换、重命名、归档、恢复、永久删除和默认专家播种 |
 | ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
+| WorkspaceService / ConversationService / ProviderService | 具体资源 adapter；由 composition facade 映射为 application 窄 ports，不进入路由 |
+| application/<resource> | 按 Workspace、Provider、Conversation、Run、Profile、Artifact 拆分的查询/命令用例；ports 靠近调用方，views DTO 只表达应用返回 |
+| api/routes | 按资源拆分 HTTP 与 SSE 传输；只做路径/请求校验、状态码和响应编码，不访问 records 或 runtime 私有装配 |
+| composition/ | 外层 facade：将 WorkbenchStore、WorkspaceService、ConversationService、ProviderService、RunCoordinator、Artifact resolver 适配为 application ports |
 | WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
 | persistence/repositories | Workspace、Conversation、Run+Event、Approval、Artifact 的内部持久化、Run 状态投影与快照组成输入；只接收调用方 Session，不自行提交；迁移由既有入口管理 |
 | RunCoordinator | 迁移兼容 facade：保留准入、执行、取消、审批和事件接口；只依赖 application/runs 的 RuntimeAdapter port |
@@ -388,6 +392,8 @@ H1-G2 验证（2026-12-09，Linux）：后端全量 257 项通过；新增领域
 H1-Execution 验证（2026-12-09，Linux）：后端全量 275 项通过；新增 RuntimeScope 三类 namespace/路径约束、ExecutionSnapshot/Request 单一 policy 来源、ProcessEvent/Result 值对象和 Fake adapter 共享契约测试，覆盖启动、stdout/stderr、退出、取消、超时、未知副作用、截断与资源释放；Ruff、交付边界、文档检查和 `pnpm generate:contracts` 重跑无差异通过。全仓 `ruff format --check` 仍命中既有 `0015_reasoning_level.py`，非本票改动。本票无前端、HTTP、SSE、数据库或工具白名单变化，未重复浏览器 E2E。
 
 H1-G5 验证（2026-12-09，Linux）：依赖方向修正后后端全量 296 项通过；新增 3 项结构/应用层纯净性测试，固定 facade 对 RunAdmission、ExecutionLoop、EventJournal 的委托与状态所有权，验证 WorkbenchStore 结构化满足 AdmissionStore、ExecutionLoopStore、JournalStore，并禁止 application 导入 store、persistence、db_models、runtime implementation、FastAPI/StreamingResponse 与 API schemas。合并 Execution Fake integration tip `a3519872` 时后端全量 295 项通过。G3a 事件持久化、reset、慢订阅者/QueueFull、100k delta、断连、终态 replay、取消、HITL、崩溃恢复与并发专项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。本票无 HTTP/SSE 契约、数据库、前端或工具白名单变化，未重复浏览器 E2E、真实外部 Provider 或平台矩阵。
+
+H1-G6a 验证（2026-12-09，Linux）：后端全量 303 项通过；新增 API routes 去 records、application 纯净性、OpenAPI 字节一致、artifact 授权视图、Profile/Provider 更新与 Run 准入回归；既有 API 集成、A2UI 开关、HITL、取消、恢复与 provider 密钥状态回归通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 连续两次生成一致。本票无数据库、前端、SSE payload 或 OpenAPI 字段变化。
 
 H1-G4 验证（2026-12-09，Linux）：后端全量 264 项通过；runtime_request/adapter/backend、G1 隔离、G2a/G2b HITL 与工具、G3b checkpoint 删除和 Langfuse 取消结算的定向回归 100 项通过；Ruff check、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。新增回归覆盖 application 拥有 RuntimeAdapter port、显式 attempt_id 透传且缺省不伪造、三协议 Provider 映射、runtime 不导入 Host records，以及 Octop 私有 `_file_capture`/`_workspace` 访问只存在于单一 adapter。合并 G3 integration tip 后，后端全量 269 项与 runtime+G3 Store 专项 46 项通过。`ruff format --check` 仍受既有 `0015_reasoning_level.py` 基线格式差异影响，本票未改动该迁移。
 

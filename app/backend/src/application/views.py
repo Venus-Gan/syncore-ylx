@@ -1,0 +1,316 @@
+"""应用层读模型与命令输入；只表达用例返回/接收的事实，不依赖传输框架。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class WorkspaceView:
+    id: str
+    name: str
+    root_path: str
+    kind: str
+    a2ui_enabled: bool | None
+    archived_at: str | None
+    last_opened_at: str
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class ProfileView:
+    id: str
+    workspace_id: str
+    kind: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    prompt: str
+    workspace: str
+    agent_home: str
+    created_at: str
+    updated_at: str
+    runtime_revision: int = 1
+    a2ui_enabled: bool = True
+
+
+@dataclass(frozen=True)
+class ProfileSummary:
+    id: str
+    agent_home: str
+
+
+@dataclass(frozen=True)
+class ConversationView:
+    id: str
+    profile_id: str
+    workspace_id: str
+    title: str
+    title_source: str
+    provider_id: str | None
+    model: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    active_run_status: str | None
+    latest_run_status: str | None
+    pending_approval_kind: str | None
+    archived_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class ProviderModelView:
+    id: str
+    display_name: str = ""
+    context_window: int = 0
+    max_output_tokens: int = 0
+    application_context_window: int = 0
+    application_max_output_tokens: int = 0
+    input_modalities: list[str] = field(default_factory=list)
+    thinking: bool | None = None
+    reasoning_levels: list[str] = field(default_factory=list)
+    default_reasoning_level: str | None = None
+    metadata_source: str = "manual"
+    metadata_sources: dict[str, str] = field(default_factory=dict)
+    fetched_at: str | None = None
+
+
+@dataclass(frozen=True)
+class ProviderModelInput:
+    id: str
+    display_name: str = ""
+    context_window: int = 0
+    max_output_tokens: int = 0
+    application_context_window: int = 0
+    application_max_output_tokens: int = 0
+    input_modalities: list[str] = field(default_factory=list)
+    thinking: bool | None = None
+    reasoning_levels: list[str] = field(default_factory=list)
+    default_reasoning_level: str | None = None
+    metadata_source: str = "manual"
+    metadata_sources: dict[str, str] = field(default_factory=dict)
+    fetched_at: str | None = None
+
+
+@dataclass(frozen=True)
+class ProviderView:
+    id: str
+    name: str
+    protocol: str
+    base_url: str
+    models_path: str | None
+    default_headers: dict[str, str]
+    enabled: bool
+    secret_ref: str | None
+    secret_configured: bool
+    models: list[ProviderModelView]
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class ProviderPresetView:
+    id: str
+    name: str
+    protocol: str
+    base_url: str
+    models_path: str | None
+    icon: str | None
+
+
+@dataclass(frozen=True)
+class ProviderDraft:
+    id: str | None
+    name: str
+    protocol: str
+    base_url: str
+    models_path: str | None
+    default_headers: dict[str, str]
+    enabled: bool
+    models: list[ProviderModelInput]
+    credential: str | None
+
+
+@dataclass(frozen=True)
+class ProviderDiscoveryResult:
+    models: list[ProviderModelView]
+    warning: str | None
+
+
+@dataclass(frozen=True)
+class ProviderExportView:
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SecretStoreStatusView:
+    backend: str
+    secure: bool
+    platform: str
+    fallback: bool
+    warning: str | None
+
+
+@dataclass(frozen=True)
+class RunView:
+    id: str
+    conversation_id: str
+    operation_id: str
+    status: str
+    seq: int
+    error: str | None
+    a2ui_enabled: bool | None
+    reasoning_level: str | None
+    usage: dict[str, Any] | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class RunAdmissionResult:
+    run: RunView
+    idempotent_replay: bool
+
+
+@dataclass(frozen=True)
+class RunTraceStepView:
+    id: str
+    seq: int
+    kind: str
+    title: str
+    status: str
+    started_at: str
+    duration_ms: int | None
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class RunTraceView:
+    run_id: str
+    status: str
+    usage: dict[str, Any] | None
+    started_at: str
+    ended_at: str | None
+    steps: list[RunTraceStepView]
+
+
+@dataclass(frozen=True)
+class MessageView:
+    id: str
+    conversation_id: str
+    run_id: str | None
+    role: str
+    content: str
+    status: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class A2UIView:
+    id: str
+    conversation_id: str
+    run_id: str
+    surface_id: str
+    payload: dict[str, Any]
+    created_at: str
+
+
+@dataclass(frozen=True)
+class ArtifactView:
+    id: str
+    profile_id: str
+    run_id: str
+    name: str
+    root_kind: str | None
+    relative_path: str
+    content_type: str
+    size: int
+    content_hash: str | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class ApprovalView:
+    approval_id: str
+    title: str
+    description: str
+    action: str
+    kind: str | None
+    tool_name: str | None
+    parameters: dict[str, Any]
+    paths: list[str]
+    content_summary: dict[str, int] | None
+    risk: dict[str, Any] | None
+    allowed_decisions: list[str]
+    action_hash: str | None
+    expires_at: str | None
+    answer_chars: int | None
+
+
+@dataclass(frozen=True)
+class SnapshotView:
+    profile: ProfileView
+    conversation: ConversationView
+    runs: list[RunView]
+    messages: list[MessageView]
+    a2ui_messages: list[A2UIView]
+    artifacts: list[ArtifactView]
+    active_run_id: str | None
+    last_seq: int
+    draft: str
+    approval: ApprovalView | None
+
+
+@dataclass(frozen=True)
+class BootstrapView:
+    workspaces: list[WorkspaceView]
+    providers: list[ProviderView]
+    current_workspace_id: str
+    profiles: list[ProfileView]
+    conversations: list[ConversationView]
+    snapshot: SnapshotView
+    runtime: str
+    model: str
+
+
+@dataclass(frozen=True)
+class ArchiveView:
+    workspaces: list[WorkspaceView]
+    conversations: list[ConversationView]
+
+
+@dataclass(frozen=True)
+class ContextUsageView:
+    available: bool = False
+    max_tokens: int = 0
+    used_tokens: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    source: str = "empty"
+
+
+@dataclass(frozen=True)
+class HostHome:
+    profile_id: str
+    path: Path
+
+
+@dataclass(frozen=True)
+class HomeFailure:
+    profile_id: str
+    path: Path
+    detail: str
+
+
+@dataclass(frozen=True)
+class ArtifactDownload:
+    path: Path
+    content_type: str
+    filename: str

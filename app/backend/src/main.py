@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import WORKSPACE_PICK_PATH, router
+from composition import build_services
 from config import Settings, get_settings
 from conversations import ConversationService
 from coordinator import RunCoordinator
@@ -104,6 +105,15 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         app.state.store = store
         app.state.observability = observability
         app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
+        app.state.services = build_services(
+            store=store,
+            workspaces=app.state.workspaces,
+            conversations=app.state.conversations,
+            providers=providers,
+            secret_store=lambda: app.state.secret_store,
+            coordinator=app.state.coordinator,
+            settings=settings,
+        )
         app.state.settings = settings
         try:
             yield

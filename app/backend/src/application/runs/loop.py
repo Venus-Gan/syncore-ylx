@@ -11,10 +11,10 @@ from typing import Any, Protocol
 
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
+from application.runs.profile import effective_profile
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import WorkbenchError
 from logging_setup import log_context
-from profile_view import effective_profile
 
 HitlNormalizer = Callable[[dict], dict]
 

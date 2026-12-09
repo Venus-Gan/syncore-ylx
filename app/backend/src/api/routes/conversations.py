@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Request, Response
+
+from api.dependencies import services
+from schemas import (
+    ActionRequest,
+    ContextUsageDTO,
+    ConversationCreate,
+    ConversationDTO,
+    ConversationModelUpdate,
+    ConversationSnapshot,
+    ConversationUpdate,
+    RunCreate,
+    RunCreateResult,
+)
+
+list_router = APIRouter()
+lifecycle_router = APIRouter()
+run_router = APIRouter()
+action_router = APIRouter()
+
+
+@list_router.get("/workbench/conversations", response_model=list[ConversationDTO])
+def conversations(request: Request, profile_id: str | None = None, archived: bool = False):
+    return services(request).conversations.list(profile_id, archived)
+
+
+@lifecycle_router.post("/workbench/conversations/{conversation_id}/archive", response_model=ConversationDTO)
+async def archive_conversation(conversation_id: str, request: Request):
+    return await services(request).conversation_commands.archive(conversation_id)
+
+
+@lifecycle_router.post("/workbench/conversations/{conversation_id}/unarchive", response_model=ConversationDTO)
+def unarchive_conversation(conversation_id: str, request: Request):
+    return services(request).conversation_commands.unarchive(conversation_id)
+
+
+@lifecycle_router.patch("/workbench/conversations/{conversation_id}", response_model=ConversationDTO)
+def update_conversation(conversation_id: str, body: ConversationUpdate, request: Request):
+    return services(request).conversation_commands.rename(conversation_id, body.title)
+
+
+@lifecycle_router.get(
+    "/workbench/conversations/{conversation_id}/context-usage",
+    response_model=ContextUsageDTO,
+)
+async def conversation_context_usage(conversation_id: str, request: Request):
+    return await services(request).conversations.context_usage(conversation_id)
+
+
+@lifecycle_router.patch(
+    "/workbench/conversations/{conversation_id}/model",
+    response_model=ConversationDTO,
+)
+async def update_conversation_model(conversation_id: str, body: ConversationModelUpdate, request: Request):
+    return await services(request).conversation_commands.update_model(
+        conversation_id,
+        body.provider_id,
+        body.model,
+        body.thinking,
+        body.reasoning_level,
+        "reasoning_level" in body.model_fields_set,
+    )
+
+
+@lifecycle_router.delete("/workbench/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, request: Request):
+    await services(request).conversation_commands.delete(conversation_id)
+    return Response(status_code=204)
+
+
+@run_router.post("/workbench/conversations", response_model=ConversationDTO)
+def create_conversation(body: ConversationCreate, request: Request):
+    return services(request).conversation_commands.create(body.workspace_id, body.title)
+
+
+@run_router.get("/workbench/conversations/{conversation_id}/snapshot", response_model=ConversationSnapshot)
+def snapshot(conversation_id: str, request: Request):
+    return services(request).conversations.snapshot(conversation_id)
+
+
+@run_router.post(
+    "/workbench/conversations/{conversation_id}/runs",
+    response_model=RunCreateResult,
+    status_code=202,
+)
+async def create_run(conversation_id: str, body: RunCreate, request: Request):
+    return await services(request).run_commands.create(conversation_id, body.operation_id, body.message)
+
+
+@action_router.post(
+    "/workbench/conversations/{conversation_id}/actions",
+    response_model=RunCreateResult,
+    status_code=202,
+)
+async def action(conversation_id: str, body: ActionRequest, request: Request):
+    return await services(request).run_commands.action(conversation_id, body.operation_id, body.action)

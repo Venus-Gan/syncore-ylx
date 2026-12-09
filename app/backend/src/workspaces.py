@@ -397,19 +397,56 @@ class WorkspaceService:
             session.flush()
             return record
 
-    def delete_agent_homes(self, homes: list[tuple[str, Path]]) -> list[tuple[str, Path, str]]:
-        """仅删除应用数据根内的运行 Home，失败项返回给调用方登记诊断。"""
+    def _canonical_runtime_home(self, raw_home: str | Path) -> Path | None:
+        """只接受三类精确 canonical Home；拒绝数据根、中间目录、尾斜杠与 symlink。"""
+        raw = str(raw_home)
+        if not raw or raw != raw.rstrip("/\\"):
+            return None
+        if os.path.normpath(raw) != raw:
+            return None
+        candidate = Path(raw)
+        if not candidate.is_absolute() or any(part in ("", ".", "..") for part in candidate.parts):
+            return None
         data_root = self.data_dir.resolve()
+        try:
+            relative = candidate.relative_to(data_root)
+        except ValueError:
+            return None
+        parts = relative.parts
+        if len(parts) == 2 and parts[0] in {"agents", "experts"}:
+            owner_id, runtime = parts[1], None
+        elif len(parts) == 3 and parts[0] == "workspaces" and parts[2] == "runtime":
+            owner_id, runtime = parts[1], parts[2]
+        else:
+            return None
+        if not owner_id or owner_id in {".", ".."}:
+            return None
+        current = data_root
+        try:
+            for part in parts:
+                current = current / part
+                # 任一路径组件是 symlink 时不删除其解析目标，避免绕过数据根边界。
+                if current.is_symlink():
+                    return None
+            if not current.is_dir():
+                return None
+            resolved = current.resolve()
+        except OSError:
+            return None
+        try:
+            resolved.relative_to(data_root)
+        except ValueError:
+            return None
+        if runtime is not None and resolved.parent.name != owner_id:
+            return None
+        return resolved
+
+    def delete_agent_homes(self, homes: list[tuple[str, str | Path]]) -> list[tuple[str, Path, str]]:
+        """仅删除应用数据根内精确 canonical 的 Agents/Workspace/Expert Home。"""
         failed: list[tuple[str, Path, str]] = []
         for profile_id, home in homes:
-            resolved = home.resolve()
-            try:
-                relative = resolved.relative_to(data_root)
-            except ValueError:
-                continue
-            if not relative.parts or relative.parts[0] not in {"agents", "workspaces", "experts"}:
-                continue
-            if not resolved.is_dir():
+            resolved = self._canonical_runtime_home(home)
+            if resolved is None:
                 continue
             try:
                 shutil.rmtree(resolved)

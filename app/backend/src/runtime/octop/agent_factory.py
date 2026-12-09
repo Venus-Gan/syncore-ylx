@@ -46,8 +46,8 @@ class AgentFactory:
                 setter(security_policy())
         return self.manager
 
-    def lock(self, profile_id: str) -> asyncio.Lock:
-        return self.locks[profile_id]
+    def lock(self, runtime_id: str) -> asyncio.Lock:
+        return self.locks[runtime_id]
 
     def agent_config(self, request: RuntimeRequest, providers: list[Any]):
         from octop_harness import HarnessAgentConfig
@@ -140,9 +140,9 @@ class AgentFactory:
         usage = await self.manager.get_context_usage(entry.agent_id, conversation_id)
         return usage.to_dict()
 
-    async def close_profile(self, profile_id: str) -> None:
-        async with self.lock(profile_id):
-            entry = self.entries.pop(profile_id, None)
+    async def close_runtime(self, runtime_id: str) -> None:
+        async with self.lock(runtime_id):
+            entry = self.entries.pop(runtime_id, None)
             if entry is not None:
                 entry.a2ui_streams.clear()
                 if self.manager is not None:

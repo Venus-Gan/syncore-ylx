@@ -11,10 +11,10 @@
 | 领域模块 | 服务内部承载特定业务规则的模块 | 如 experts、skills、connectors，不等于独立微服务 |
 | Agent 工作台 Agent Workbench | 面向本地 Agent 配置、会话执行、人工介入和富内容展示的产品模块 | 当前不等于云端平台或桌面安装形态 |
 | 专家 Expert | 本地专家定义的领域名、代码名和用户可见名称，具有独立生命周期、提示词、能力配置、runtime_revision 与直属 Agent Home | H2 目标使用 `ExpertRecord`、`experts`、`/api/workbench/experts` 和 `experts/<expert-id>`；直属对话共享专家私有记忆，Workspace 内只使用 Workspace 共享记忆；不等于市场专家或数字员工平台 |
-| AgentProfile（历史名） | H2 迁移前的专家定义代码名与 `agent_profiles` 中间层 | 仅用于描述旧库、旧字段和迁移映射；H2 出口后不再是运行类型、表名或目录名 |
+| AgentProfile（历史名） | H2 迁移前的专家定义代码名与 `agent_profiles` 中间层；08 后冻结 ORM 类型名为 `LegacyProfileRecord` | 仅用于描述旧库、旧字段、旧列映射和迁移脚本；生产代码不再暴露 AgentProfile 业务类型；H2 出口后不再是表名或目录名 |
 | 市场专家 Marketplace Expert | 专家市场中的领域资源 | 与本地专家分开建模；详细业务定义待市场领域设计补充 |
 | Workspace | 用户选择的本地目录及其 Conversation、WorkspaceExpert、共享上下文和 runtime 配置作用域 | 直接拥有 Workspace Conversation；不拥有 Expert 定义或 Expert Home，不等于 Agent Home、仓库或应用数据根 |
-| WorkspaceRuntimeConfig | 普通 Workspace 主 Agent 的内部执行配置 | 保存默认提示词、Provider/模型、runtime_revision 与 runtime_home；由 H2 的 default Profile 迁入，不属于 Expert，不进入专家列表 |
+| WorkspaceRuntimeConfig | 普通 Workspace 主 Agent 的内部执行配置 | 保存默认提示词、Provider/模型、runtime_revision 与 runtime_home；由 H2 的旧 default Profile 迁入，不属于 Expert，不进入专家列表 |
 | Conversation | 恰好归属于一个 Workspace 或一个 Expert 的连续对话 | Workspace Conversation 可有 0..N 个参与专家；专家直属 Conversation 由专家作为主 Agent；两类所有权不互相移动，不等于 Run |
 | 归档 Archive | 将 Workspace 或 Conversation 移出活跃列表但保留全部应用数据的可逆状态 | 归档不删除用户目录或消息，不是永久删除；归档项在归档视图恢复 |
 | 永久删除 Permanent Delete | 仅对已归档对象执行、不可恢复的数据清除 | 只删除应用读模型、runtime 数据与内部运行目录；用户 Workspace 目录及文件永远保留 |

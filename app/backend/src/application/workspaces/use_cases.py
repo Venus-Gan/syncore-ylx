@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from application.ports import ProfileLocks
+from application.ports import RuntimeLocks
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
@@ -45,7 +45,7 @@ class WorkspaceCommands:
         writer: WorkspaceWriter,
         directory: WorkspaceDirectory,
         deletion: WorkspaceDeletionStore,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
         bindings: WorkspaceRuntimeBindings,
         default_model: str,
     ):
@@ -105,7 +105,7 @@ class WorkspaceCommands:
         expected_revision: int | None,
     ) -> WorkspaceRuntimeConfigView:
         initial = self.reader.runtime_config(workspace_id)
-        async with self.locks.locked_profiles({initial.runtime_id}):
+        async with self.locks.locked_runtimes({initial.runtime_id}):
             current = self.reader.runtime_config(workspace_id)
             next_provider = provider_id if provider_set else current.provider_id
             next_model = model if model is not None else current.model
@@ -138,7 +138,7 @@ class WorkspaceCommands:
 
     async def archive(self, workspace_id: str) -> WorkspaceView:
         runtime_homes = self.deletion.runtime_homes_for_workspace(workspace_id)
-        async with self.locks.locked_profiles({home.id for home in runtime_homes}):
+        async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
             return self.writer.archive(workspace_id)
 
     def unarchive(self, workspace_id: str) -> WorkspaceView:
@@ -158,7 +158,7 @@ class WorkspaceCommands:
         runtime_homes = store.runtime_homes_for_workspace(workspace_id)
         conversation_ids = store.conversation_ids_for_workspace(workspace_id)
 
-        async with self.locks.locked_profiles({home.id for home in runtime_homes}):
+        async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
             # 归档时已阻止活动 Run；这里仍做一次防御性检查。
             for conversation_id in conversation_ids:
                 if store.active_run_for_conversation(conversation_id) is not None:
@@ -174,7 +174,7 @@ class WorkspaceCommands:
             for failure in failed:
                 store.record_retention(
                     workspace,
-                    failure.profile_id,
+                    failure.runtime_id,
                     failure.path,
                     "agent_home_delete_failed",
                     failure.detail,
@@ -185,7 +185,7 @@ class WorkspaceCommands:
                         "event": "workspace.agent_home_retain",
                         "context": {
                             "workspace_id": workspace_id,
-                            "profile_id": failure.profile_id,
+                            "runtime_id": failure.runtime_id,
                             "path": str(failure.path),
                         },
                     },

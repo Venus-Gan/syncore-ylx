@@ -5,7 +5,7 @@
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
 > 最后核对：2026-12-09
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已完成 0016 expand、0017 历史 Run 身份重写、04 运行数据复制、05 普通 Workspace runtime-config 写路径切换、06 迁移后备份白名单与 07 Expert API/DTO 硬切；内部运行、HTTP DTO 与 Artifact 均按 Workspace/Expert 所有权解析，`/profiles` 已删除
+> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已完成 0016 expand、0017 历史 Run 身份重写、04 运行数据复制、05 普通 Workspace runtime-config 写路径切换、06 迁移后备份白名单、07 Expert API/DTO 硬切与 08 Profile→Expert 命名收敛；内部运行、HTTP DTO 与 Artifact 均按 Workspace/Expert 所有权解析，`/profiles` 已删除，生产代码不再暴露 AgentProfile 业务类型
 
 ## 1. 功能与目标
 
@@ -32,8 +32,8 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 当前明确缺口（下一批）：
 
 - Provider 配置已接通 GUI，三种协议已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证，Linux/Windows 系统凭据库已验收；异常服务形态仍未完整覆盖。
-- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs`、旧 Profile 映射与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`，default 不再出现在 `/profiles` 专家列表，旧 Profile 无法再修改该配置；06 已把备份必需表与 runtime Home 校验切到 WRC/Expert 新结构；07 已上线 `/experts` 列表/读取/更新，删除 `/profiles`（所有方法 404），Bootstrap、Snapshot、Conversation 与 Artifact 全部返回真实 Workspace/Expert 所有权。
-- H2 目标在真实运行验收后删除 `agent_profiles`、旧 Home 与旧映射；用户 Expert 换新 ID，default Profile 迁入 `workspace_runtime_configs`，历史运行数据复制校验后随旧结构同批清理。`/api/workbench/profiles` 已在 07 删除。
+- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs`、旧 Profile 映射与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`，default 不再出现在 `/profiles` 专家列表，旧 Profile 无法再修改该配置；06 已把备份必需表与 runtime Home 校验切到 WRC/Expert 新结构；07 已上线 `/experts` 列表/读取/更新，删除 `/profiles`（所有方法 404），Bootstrap、Snapshot、Conversation 与 Artifact 全部返回真实 Workspace/Expert 所有权；08 已把 application/runtime/Store 中仍表达专家定义的 Profile 类型、端口、模块和测试夹具收敛为 Expert/Runtime，并把旧 ORM 显式标成 `LegacyProfileRecord`。
+- H2 目标在真实运行验收后删除 `agent_profiles`、旧 Home 与旧映射；用户 Expert 换新 ID，旧 default Profile 迁入 `workspace_runtime_configs`，历史运行数据复制校验后随旧结构同批清理。`/api/workbench/profiles` 已在 07 删除。
 - Skills/MCP 管理与记忆编辑器尚未开始；完整能力地图已建立，Web Search/Fetch/Browser、附件/Office/本地知识、自动化、Headless 与本地专家团均按 H5–H8 实施，不把上游功能登记为已实现。
 - 上下文用量依赖 runtime 返回；不可用时界面明确显示未知，不做 token 估算。
 - 设置页、供应商与运行轨迹的待实现规格见 [frontend-settings-provider-spec](frontend-settings-provider-spec.md)；专家团后置，普通 Workspace 对话不强制存在参与者，专家直属与 Workspace 参与是两类 Conversation 所有权。
@@ -57,7 +57,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 | 主题与玻璃分层 | 已实现 | 默认明亮主题（主色 `#4176E6`、近黑主按钮），深色仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃 |
 | 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider、Workspace 运行配置与外观已提升为全屏 `#/settings/*` 路由，旧抽屉组件保留兼容测试 |
 | 对话阅读 | 已实现 | 未选择专家时按普通 Harness 对话呈现：用户轻量短气泡、助手无卡片正文；同角色消息分组；时间、复制、Markdown/代码块、默认折叠 reasoning 面板和未知/错误态 |
-| 专家管理 | 目标已决策，H2 身份重写与运行数据复制已建立 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；ADR-0030 已确定 Expert 命名、新 ID、旧表删除与运行数据迁移；0016 建立新表/映射/所有权列，0017 重写 Expert Run 身份并接通 WRC/Expert 解析，04 建立受控 Home 复制与 memory namespace 映射，05 完成普通 Workspace runtime-config 读写切片，07 完成 Expert API 与 DTO 硬切并删除 `/profiles`；Expert CRUD、全面命名收敛与旧结构删除仍待 08/09 |
+| 专家管理 | 目标已决策，H2 身份重写与运行数据复制已建立 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；ADR-0030 已确定 Expert 命名、新 ID、旧表删除与运行数据迁移；0016 建立新表/映射/所有权列，0017 重写 Expert Run 身份并接通 WRC/Expert 解析，04 建立受控 Home 复制与 memory namespace 映射，05 完成普通 Workspace runtime-config 读写切片，07 完成 Expert API 与 DTO 硬切并删除 `/profiles`，08 完成 Profile→Expert 命名收敛；Expert CRUD 与旧结构删除仍待后续/09 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态；RunCoordinator 保留兼容 facade，准入、执行循环与事件日志/SSE 订阅已分属独立组件 |
 | Execution port 与 Fake | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；domain 定义 `RuntimeScope/ExecutionSnapshot/ProcessEvent/ProcessResult`；Fake 覆盖启动、stdout/stderr、退出、取消、超时、未知副作用、截断与资源结算；真实 Shell/bwrap 未接入 |
@@ -73,7 +73,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
-- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端已按领域、应用与适配分层：`domain/` 承载 Run 状态、安全/沙箱策略与执行作用域，只依赖 domain 自身，不导入 shared/config 或任何 adapter；`application/` 按 Workspace、Provider、Conversation、Run、Profile、Artifact 用例拆分，拥有调用方 ports 与显式 views DTO，不导入 store/persistence/db_models、runtime/provider/approval/artifacts/system_open 具体 adapter 或 FastAPI/API schemas；`api/` 是 HTTP/SSE 入口包，`api/routes/` 按资源拆分并只依赖应用用例集合。`composition/` 是唯一外层 facade，把 Store、ProviderService、Runtime 与 Artifact resolver 适配为 application ports；`main.py` 仍是唯一 composition root。`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出。其他子包随真实职责增加；不在公共包提前放置本地应用专属装配。
+- **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端已按领域、应用与适配分层：`domain/` 承载 Run 状态、安全/沙箱策略与执行作用域，只依赖 domain 自身，不导入 shared/config 或任何 adapter；`application/` 按 Workspace、Provider、Conversation、Run、Expert、Artifact 用例拆分，拥有调用方 ports 与显式 views DTO，不导入 store/persistence/db_models、runtime/provider/approval/artifacts/system_open 具体 adapter 或 FastAPI/API schemas；`api/` 是 HTTP/SSE 入口包，`api/routes/` 按资源拆分并只依赖应用用例集合。`composition/` 是唯一外层 facade，把 Store、ProviderService、Runtime 与 Artifact resolver 适配为 application ports；`main.py` 仍是唯一 composition root。`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出。其他子包随真实职责增加；不在公共包提前放置本地应用专属装配。
 - **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **专家与执行作用域**：见[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)。
@@ -195,7 +195,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | `persistence/repositories` | WorkbenchStore → 内部持久化；进程内 | 按 Workspace/Conversation/Run/Approval/Event/Artifact 聚合承载查询与写入 | 调用方持有的 SQLAlchemy Session；repository 不自行提交 | 必需 |
 | `contracts` | 双方 → 公共契约；构建时 | 跨端事件和关联 ID | 当前技术 Envelope；工作台 Schema 待定义 | 必需 |
 
-后端内部依赖方向：`api/routes/` 只通过 `api.dependencies` 取得按资源拆分的应用用例，不直接读取 Store、ArtifactRecord、effective_profile、coordinator.runtime 或持久化 Session；`application/` 只依赖 domain、调用方 ports、显式 views DTO、共享错误与标准库，不导入 store/persistence/db_models、runtime/provider/approval/artifacts/system_open 具体 adapter、FastAPI/Starlette 或 API schemas。`composition/` 是唯一外层 facade，具体 Store/ProviderService/Runtime/Artifact resolver 只在此适配并注入；`main.py` 是唯一 composition root。该方向由 `app/backend/architecture-policy.yaml`、`architecture-baseline.yaml` 与 `scripts/check_internal_architecture.py` 持续检查：共享 `boundary_ast.py` 解析绝对/相对/别名/深层 import；application→具体 adapter（含 artifacts/system_open）、api→records/session、runtime→persistence、domain→shared/config、shared→domain 等反向依赖和重复 port 为 hard deny，不可进入基线；G1–G5 存量只按 source + 归一化 target + 语句数逐项登记，新增同 source+target、同 target 的 source rekey 或计数增长都会失败；删除/下调允许收缩。当前基线为 16 条 edge，实际数量以基线文件为准。`ylx test` 与 CI 都执行当前扫描，CI 另按 PR base / push before 对 (source,target) 逐项拒绝新增与增长。`RunCoordinator` 直接依赖 application/runs 拥有的 `RuntimeAdapter` port，不导入具体 Octop adapter；`runtime_port` 仅作兼容入口。`OctopRuntime` facade 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 同样由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。`RunCoordinator` 只保留 facade；`RunAdmission`、`ExecutionLoop` 与 `EventJournal` 同属 application/runs，分别通过调用方拥有的 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 最小 Protocol 使用持久化能力，`WorkbenchStore` 以结构化实现注入而不被显式继承。application 不导入 store、persistence、db_models、runtime implementation、approval_actions、FastAPI/StreamingResponse 或 API schemas；`WorkbenchError` 从 errors 导入，HITL 重放规范化由 coordinator 以 Callable 注入。draft 与执行任务归 ExecutionLoop，durable 事件由 Store 事务写入、live buffer 与 SSE 订阅归 EventJournal。Octop 1.0.14 的 `_file_capture` / `_workspace` 私有访问只允许出现在 `runtime/octop/private_access.py`，升级重证范围不扩散。
+后端内部依赖方向：`api/routes/` 只通过 `api.dependencies` 取得按资源拆分的应用用例，不直接读取 Store、ArtifactRecord、effective_expert、coordinator.runtime 或持久化 Session；`application/` 只依赖 domain、调用方 ports、显式 views DTO、共享错误与标准库，不导入 store/persistence/db_models、runtime/provider/approval/artifacts/system_open 具体 adapter、FastAPI/Starlette 或 API schemas。`composition/` 是唯一外层 facade，具体 Store/ProviderService/Runtime/Artifact resolver 只在此适配并注入；`main.py` 是唯一 composition root。该方向由 `app/backend/architecture-policy.yaml`、`architecture-baseline.yaml` 与 `scripts/check_internal_architecture.py` 持续检查：共享 `boundary_ast.py` 解析绝对/相对/别名/深层 import；application→具体 adapter（含 artifacts/system_open）、api→records/session、runtime→persistence、domain→shared/config、shared→domain 等反向依赖和重复 port 为 hard deny，不可进入基线；G1–G5 存量只按 source + 归一化 target + 语句数逐项登记，新增同 source+target、同 target 的 source rekey 或计数增长都会失败；删除/下调允许收缩。当前基线为 16 条 edge，实际数量以基线文件为准。`ylx test` 与 CI 都执行当前扫描，CI 另按 PR base / push before 对 (source,target) 逐项拒绝新增与增长。`RunCoordinator` 直接依赖 application/runs 拥有的 `RuntimeAdapter` port，不导入具体 Octop adapter；`runtime_port` 仅作兼容入口。`OctopRuntime` facade 的 `ProviderService` 与 observability 由 `main.py` 显式注入，构造缺少协作者时明确失败，且不触发数据库迁移或凭据存储创建。执行 port 同样由 `application/runs` 拥有，`execution/` 只实现 adapter；`RuntimeScope` 与执行快照位于 domain，execution 不反查 Conversation 或 Host records。`RunCoordinator` 只保留 facade；`RunAdmission`、`ExecutionLoop` 与 `EventJournal` 同属 application/runs，分别通过调用方拥有的 `AdmissionStore`、`ExecutionLoopStore`、`JournalStore` 最小 Protocol 使用持久化能力，`WorkbenchStore` 以结构化实现注入而不被显式继承。application 不导入 store、persistence、db_models、runtime implementation、approval_actions、FastAPI/StreamingResponse 或 API schemas；`WorkbenchError` 从 errors 导入，HITL 重放规范化由 coordinator 以 Callable 注入。draft 与执行任务归 ExecutionLoop，durable 事件由 Store 事务写入、live buffer 与 SSE 订阅归 EventJournal。Octop 1.0.14 的 `_file_capture` / `_workspace` 私有访问只允许出现在 `runtime/octop/private_access.py`，升级重证范围不扩散。
 
 ### 4.2 直接被依赖方
 
@@ -216,7 +216,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | Workspace runtime config | `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` | v1 | backend / Web | 读写普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 `runtime_revision`；PATCH 可带 `expected_revision`；活动 Run 阻止 material change，归档 Workspace 返回 `workspace_archived` |
 | 归档视图 | `GET /api/workbench/archive` | v1 | backend / Web | 返回已归档工作区，以及活跃工作区内已归档的会话；归档工作区下的会话不重复列出 |
 | 工作区目录选择 | `POST /api/workbench/workspaces/pick` | v1 | backend / Web | 仅回环；打开宿主系统目录选择器，确认后按目录名创建工作区，取消返回 204 |
-| Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 权威配置写 Host SQLite，密钥由独立 SecretStore 管理；YAML/JSON 仅用于导入导出；活动 Run 或 Profile/WRC 当前绑定阻止删除；会话级覆盖可解绑，历史 Run 快照保留 |
+| Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 权威配置写 Host SQLite，密钥由独立 SecretStore 管理；YAML/JSON 仅用于导入导出；活动 Run 或 Expert/WRC 当前绑定阻止删除；会话级覆盖可解绑，历史 Run 快照保留 |
 | 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小；固定直连，不继承宿主代理环境 |
 | Expert 读取与更新 | `GET /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{expert_id}` | v1 | backend / Web | 只返回用户 Expert，不含 default WRC；PATCH 保持活动 Run 冲突语义；不提供创建/删除 |
 | 旧 Profile API | ~~`/api/workbench/profiles`~~ | 已删除 | — | 07 起所有方法返回 404，不保留兼容别名；OpenAPI 与生成 TypeScript 不含该路径 |
@@ -251,7 +251,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Workspace | 工作台 | 应用 SQLite | 0002 迁移新增，0014 增加 `archived_at`；`root_path` 唯一 | 用户本地目录与对话作用域；归档只改变可见性，永久删除不删除目录 |
 | Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
 | Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
-| AgentProfile（历史名） | 工作台 | 应用 SQLite | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home`；0015 增加 `reasoning_level`；0016 冻结为迁移快照并回填新结构；0017 后只服务 07 前 HTTP DTO、旧写路径和迁移校验，不再解释 Run/Artifact 运行身份 | 本地配置；不得包含明文密钥；H2 出口前删除 |
+| LegacyProfileRecord（历史名） | 工作台 | 应用 SQLite `agent_profiles` | [初始迁移](../../../app/backend/migrations/versions/0001_initial.py) + 0002 增加 `workspace_id`、`kind`、`agent_home`；0015 增加 `reasoning_level`；0016 冻结为迁移快照并回填新结构；0017 后不再解释 Run/Artifact 运行身份；08 后 ORM 类型显式命名为 `LegacyProfileRecord`，只服务迁移校验和 09 清理 | 旧本地配置；不得包含明文密钥；H2 出口前删除表、列、映射与旧 Home |
 | WorkspaceRuntimeConfig | 工作台 | 应用 SQLite `workspace_runtime_configs` | 0016 新增；每个 Workspace 唯一，保留 default Profile 的原 `runtime_id`、`runtime_revision` 和旧 Home 映射；0017 起 default Run/Artifact 的 `runtime_id` 由本表解析配置与 `runtime_home`；04 在复制完成后把 `runtime_home` 切到 `workspaces/<workspace-id>/runtime`；05 起本表是普通 Workspace 唯一可编辑事实源 | 普通 Workspace 主 Agent 的内部执行配置，不进入 Expert 列表；旧 default Profile 只作 07 前冻结投影，不再反向覆盖本表 |
 | Expert | 工作台 | 应用 SQLite `experts` | 0016 新增；只保存用户 Expert，使用新不透明 ID，`agent_home` 指向 `experts/<expert-id>`；0017 把用户 Expert 历史 Run 的 `runtime_id` 改为本表 ID，并由本表解析运行配置与 Home；04 在该路径建立私有 Home 并完成 memory namespace 映射 | 本地专家定义；旧 Profile 到新 ID 的映射只在迁移期保留 |
 | legacy_profile_expert_map | 工作台 | 应用 SQLite `legacy_profile_expert_map` | 0016 新增；`legacy_profile_id` 主键、`expert_id` 唯一，保留旧 Home 和来源 Workspace | 迁移校验与回滚证据，不作为长期业务字段 |
@@ -265,7 +265,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | memory | octop-harness | Agent Home | octop-memory 自有规则 | 长期记忆，按敏感数据处理 |
 | session JSONL | octop-harness | Agent Home | octop 自有格式 | 诊断/导出，不作为前端历史事实源 |
 
-当前内部运行关系为：一个 Conversation 恰好归属一个 Workspace 或一个 Expert，并拥有多个 Run；default Run 保留旧 runtime_id 并由 WorkspaceRuntimeConfig 解析，用户 Expert Run 使用 `experts.id`；一个 Run 产生有序工作台事件和 A2UI 消息。Artifact 继承所属 Conversation 所有权，下载按 Run 的 WRC/Expert 身份解析 Home。07 前 HTTP DTO 仍投影旧 Profile，旧 `profile_id` 不参与新所有权或运行解析。目标关系继续为：Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
+当前内部运行关系为：一个 Conversation 恰好归属一个 Workspace 或一个 Expert，并拥有多个 Run；default Run 保留旧 runtime_id 并由 WorkspaceRuntimeConfig 解析，用户 Expert Run 使用 `experts.id`；一个 Run 产生有序工作台事件和 A2UI 消息。Artifact 继承所属 Conversation 所有权，下载按 Run 的 WRC/Expert 身份解析 Home。07 已删除旧 HTTP DTO；08 已删除旧 application Profile 模块与兼容视图，旧 `profile_id` 只作为迁移列参与校验，不参与新所有权或运行解析。目标关系继续为：Workspace 通过 WorkspaceExpert 与 Expert 建立多对多实例关系，ConversationParticipant 表达 0..N 个参与者，RunComposition/RunAttempt 固化每次执行。专家直属记忆归 Expert，Workspace 内只有 Workspace 共享长期记忆，统一 Host SQLite 不按专家拆库；完整目标与迁移约束见 ADR-0028。
 
 H2 E0 迁移前基线由 01/04 版本的 `backup.py` 生成 manifest v2，记录旧 Profile/旧 Home 关系。06 起 `backup.py` 只创建和校验 manifest v3：必需表切到 `workspace_runtime_configs`、`experts`、映射、Conversation/Run/Artifact 等新表，所有权摘要按 WRC/Expert 运行身份记录，运行 Home 只记录文件数/大小/hash；v2 以 `legacy_backup_incompatible` 明确拒绝。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
 
@@ -273,7 +273,7 @@ H2 E0 迁移前基线由 01/04 版本的 `backup.py` 生成 manifest v2，记录
 
 04 采用受控迁移步骤而不是 Alembic 文件操作：Alembic head 仍为 0017，Host 在 `run_migrations`、`ensure_bootstrap` 之后、开始服务之前执行 `migrate_runtime_data`。白名单为顶部 `AGENTS.md/BOOTSTRAP.md/MEMORY.md/USER.md/PROACTIVE.md`、`.octop/*.sqlite`、`.octop/agents/**`、`.octop/sessions/**` 与 Host 登记为 `agent_home` 的 Artifact 文件；排除 `.octop/_builtin_skills`、数据库 WAL/SHM 和未登记目录。default 保留原 runtime_id 与 namespace；Expert 把 `syncore_<sha24(old-profile-id)>` 的 memory 表、FTS 影子表、索引和 trigger 整体映射到新 Expert namespace，并把 checkpoint metadata 的 `agent_id`/`lc_agent_name` 回填为新 ID。复制使用 SQLite backup、staging 与 SHA-256/行摘要/完整性/FTS 校验，全部通过后才更新 WRC/Expert Home；journal 位于 `.h2-runtime-migration/journal.json`。目标已存在但无 journal 时必须与源复制结果逐文件一致才允许接管，否则失败关闭；有历史 Run 的作用域缺少旧 Home、memory.sqlite 或可解析 checkpoint 时也失败。旧 Home、旧表、旧映射不删除。
 
-`AgentProfile.model` 是默认值，只在创建默认专家时由环境变量播种，启动不再覆盖数据库已有值；M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
+`LegacyProfileRecord.model` 是旧 default 记录的默认值，只在创建默认运行身份时由环境变量播种，启动不再覆盖数据库已有值；M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
 
 ### 6.2 本地目录原则
 
@@ -291,7 +291,7 @@ H2 E0 迁移前基线由 01/04 版本的 `backup.py` 生成 manifest v2，记录
 | ConversationService | Conversation 标题来源、归档、恢复与级联永久删除 |
 | ProviderService / CredentialStore | Provider 配置、模型发现、密钥引用与专家绑定校验 |
 | WorkspaceService / ConversationService / ProviderService | 具体资源 adapter；由 composition facade 映射为 application 窄 ports，不进入路由 |
-| application/<resource> | 按 Workspace、Provider、Conversation、Run、Profile、Artifact 拆分的查询/命令用例；ports 靠近调用方，views DTO 只表达应用返回 |
+| application/<resource> | 按 Workspace、Provider、Conversation、Run、Expert、Artifact 拆分的查询/命令用例；ports 靠近调用方，views DTO 只表达应用返回 |
 | api/routes | 按资源拆分 HTTP 与 SSE 传输；只做路径/请求校验、状态码和响应编码，不访问 records 或 runtime 私有装配 |
 | composition/ | 外层 facade：将 WorkbenchStore、WorkspaceService、ConversationService、ProviderService、RunCoordinator、Artifact resolver 适配为 application ports |
 | WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
@@ -375,7 +375,7 @@ M1 界面范围包括 body portal 弹窗、可拖拽/收起三栏、会话级模
 
 首个垂直切片的验收范围：
 
-1. 创建默认 AgentProfile 和 Conversation，发送消息并接收流式文本。
+1. 创建默认运行身份和 Conversation，发送消息并接收流式文本。
 2. 渲染一个 A2UI 表格，非法 A2UI 有可见降级。
 3. 刷新后恢复消息和 Surface；SSE 断线后可续订或通过快照恢复。
 4. 支持取消与一次 HITL，事件顺序和 Run 状态正确。
@@ -417,7 +417,7 @@ H1-Execution 验证（2026-12-09，Linux）：后端全量 275 项通过；新�
 
 H1-G5 验证（2026-12-09，Linux）：依赖方向修正后后端全量 296 项通过；新增 3 项结构/应用层纯净性测试，固定 facade 对 RunAdmission、ExecutionLoop、EventJournal 的委托与状态所有权，验证 WorkbenchStore 结构化满足 AdmissionStore、ExecutionLoopStore、JournalStore，并禁止 application 导入 store、persistence、db_models、runtime implementation、FastAPI/StreamingResponse 与 API schemas。合并 Execution Fake integration tip `a3519872` 时后端全量 295 项通过。G3a 事件持久化、reset、慢订阅者/QueueFull、100k delta、断连、终态 replay、取消、HITL、崩溃恢复与并发专项通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 重跑无差异。本票无 HTTP/SSE 契约、数据库、前端或工具白名单变化，未重复浏览器 E2E、真实外部 Provider 或平台矩阵。
 
-H1-G6a 验证（2026-12-09，Linux）：后端全量 303 项通过；新增 API routes 去 records、application 纯净性、OpenAPI 字节一致、artifact 授权视图、Profile/Provider 更新与 Run 准入回归；既有 API 集成、A2UI 开关、HITL、取消、恢复与 provider 密钥状态回归通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 连续两次生成一致。本票无数据库、前端、SSE payload 或 OpenAPI 字段变化。
+H1-G6a 验证（2026-12-09，Linux）：后端全量 303 项通过；新增 API routes 去 records、application 纯净性、OpenAPI 字节一致、artifact 授权视图、Expert/Provider 更新与 Run 准入回归；既有 API 集成、A2UI 开关、HITL、取消、恢复与 provider 密钥状态回归通过；Ruff、交付根边界、文档检查和 `pnpm generate:contracts` 连续两次生成一致。本票无数据库、前端、SSE payload 或 OpenAPI 字段变化。
 
 H1-G6b 验证（2026-12-09，Linux）：后端全量 303 项、公共契约 26 项、前端 121 项、CLI 82 项通过；`ylx test` 完整通过 backend/contracts/frontend/typecheck/UI/文档/工具链/交付根/内部 AST。新增 20 项共享 AST 解析测试与 41 项内部策略/baseline 测试，覆盖绝对/相对/别名/`from pkg import submodule`/`__init__`/越级相对 import、hard deny、重复 port、baseline 新增/收缩/stale 与 base-ref 净增长；真实仓库扫描为 16 条 legacy edge、0 新增、0 过期。Ruff check、文档与 OpenAPI/TS 重新生成零 diff 通过；`ruff format --check` 仍只命中既有 `0015_reasoning_level.py`，非本票改动。未重复浏览器 E2E、真实外部 Provider 或平台矩阵，因为本票无 HTTP/SSE/DB/前端行为变化；最终浏览器/前端验收由 Lead 独立执行。
 

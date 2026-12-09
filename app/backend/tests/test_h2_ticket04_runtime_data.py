@@ -40,7 +40,7 @@ def _insert_workspace(connection: sqlite3.Connection, workspace_id: str, root: P
     )
 
 
-def _insert_profile(
+def _insert_legacy_profile(
     connection: sqlite3.Connection,
     profile_id: str,
     workspace_id: str,
@@ -80,7 +80,7 @@ def _insert_run_with_artifact(
     *,
     run_id: str,
     conversation_id: str,
-    profile_id: str,
+    legacy_profile_id: str,
     workspace_id: str,
     artifact_id: str,
     relative_path: str,
@@ -90,7 +90,7 @@ def _insert_run_with_artifact(
         "(id, conversation_id, operation_id, status, seq, created_at, updated_at, workspace_id, runtime_id, "
         "provider_id, model, thinking, runtime_revision, config_hash, reasoning_level) "
         "VALUES (?, ?, ?, 'succeeded', 1, ?, ?, ?, ?, NULL, NULL, NULL, 1, '', NULL)",
-        (run_id, conversation_id, f"operation-{run_id}", NOW, NOW, workspace_id, profile_id),
+        (run_id, conversation_id, f"operation-{run_id}", NOW, NOW, workspace_id, legacy_profile_id),
     )
     connection.execute(
         "INSERT INTO messages (id, conversation_id, run_id, role, content, status, created_at) "
@@ -101,7 +101,7 @@ def _insert_run_with_artifact(
         "INSERT INTO artifacts "
         "(id, profile_id, run_id, name, relative_path, content_type, size, created_at, root_kind, content_hash) "
         "VALUES (?, ?, ?, ?, ?, 'text/plain', 1, ?, 'agent_home', NULL)",
-        (artifact_id, profile_id, run_id, f"{artifact_id}.txt", relative_path, NOW),
+        (artifact_id, legacy_profile_id, run_id, f"{artifact_id}.txt", relative_path, NOW),
     )
 
 
@@ -180,16 +180,16 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
     first_root.mkdir()
     second_root.mkdir()
     old_homes = {
-        "profile-default-1": data_dir / "agents" / "profile-default-1",
-        "profile-expert-1": data_dir / "agents" / "profile-expert-1",
-        "profile-default-2": data_dir / "agents" / "profile-default-2",
-        "profile-expert-2": data_dir / "agents" / "profile-expert-2",
+        "legacy-default-1": data_dir / "agents" / "legacy-default-1",
+        "legacy-expert-1": data_dir / "agents" / "legacy-expert-1",
+        "legacy-default-2": data_dir / "agents" / "legacy-default-2",
+        "legacy-expert-2": data_dir / "agents" / "legacy-expert-2",
     }
     conversations = {
-        "profile-default-1": "conversation-default-1",
-        "profile-expert-1": "conversation-expert-1",
-        "profile-default-2": "conversation-default-2",
-        "profile-expert-2": "conversation-expert-2",
+        "legacy-default-1": "conversation-default-1",
+        "legacy-expert-1": "conversation-expert-1",
+        "legacy-default-2": "conversation-default-2",
+        "legacy-expert-2": "conversation-expert-2",
     }
     for profile_id, home in old_homes.items():
         _write_legacy_home(
@@ -200,35 +200,35 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
         )
     # 第二个 Expert 额外复制一份独立 checkpoints.sqlite，覆盖双库读取路径。
     _write_checkpoint(
-        old_homes["profile-expert-2"] / ".octop" / "checkpoints.sqlite",
+        old_homes["legacy-expert-2"] / ".octop" / "checkpoints.sqlite",
         "conversation-expert-2",
-        "profile-expert-2",
+        "legacy-expert-2",
     )
     with sqlite3.connect(database) as connection:
         _insert_workspace(connection, "workspace-1", first_root)
         _insert_workspace(connection, "workspace-2", second_root)
         for workspace_id, profile_id in (
-            ("workspace-1", "profile-default-1"),
-            ("workspace-1", "profile-expert-1"),
-            ("workspace-2", "profile-default-2"),
-            ("workspace-2", "profile-expert-2"),
+            ("workspace-1", "legacy-default-1"),
+            ("workspace-1", "legacy-expert-1"),
+            ("workspace-2", "legacy-default-2"),
+            ("workspace-2", "legacy-expert-2"),
         ):
-            _insert_profile(
+            _insert_legacy_profile(
                 connection,
                 profile_id,
                 workspace_id,
                 kind="default" if "default" in profile_id else "expert",
                 agent_home=old_homes[profile_id],
             )
-        _insert_conversation(connection, "conversation-default-1", "profile-default-1")
-        _insert_conversation(connection, "conversation-expert-1", "profile-expert-1")
-        _insert_conversation(connection, "conversation-expert-2", "profile-expert-2")
-        _insert_conversation(connection, "conversation-default-2", "profile-default-2")
+        _insert_conversation(connection, "conversation-default-1", "legacy-default-1")
+        _insert_conversation(connection, "conversation-expert-1", "legacy-expert-1")
+        _insert_conversation(connection, "conversation-expert-2", "legacy-expert-2")
+        _insert_conversation(connection, "conversation-default-2", "legacy-default-2")
         _insert_run_with_artifact(
             connection,
             run_id="run-default-1",
             conversation_id="conversation-default-1",
-            profile_id="profile-default-1",
+            legacy_profile_id="legacy-default-1",
             workspace_id="workspace-1",
             artifact_id="artifact-default-1",
             relative_path="artifacts/history.txt",
@@ -237,7 +237,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
             connection,
             run_id="run-expert-1",
             conversation_id="conversation-expert-1",
-            profile_id="profile-expert-1",
+            legacy_profile_id="legacy-expert-1",
             workspace_id="workspace-1",
             artifact_id="artifact-expert-1",
             relative_path="artifacts/history.txt",
@@ -246,7 +246,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
             connection,
             run_id="run-expert-2",
             conversation_id="conversation-expert-2",
-            profile_id="profile-expert-2",
+            legacy_profile_id="legacy-expert-2",
             workspace_id="workspace-2",
             artifact_id="artifact-expert-2",
             relative_path="artifacts/history.txt",
@@ -255,7 +255,7 @@ def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: st
             connection,
             run_id="run-default-2",
             conversation_id="conversation-default-2",
-            profile_id="profile-default-2",
+            legacy_profile_id="legacy-default-2",
             workspace_id="workspace-2",
             artifact_id="artifact-default-2",
             relative_path="artifacts/history.txt",
@@ -320,7 +320,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         expert_home = Path(
             connection.execute("SELECT agent_home FROM experts WHERE id = ?", (expert_id,)).fetchone()[0]
@@ -329,14 +329,14 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
             "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()
         assert expert_home == data_dir / "experts" / expert_id
-        assert default_runtime_id == "profile-default-1"
-        assert Path(default_home) == old_homes["profile-default-1"]
+        assert default_runtime_id == "legacy-default-1"
+        assert Path(default_home) == old_homes["legacy-default-1"]
 
     app = create_app(_settings(tmp_path, data_dir))
     with authorized_client(app) as client:
         artifact = client.get("/api/workbench/artifacts/artifact-expert-1")
         assert artifact.status_code == 200, artifact.text
-        assert artifact.text == "artifact-profile-expert-1"
+        assert artifact.text == "artifact-legacy-expert-1"
 
         for run_id in ("run-default-1", "run-expert-1", "run-expert-2", "run-default-2"):
             run = client.get(f"/api/workbench/runs/{run_id}")
@@ -358,15 +358,15 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
             assert _wait_terminal(client, created.json()["run"]["id"])["status"] == "succeeded"
 
     assert not (expert_home / ".octop" / "_builtin_skills").exists()
-    assert (expert_home / "MEMORY.md").read_text(encoding="utf-8") == "memory-profile-expert-1"
-    assert (expert_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-profile-expert-1")
+    assert (expert_home / "MEMORY.md").read_text(encoding="utf-8") == "memory-legacy-expert-1"
+    assert (expert_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-legacy-expert-1")
     assert (expert_home.stat().st_mode & 0o777) == 0o700
 
     new_namespace = runtime_memory_namespace(expert_id)
-    old_namespace = runtime_memory_namespace("profile-expert-1")
+    old_namespace = runtime_memory_namespace("legacy-expert-1")
     memory = expert_home / ".octop" / "memory.sqlite"
-    assert _mapped_rows(memory, new_namespace, "meta") == [("runtime_id", "profile-expert-1")]
-    assert _mapped_rows(memory, new_namespace, "memory_nodes")[0][1] == "长期记忆-profile-expert-1"
+    assert _mapped_rows(memory, new_namespace, "meta") == [("runtime_id", "legacy-expert-1")]
+    assert _mapped_rows(memory, new_namespace, "memory_nodes")[0][1] == "长期记忆-legacy-expert-1"
     with sqlite3.connect(f"file:{memory}?mode=ro", uri=True) as connection:
         names = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert f"{old_namespace}_meta" not in names
@@ -381,7 +381,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         assert (
             connection.execute(
                 f'SELECT rowid FROM "{new_namespace}_memory_fts" WHERE "{new_namespace}_memory_fts" MATCH ?',
-                ("profile",),
+                ("legacy",),
             ).fetchone()
             is not None
         )
@@ -402,7 +402,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
             data_dir
             / "experts"
             / connection.execute(
-                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+                "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
             ).fetchone()[0]
         )
     parsed = sqlite3.connect(expert_two_home / ".octop" / "checkpoints.sqlite")
@@ -418,15 +418,15 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
         assert connection.execute(
             "SELECT runtime_id, runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone() == (
-            "profile-default-1",
+            "legacy-default-1",
             str(data_dir / "workspaces" / "workspace-1" / "runtime"),
         )
     default_home = data_dir / "workspaces" / "workspace-1" / "runtime"
     assert default_home.is_dir()
-    assert (default_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-profile-default-1")
-    default_namespace = runtime_memory_namespace("profile-default-1")
+    assert (default_home / "artifacts" / "history.txt").read_text(encoding="utf-8") == ("artifact-legacy-default-1")
+    default_namespace = runtime_memory_namespace("legacy-default-1")
     assert _mapped_rows(default_home / ".octop" / "memory.sqlite", default_namespace, "meta") == [
-        ("runtime_id", "profile-default-1")
+        ("runtime_id", "legacy-default-1")
     ]
 
     # 旧 Home 原样保留，完成前的旧数据没有被改写。
@@ -439,7 +439,7 @@ def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
 
@@ -464,7 +464,7 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
@@ -482,7 +482,7 @@ def test_repeat_startup_accepts_runtime_writes_in_new_home(tmp_path):
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
         pass
     assert _mapped_rows(expert_home / ".octop" / "memory.sqlite", namespace, "meta") == [
-        ("runtime_id", "profile-expert-1"),
+        ("runtime_id", "legacy-expert-1"),
         ("post_migration", "runtime-write"),
     ]
 
@@ -493,15 +493,15 @@ def test_copy_failure_leaves_old_home_and_database_pointer_unchanged(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
-    (old_homes["profile-expert-1"] / "artifacts" / "history.txt").unlink()
+    (old_homes["legacy-expert-1"] / "artifacts" / "history.txt").unlink()
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
-    (old_homes["profile-expert-1"] / "artifacts" / "history.txt").symlink_to(outside)
+    (old_homes["legacy-expert-1"] / "artifacts" / "history.txt").symlink_to(outside)
 
     engine = sa.create_engine(database_url)
     try:
@@ -511,7 +511,7 @@ def test_copy_failure_leaves_old_home_and_database_pointer_unchanged(tmp_path):
         engine.dispose()
 
     assert not (data_dir / "experts" / expert_id).exists()
-    assert (old_homes["profile-expert-1"] / "artifacts" / "history.txt").is_symlink()
+    assert (old_homes["legacy-expert-1"] / "artifacts" / "history.txt").is_symlink()
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
@@ -528,12 +528,12 @@ def test_checkpoint_thread_from_another_scope_fails_closed(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
-    with sqlite3.connect(old_homes["profile-expert-1"] / ".octop" / "memory.sqlite") as connection:
+    with sqlite3.connect(old_homes["legacy-expert-1"] / ".octop" / "memory.sqlite") as connection:
         connection.execute("UPDATE checkpoints SET thread_id = 'conversation-default-1'")
         connection.commit()
 
@@ -558,10 +558,10 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_one = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         expert_two = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
         ).fetchone()[0]
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
         pass
@@ -569,8 +569,8 @@ def test_expert_and_workspace_homes_are_isolated(tmp_path):
     namespaces = {
         "expert-1": runtime_memory_namespace(expert_one),
         "expert-2": runtime_memory_namespace(expert_two),
-        "workspace-1": runtime_memory_namespace("profile-default-1"),
-        "workspace-2": runtime_memory_namespace("profile-default-2"),
+        "workspace-1": runtime_memory_namespace("legacy-default-1"),
+        "workspace-2": runtime_memory_namespace("legacy-default-2"),
     }
     assert len(set(namespaces.values())) == 4
     homes = {
@@ -596,7 +596,7 @@ def test_copy_corruption_before_commit_fails_closed(tmp_path, monkeypatch):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
@@ -630,7 +630,7 @@ def test_existing_target_without_journal_must_match_source_exactly(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
@@ -659,7 +659,7 @@ def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
         pass
@@ -670,7 +670,7 @@ def test_existing_target_without_journal_is_adopted_only_when_identical(tmp_path
         migrate_runtime_data(engine, data_dir)
     finally:
         engine.dispose()
-    assert (data_dir / "experts" / expert_id / "MEMORY.md").read_text(encoding="utf-8") == ("memory-profile-expert-1")
+    assert (data_dir / "experts" / expert_id / "MEMORY.md").read_text(encoding="utf-8") == ("memory-legacy-expert-1")
     assert journal.is_file()
 
 
@@ -680,7 +680,7 @@ def test_symlink_in_journaled_target_fails_closed(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
@@ -698,7 +698,7 @@ def test_corrupted_target_after_copy_fails_closed(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
     expert_home = data_dir / "experts" / expert_id
     with authorized_client(create_app(_settings(tmp_path, data_dir))):
@@ -714,12 +714,12 @@ def test_missing_legacy_home_fails_without_creating_target(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
-    shutil.rmtree(old_homes["profile-expert-1"])
+    shutil.rmtree(old_homes["legacy-expert-1"])
     engine = sa.create_engine(database_url)
     try:
         with pytest.raises(RuntimeError, match="旧 Agent Home 缺失"):
@@ -740,12 +740,12 @@ def test_missing_required_memory_or_checkpoint_fails_closed(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
-    memory = old_homes["profile-expert-1"] / ".octop" / "memory.sqlite"
+    memory = old_homes["legacy-expert-1"] / ".octop" / "memory.sqlite"
     memory.unlink()
     engine = sa.create_engine(database_url)
     try:
@@ -772,13 +772,13 @@ def test_legacy_checkpoint_namespace_fails_closed(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"
         ).fetchone()[0]
-    old_namespace = runtime_memory_namespace("profile-expert-1")
-    with sqlite3.connect(old_homes["profile-expert-1"] / ".octop" / "memory.sqlite") as connection:
+    old_namespace = runtime_memory_namespace("legacy-expert-1")
+    with sqlite3.connect(old_homes["legacy-expert-1"] / ".octop" / "memory.sqlite") as connection:
         connection.execute("UPDATE checkpoints SET checkpoint_ns = ?", (old_namespace,))
         connection.commit()
     engine = sa.create_engine(database_url)
@@ -825,9 +825,9 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_two = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-2'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-2'"
         ).fetchone()[0]
-    old_memory = data_dir / "agents" / "profile-expert-2" / ".octop" / "memory.sqlite"
+    old_memory = data_dir / "agents" / "legacy-expert-2" / ".octop" / "memory.sqlite"
     with sqlite3.connect(old_memory) as connection:
         connection.execute("DROP TABLE checkpoints")
         connection.commit()
@@ -890,7 +890,7 @@ def test_no_journal_target_with_symlink_is_rejected(tmp_path):
     run_migrations(database_url)
     with sqlite3.connect(database) as connection:
         expert_id = connection.execute(
-            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'profile-expert-1'"
+            "SELECT expert_id FROM legacy_profile_expert_map WHERE legacy_profile_id = 'legacy-expert-1'"
         ).fetchone()[0]
         wrc_home = connection.execute(
             "SELECT runtime_home FROM workspace_runtime_configs WHERE workspace_id = 'workspace-1'"

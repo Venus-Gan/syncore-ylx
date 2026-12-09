@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 Profile 到 Expert 命名收敛
+
+- 删除旧 application Profile 模块与兼容视图，运行端口、锁、Provider 引用、Store/Repository 入口、Runtime 适配器、评估夹具和后端测试统一为 Expert/Runtime 命名；旧 agent_profiles ORM 显式冻结为 LegacyProfileRecord。
+- 不改数据库表/列、HTTP/OpenAPI/SSE/TypeScript 契约或旧 Home；profile_id、legacy_profile_expert_map 与旧映射继续保留到 09。旧 /profiles 404 守卫与遗留 0001 导入器显式标注为历史行为。
+- 后端全量 373、contracts 26、前端 tsc/Vitest 124/build、Playwright 27 passed / 1 skipped；生成物无差异。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0030](adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-09 — H2 Expert API 硬切并移除 /profiles
 
 - 新增 GET /api/workbench/experts 与 GET/PATCH /api/workbench/experts/{id}，按新 Expert ID 返回迁移后的用户 Expert；default Workspace 运行配置不进入 Expert 列表，更新保持活动 Run 冲突。

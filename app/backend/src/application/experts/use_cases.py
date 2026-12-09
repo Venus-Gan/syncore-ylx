@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from application.experts.ports import ExpertBindings, ExpertReader, ExpertRuntime, ExpertWriter
-from application.ports import ProfileLocks
+from application.ports import RuntimeLocks
 from application.views import ExpertView
 
 
@@ -27,7 +27,7 @@ class ExpertCommands:
         writer: ExpertWriter,
         runtime: ExpertRuntime,
         bindings: ExpertBindings,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
         default_model: str,
     ):
         self.experts = experts
@@ -53,7 +53,7 @@ class ExpertCommands:
     ) -> ExpertView:
         current = self.experts.get(expert_id)
         next_model = model
-        async with self.locks.locked_profiles({expert_id}):
+        async with self.locks.locked_runtimes({expert_id}):
             if provider_set:
                 if provider_id is None:
                     next_model = model or self.default_model

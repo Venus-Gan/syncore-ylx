@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from application.artifacts.use_cases import ArtifactDownloads
-from application.profiles.use_cases import ProfileCommands
+from application.experts.use_cases import ExpertCommands
 from application.providers.use_cases import ProviderCommands
 from application.runs.api_use_cases import RunCommands
 from application.views import (
     ArtifactDownload,
-    ProfileView,
+    ExpertView,
     ProviderView,
     RunAdmissionResult,
     RunView,
@@ -36,7 +36,6 @@ APPLICATION_FORBIDDEN_MODULES = {
     "fastapi",
     "main",
     "persistence",
-    "profile_view",
     "providers",
     "runtime",
     "runtime_adapter",
@@ -55,7 +54,6 @@ API_FORBIDDEN_MODULES = {
     "coordinator",
     "db_models",
     "persistence",
-    "profile_view",
     "providers",
     "run_trace",
     "store",
@@ -69,7 +67,7 @@ API_FORBIDDEN_STATE_ACCESS = (
     "app.state.conversations",
     "app.state.secret_store",
     "ArtifactRecord",
-    "effective_profile",
+    "effective_expert",
     "coordinator.runtime",
 )
 
@@ -126,8 +124,8 @@ class _Locks:
         self.entered: list[set[str]] = []
 
     @asynccontextmanager
-    async def locked_profiles(self, profile_ids):
-        self.entered.append(set(profile_ids))
+    async def locked_runtimes(self, runtime_ids):
+        self.entered.append(set(runtime_ids))
         yield
 
 
@@ -156,50 +154,51 @@ def test_artifact_download_returns_resolver_view_and_propagates_errors(tmp_path)
     assert exc.value.code == "artifact_forbidden"
 
 
-def _profile(name: str = "old", *, model: str = "old-model", provider_id: str | None = "provider-1") -> ProfileView:
-    return ProfileView(
-        id="profile-1",
-        workspace_id="workspace-1",
-        kind="expert",
+def _expert(name: str = "old", *, model: str = "old-model", provider_id: str | None = "provider-1") -> ExpertView:
+    return ExpertView(
+        id="expert-1",
+        kind="custom",
         name=name,
-        model=model,
+        description=None,
+        prompt="prompt",
         provider_id=provider_id,
+        model=model,
         thinking=None,
         reasoning_level=None,
-        prompt="prompt",
-        workspace="/tmp/workspace",
+        runtime_revision=1,
         agent_home="/tmp/agent",
+        archived_at=None,
         created_at="2026-01-01T00:00:00Z",
         updated_at="2026-01-01T00:00:00Z",
     )
 
 
-class _ProfileReader:
-    def __init__(self, profile):
-        self.profile = profile
+class _ExpertReader:
+    def __init__(self, expert):
+        self.expert = expert
 
-    def get(self, profile_id: str):
-        return self.profile
+    def get(self, expert_id: str):
+        return self.expert
 
     def list(self):
-        return [self.profile]
+        return [self.expert]
 
 
-class _ProfileWriter:
+class _ExpertWriter:
     def __init__(self):
         self.calls = []
 
     def update(self, *args):
         self.calls.append(args)
-        return _profile("new")
+        return _expert("new")
 
 
-class _ProfileRuntime:
+class _ExpertRuntime:
     def __init__(self):
         self.reconfigured = []
 
-    async def reconfigure(self, profile):
-        self.reconfigured.append(profile.id)
+    async def reconfigure(self, expert_id):
+        self.reconfigured.append(expert_id)
 
 
 class _Bindings:
@@ -214,16 +213,16 @@ class _Bindings:
         self.reasoning_calls.append((provider_id, model_id, level))
 
 
-async def test_profile_update_uses_port_and_reconfigures_only_for_material_change():
-    reader = _ProfileReader(_profile())
-    writer = _ProfileWriter()
-    runtime = _ProfileRuntime()
+async def test_expert_update_uses_port_and_reconfigures_only_for_material_change():
+    reader = _ExpertReader(_expert())
+    writer = _ExpertWriter()
+    runtime = _ExpertRuntime()
     bindings = _Bindings()
     locks = _Locks()
-    service = ProfileCommands(reader, writer, runtime, bindings, locks, "default-model")
+    service = ExpertCommands(reader, writer, runtime, bindings, locks, "default-model")
 
     updated = await service.update(
-        "profile-1",
+        "expert-1",
         name="new",
         prompt=None,
         provider_id=None,
@@ -236,13 +235,13 @@ async def test_profile_update_uses_port_and_reconfigures_only_for_material_chang
     )
 
     assert updated.name == "new"
-    assert writer.calls and writer.calls[0][0] == "profile-1"
-    assert runtime.reconfigured == ["profile-1"]
-    assert locks.entered == [{"profile-1"}]
+    assert writer.calls and writer.calls[0][0] == "expert-1"
+    assert runtime.reconfigured == ["expert-1"]
+    assert locks.entered == [{"expert-1"}]
 
     runtime.reconfigured.clear()
     await service.update(
-        "profile-1",
+        "expert-1",
         name=None,
         prompt=None,
         provider_id="provider-1",
@@ -292,29 +291,29 @@ class _ProviderWriter:
 
 class _ProviderReferences:
     def __init__(self, *, active=False):
-        self.profile_ids = {"profile-1"}
+        self.runtime_ids = {"profile-1"}
         self.active = active
         self.bumped = []
 
-    def profile_ids_for_provider(self, provider_id):
-        return self.profile_ids
+    def runtime_ids_for_provider(self, provider_id):
+        return self.runtime_ids
 
-    def active_profile_ids(self, profile_ids=None):
-        return self.profile_ids if self.active else set()
+    def active_runtime_ids(self, runtime_ids=None):
+        return self.runtime_ids if self.active else set()
 
-    def bump_runtime_revisions(self, profile_ids):
-        self.bumped.append(set(profile_ids))
+    def bump_runtime_revisions(self, runtime_ids):
+        self.bumped.append(set(runtime_ids))
 
 
 class _ProviderRuntime:
     def __init__(self):
         self.invalidated = []
 
-    async def invalidate_profiles(self, profile_ids):
-        self.invalidated.append(set(profile_ids))
+    async def invalidate_runtimes(self, runtime_ids):
+        self.invalidated.append(set(runtime_ids))
 
 
-async def test_provider_update_checks_active_runs_and_invalidates_profile_generation():
+async def test_provider_update_checks_active_runs_and_invalidates_runtime_generation():
     writer = _ProviderWriter()
     references = _ProviderReferences()
     runtime = _ProviderRuntime()

@@ -217,8 +217,8 @@ def test_runtime_fingerprint_does_not_serialize_provider_secret(tmp_path):
         service,
         DisabledObservability(),
     )
-    profile = SimpleNamespace(provider_id="fingerprint", model="model-a", thinking=None)
-    configs, fingerprints, provider_id, model = runtime._provider_configs(profile)
+    expert = SimpleNamespace(provider_id="fingerprint", model="model-a", thinking=None)
+    configs, fingerprints, provider_id, model = runtime._provider_configs(expert)
     assert provider_id == "fingerprint"
     assert model == "model-a"
     assert configs[0].api_key == "api-key-secret"

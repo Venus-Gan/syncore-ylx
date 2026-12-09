@@ -12,7 +12,6 @@ from application.views import (
     ConversationView,
     ExpertView,
     MessageView,
-    ProfileView,
     ProviderModelView,
     ProviderPresetView,
     ProviderView,
@@ -52,26 +51,6 @@ def runtime_config_view(record: Any) -> WorkspaceRuntimeConfigView:
         runtime_revision=record.runtime_revision or 1,
         created_at=record.created_at,
         updated_at=record.updated_at,
-    )
-
-
-def profile_view(record: Any) -> ProfileView:
-    return ProfileView(
-        id=record.id,
-        workspace_id=record.workspace_id,
-        kind=record.kind,
-        name=record.name,
-        model=record.model,
-        provider_id=record.provider_id,
-        thinking=record.thinking,
-        reasoning_level=record.reasoning_level,
-        prompt=record.prompt,
-        workspace=record.workspace,
-        agent_home=record.agent_home,
-        created_at=record.created_at,
-        updated_at=record.updated_at,
-        runtime_revision=getattr(record, "runtime_revision", 1) or 1,
-        a2ui_enabled=bool(getattr(record, "a2ui_enabled", True)),
     )
 
 

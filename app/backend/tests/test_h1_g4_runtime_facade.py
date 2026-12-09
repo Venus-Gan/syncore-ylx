@@ -65,7 +65,7 @@ async def test_explicit_attempt_id_is_projected_on_runtime_events(tmp_path):
 
     attributed = await collect(
         RuntimeRequest(
-            runtime_id="profile-a",
+            runtime_id="expert-a",
             workspace_id="workspace-a",
             workspace_dir=str(tmp_path / "workspace"),
             agent_home=str(tmp_path / "agent"),
@@ -84,7 +84,7 @@ async def test_explicit_attempt_id_is_projected_on_runtime_events(tmp_path):
 
     context_attributed = await collect(
         RuntimeRequest(
-            runtime_id="profile-a",
+            runtime_id="expert-a",
             workspace_id="workspace-a",
             workspace_dir=str(tmp_path / "workspace"),
             agent_home=str(tmp_path / "agent"),
@@ -102,7 +102,7 @@ async def test_explicit_attempt_id_is_projected_on_runtime_events(tmp_path):
 
     unattributed = await collect(
         RuntimeRequest(
-            runtime_id="profile-a",
+            runtime_id="expert-a",
             workspace_id="workspace-a",
             workspace_dir=str(tmp_path / "workspace"),
             agent_home=str(tmp_path / "agent"),
@@ -188,16 +188,16 @@ def test_provider_assembly_preserves_all_supported_protocols(tmp_path, protocol,
         "secret-a",
     )
     runtime = OctopRuntime(Settings(data_dir=tmp_path / "data", runtime="octop"), service, DisabledObservability())
-    profile = SimpleNamespace(provider_id="provider-a", model="model-a", thinking=False)
+    expert = SimpleNamespace(provider_id="provider-a", model="model-a", thinking=False)
 
-    provider, model_id = runtime._provider_spec(profile)
+    provider, model_id = runtime._provider_spec(expert)
 
     assert provider.protocol == expected_protocol
     assert provider.models[0].api_mode == api_mode
     assert model_id == "model-a"
 
 
-def _assembly_profile(tmp_path, workspace=None, home=None):
+def _assembly_expert(tmp_path, workspace=None, home=None):
     from types import SimpleNamespace
 
     workspace = workspace or (tmp_path / "workspace")
@@ -205,7 +205,7 @@ def _assembly_profile(tmp_path, workspace=None, home=None):
     workspace.mkdir(parents=True, exist_ok=True)
     home.mkdir(parents=True, exist_ok=True)
     return SimpleNamespace(
-        id="profile-policy",
+        id="expert-policy",
         workspace_id="workspace-policy",
         workspace=str(workspace),
         agent_home=str(home),
@@ -268,11 +268,11 @@ def test_runtime_config_hash_binds_workspace_policy_and_excludes_sensitive_value
         return real_hash(payload)
 
     monkeypatch.setattr(provider_assembly, "config_hash", capture)
-    profile = _assembly_profile(tmp_path)
-    request, _providers, _fingerprints = _assembly(tmp_path).build_request(profile, a2ui_prompt_snippet="")
+    expert = _assembly_expert(tmp_path)
+    request, _providers, _fingerprints = _assembly(tmp_path).build_request(expert, a2ui_prompt_snippet="")
     runtime_payload = next(payload for payload in captured if "policy_hash" in payload)
 
-    assert runtime_payload["policy_hash"] == policy_hash(workspace_sandbox_policy(Path(profile.workspace)))
+    assert runtime_payload["policy_hash"] == policy_hash(workspace_sandbox_policy(Path(expert.workspace)))
     assert len(request.config_hash) == 64
     preimage = json.dumps(captured, ensure_ascii=False)
     assert "sk-env-provider-secret" not in preimage
@@ -286,17 +286,17 @@ def test_policy_hash_change_changes_runtime_config_hash_and_action_hash(tmp_path
     from domain.policy import workspace_sandbox_policy
     from runtime.octop import provider_assembly
 
-    baseline = workspace_sandbox_policy(Path(_assembly_profile(tmp_path).workspace))
+    baseline = workspace_sandbox_policy(Path(_assembly_expert(tmp_path).workspace))
     narrowed = replace(
         baseline,
         limits=replace(baseline.limits, wall_seconds=baseline.limits.wall_seconds - 1),
     )
     assembly = _assembly(tmp_path)
-    profile = _assembly_profile(tmp_path)
+    expert = _assembly_expert(tmp_path)
 
-    first = assembly.build_request(profile, a2ui_prompt_snippet="")[0]
+    first = assembly.build_request(expert, a2ui_prompt_snippet="")[0]
     monkeypatch.setattr(provider_assembly, "workspace_sandbox_policy", lambda _workspace: narrowed)
-    second = assembly.build_request(profile, a2ui_prompt_snippet="")[0]
+    second = assembly.build_request(expert, a2ui_prompt_snippet="")[0]
 
     assert first.config_hash != second.config_hash
     action_payload = {"tool": "write_file", "file_path": "/notes.txt"}

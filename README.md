@@ -6,7 +6,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 AgentProfile，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前迁移尚未完成。
+- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert（历史旧表 `agent_profiles`），Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前迁移尚未完成。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。

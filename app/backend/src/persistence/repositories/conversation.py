@@ -5,16 +5,16 @@ from sqlalchemy.orm import Session
 
 from db_models import (
     A2UIMessageRecord,
-    AgentProfileRecord,
     ConversationRecord,
     ExpertRecord,
+    LegacyProfileRecord,
     MessageRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
 from errors import WorkbenchError
-from persistence.repositories.ownership import profile_ownership
+from persistence.repositories.ownership import legacy_profile_ownership
 
 
 class ConversationRepository:
@@ -26,16 +26,16 @@ class ConversationRepository:
             raise WorkbenchError("conversation_not_found", "Conversation 不存在", 404)
         return conversation
 
-    def create(self, session: Session, profile_id: str, title: str) -> ConversationRecord:
-        profile = session.get(AgentProfileRecord, profile_id)
-        if profile is None:
-            raise WorkbenchError("profile_not_found", "默认专家不存在", 404)
-        workspace_id, expert_owner_id = profile_ownership(session, profile)
+    def create(self, session: Session, legacy_profile_id: str, title: str) -> ConversationRecord:
+        legacy_profile = session.get(LegacyProfileRecord, legacy_profile_id)
+        if legacy_profile is None:
+            raise WorkbenchError("profile_not_found", "旧 default Profile 不存在", 404)
+        workspace_id, expert_owner_id = legacy_profile_ownership(session, legacy_profile)
         if (workspace_id is None) == (expert_owner_id is None):
-            raise WorkbenchError("profile_owner_invalid", "Profile 没有唯一的新所有权", 500)
+            raise WorkbenchError("profile_owner_invalid", "旧 Profile 没有唯一的新所有权", 500)
         conversation = ConversationRecord(
-            profile=profile,
-            profile_id=profile.id,
+            legacy_profile=legacy_profile,
+            legacy_profile_id=legacy_profile.id,
             workspace_id=workspace_id,
             expert_owner_id=expert_owner_id,
             title=title,
@@ -150,7 +150,7 @@ class ConversationRepository:
             conversation.title = message.strip().splitlines()[0][:72]
         conversation.updated_at = iso_now()
 
-    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+    def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         conversations = list(
             session.scalars(select(ConversationRecord).where(ConversationRecord.provider_id == provider_id))
         )
@@ -177,10 +177,10 @@ class ConversationRepository:
         return set(session.scalars(select(ConversationRecord.id).where(ConversationRecord.provider_id == provider_id)))
 
     def detach_provider(self, session: Session, provider_id: str) -> set[str]:
-        profile_ids = self.profile_ids_for_provider(session, provider_id)
+        runtime_ids = self.runtime_ids_for_provider(session, provider_id)
         session.execute(
             update(ConversationRecord)
             .where(ConversationRecord.provider_id == provider_id)
             .values(provider_id=None, model=None, thinking=None, reasoning_level=None, updated_at=iso_now())
         )
-        return profile_ids
+        return runtime_ids

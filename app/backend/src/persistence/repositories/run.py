@@ -104,7 +104,7 @@ class RunRepository:
         )
         return run is not None
 
-    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+    def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         rows = session.execute(
             select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
             .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
@@ -141,7 +141,7 @@ class RunRepository:
             )
         )
 
-    def active_profile_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
+    def active_runtime_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
         """返回仍有活动 Run 的运行身份 ID；不读取旧 Conversation.profile_id。"""
         rows = session.execute(
             select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)

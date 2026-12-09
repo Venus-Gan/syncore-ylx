@@ -51,9 +51,9 @@ test('旧 Expert 直属会话在现有侧栏可见且浏览器不再请求 /prof
       conversationId, legacyId, null, expertId, title, 'manual', null, null, null,
       null, null, timestamp, timestamp,
     );
-    const profileRequests: string[] = [];
+    const removed_profile_requests: string[] = [];
     page.on('request', incoming => {
-      if (new URL(incoming.url()).pathname.includes('/profiles')) profileRequests.push(incoming.url());
+      if (new URL(incoming.url()).pathname.includes('/profiles')) removed_profile_requests.push(incoming.url());
     });
 
     await page.goto('/');
@@ -64,7 +64,7 @@ test('旧 Expert 直属会话在现有侧栏可见且浏览器不再请求 /prof
     await row.click();
 
     await expect(page.locator('.stage-ruler')).toContainText(conversationId.slice(0, 8).toUpperCase());
-    expect(profileRequests).toEqual([]);
+    expect(removed_profile_requests).toEqual([]);
   } finally {
     try {
       db.exec('PRAGMA foreign_keys = ON');

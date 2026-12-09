@@ -1,7 +1,7 @@
 """运行身份解析：default 由 WorkspaceRuntimeConfig 解释，用户 Expert 由 experts 解释。
 
-Run 恢复和 Artifact 下载只依赖本模块；旧 AgentProfile 仍服务于 07 前的 HTTP
-DTO/Profile 写路径，不能再次成为运行身份事实源。
+Run 恢复和 Artifact 下载只依赖本模块；冻结的旧 agent_profiles 仅用于迁移期
+默认运行配置补建，不能再次成为运行身份事实源。
 """
 
 from __future__ import annotations
@@ -129,47 +129,49 @@ def resolve_runtime_identity(
 
 def ensure_workspace_runtime_config(
     session: Session,
-    profile,
+    legacy_profile,
     *,
     data_dir: Path | None = None,
 ) -> WorkspaceRuntimeConfigRecord | None:
-    """为尚无 WRC 的 default Profile 建立初始配置。
+    """为尚无 WRC 的旧 default Profile 建立初始配置。
 
     05 之后 WRC 是普通 Workspace 的唯一可编辑事实源；这里只做缺失创建，
     绝不能用冻结的旧 Profile 反向覆盖已经更新的 WRC。
     """
-    if getattr(profile, "kind", None) != "default":
+    if getattr(legacy_profile, "kind", None) != "default":
         return None
     existing = session.scalar(
-        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.legacy_profile_id == profile.id)
+        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.legacy_profile_id == legacy_profile.id)
     )
     if existing is None:
         runtime_home = (
-            str(workspace_runtime_home(data_dir, profile.workspace_id)) if data_dir is not None else profile.agent_home
+            str(workspace_runtime_home(data_dir, legacy_profile.workspace_id))
+            if data_dir is not None
+            else legacy_profile.agent_home
         )
         existing = WorkspaceRuntimeConfigRecord(
             id=new_id(),
-            workspace_id=profile.workspace_id,
-            legacy_profile_id=profile.id,
-            runtime_id=profile.id,
-            name=profile.name,
-            model=profile.model,
-            prompt=profile.prompt,
-            provider_id=profile.provider_id,
-            thinking=profile.thinking,
-            reasoning_level=profile.reasoning_level,
-            runtime_revision=profile.runtime_revision or 1,
+            workspace_id=legacy_profile.workspace_id,
+            legacy_profile_id=legacy_profile.id,
+            runtime_id=legacy_profile.id,
+            name=legacy_profile.name,
+            model=legacy_profile.model,
+            prompt=legacy_profile.prompt,
+            provider_id=legacy_profile.provider_id,
+            thinking=legacy_profile.thinking,
+            reasoning_level=legacy_profile.reasoning_level,
+            runtime_revision=legacy_profile.runtime_revision or 1,
             runtime_home=runtime_home,
-            legacy_agent_home=profile.agent_home,
-            created_at=profile.created_at,
-            updated_at=profile.updated_at,
+            legacy_agent_home=legacy_profile.agent_home,
+            created_at=legacy_profile.created_at,
+            updated_at=legacy_profile.updated_at,
         )
         session.add(existing)
         session.flush()
         return existing
     # 迁移完成后的旧 Profile 是冻结快照，不能把旧字段同步回新配置表。
     if not existing.runtime_home:
-        existing.runtime_home = profile.agent_home
+        existing.runtime_home = legacy_profile.agent_home
     if not existing.legacy_agent_home:
-        existing.legacy_agent_home = profile.agent_home
+        existing.legacy_agent_home = legacy_profile.agent_home
     return existing

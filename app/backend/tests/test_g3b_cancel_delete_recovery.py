@@ -125,7 +125,7 @@ class ControlledRuntime(FakeRuntime):
         self.entered = asyncio.Event()
         self.cancel_calls: list[str] = []
 
-    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+    async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         if self.mode == "before_tool":
             self.entered.set()
             await asyncio.Event().wait()
@@ -152,10 +152,10 @@ class ControlledRuntime(FakeRuntime):
             self.entered.set()
             await asyncio.Event().wait()
         if self.mode == "hitl":
-            async for event in super().stream(profile, conversation_id, run_id, "请求审批", resume_decision):
+            async for event in super().stream(expert, conversation_id, run_id, "请求审批", resume_decision):
                 yield event
 
-    def cancel(self, profile, conversation_id: str) -> None:
+    def cancel(self, expert, conversation_id: str) -> None:
         self.cancel_calls.append(conversation_id)
 
 
@@ -245,8 +245,8 @@ class DeleteRuntime(ControlledRuntime):
         self.deleted: list[str] = []
         self.fail_ids: set[str] = set()
 
-    async def delete_conversation(self, profile, conversation_id: str) -> None:
-        del profile
+    async def delete_conversation(self, expert, conversation_id: str) -> None:
+        del expert
         if conversation_id in self.fail_ids:
             raise WorkbenchError("runtime_checkpoint_delete_failed", "checkpoint 删除失败", 409)
         self.deleted.append(conversation_id)
@@ -287,7 +287,7 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
         store.transition(run.id, "pending", "cancelled")
         artifact = store.save_artifact(
             store.get_run(run.id),
-            conversation.profile_id,
+            conversation.legacy_profile_id,
             "kept.txt",
             "kept.txt",
             "text/plain",
@@ -328,12 +328,12 @@ def test_workspace_delete_removes_agent_homes_without_loading_runtime(tmp_path):
         workspace, _conversations = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         with store.sessions() as session:
-            from db_models import AgentProfileRecord
+            from db_models import LegacyProfileRecord
 
             homes = [
-                Path(profile.agent_home)
-                for profile in session.scalars(
-                    select(AgentProfileRecord).where(AgentProfileRecord.workspace_id == workspace["id"])
+                Path(expert.agent_home)
+                for expert in session.scalars(
+                    select(LegacyProfileRecord).where(LegacyProfileRecord.workspace_id == workspace["id"])
                 )
             ]
         assert homes and all(path.is_dir() for path in homes)
@@ -356,12 +356,12 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
         workspace, _ = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
         with store.sessions() as session:
-            from db_models import AgentProfileRecord
+            from db_models import LegacyProfileRecord
 
             homes = [
-                Path(profile.agent_home)
-                for profile in session.scalars(
-                    select(AgentProfileRecord).where(AgentProfileRecord.workspace_id == workspace["id"])
+                Path(expert.agent_home)
+                for expert in session.scalars(
+                    select(LegacyProfileRecord).where(LegacyProfileRecord.workspace_id == workspace["id"])
                 )
             ]
         assert homes and all(path.is_dir() for path in homes)
@@ -397,21 +397,21 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
     )
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real-delete.db').as_posix()}")
     store.create_all()
-    profile, _conversation = store.ensure_default("checkpoint-model", settings.workspace_dir)
-    store.update_profile(
-        profile.id,
+    expert, _conversation = store.ensure_default("checkpoint-model", settings.workspace_dir)
+    store.update_legacy_profile(
+        expert.id,
         None,
         None,
         provider_id="local-checkpoint",
         model="checkpoint-model",
         provider_id_set=True,
     )
-    profile = store.get_profile(profile.id)
+    expert = store.get_legacy_profile(expert.id)
     runtime = OctopRuntime(settings, service, DisabledObservability())
     try:
-        await runtime.prepare_request(profile)
-        entry = runtime.entries[profile.id]
-        assert entry.agent_id == profile.id
+        await runtime.prepare_request(expert)
+        entry = runtime.entries[expert.id]
+        assert entry.agent_id == expert.id
         agent = runtime._manager.get_agent(entry.agent_id).agent
         assert agent.checkpointer
         thread_id = "real-manager-thread"
@@ -419,10 +419,10 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         await agent.graph.aupdate_state(config, {"messages": [HumanMessage(content="checkpoint body")]})
         before = await agent.graph.aget_state(config)
         assert before.values.get("messages")
-        await runtime.delete_conversation(profile, thread_id)
+        await runtime.delete_conversation(expert, thread_id)
         after = await agent.graph.aget_state(config)
         assert not after.values.get("messages")
-        await runtime.delete_conversation(profile, thread_id)
+        await runtime.delete_conversation(expert, thread_id)
     finally:
         await runtime.close()
 
@@ -450,7 +450,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
         observability=DisabledObservability(),
     )
     request = RuntimeRequest(
-        runtime_id="profile-offline",
+        runtime_id="expert-offline",
         workspace_id="workspace-offline",
         workspace_dir=str(tmp_path / "workspace"),
         agent_home=str(agent_home),
@@ -474,7 +474,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
 
 def test_runtime_checkpoint_delete_unsupported_raises_instead_of_success(tmp_path):
     request = RuntimeRequest(
-        runtime_id="profile-x",
+        runtime_id="expert-x",
         workspace_id="workspace-x",
         workspace_dir=str(tmp_path / "workspace"),
         agent_home=str(tmp_path / "home"),

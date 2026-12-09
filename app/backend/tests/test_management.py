@@ -345,7 +345,7 @@ def test_bootstrap_recovers_an_archived_workspace_with_a_new_conversation(client
     assert recovered["snapshot"]["conversation"]["title"] == "新的会话"
 
 
-def test_provider_crud_credential_and_profile_binding(client, tmp_path):
+def test_provider_crud_credential_and_expert_binding(client, tmp_path):
     created = client.post(
         "/api/workbench/providers",
         json={

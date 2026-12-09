@@ -9,9 +9,9 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
-from application.runs.profile import effective_profile
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import WorkbenchError
 from logging_setup import log_context
@@ -54,7 +54,7 @@ class ExecutionLoopStore(Protocol):
     def save_artifact(
         self,
         run: Any,
-        profile_id: str,
+        runtime_id: str,
         name: str,
         relative_path: str,
         content_type: str,
@@ -116,8 +116,8 @@ class ExecutionLoop:
 
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         run = self.store.get_run(run_id)
-        profile = self.store.get_runtime_identity(run.runtime_id, workspace_id=run.workspace_id)
-        runtime_request = self.runtime.request_from_run(run, profile)
+        expert = self.store.get_runtime_identity(run.runtime_id, workspace_id=run.workspace_id)
+        runtime_request = self.runtime.request_from_run(run, expert)
         with log_context(
             run_id=run.id,
             conversation_id=run.conversation_id,
@@ -363,9 +363,9 @@ class ExecutionLoop:
             },
         )
         conversation = self.store.get_conversation(run.conversation_id)
-        profile = effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
+        expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
         try:
-            self.runtime.cancel(profile, run.conversation_id)
+            self.runtime.cancel(expert, run.conversation_id)
         except Exception:
             logger.exception("runtime cancel failed", extra={"event": "run.cancel_runtime_failed"})
         task = self.tasks.get(run_id)
@@ -393,8 +393,8 @@ class ExecutionLoop:
             try:
                 run = self.store.get_run(run_id)
                 conversation = self.store.get_conversation(run.conversation_id)
-                profile = effective_profile(self.store.runtime_identity_for_conversation(conversation), conversation)
-                self.runtime.cancel(profile, run.conversation_id)
+                expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
+                self.runtime.cancel(expert, run.conversation_id)
             except Exception:
                 logger.exception("runtime cancel failed during close", extra={"event": "run.cancel_runtime_failed"})
         for task in tasks:

@@ -618,17 +618,17 @@ class ProviderService:
     def delete(self, provider_id: str) -> set[str]:
         if self.store.provider_active_run_ids(provider_id):
             raise ConflictError("provider_in_use", "Provider 仍有活动 Run，请先停止或等待完成")
-        if self.store.provider_bound_config_ids(provider_id):
+        if self.store.provider_bound_runtime_ids(provider_id):
             raise ConflictError("provider_in_use", "Provider 仍被 Workspace 运行配置引用，请先解除绑定")
         with self.store.sessions.begin() as session:
             row = self._get_row(session, provider_id)
             if row is None:
                 raise NotFoundError("provider_not_found", "Provider 不存在")
             ref = row.secret_ref or secret_ref_for(provider_id)
-            profile_ids = self.store.detach_provider(provider_id, session)
+            runtime_ids = self.store.detach_provider(provider_id, session)
             session.delete(row)
         self.secrets.delete(ref)
-        return profile_ids
+        return runtime_ids
 
     def set_credential(self, provider_id: str, secret: str) -> None:
         if not secret.strip():

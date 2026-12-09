@@ -457,7 +457,7 @@ describe('App', () => {
     expect(screen.getByRole('button', {name: '发起运行'})).toBeDisabled();
   });
 
-  it('saves model and thinking on the current conversation instead of the profile', async () => {
+  it('saves model and thinking on the current conversation instead of the Expert', async () => {
     activeRuntimeConfig = {...runtimeConfig, provider_id: provider.id, model: 'deepseek-flash'};
     const base = bootstrapWith({
       providers: [provider],

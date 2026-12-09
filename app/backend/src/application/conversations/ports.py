@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from application.runs.ports import RuntimeProfileView
+from application.runs.ports import RuntimeExpertView
 from application.views import ConversationView, SnapshotView
 
 
@@ -44,14 +44,14 @@ class ConversationWriter(Protocol):
     def delete(self, conversation_id: str) -> None: ...
 
 
-class ConversationProfiles(Protocol):
-    def effective_profile(self, conversation_id: str) -> RuntimeProfileView: ...
+class ConversationExperts(Protocol):
+    def effective_expert(self, conversation_id: str) -> RuntimeExpertView: ...
 
 
 class ConversationRuntime(Protocol):
-    async def context_usage(self, profile: RuntimeProfileView, conversation_id: str) -> dict | None: ...
+    async def context_usage(self, expert: RuntimeExpertView, conversation_id: str) -> dict | None: ...
 
-    async def delete_conversation(self, profile: RuntimeProfileView, conversation_id: str) -> None: ...
+    async def delete_conversation(self, expert: RuntimeExpertView, conversation_id: str) -> None: ...
 
 
 class ProviderBindings(Protocol):

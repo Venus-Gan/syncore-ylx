@@ -31,7 +31,7 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert isinstance(coordinator.journal, EventJournal)
     assert coordinator.loop.normalize_hitl_event is normalize_hitl_event
     # 所有权必须可由 facade 观察，但每类状态只归一个组件。
-    assert coordinator.profile_locks is coordinator.admission.profile_locks
+    assert coordinator.runtime_locks is coordinator.admission.runtime_locks
     assert coordinator.tasks is coordinator.loop.tasks
     assert coordinator.drafts is coordinator.loop.drafts
     assert coordinator.pending_tool_calls is coordinator.loop.pending_tool_calls
@@ -39,17 +39,17 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert coordinator.subscribers is coordinator.journal.subscribers
 
 
-async def test_admission_refreshes_profile_after_waiting_for_profile_lock(tmp_path):
+async def test_admission_refreshes_expert_after_waiting_for_runtime_lock(tmp_path):
     store, coordinator = make_coordinator(tmp_path)
-    profile = store.list_profiles()[0]
-    conversation = store.list_conversations(workspace_id=profile.workspace_id)[0]
-    stale_request = await coordinator.runtime.prepare_request(profile)
+    legacy_profile = store.list_legacy_profiles()[0]
+    conversation = store.list_conversations(workspace_id=legacy_profile.workspace_id)[0]
+    stale_request = await coordinator.runtime.prepare_request(legacy_profile)
 
-    async with coordinator.locked_profiles({profile.id}):
-        admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-profile-race", "hello"))
+    async with coordinator.locked_runtimes({legacy_profile.id}):
+        admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-legacy-race", "hello"))
         await asyncio.sleep(0)
         store.update_workspace_runtime_config(
-            profile.workspace_id,
+            legacy_profile.workspace_id,
             prompt="锁内刷新后的提示词",
             provider_id=None,
             provider_id_set=False,

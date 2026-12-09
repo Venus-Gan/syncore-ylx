@@ -47,8 +47,8 @@ class SpyRuntime(FakeRuntime):
     async def reset(self) -> None:
         self.reset_calls += 1
 
-    async def delete_conversation(self, profile, conversation_id: str) -> None:
-        del profile
+    async def delete_conversation(self, expert, conversation_id: str) -> None:
+        del expert
         self.deleted_conversations.append(conversation_id)
 
 
@@ -101,8 +101,8 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
             {"type": "vendor.unknown_future_event", "payload": {"safe": True}},
         ]
     )
-    profile = SimpleNamespace(
-        id="fixture-profile",
+    expert = SimpleNamespace(
+        id="fixture-expert",
         name="fixture",
         workspace=str(settings.workspace_dir),
         agent_home=str(settings.workspace_dir / "agent-home"),
@@ -113,7 +113,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
         thinking=None,
     )
     request = RuntimeRequest(
-        runtime_id="fixture-profile",
+        runtime_id="fixture-expert",
         workspace_id="fixture-workspace",
         workspace_dir=str(settings.workspace_dir),
         agent_home=str(settings.workspace_dir / "agent-home"),
@@ -124,7 +124,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
         runtime_revision=1,
         config_hash="0" * 64,
     )
-    runtime._build_request = lambda _profile: (request, [], {})
+    runtime._build_request = lambda _expert: (request, [], {})
 
     async def ensure_agent(_request, _providers, _fingerprints):
         return _RuntimeEntry(
@@ -137,7 +137,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
     runtime._ensure_agent = ensure_agent
 
     projected = []
-    async for event in runtime.stream(profile, "fixture-conversation", "fixture-run", "fixture", None):
+    async for event in runtime.stream(expert, "fixture-conversation", "fixture-run", "fixture", None):
         projected.append(event)
 
     assert {event["type"] for event in projected} >= {"text", "reasoning", "hitl_required"}

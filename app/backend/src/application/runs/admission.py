@@ -5,8 +5,8 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
+from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeAdapter
-from application.runs.profile import effective_profile
 from errors import ConflictError
 
 
@@ -31,17 +31,17 @@ class AdmissionStore(Protocol):
 
 
 class RunAdmission:
-    """Run 准入：在 Profile 临界区内解析执行配置并持久化 Run。"""
+    """Run 准入：在运行身份临界区内解析执行配置并持久化 Run。"""
 
     def __init__(self, store: AdmissionStore, runtime: RuntimeAdapter):
         self.store = store
         self.runtime = runtime
-        self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     @asynccontextmanager
-    async def locked_profiles(self, profile_ids):
-        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
-        ordered = [self.profile_locks[profile_id] for profile_id in sorted(set(profile_ids))]
+    async def locked_runtimes(self, runtime_ids):
+        """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
+        ordered = [self.runtime_locks[runtime_id] for runtime_id in sorted(set(runtime_ids))]
         for lock in ordered:
             await lock.acquire()
         try:
@@ -51,24 +51,24 @@ class RunAdmission:
                 lock.release()
 
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        """在同一运行身份锁内生成配置快照并持久化 Run。"""
         conversation = self.store.get_conversation(conversation_id)
         initial_identity = self.store.runtime_identity_for_conversation(conversation)
-        initial_profile = effective_profile(initial_identity, conversation)
-        async with self.locked_profiles({initial_profile.id}):
+        initial_expert = effective_expert(initial_identity, conversation)
+        async with self.locked_runtimes({initial_expert.id}):
             current = self.store.get_conversation(conversation_id)
             if current.archived_at is not None:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
             # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
             # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
             identity = self.store.runtime_identity_for_conversation(current)
-            profile = effective_profile(identity, current)
+            expert = effective_expert(identity, current)
             workspace = self.store.get_workspace(identity.workspace_id)
             if workspace.archived_at is not None:
                 raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
-            runtime_request = await self.runtime.prepare_request(profile)
+            runtime_request = await self.runtime.prepare_request(expert)
             return self.store.create_run(
                 conversation_id,
                 operation_id,

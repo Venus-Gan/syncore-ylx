@@ -95,19 +95,19 @@ class RunCoordinator:
         return self.loop.pending_tool_calls
 
     @property
-    def profile_locks(self) -> dict:
-        return self.admission.profile_locks
+    def runtime_locks(self) -> dict:
+        return self.admission.runtime_locks
 
     @property
     def closing(self) -> bool:
         return self.loop.closing
 
-    def locked_profiles(self, profile_ids):
-        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
-        return self.admission.locked_profiles(profile_ids)
+    def locked_runtimes(self, runtime_ids):
+        """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
+        return self.admission.locked_runtimes(runtime_ids)
 
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        """在同一运行身份锁内生成配置快照并持久化 Run。"""
         return await self.admission.admit_run(conversation_id, operation_id, message)
 
     def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:

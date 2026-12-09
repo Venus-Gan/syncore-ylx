@@ -103,9 +103,9 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - [H2 专家作用域 spec](../specs/local-harness/h2-expert-scopes.md)
 - [ADR-0028：Workspace RunComposition 与记忆边界](0028-workspace-run-composition-and-memory.md)
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
-- 当前代码的旧结构入口：`app/backend/src/db_models.py`、`app/backend/src/api/routes/profiles.py`、`app/backend/src/runtime/octop/`
+- 08 后旧结构入口只剩：`app/backend/src/db_models.py` 的 `LegacyProfileRecord`/旧列映射、`app/backend/src/main.py` 的历史 `/profiles` 404 守卫、备份/迁移脚本与 09 清理逻辑；旧 API 路由与 application Profile 包已删除。
 
-本 ADR 记录目标决策，不代表迁移已经实施。当前 H2 仍为 accepted、未实施。
+本 ADR 记录目标决策。截至 08，Expert API、所有权 DTO 与代码命名收敛已实施；旧表、旧 Home 与旧映射的删除仍留给 09 真实验收后完成。
 
 ## 验证与复审
 

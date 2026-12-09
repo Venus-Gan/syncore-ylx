@@ -5,10 +5,10 @@ from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
-    AgentProfileRecord,
     ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
+    LegacyProfileRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -39,8 +39,9 @@ class ConversationService:
 
     @staticmethod
     def _workspace(session, conversation: ConversationRecord) -> WorkspaceRecord | None:
-        profile = session.get(AgentProfileRecord, conversation.profile_id)
-        return session.get(WorkspaceRecord, profile.workspace_id) if profile is not None else None
+        # 旧 profile_id 仅用于读取默认 Workspace 归属；Expert 所有权已在服务层解析。
+        legacy_profile = session.get(LegacyProfileRecord, conversation.legacy_profile_id)
+        return session.get(WorkspaceRecord, legacy_profile.workspace_id) if legacy_profile is not None else None
 
     def archive(self, conversation_id: str) -> ConversationRecord:
         with self.sessions.begin() as session:

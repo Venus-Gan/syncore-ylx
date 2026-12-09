@@ -25,8 +25,13 @@ class ConversationQueries:
         self.profiles = profiles
         self.runtime = runtime
 
-    def list(self, profile_id: str | None = None, archived: bool = False) -> list[ConversationView]:
-        return self.conversations.list(profile_id, archived=archived)
+    def list(
+        self,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
+        archived: bool = False,
+    ) -> list[ConversationView]:
+        return self.conversations.list(workspace_id, expert_owner_id, archived=archived)
 
     def snapshot(self, conversation_id: str) -> SnapshotView:
         return self.conversations.snapshot(conversation_id)

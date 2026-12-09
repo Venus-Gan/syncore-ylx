@@ -10,6 +10,7 @@ from application.runs.ports import RuntimeProfileView
 from application.views import (
     ArtifactDownload,
     ConversationView,
+    ExpertView,
     HomeFailure,
     HostHome,
     ProfileSummary,
@@ -29,6 +30,7 @@ from application.views import (
 from artifacts import resolve_artifact_path
 from composition.records import (
     conversation_view,
+    expert_view,
     profile_view,
     provider_model_view,
     provider_preset_view,
@@ -110,10 +112,10 @@ class WorkspaceStoreAdapter:
     def unarchive(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.unarchive(workspace_id))
 
-    def profiles_for_workspace(self, workspace_id: str) -> list[ProfileSummary]:
+    def runtime_homes_for_workspace(self, workspace_id: str) -> list[ProfileSummary]:
         return [
             ProfileSummary(id=item.id, agent_home=item.agent_home)
-            for item in self.service.profiles_for_workspace(workspace_id)
+            for item in self.service.runtime_homes_for_workspace(workspace_id)
         ]
 
     def conversation_ids_for_workspace(self, workspace_id: str) -> list[str]:
@@ -173,8 +175,21 @@ class ConversationStoreAdapter:
         self.conversations = conversations
         self.coordinator = coordinator
 
-    def list(self, profile_id: str | None = None, *, archived: bool = False) -> list[ConversationView]:
-        return [conversation_view(item) for item in self.store.list_conversations(profile_id, archived=archived)]
+    def list(
+        self,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
+        *,
+        archived: bool = False,
+    ) -> list[ConversationView]:
+        return [
+            conversation_view(item)
+            for item in self.store.list_conversations(
+                workspace_id,
+                expert_owner_id,
+                archived=archived,
+            )
+        ]
 
     def get(self, conversation_id: str) -> ConversationView:
         return conversation_view(self.store.get_conversation(conversation_id))
@@ -301,6 +316,55 @@ class ProfileRuntimeAdapter:
 
     async def reconfigure(self, profile: RuntimeProfileView) -> None:
         await self.coordinator.runtime.reconfigure(profile)
+
+
+class ExpertStoreAdapter:
+    def __init__(self, store: Any):
+        self.store = store
+
+    def list(self) -> list[ExpertView]:
+        return [expert_view(item) for item in self.store.list_experts()]
+
+    def get(self, expert_id: str) -> ExpertView:
+        return expert_view(self.store.get_expert(expert_id))
+
+    def update(
+        self,
+        expert_id: str,
+        name: str | None,
+        prompt: str | None,
+        provider_id: str | None,
+        model: str | None,
+        provider_id_set: bool,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+    ) -> ExpertView:
+        return expert_view(
+            self.store.update_expert(
+                expert_id,
+                name,
+                prompt,
+                provider_id,
+                model,
+                provider_id_set,
+                thinking,
+                thinking_set,
+                reasoning_level,
+                reasoning_level_set,
+            )
+        )
+
+
+class ExpertRuntimeAdapter:
+    def __init__(self, coordinator: Any, store: Any):
+        self.coordinator = coordinator
+        self.store = store
+
+    async def reconfigure(self, expert_id: str) -> None:
+        identity = self.store.get_runtime_identity(expert_id)
+        await self.coordinator.runtime.reconfigure(identity)
 
 
 class ProviderCatalogAdapter:

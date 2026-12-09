@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
-from db_models import ApprovalRecord, ConversationRecord, RunEventRecord, RunRecord, iso_now
+from db_models import (
+    ApprovalRecord,
+    ConversationRecord,
+    RunEventRecord,
+    RunRecord,
+    WorkspaceRuntimeConfigRecord,
+    iso_now,
+)
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -75,22 +82,51 @@ class RunRepository:
         session.flush()
         return run
 
-    def has_active_for_profile(self, session: Session, profile_id: str) -> bool:
+    def has_active_for_workspace(self, session: Session, workspace_id: str) -> bool:
         run = session.scalar(
             select(RunRecord)
             .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
-            .where(ConversationRecord.profile_id == profile_id, RunRecord.status.in_(ACTIVE_STATUSES))
+            .where(
+                ConversationRecord.workspace_id == workspace_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
+        )
+        return run is not None
+
+    def has_active_for_expert(self, session: Session, expert_id: str) -> bool:
+        run = session.scalar(
+            select(RunRecord)
+            .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+            .where(
+                ConversationRecord.expert_owner_id == expert_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
         )
         return run is not None
 
     def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(
-            session.scalars(
-                select(ConversationRecord.profile_id)
-                .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
-                .where(RunRecord.provider_id == provider_id)
-            )
+        rows = session.execute(
+            select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
+            .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+            .where(RunRecord.provider_id == provider_id)
+            .distinct()
         )
+        runtime_ids: set[str] = set()
+        workspace_ids: set[str] = set()
+        for workspace_id, expert_owner_id in rows:
+            if expert_owner_id is not None:
+                runtime_ids.add(expert_owner_id)
+            elif workspace_id is not None:
+                workspace_ids.add(workspace_id)
+        if workspace_ids:
+            runtime_ids.update(
+                session.scalars(
+                    select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                        WorkspaceRuntimeConfigRecord.workspace_id.in_(workspace_ids)
+                    )
+                )
+            )
+        return runtime_ids
 
     def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         return set(session.scalars(select(RunRecord.id).where(RunRecord.provider_id == provider_id)))
@@ -106,14 +142,30 @@ class RunRepository:
         )
 
     def active_profile_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
-        query = (
-            select(ConversationRecord.profile_id)
+        """返回仍有活动 Run 的运行身份 ID；不读取旧 Conversation.profile_id。"""
+        rows = session.execute(
+            select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
             .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
             .where(RunRecord.status.in_(ACTIVE_STATUSES))
         )
-        if profile_ids is not None:
-            query = query.where(ConversationRecord.profile_id.in_(profile_ids))
-        return set(session.scalars(query))
+        active: set[str] = set()
+        workspace_ids: set[str] = set()
+        for workspace_id, expert_owner_id in rows:
+            if expert_owner_id is not None:
+                active.add(expert_owner_id)
+            elif workspace_id is not None:
+                workspace_ids.add(workspace_id)
+        if workspace_ids:
+            active.update(
+                session.scalars(
+                    select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                        WorkspaceRuntimeConfigRecord.workspace_id.in_(workspace_ids)
+                    )
+                )
+            )
+        if profile_ids is None:
+            return active
+        return active & profile_ids
 
     def attach_conversation_statuses(
         self,

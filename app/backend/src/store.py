@@ -35,6 +35,8 @@ from errors import ConflictError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
 from persistence.repositories.conversation import ConversationRepository
+from persistence.repositories.expert import ExpertRepository
+from persistence.repositories.ownership import profile_ownership
 from persistence.repositories.run import (
     ConversationRunStatus,
     EventRepository,
@@ -82,6 +84,7 @@ class WorkbenchStore:
         # 直接构造 Store（未声明数据根）的兼容路径继续使用旧 Home；Host 启动显式传入数据根。
         self._runtime_data_dir = self.data_dir if data_dir is not None else None
         self._workspaces = WorkspaceRepository()
+        self._experts = ExpertRepository()
         self._conversations = ConversationRepository()
         self._runs = RunRepository()
         self._events = EventRepository()
@@ -144,7 +147,7 @@ class WorkbenchStore:
             profile = self._workspaces.default_profile(session, current.id)
             if profile is None:
                 raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
-            conversation = self._conversations.default_for_profile(session, profile.id)
+            conversation = self._conversations.default_for_workspace(session, current.id)
             if conversation is None:
                 conversation = self._conversations.create(session, profile.id, "探索 Agent 工作台")
             return profile, conversation
@@ -206,7 +209,7 @@ class WorkbenchStore:
                 config.reasoning_level = reasoning_level
                 material_change = True
 
-            if material_change and self._runs.has_active_for_profile(session, config.runtime_id):
+            if material_change and self._runs.has_active_for_workspace(session, workspace_id):
                 raise ConflictError("runtime_config_busy", "Workspace 仍有活动 Run，不能修改运行配置")
             if material_change:
                 config.runtime_revision = (config.runtime_revision or 1) + 1
@@ -234,14 +237,58 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._workspaces.list_profiles(session)
 
+    def list_experts(self):
+        with self.sessions() as session:
+            return self._experts.list(session)
+
+    def get_expert(self, expert_id: str):
+        with self.sessions() as session:
+            return self._experts.get(session, expert_id)
+
+    def update_expert(
+        self,
+        expert_id: str,
+        name: str | None,
+        prompt: str | None,
+        provider_id: str | None = None,
+        model: str | None = None,
+        provider_id_set: bool = False,
+        thinking: bool | None = None,
+        thinking_set: bool = False,
+        reasoning_level: str | None = None,
+        reasoning_level_set: bool = False,
+    ):
+        with self.sessions.begin() as session:
+            if self._runs.has_active_for_expert(session, expert_id):
+                raise ConflictError("expert_busy", "Expert 仍有活动 Run，不能更新配置")
+            return self._experts.update(
+                session,
+                expert_id,
+                name,
+                prompt,
+                provider_id,
+                model,
+                provider_id_set,
+                thinking,
+                thinking_set,
+                reasoning_level,
+                reasoning_level_set,
+            )
+
     def list_conversations(
         self,
-        profile_id: str | None = None,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
         *,
         archived: bool = False,
     ) -> list[ConversationRecord]:
         with self.sessions() as session:
-            conversations = self._conversations.list_for_profile(session, profile_id, archived=archived)
+            conversations = self._conversations.list_for_owner(
+                session,
+                workspace_id=workspace_id,
+                expert_owner_id=expert_owner_id,
+                archived=archived,
+            )
             return self._runs.attach_conversation_statuses(session, conversations)
 
     def project_conversation(self, conversation: ConversationRecord) -> ConversationRecord:
@@ -307,7 +354,13 @@ class WorkbenchStore:
     ) -> AgentProfileRecord:
         with self.sessions.begin() as session:
             profile = self._workspaces.get_profile(session, profile_id)
-            if self._runs.has_active_for_profile(session, profile_id):
+            workspace_owner, expert_owner = profile_ownership(session, profile)
+            busy = (
+                self._runs.has_active_for_expert(session, expert_owner)
+                if expert_owner is not None
+                else self._runs.has_active_for_workspace(session, workspace_owner or "")
+            )
+            if busy:
                 raise WorkbenchError("profile_busy", "Agent 仍有活动 Run，不能更新配置")
             material_change = False
             if name is not None and profile.name != name:
@@ -392,7 +445,7 @@ class WorkbenchStore:
         with self.sessions() as session:
             references: set[str] = set()
             references.update(
-                f"profile:{value}" for value in self._workspaces.reference_ids_for_provider(session, provider_id)
+                f"runtime:{value}" for value in self._workspaces.reference_ids_for_provider(session, provider_id)
             )
             references.update(
                 f"conversation:{value}"
@@ -557,7 +610,7 @@ class WorkbenchStore:
     def snapshot(self, conversation_id: str) -> dict:
         with self.sessions() as session:
             conversation = self._conversations.get(session, conversation_id)
-            profile = self._workspaces.get_profile(session, conversation.profile_id)
+            owner = self.runtime_identity_for_conversation(conversation)
             runs = self._runs.list_for_conversation(session, conversation_id)
             messages = self._conversations.messages(session, conversation_id)
             a2ui = self._conversations.a2ui_messages(session, conversation_id)
@@ -575,7 +628,17 @@ class WorkbenchStore:
             if projection.active_run_status == "waiting_for_approval":
                 conversation._pending_approval_kind = self._approvals.latest_pending_kind(session, conversation_id)
             return {
-                "profile": profile,
+                "owner": {
+                    "kind": owner.kind,
+                    "workspace_id": conversation.workspace_id,
+                    "expert_owner_id": conversation.expert_owner_id,
+                    "name": owner.name,
+                    "model": owner.model,
+                    "provider_id": owner.provider_id,
+                    "thinking": owner.thinking,
+                    "reasoning_level": owner.reasoning_level,
+                    "runtime_revision": owner.runtime_revision,
+                },
                 "conversation": conversation,
                 "runs": runs,
                 "messages": messages,

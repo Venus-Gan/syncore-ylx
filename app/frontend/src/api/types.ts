@@ -1,7 +1,7 @@
 import type {components, SyncoreWorkbenchRunEvent} from '@syncore-ylx/contracts';
 
 export type Workspace = components['schemas']['WorkspaceDTO'];
-export type Profile = components['schemas']['ProfileDTO'];
+export type Expert = components['schemas']['ExpertDTO'];
 export type WorkspaceRuntimeConfig = components['schemas']['WorkspaceRuntimeConfigDTO'];
 export type WorkspaceRuntimeConfigUpdate = components['schemas']['WorkspaceRuntimeConfigUpdate'];
 export type Conversation = components['schemas']['ConversationDTO'];
@@ -14,6 +14,7 @@ export type Message = components['schemas']['MessageDTO'];
 export type A2uiRecord = components['schemas']['A2UIDTO'];
 export type Artifact = components['schemas']['ArtifactDTO'];
 export type Snapshot = components['schemas']['ConversationSnapshot'];
+export type ConversationOwner = components['schemas']['ConversationOwnerDTO'];
 export type Bootstrap = components['schemas']['BootstrapResponse'];
 export type Archive = components['schemas']['ArchiveDTO'];
 export type RunEventType = SyncoreWorkbenchRunEvent['type'];

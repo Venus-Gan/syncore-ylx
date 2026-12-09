@@ -8,7 +8,9 @@ from application.views import (
     A2UIView,
     ApprovalView,
     ArtifactView,
+    ConversationOwnerView,
     ConversationView,
+    ExpertView,
     MessageView,
     ProfileView,
     ProviderModelView,
@@ -73,14 +75,44 @@ def profile_view(record: Any) -> ProfileView:
     )
 
 
+def expert_view(record: Any) -> ExpertView:
+    return ExpertView(
+        id=record.id,
+        kind=record.kind,
+        name=record.name,
+        description=record.description,
+        prompt=record.prompt,
+        provider_id=record.provider_id,
+        model=record.model,
+        thinking=record.thinking,
+        reasoning_level=record.reasoning_level,
+        runtime_revision=record.runtime_revision or 1,
+        agent_home=record.agent_home,
+        archived_at=record.archived_at,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def conversation_owner_view(raw: Any) -> ConversationOwnerView:
+    return ConversationOwnerView(
+        kind=raw["kind"],
+        workspace_id=raw.get("workspace_id"),
+        expert_owner_id=raw.get("expert_owner_id"),
+        name=raw["name"],
+        model=raw["model"],
+        provider_id=raw.get("provider_id"),
+        thinking=raw.get("thinking"),
+        reasoning_level=raw.get("reasoning_level"),
+        runtime_revision=int(raw.get("runtime_revision") or 1),
+    )
+
+
 def conversation_view(record: Any) -> ConversationView:
-    # 07 前 DTO 仍是旧 Profile 投影；Expert 会话没有 Workspace 所有权，
-    # 对外暂用旧 Profile 的 workspace_id，内部运行/Artifact 不得读取该回退。
-    legacy_workspace_id = getattr(getattr(record, "profile", None), "workspace_id", None)
     return ConversationView(
         id=record.id,
-        profile_id=record.profile_id,
-        workspace_id=record.workspace_id or legacy_workspace_id or "",
+        workspace_id=record.workspace_id,
+        expert_owner_id=record.expert_owner_id,
         title=record.title,
         title_source=record.title_source,
         provider_id=record.provider_id,
@@ -138,7 +170,8 @@ def a2ui_view(record: Any) -> A2UIView:
 def artifact_view(record: Any) -> ArtifactView:
     return ArtifactView(
         id=record.id,
-        profile_id=record.profile_id,
+        workspace_id=record.workspace_id,
+        expert_owner_id=record.expert_owner_id,
         run_id=record.run_id,
         name=record.name,
         root_kind=record.root_kind,
@@ -173,7 +206,7 @@ def approval_view(payload: dict[str, Any] | None) -> ApprovalView | None:
 
 def snapshot_view(raw: dict[str, Any]) -> SnapshotView:
     return SnapshotView(
-        profile=profile_view(raw["profile"]),
+        owner=conversation_owner_view(raw["owner"]),
         conversation=conversation_view(raw["conversation"]),
         runs=[run_view(item) for item in raw.get("runs") or []],
         messages=[message_view(item) for item in raw.get("messages") or []],

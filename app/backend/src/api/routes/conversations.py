@@ -22,8 +22,13 @@ action_router = APIRouter()
 
 
 @list_router.get("/workbench/conversations", response_model=list[ConversationDTO])
-def conversations(request: Request, profile_id: str | None = None, archived: bool = False):
-    return services(request).conversations.list(profile_id, archived)
+def conversations(
+    request: Request,
+    workspace_id: str | None = None,
+    expert_owner_id: str | None = None,
+    archived: bool = False,
+):
+    return services(request).conversations.list(workspace_id, expert_owner_id, archived)
 
 
 @lifecycle_router.post("/workbench/conversations/{conversation_id}/archive", response_model=ConversationDTO)

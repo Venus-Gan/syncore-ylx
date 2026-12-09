@@ -42,7 +42,7 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
 async def test_admission_refreshes_profile_after_waiting_for_profile_lock(tmp_path):
     store, coordinator = make_coordinator(tmp_path)
     profile = store.list_profiles()[0]
-    conversation = store.list_conversations(profile.id)[0]
+    conversation = store.list_conversations(workspace_id=profile.workspace_id)[0]
     stale_request = await coordinator.runtime.prepare_request(profile)
 
     async with coordinator.locked_profiles({profile.id}):

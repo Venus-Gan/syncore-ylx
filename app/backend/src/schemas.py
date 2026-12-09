@@ -30,22 +30,31 @@ class ContextUsageDTO(BaseModel):
     source: str = "empty"
 
 
-class ProfileDTO(BaseModel):
+class ExpertDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    workspace_id: str
     kind: str
     name: str
-    model: str
+    description: str | None = None
+    prompt: str
     provider_id: str | None
+    model: str
     thinking: bool | None
     reasoning_level: str | None = None
-    prompt: str
-    workspace: str
-    agent_home: str
     runtime_revision: int = 1
+    agent_home: str
+    archived_at: str | None = None
     created_at: str
     updated_at: str
+
+
+class ExpertUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    prompt: str | None = Field(default=None, min_length=1)
+    provider_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
 
 
 class WorkspaceRuntimeConfigDTO(BaseModel):
@@ -71,20 +80,23 @@ class WorkspaceRuntimeConfigUpdate(BaseModel):
     expected_revision: int | None = Field(default=None, ge=1)
 
 
-class ProfileUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    prompt: str | None = Field(default=None, min_length=1)
-    provider_id: str | None = None
-    model: str | None = Field(default=None, min_length=1, max_length=200)
-    thinking: bool | None = None
-    reasoning_level: str | None = None
+class ConversationOwnerDTO(BaseModel):
+    kind: Literal["workspace", "expert"]
+    workspace_id: str | None
+    expert_owner_id: str | None
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
 
 
 class ConversationDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    profile_id: str
-    workspace_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     title: str
     title_source: str
     provider_id: str | None = None
@@ -310,7 +322,8 @@ class A2UIDTO(BaseModel):
 class ArtifactDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    profile_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     run_id: str
     name: str
     root_kind: str | None = None
@@ -367,7 +380,7 @@ class ApprovalDTO(BaseModel):
 
 
 class ConversationSnapshot(BaseModel):
-    profile: ProfileDTO
+    owner: ConversationOwnerDTO
     conversation: ConversationDTO
     runs: list[RunDTO]
     messages: list[MessageDTO]
@@ -383,7 +396,7 @@ class BootstrapResponse(BaseModel):
     workspaces: list[WorkspaceDTO]
     providers: list[ProviderDTO]
     current_workspace_id: str
-    profiles: list[ProfileDTO]
+    experts: list[ExpertDTO]
     conversations: list[ConversationDTO]
     snapshot: ConversationSnapshot
     runtime: str

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
@@ -13,6 +14,8 @@ from db_models import (
     ApprovalRecord,
     ArtifactRecord,
     ConversationRecord,
+    ExpertRecord,
+    LegacyProfileExpertMapRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -26,6 +29,12 @@ from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from runtime_homes import RuntimeHomeError, register_new_runtime_home
 from store import DEFAULT_PROFILE_NAME, DEFAULT_PROFILE_PROMPT, ensure_workspace_runtime_config
+
+
+@dataclass(frozen=True)
+class RuntimeHome:
+    id: str
+    agent_home: str
 
 
 def private_dir(path: Path) -> Path:
@@ -218,9 +227,8 @@ class WorkspaceService:
             active_run = session.scalar(
                 select(RunRecord)
                 .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
-                .join(AgentProfileRecord, AgentProfileRecord.id == ConversationRecord.profile_id)
                 .where(
-                    AgentProfileRecord.workspace_id == workspace_id,
+                    ConversationRecord.workspace_id == workspace_id,
                     RunRecord.status.in_(ACTIVE_STATUSES),
                 )
             )
@@ -241,26 +249,23 @@ class WorkspaceService:
                 workspace.updated_at = iso_now()
             return workspace
 
-    def profiles_for_workspace(self, workspace_id: str) -> list[AgentProfileRecord]:
+    def runtime_homes_for_workspace(self, workspace_id: str) -> list[RuntimeHome]:
+        """返回 Workspace 自己的运行 Home；Expert Home 不属于 Workspace。"""
         self.get(workspace_id)
         with self.sessions() as session:
-            return list(
-                session.scalars(
-                    select(AgentProfileRecord)
-                    .where(AgentProfileRecord.workspace_id == workspace_id)
-                    .order_by(AgentProfileRecord.created_at)
-                )
+            config = session.scalar(
+                select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.workspace_id == workspace_id)
             )
+            if config is None:
+                return []
+            return [RuntimeHome(id=config.runtime_id, agent_home=config.runtime_home)]
 
     def conversation_ids_for_workspace(self, workspace_id: str) -> list[str]:
-        profiles = self.profiles_for_workspace(workspace_id)
-        if not profiles:
-            return []
         with self.sessions() as session:
             return list(
                 session.scalars(
                     select(ConversationRecord.id)
-                    .where(ConversationRecord.profile_id.in_([profile.id for profile in profiles]))
+                    .where(ConversationRecord.workspace_id == workspace_id)
                     .order_by(ConversationRecord.created_at)
                 )
             )
@@ -281,6 +286,19 @@ class WorkspaceService:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
             if workspace.archived_at is None:
                 raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
+            mapped_expert = session.scalar(
+                select(ExpertRecord.id)
+                .join(LegacyProfileExpertMapRecord, LegacyProfileExpertMapRecord.expert_id == ExpertRecord.id)
+                .where(LegacyProfileExpertMapRecord.source_workspace_id == workspace_id)
+                .limit(1)
+            )
+            if mapped_expert is not None:
+                # Expert 不是 Workspace 的从属资源；07 尚未提供 Expert 归属迁移，
+                # 删除来源 Workspace 会让直属会话失去运行目录，因此先失败关闭。
+                raise ConflictError(
+                    "workspace_has_experts",
+                    "该工作区仍是用户 Expert 的来源归属，暂不能永久删除",
+                )
             profiles = list(
                 session.scalars(
                     select(AgentProfileRecord)
@@ -288,13 +306,8 @@ class WorkspaceService:
                     .order_by(AgentProfileRecord.created_at)
                 )
             )
-            profile_ids = [profile.id for profile in profiles]
-            conversation_ids = (
-                list(
-                    session.scalars(select(ConversationRecord.id).where(ConversationRecord.profile_id.in_(profile_ids)))
-                )
-                if profile_ids
-                else []
+            conversation_ids = list(
+                session.scalars(select(ConversationRecord.id).where(ConversationRecord.workspace_id == workspace_id))
             )
             if conversation_ids:
                 active = session.scalar(
@@ -328,34 +341,44 @@ class WorkspaceService:
                 session.query(ConversationRecord).filter(ConversationRecord.id.in_(conversation_ids)).delete(
                     synchronize_session=False
                 )
-            if profile_ids:
-                session.query(ArtifactRecord).filter(ArtifactRecord.profile_id.in_(profile_ids)).delete(
-                    synchronize_session=False
-                )
-                session.query(WorkspaceRuntimeConfigRecord).filter(
-                    WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
-                ).delete(synchronize_session=False)
-                session.query(AgentProfileRecord).filter(AgentProfileRecord.id.in_(profile_ids)).delete(
-                    synchronize_session=False
-                )
+            config = session.scalar(
+                select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.workspace_id == workspace_id)
+            )
             homes: list[tuple[str, Path]] = []
-            for profile in profiles:
-                home = Path(profile.agent_home)
+            home_entries: list[tuple[str, Path]] = []
+            if config is not None:
+                home_entries.append((config.runtime_id, Path(config.runtime_home)))
+            home_entries.extend((profile.id, Path(profile.agent_home)) for profile in profiles)
+            seen_homes: set[Path] = set()
+            for runtime_id, home in home_entries:
+                if home in seen_homes:
+                    continue
+                seen_homes.add(home)
                 if not home.exists():
                     continue
-                homes.append((profile.id, home))
+                homes.append((runtime_id, home))
                 if retain_agent_homes:
                     session.add(
                         WorkspaceRetentionRecord(
                             workspace_id=workspace.id,
                             workspace_name=workspace.name,
                             workspace_root=workspace.root_path,
-                            profile_id=profile.id,
+                            profile_id=runtime_id,
                             agent_home=str(home),
                             reason=reason,
-                            detail="删除 Workspace 时保留 Agent Home；用户 Workspace 目录不受影响。",
+                            detail="删除 Workspace 时保留运行 Home；用户 Workspace 目录不受影响。",
                         )
                     )
+            if profiles:
+                session.query(ArtifactRecord).filter(ArtifactRecord.workspace_id == workspace_id).delete(
+                    synchronize_session=False
+                )
+                session.query(AgentProfileRecord).filter(AgentProfileRecord.workspace_id == workspace_id).delete(
+                    synchronize_session=False
+                )
+            session.query(WorkspaceRuntimeConfigRecord).filter(
+                WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
+            ).delete(synchronize_session=False)
             session.delete(workspace)
             return homes
 
@@ -375,12 +398,18 @@ class WorkspaceService:
             return record
 
     def delete_agent_homes(self, homes: list[tuple[str, Path]]) -> list[tuple[str, Path, str]]:
-        """仅删除应用数据根下的 Agent Home，失败项返回给调用方登记诊断。"""
-        agent_root = (self.data_dir / "agents").resolve()
+        """仅删除应用数据根内的运行 Home，失败项返回给调用方登记诊断。"""
+        data_root = self.data_dir.resolve()
         failed: list[tuple[str, Path, str]] = []
         for profile_id, home in homes:
             resolved = home.resolve()
-            if agent_root not in resolved.parents or not resolved.is_dir():
+            try:
+                relative = resolved.relative_to(data_root)
+            except ValueError:
+                continue
+            if not relative.parts or relative.parts[0] not in {"agents", "workspaces", "experts"}:
+                continue
+            if not resolved.is_dir():
                 continue
             try:
                 shutil.rmtree(resolved)

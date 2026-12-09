@@ -5,7 +5,13 @@ from pathlib import Path
 from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
-from db_models import AgentProfileRecord, WorkspaceRecord, WorkspaceRuntimeConfigRecord, iso_now
+from db_models import (
+    AgentProfileRecord,
+    ExpertRecord,
+    WorkspaceRecord,
+    WorkspaceRuntimeConfigRecord,
+    iso_now,
+)
 from errors import WorkbenchError
 from persistence.runtime_identity import ensure_workspace_runtime_config
 
@@ -115,45 +121,38 @@ class WorkspaceRepository:
             )
         )
 
+    def expert_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(session.scalars(select(ExpertRecord.id).where(ExpertRecord.provider_id == provider_id)))
+
     def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id)))
+        """兼容方法名：返回当前 Expert 与 WRC 的运行身份 ID，不读取旧 Profile。"""
+        runtime_ids = self.expert_ids_for_provider(session, provider_id)
+        runtime_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
+        return runtime_ids
 
     def bound_config_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        """当前仍绑定 Provider 的运行配置；冻结的 default Profile 不算。"""
-        profile_ids = set(
-            session.scalars(
-                select(AgentProfileRecord.id).where(
-                    AgentProfileRecord.provider_id == provider_id,
-                    AgentProfileRecord.kind != "default",
-                )
-            )
-        )
-        profile_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
-        return profile_ids
+        return self.profile_ids_for_provider(session, provider_id)
 
     def profiles_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        profile_ids = self.profile_ids_for_provider(session, provider_id)
-        profile_ids.update(self.runtime_config_ids_for_provider(session, provider_id))
-        return profile_ids
+        return self.profile_ids_for_provider(session, provider_id)
 
     def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return self.profiles_for_provider(session, provider_id)
+        return self.profile_ids_for_provider(session, provider_id)
 
     def detach_provider(self, session: Session, provider_id: str) -> set[str]:
-        """解除当前绑定并返回需要失效的 Profile；历史 Run 快照保持不变。"""
-        profile_ids = self.profiles_for_provider(session, provider_id)
+        """解除 Expert 与 WRC 的当前绑定；历史 Run 快照保持不变。"""
+        runtime_ids = self.profile_ids_for_provider(session, provider_id)
         session.execute(
-            update(AgentProfileRecord)
-            .where(AgentProfileRecord.provider_id == provider_id)
+            update(ExpertRecord)
+            .where(ExpertRecord.provider_id == provider_id)
             .values(
                 provider_id=None,
                 thinking=None,
                 reasoning_level=None,
-                runtime_revision=AgentProfileRecord.runtime_revision + 1,
+                runtime_revision=ExpertRecord.runtime_revision + 1,
                 updated_at=iso_now(),
             )
         )
-        # 过渡镜像：05 切到 WRC 写路径前，旧 Profile 的解绑必须同步默认运行配置。
         session.execute(
             update(WorkspaceRuntimeConfigRecord)
             .where(WorkspaceRuntimeConfigRecord.provider_id == provider_id)
@@ -165,17 +164,17 @@ class WorkspaceRepository:
                 updated_at=iso_now(),
             )
         )
-        return profile_ids
+        return runtime_ids
 
-    def bump_runtime_revisions(self, session: Session, profile_ids: set[str]) -> None:
-        if not profile_ids:
+    def bump_runtime_revisions(self, session: Session, runtime_ids: set[str]) -> None:
+        if not runtime_ids:
             return
-        profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.id.in_(profile_ids))))
-        for profile in profiles:
-            profile.runtime_revision = (profile.runtime_revision or 1) + 1
+        experts = list(session.scalars(select(ExpertRecord).where(ExpertRecord.id.in_(runtime_ids))))
+        for expert in experts:
+            expert.runtime_revision = (expert.runtime_revision or 1) + 1
         session.execute(
             update(WorkspaceRuntimeConfigRecord)
-            .where(WorkspaceRuntimeConfigRecord.legacy_profile_id.in_(profile_ids))
+            .where(WorkspaceRuntimeConfigRecord.runtime_id.in_(runtime_ids))
             .values(
                 runtime_revision=WorkspaceRuntimeConfigRecord.runtime_revision + 1,
                 updated_at=iso_now(),

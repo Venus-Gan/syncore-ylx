@@ -137,8 +137,8 @@ class WorkspaceCommands:
             )
 
     async def archive(self, workspace_id: str) -> WorkspaceView:
-        profiles = self.deletion.profiles_for_workspace(workspace_id)
-        async with self.locks.locked_profiles({profile.id for profile in profiles}):
+        runtime_homes = self.deletion.runtime_homes_for_workspace(workspace_id)
+        async with self.locks.locked_profiles({home.id for home in runtime_homes}):
             return self.writer.archive(workspace_id)
 
     def unarchive(self, workspace_id: str) -> WorkspaceView:
@@ -155,10 +155,10 @@ class WorkspaceCommands:
             raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
         if workspace_id == store.current_id():
             raise ConflictError("workspace_active", "当前工作区不能永久删除")
-        profiles = store.profiles_for_workspace(workspace_id)
+        runtime_homes = store.runtime_homes_for_workspace(workspace_id)
         conversation_ids = store.conversation_ids_for_workspace(workspace_id)
 
-        async with self.locks.locked_profiles({profile.id for profile in profiles}):
+        async with self.locks.locked_profiles({home.id for home in runtime_homes}):
             # 归档时已阻止活动 Run；这里仍做一次防御性检查。
             for conversation_id in conversation_ids:
                 if store.active_run_for_conversation(conversation_id) is not None:
@@ -171,17 +171,14 @@ class WorkspaceCommands:
                 reason="workspace_permanent_delete",
             )
             failed = store.delete_agent_homes(homes)
-            profiles_by_id = {profile.id: profile for profile in profiles}
             for failure in failed:
-                profile = profiles_by_id.get(failure.profile_id)
-                if profile is not None:
-                    store.record_retention(
-                        workspace,
-                        failure.profile_id,
-                        failure.path,
-                        "agent_home_delete_failed",
-                        failure.detail,
-                    )
+                store.record_retention(
+                    workspace,
+                    failure.profile_id,
+                    failure.path,
+                    "agent_home_delete_failed",
+                    failure.detail,
+                )
                 logger.warning(
                     "agent home deletion failed and was retained",
                     extra={

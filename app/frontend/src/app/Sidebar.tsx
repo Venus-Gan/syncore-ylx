@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
-import type {Archive as ArchiveSnapshot, Conversation, Workspace} from '../api/types';
+import type {Archive as ArchiveSnapshot, Conversation, Expert, Workspace} from '../api/types';
 import {Dialog} from '../components/Dialog';
 import {ActionMenu, InlineNameEditor, type MenuItem} from '../features/workspace/menus';
 import {ConversationRow} from '../features/conversation/ConversationRow';
@@ -28,6 +28,7 @@ import {
   SIDEBAR_FILTERS,
   SIDEBAR_GROUPS,
   SIDEBAR_SORTS,
+  conversationOwnerName,
   conversationStatusKey,
   countByFilter,
   groupConversations,
@@ -105,6 +106,7 @@ export interface SidebarActions {
 interface SidebarProps {
   id?: string;
   workspaces: readonly Workspace[];
+  experts: readonly Expert[];
   conversations: readonly Conversation[];
   activeConversationId: string;
   currentWorkspaceId: string;
@@ -126,6 +128,7 @@ interface PendingDelete {
 export function Sidebar({
   id,
   workspaces,
+  experts,
   conversations,
   activeConversationId,
   currentWorkspaceId,
@@ -168,16 +171,23 @@ export function Sidebar({
     () => new Map(workspaces.map(workspace => [workspace.id, workspace.name] as const)),
     [workspaces],
   );
+  const expertNames = useMemo(
+    () => new Map(experts.map(expert => [expert.id, expert.name] as const)),
+    [experts],
+  );
   const scoped = useMemo(
     () =>
       scope === ALL_WORKSPACES
         ? [...conversations]
-        : conversations.filter(conversation => conversation.workspace_id === scope),
+        // Expert 直属会话没有 Workspace 归属；迁移期始终保留入口，不因当前工作区范围而消失。
+        : conversations.filter(
+          conversation => conversation.workspace_id === scope || Boolean(conversation.expert_owner_id),
+        ),
     [conversations, scope],
   );
   const searched = useMemo(
-    () => searchConversations(scoped, query, workspaceNames),
-    [scoped, query, workspaceNames],
+    () => searchConversations(scoped, query, workspaceNames, expertNames),
+    [scoped, query, workspaceNames, expertNames],
   );
   const counts = useMemo(() => countByFilter(searched), [searched]);
   const searchActive = query.trim().length > 0;
@@ -191,10 +201,15 @@ export function Sidebar({
   );
   const groups = useMemo(
     () =>
-      groupConversations(visible, groupBy, workspaceNames, new Date(), {
-        includeEmptyWorkspaces: !searchActive && filter === 'all',
-      }),
-    [visible, groupBy, workspaceNames, searchActive, filter],
+      groupConversations(
+        visible,
+        groupBy,
+        workspaceNames,
+        new Date(),
+        {includeEmptyWorkspaces: !searchActive && filter === 'all'},
+        expertNames,
+      ),
+    [visible, groupBy, workspaceNames, searchActive, filter, expertNames],
   );
 
   const showWorkspaceLabel = scope === ALL_WORKSPACES && groupBy !== 'workspace';
@@ -428,7 +443,11 @@ export function Sidebar({
           conversation={conversation}
           active={conversation.id === activeConversationId}
           menuOpen={conversationMenu === conversation.id}
-          workspaceLabel={showWorkspaceLabel ? workspaceNames.get(conversation.workspace_id) : undefined}
+          workspaceLabel={
+            conversation.expert_owner_id || showWorkspaceLabel
+              ? conversationOwnerName(conversation, workspaceNames, expertNames) || undefined
+              : undefined
+          }
           onSelect={actions.selectConversation}
           onOpenMenu={conversationId =>
             setConversationMenu(previous => (previous === conversationId ? null : conversationId))
@@ -522,7 +541,7 @@ export function Sidebar({
                   <div className="nav-archive-row" key={conversation.id}>
                     <div className="nav-archive-copy">
                       <strong>{conversation.title}</strong>
-                      <small>{workspaceNames.get(conversation.workspace_id) ?? '未知工作区'}</small>
+                      <small>{conversationOwnerName(conversation, workspaceNames, expertNames) || '未知工作区'}</small>
                     </div>
                     <div className="nav-archive-actions">
                       <button
@@ -771,7 +790,7 @@ export function Sidebar({
             }
             return (
               <section
-                className={cx('nav-group', group.unassigned && 'is-unassigned')}
+                className={cx('nav-group', group.unassigned && 'is-unassigned', group.expertId && 'is-expert')}
                 key={group.id}
                 aria-label={group.title}
               >

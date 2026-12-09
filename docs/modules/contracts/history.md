@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-09 — Expert API 与 Workspace/Expert 所有权契约
+
+- **类型**：破坏性契约变更 / 生成物
+- **变更内容**：新增 ExpertDTO/ExpertUpdate 与 /api/workbench/experts；删除 /api/workbench/profiles、ProfileDTO/ProfileUpdate；BootstrapResponse.profiles 改为 experts；ConversationSnapshot.profile 改为 owner；ConversationDTO/ArtifactDTO 删除 profile_id，改为可空但恰好一个非空的 workspace_id/expert_owner_id。Conversation 列表过滤参数改为 workspace_id/expert_owner_id。
+- **兼容性**：不保留 /profiles 别名；旧客户端必须改用 /experts 或 Workspace runtime-config。旧数据表和迁移映射保留到 09，不属于 HTTP 契约。
+- **迁移与回滚**：不改历史迁移，未新增 Alembic revision；OpenAPI 快照与 TypeScript 已重新生成。回滚需整体回退 07 的后端、前端与生成物。
+- **验证**：Host application boundary 07 专项、后端 OpenAPI 快照、前端 tsc/Vitest/build、Playwright Expert 会话可见且无 /profiles 请求。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)。
+
 ## 2026-12-08 — Workspace/Conversation 归档契约
 
 - **类型**：契约变更 / 数据迁移

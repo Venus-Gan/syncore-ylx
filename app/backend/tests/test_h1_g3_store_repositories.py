@@ -107,7 +107,7 @@ def test_conversation_repository_owns_messages_and_archive_visibility(tmp_path):
         conversation = repository.get(session, conversation_id)
         conversation.archived_at = "2026-12-09T00:00:00+00:00"
     with store.sessions() as session:
-        assert repository.list_for_profile(session, profile_id) == []
+        assert repository.list_for_owner(session, workspace_id=profile.workspace_id) == []
         assert [message.content for message in repository.messages(session, conversation_id)] == ["你好"]
         assert [message.surface_id for message in repository.a2ui_messages(session, conversation_id)] == ["surface-1"]
 

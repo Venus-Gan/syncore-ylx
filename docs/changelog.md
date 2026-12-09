@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-09 — H2 Expert API 硬切并移除 /profiles
+
+- 新增 GET /api/workbench/experts 与 GET/PATCH /api/workbench/experts/{id}，按新 Expert ID 返回迁移后的用户 Expert；default Workspace 运行配置不进入 Expert 列表，更新保持活动 Run 冲突。
+- 删除 /api/workbench/profiles 及路由注册，所有方法返回 404；Bootstrap 改返回 experts，Snapshot 改返回 owner，Conversation/Artifact 改用真实 workspace_id 与 expert_owner_id，不再包含 profile_id。
+- 前端类型、客户端、侧栏与 E2E 夹具同批切换；Expert 直属历史会话在当前工作区侧栏保留可见入口，浏览器不再请求 /profiles。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 普通 Workspace runtime-config 写路径切换
 
 - 新增 `GET/PATCH /api/workbench/workspaces/{id}/runtime-config`，普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 改由 WRC 读写；default 不再出现在专家列表，旧 `/profiles` 更新 default 返回 409。

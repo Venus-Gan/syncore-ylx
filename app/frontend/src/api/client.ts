@@ -19,6 +19,9 @@ import type {
   SecretStoreStatus,
   Snapshot,
   Workspace,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
+  WorkspaceExpertUpdate,
   WorkspaceRuntimeConfig,
   WorkspaceRuntimeConfigUpdate,
 } from './types';
@@ -222,6 +225,31 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({title}),
     }),
+  listWorkspaceExperts: (workspaceId: string, archived = false) => {
+    const params = new URLSearchParams({workspace_id: workspaceId});
+    if (archived) params.set('archived', 'true');
+    return request<WorkspaceExpert[]>('/workspace-experts?' + params.toString());
+  },
+  createWorkspaceExpert: (body: WorkspaceExpertCreate) =>
+    request<WorkspaceExpert>('/workspace-experts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateWorkspaceExpert: (workspaceExpertId: string, body: WorkspaceExpertUpdate) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  syncWorkspaceExpert: (workspaceExpertId: string) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId + '/sync', {
+      method: 'POST',
+    }),
+  archiveWorkspaceExpert: (workspaceExpertId: string) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId + '/archive', {
+      method: 'POST',
+    }),
+  deleteWorkspaceExpert: (workspaceExpertId: string) =>
+    request<void>('/workspace-experts/' + workspaceExpertId, {method: 'DELETE'}),
   listConversations: (query: {
     workspaceId?: string;
     expertOwnerId?: string;

@@ -21,6 +21,7 @@ from application.views import (
     RunTraceView,
     RunView,
     SnapshotView,
+    WorkspaceExpertView,
     WorkspaceRuntimeConfigView,
     WorkspaceView,
 )
@@ -69,6 +70,20 @@ def expert_view(record: Any) -> ExpertView:
         reasoning_level=record.reasoning_level,
         runtime_revision=record.runtime_revision or 1,
         agent_home=record.agent_home,
+        archived_at=record.archived_at,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def workspace_expert_view(record: Any) -> WorkspaceExpertView:
+    return WorkspaceExpertView(
+        id=record.id,
+        workspace_id=record.workspace_id,
+        expert_id=record.expert_id,
+        expert_revision=record.expert_revision or 1,
+        config_overrides=dict(record.config_overrides or {}),
+        runtime_home=record.runtime_home,
         archived_at=record.archived_at,
         created_at=record.created_at,
         updated_at=record.updated_at,

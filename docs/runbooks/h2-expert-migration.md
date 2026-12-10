@@ -455,18 +455,28 @@ E4 验收报告：
 
 ### 13.5 边界
 
-本票只完成 Expert CRUD 与专家直属多 Conversation。WorkspaceExpert、ConversationParticipant、RunComposition/RunAttempt、MemoryCommit、专家互调与 Workspace 内单专家执行均未实现，不能据 0019 或最小设置页宣称这些能力完成。
+F01 本票只完成 Expert CRUD 与专家直属多 Conversation；WorkspaceExpert 由 F02 接续，RunAttempt 由 F04 接续。ConversationParticipant、RunComposition、MemoryCommit、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019 或最小设置页宣称这些能力完成。
+
+### 13.6 F02 WorkspaceExpert 生命周期
+
+- `POST /api/workbench/workspace-experts` 以 `workspace_id`、`expert_id` 和可选 `config_overrides` 加入实例；Workspace 必须活跃，Expert 必须存在且未归档，活跃 `(workspace_id, expert_id)` 唯一。
+- `GET /api/workbench/workspace-experts?workspace_id=...` 默认返回活跃实例，`archived=true` 返回已归档历史；详情、配置更新、`sync`、`archive`、`DELETE` 均使用实例 ID。
+- 创建实例固定当前 `expert_revision`，建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`；Expert 更新不会自动同步，只有 `POST .../sync` 才提升 revision。
+- 实例所属 Workspace 存在活动 Run 时，配置更新、同步、归档与删除返回 `workspace_expert_busy`；归档实例仍有详情可读，但退出活跃列表。
+- 删除要求先归档；只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
+- `config_overrides` 当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；未知字段或放宽 Workspace 策略的字段返回 `workspace_expert_config_invalid`。
+- 验证入口：`app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py`、`app/frontend/src/app/ExpertSettings.test.tsx`、`app/frontend/tests/e2e/expert-crud.spec.ts`（WorkspaceExpert 用例）。
 
 ## 14. 0021 RunAttempt、ExecutionSnapshot 与 AgentInvocation
 
-> 适用版本：0019 已应用之后的普通功能演进。0021 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+> 适用版本：0020 已应用之后的普通功能演进。0021 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
 
 ### 14.1 启动与迁移
 
 - revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
-- 失败整批回滚且 revision 不前进；升级前建议保留 0019/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
+- 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
 
 ### 14.2 运行语义
 
@@ -484,6 +494,6 @@ E4 验收报告：
 
 ### 14.4 验证入口
 
-- `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、恢复、未知副作用、Invocation 与 0019→0021 回填。
+- `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、恢复、未知副作用、Invocation 与 0020→0021 回填。
 - `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq 与 retry。
 - 全量后端、Ruff、前端 tsc/Vitest/build、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。

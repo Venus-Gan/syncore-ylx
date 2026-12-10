@@ -7,7 +7,15 @@
 - 新增 0021：`execution_snapshots`、`run_attempts`、`agent_invocations`，并为 RunEvent/Approval/Artifact 增加 attempt_id 与历史回填；每个 Attempt 唯一引用不可变 Snapshot，一个 Run 只有一个活动 Attempt。
 - 执行准入创建 Attempt+Snapshot，执行循环只消费 Snapshot；HITL 保持同一 Attempt，取消结算当前 Attempt，重启恢复/显式重试创建新 Attempt 与新 Snapshot。未知副作用不再自动重放；Run 状态由 Attempt 汇总。
 - 新增 Run retry API，RunDTO/快照暴露 Attempt 两层与 Snapshot；SSE/事件、审批、Artifact、Invocation 携带 attempt_id，事件 seq 跨 Attempt 单调；前端运行轨迹显示第 N 次执行。OpenAPI/TypeScript 同步，FUNCTIONAL_HEAD 升到 0021。
-- 0017 pre-contract 只读快照与 0018 后功能迁移路径保持兼容；WorkspaceExpert、参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+- 0017 pre-contract 只读快照与 0018 后功能迁移路径保持兼容；WorkspaceExpert 已由 0020 提供，参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
+
+- 新增 0020：建立 `workspace_experts`，活跃 `(workspace_id, expert_id)` 部分唯一；实例固定 `expert_revision`，支持受控 `config_overrides`、显式同步、归档与永久删除。
+- 实例 runtime 固定为 `workspaces/<workspace-id>/runtime/participants/<instance-id>`（0700），不创建私有长期 memory namespace；删除只清理实例 runtime 与参与关系 seam，保留 Expert、Workspace 共享记忆和用户文件。
+- 新增 WorkspaceExpert 列表/创建/读取/配置更新/同步/归档/删除 API；所属 Workspace 存在活动 Run 时阻止变更。Expert 更新不自动升级实例，历史执行快照不变。
+- 设置页新增当前 Workspace 的实例添加、同步、归档与已归档实例删除入口；OpenAPI/TypeScript 同步。参与者、RunComposition 与 MemoryCommit 仍未实现；RunAttempt 由 F04 接续完成。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — H2-F01 Expert CRUD 与直属多 Conversation
 

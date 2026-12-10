@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，WorkspaceExpert、参与者、RunComposition 与 MemoryCommit 仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，参与者、RunComposition 与 MemoryCommit 仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -224,7 +224,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-A：专家直属与 Workspace 配置
 
-> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已实现；WorkspaceExpert、参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
+> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已实现；WorkspaceExpert 生命周期已由 E-B/0020 实现；参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
 
 - Expert 创建、读取、更新、归档；活动 Run 阻止 material change。
 - 普通 Workspace 的 default 配置通过 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 读写，Expert API 不暴露该记录。
@@ -233,6 +233,8 @@ content_hash / revision / review_status / created_at / supersedes_id?
 - 直属目录与记忆和其他 Expert 隔离。
 
 ### E-B：WorkspaceExpert 生命周期
+
+> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系、加入 Conversation 与执行切换尚未实现，归档后的新 Conversation 拒绝由后续参与者切片承接。
 
 - Workspace 添加 Expert，固定当前 revision，创建独立 runtime_home/checkpoint namespace，不创建私有长期 memory namespace。
 - 更新实例配置和显式同步最新 Expert 版本，活动 Run 阻止变更。

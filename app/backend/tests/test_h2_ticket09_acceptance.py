@@ -28,7 +28,7 @@ from legacy_contract import (
     cleanup_pending_legacy_agent_homes,
 )
 from main import create_app
-from migration_revisions import FUNCTIONAL_HEAD, REVISION_0019
+from migration_revisions import FUNCTIONAL_HEAD
 from migrations_runner import current_migration_revision, run_contract_migrations, run_migrations
 from runtime_request import runtime_memory_namespace
 
@@ -307,7 +307,7 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
         try:
             assert "legacy_profile_expert_map" not in result.baseline["schema"]["required_table_counts"]
             assert "legacy_profile_expert_map" not in result.baseline["schema"]["tables"]
-            assert result.baseline["schema"]["alembic_version"] in {REVISION_0019, FUNCTIONAL_HEAD}
+            assert result.baseline["schema"]["alembic_version"] == FUNCTIONAL_HEAD
             assert result.restore.foreign_key_violations == 0
             with sqlite3.connect(result.restore.database_path) as connection:
                 assert connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 3

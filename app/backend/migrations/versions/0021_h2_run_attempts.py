@@ -3,9 +3,9 @@
 目标：
 - 为每个历史 Run 回填第 1 个 Attempt 和它唯一引用的 ExecutionSnapshot；
 - 新建 attempt/event/approval/artifact 的事实关联列，历史行也同步回填；
-- 不修改 0018/0019，不删除旧 Run 列；旧列只保留为兼容投影。
+- 不修改 0018/0019/0020，不删除旧 Run 列；旧列只保留为兼容投影。
 
-失败时整批回滚，Alembic revision 不前进。downgrade 只恢复 0019 结构，不回滚
+失败时整批回滚，Alembic revision 不前进。downgrade 只恢复 0020 结构，不回滚
 业务数据。
 """
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0021_h2_run_attempts"
-down_revision = "0019_h2_expert_crud"
+down_revision = "0020_h2_workspace_experts"
 branch_labels = None
 depends_on = None
 

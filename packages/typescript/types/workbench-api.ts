@@ -159,6 +159,77 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/workspace-experts": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Workspace Experts */
+        readonly get: operations["workspace_experts_api_workbench_workspace_experts_get"];
+        readonly put?: never;
+        /** Create Workspace Expert */
+        readonly post: operations["create_workspace_expert_api_workbench_workspace_experts_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/workspace-experts/{workspace_expert_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Workspace Expert */
+        readonly get: operations["workspace_expert_api_workbench_workspace_experts__workspace_expert_id__get"];
+        readonly put?: never;
+        readonly post?: never;
+        /** Delete Workspace Expert */
+        readonly delete: operations["delete_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Workspace Expert */
+        readonly patch: operations["update_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/workspace-experts/{workspace_expert_id}/sync": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Sync Workspace Expert */
+        readonly post: operations["sync_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__sync_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/workspace-experts/{workspace_expert_id}/archive": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Archive Workspace Expert */
+        readonly post: operations["archive_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__archive_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/conversations": {
         readonly parameters: {
             readonly query?: never;
@@ -1575,6 +1646,50 @@ export type components = {
             /** Updated At */
             readonly updated_at: string;
         };
+        /** WorkspaceExpertCreate */
+        readonly WorkspaceExpertCreate: {
+            /** Workspace Id */
+            readonly workspace_id: string;
+            /** Expert Id */
+            readonly expert_id: string;
+            /** Config Overrides */
+            readonly config_overrides?: {
+                readonly [key: string]: unknown;
+            };
+        };
+        /** WorkspaceExpertDTO */
+        readonly WorkspaceExpertDTO: {
+            /** Id */
+            readonly id: string;
+            /** Workspace Id */
+            readonly workspace_id: string;
+            /** Expert Id */
+            readonly expert_id: string;
+            /**
+             * Expert Revision
+             * @default 1
+             */
+            readonly expert_revision: number;
+            /** Config Overrides */
+            readonly config_overrides?: {
+                readonly [key: string]: unknown;
+            };
+            /** Runtime Home */
+            readonly runtime_home: string;
+            /** Archived At */
+            readonly archived_at?: string | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+        };
+        /** WorkspaceExpertUpdate */
+        readonly WorkspaceExpertUpdate: {
+            /** Config Overrides */
+            readonly config_overrides: {
+                readonly [key: string]: unknown;
+            };
+        };
         /** WorkspaceRuntimeConfigDTO */
         readonly WorkspaceRuntimeConfigDTO: {
             /** Workspace Id */
@@ -1923,6 +2038,228 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ConversationDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly workspace_experts_api_workbench_workspace_experts_get: {
+        readonly parameters: {
+            readonly query: {
+                readonly workspace_id: string;
+                readonly archived?: boolean;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["WorkspaceExpertDTO"][];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly create_workspace_expert_api_workbench_workspace_experts_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["WorkspaceExpertCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly workspace_expert_api_workbench_workspace_experts__workspace_expert_id__get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["WorkspaceExpertUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly sync_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__sync_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly archive_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__archive_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkspaceExpertDTO"];
                 };
             };
             /** @description Validation Error */

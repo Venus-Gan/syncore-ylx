@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
+import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 from a2ui_projector import table_message
@@ -28,6 +31,11 @@ def _fake_request(expert) -> RuntimeRequest:
             "workspace": workspace,
             "agent_home": agent_home,
             "prompt": getattr(expert, "prompt", ""),
+            "provider_id": getattr(expert, "provider_id", None),
+            "model": getattr(expert, "model", ""),
+            "thinking": getattr(expert, "thinking", None),
+            "runtime_revision": max(1, int(getattr(expert, "runtime_revision", 1) or 1)),
+            "a2ui_enabled": bool(getattr(expert, "a2ui_enabled", True)),
             "reasoning_level": getattr(expert, "reasoning_level", None),
             "memory_namespace": memory_namespace,
         }
@@ -66,6 +74,7 @@ class FakeRuntime:
         return RuntimeRequest.from_run(run, expert, base.system_prompt)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+        self._write_fake_checkpoint(expert, conversation_id, run_id)
         a2ui_enabled = (
             expert.a2ui_enabled if isinstance(expert, RuntimeRequest) else bool(getattr(expert, "a2ui_enabled", True))
         )
@@ -128,6 +137,31 @@ class FakeRuntime:
         for token in response:
             await asyncio.sleep(self.settings.stream_delay)
             yield {"type": "text", "content": token}
+
+    def _write_fake_checkpoint(self, expert, conversation_id: str, run_id: str) -> None:
+        """E2E 专用：在真实 runtime Home 的 .octop 下写可查询的 checkpoint 行。"""
+        if os.environ.get("SYNCORE_FAKE_CHECKPOINTS") != "1":
+            return
+        home = Path(str(getattr(expert, "agent_home", "")))
+        if not home.is_absolute():
+            return
+        database_path = home / ".octop" / "checkpoints.sqlite"
+        database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        runtime_id = str(getattr(expert, "runtime_id", getattr(expert, "id", "")))
+        attempt_id = getattr(expert, "event_attempt_id", None) or ""
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS fake_checkpoints ("
+                "run_id TEXT NOT NULL, conversation_id TEXT NOT NULL, runtime_id TEXT NOT NULL, "
+                "attempt_id TEXT NOT NULL, created_at TEXT NOT NULL, "
+                "PRIMARY KEY (run_id, attempt_id))"
+            )
+            connection.execute(
+                "INSERT OR REPLACE INTO fake_checkpoints "
+                "(run_id, conversation_id, runtime_id, attempt_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                (run_id, conversation_id, runtime_id, attempt_id, datetime.now(UTC).isoformat()),
+            )
+            connection.commit()
 
     async def _ask_expert_events(
         self,

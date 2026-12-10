@@ -2,7 +2,7 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目已完成本地 Harness 的 H1 存量治理与公共内核，正在实施 H2 专家双作用域；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation 基础、参与者草稿、WorkspaceExpert 下一 Attempt 主执行者切换、请求级 RunComposition、MemoryCommit 长期记忆写入/审查/撤销与受控 ask_expert 子调用已落地，团队编排仍待完成。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；当前优先治理专家双作用域与安全执行闭环，云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目已完成本地 Harness 的 H1 存量治理与公共内核，正在实施 H2 专家双作用域；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation 基础、参与者草稿、WorkspaceExpert 下一 Attempt 主执行者切换、请求级 RunComposition 与 Snapshot 参与者投影、MemoryCommit 长期记忆写入/审查/撤销与受控 ask_expert 子调用已落地；F08 已完成前端最终整合与 11 条 H2 Playwright 验收，并验证 0018 空库/真实生产副本升级 0027，团队编排仍待完成。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；当前优先治理专家双作用域与安全执行闭环，云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 

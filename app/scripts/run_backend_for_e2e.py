@@ -27,6 +27,9 @@ os.environ["SYNCore_SECRET_STORE"] = "file"
 os.environ["SYNCore_DATA_DIR"] = os.environ.get("SYNCore_E2E_DATA_DIR", str(run_root / "data"))
 os.environ["SYNCore_WORKSPACE_DIR"] = os.environ.get("SYNCore_E2E_WORKSPACE_DIR", str(run_root / "workspace"))
 os.environ["SYNCore_STREAM_DELAY"] = "0.03"
+# E2E 专用：fake runtime 在实例/Expert 的真实 runtime Home 写 checkpoint 行，
+# 用于验证多 Workspace 与直属会话的 checkpoint 隔离；生产运行不设置该开关。
+os.environ["SYNCORE_FAKE_CHECKPOINTS"] = "1"
 # E2E 与开发者本地真实凭据/模型隔离，绝不因 .env 触发外部调用。
 os.environ["OPENAI_MODEL_NAME"] = "deepseek-chat"
 os.environ["OPENAI_API_KEY"] = ""

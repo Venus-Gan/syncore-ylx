@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；团队编排仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；F08 已完成前端最终整合与 H2 Playwright 验收矩阵（11 条，auto fixture 统一断言无 `/profiles`/console error），并验证 0018 空库与真实生产副本升级 0027、单 head、旧 0022/0024 补表、备份与恢复；团队编排仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -254,7 +254,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-D：查询与前端投影
 
-> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要与请求级组合；专家直属仍返回 owner 摘要，全局待处理/搜索未改。
+> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要与请求级组合；专家直属仍返回 owner 摘要，全局待处理/搜索未改。F08 的 11 条 Playwright 用例使用 auto fixture 统一断言浏览器 console/page error=0 且不请求 `/profiles`，并覆盖组合冻结、Snapshot participants、活动 Run 409、config revision/sync、多 Workspace 真实 checkpoint、实例删除清理、MemoryCommit API/DB owner 隔离与 390px/记忆深链。
 
 - Workspace 侧栏只查询 workspace_id；专家侧栏只查询 expert_owner_id。
 - Workspace Conversation 返回 participants 摘要，专家直属返回 owner 摘要。
@@ -289,6 +289,8 @@ content_hash / revision / review_status / created_at / supersedes_id?
 | 并发 | 同 Conversation 单活跃 Run，同实例线程锁，重复 attach/sync/delete 幂等 |
 | 契约 | OpenAPI/TS 重生成一致；前端与 API 同批切换，`/profiles` 与旧字段无残留 |
 | 安全 | Workspace 上限不可提升，私有路径、secret 和其他 scope 内容不进入 SSE/日志 |
+
+> F08 最终验收（2026-12-10，Linux）：后端全量 480 项、公共契约 28 项、CLI 86 项、前端 144 项 Vitest 与 Playwright 全量 42 passed / 1 skipped 通过；11 条 H2 Playwright 使用 auto fixture 统一断言无 `/profiles` 与 console/page error，覆盖普通 Workspace、Expert 直属多会话真实 checkpoint、参与/主执行者切换与组合冻结、多 Workspace 各自执行及 Snapshot/memory/checkpoint 隔离、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例永久删除清理、390px 与 `#/settings/memory` 深链刷新。0018 空库与真实生产库副本升级到 0027，单 head、旧 0022/0024 补表、备份与临时恢复 0 外键违规通过。真实外部 Provider、Windows/macOS 与团队编排未在本轮验证。
 
 ## 8. 明确不做
 

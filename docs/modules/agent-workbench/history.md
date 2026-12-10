@@ -22,6 +22,23 @@
 - **未验证项**：团队/多专家编排、SetupRequest、依赖解析、真实外部模型与跨平台矩阵不在本票范围；Playwright 未新增 F09 专属场景。
 - **关联链接**：[0027 迁移](../../../app/backend/migrations/versions/0027_h2_run_composition.py)、[RunComposition 领域](../../../app/backend/src/domain/run_composition.py)、[F09 后端测试](../../../app/backend/tests/test_h2_f09_run_composition.py)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[执行模型](../../specs/local-harness/execution-model.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
+## 2026-12-10 — H2-F08 前端最终整合与 H2 验收矩阵（审查修订）
+
+- **类型**：前端整合 / 端到端验收 / 迁移验证 / 缺陷修复 / 文档
+- **状态或版本**：F08 done。先合入 F09/0027 的请求级 RunComposition，再按审查意见强化验收；F04 的 RunComposition 项由 F09 完成，F08 不重复宣称。
+- **背景与原因**：首轮 F08 的浏览器错误/旧接口 fixture 不是自动 fixture，7 条用例并非每条都真正执行断言；多 Workspace、checkpoint、归档历史、config sync、删除清理与组合冻结也缺少真实执行级证据。审查同时要求修正“7 条统一断言”的夸大表述。
+- **变更内容**：
+  - `browserErrors` 与 `profileRequests` 改为 `{auto: true}`，全部 11 条 H2 Playwright 用例都实际执行无 console/page error、无 `/profiles` 断言。
+  - 新增/强化验收：普通 Workspace 组合与 participants；Expert 直属多会话真实 checkpoint 行；参与→主执行者切换→Run/Snapshot 组合 hash 冻结；多 Workspace 各自实际 Run 并比对 Snapshot `runtime_home/memory_namespace` 与各自 `.octop/checkpoints.sqlite` 行；归档后 `GET /runs/{id}` + Attempt/Snapshot 回读；MemoryCommit UI/API/DB owner 隔离；活动 Run 下参与者/next_composition 409；config_overrides 与显式 sync 只影响后续 Run；实例永久删除清理 runtime/checkpoint 并保留 Expert/Workspace 记忆；390px 与 `#/settings/memory` 直链刷新。
+  - E2E 专用 Fake Runtime 增加 `SYNCORE_FAKE_CHECKPOINTS=1` 下的真实 checkpoint SQLite 行，并将 `config_hash` 补齐 provider/model/thinking/revision/a2ui 字段，与真实 Provider 指纹语义对齐；默认生产路径不写该测试文件。
+  - `RunTrace` 展示请求组合主执行者、参与者数量与 hash 前缀；F09 的 `RunDTO/ExecutionSnapshotDTO` 与 Conversation Snapshot runs 暴露 `composition`，历史 Run/Snapshot 不随后续草稿变化。
+- **影响模块**：`app/frontend` App/RunTrace/H2 E2E、`app/backend` fake runtime 与 E2E 启动脚本、H2/工作台/迁移文档与票 04/08。
+- **兼容性**：不改变产品 API、生产 runtime 行为或数据库结构；checkpoint 写入仅在 E2E 环境变量下启用。Fake config hash 只影响测试 runtime 的指纹，使 model/revision 变化可观测。
+- **验证**：后端全量 480 项、公共契约 28 项、CLI 86 项、前端 144 项 Vitest、tsc 与 Vite build 通过；Playwright 全量 42 passed / 1 skipped（视觉快照按设计跳过），H2 11 条全过；Ruff、OpenAPI/TS 零漂移、文档/UI/交付边界/内部架构（16 legacy / 0 NEW / 0 STALE）通过。
+- **迁移与恢复**：0018 空库升级到 0027；真实生产库副本（0018）升级到 0027，`integrity_check=ok`、外键 0、单 head；旧 0022/0024 补表矩阵、post-09 备份与临时恢复通过。原生产数据根仍只读复制，未被改写。
+- **未验证项**：真实外部 Provider、Windows/macOS 未在本轮重跑；F05 失败/超时/未知副作用分支仍由后端 API/单元回归覆盖，未在浏览器 E2E 重复；团队编排未实现。
+- **关联链接**：[H2 E2E](../../../app/frontend/tests/e2e/h2-acceptance.spec.ts)、[F09 历史](#2026-12-10--h2-f09-请求级-runcomposition-与-snapshot-参与者投影)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)。
+
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 
 - **类型**：功能 / 数据库迁移 / 执行身份 / API 行为 / 前端展示 / 测试 / 文档

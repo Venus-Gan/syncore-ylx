@@ -120,4 +120,32 @@ describe('MemorySettings', () => {
       content: '用户新提交的长期事实',
     });
   });
+
+  it('soft deletes a commit through an owner-scoped DELETE request', async () => {
+    const deletes: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/workbench/local-token')) {
+        return jsonResponse({token: 'test-token'});
+      }
+      if (url.includes('/api/workbench/memory-commits') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse([commit]);
+      }
+      if (url.includes('/api/workbench/memory-commits') && init?.method === 'DELETE') {
+        deletes.push(url);
+        return new Response(null, {status: 204});
+      }
+      throw new Error('unexpected request ' + url);
+    }));
+
+    render(<MemorySettings currentWorkspaceId="workspace-1" experts={[expert]} />);
+    expect(await screen.findByText('Workspace 共享事实')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', {name: /删除/}));
+    await waitFor(() => expect(deletes).toHaveLength(1));
+    expect(deletes[0]).toContain('owner_kind=workspace');
+    expect(deletes[0]).toContain('owner_id=workspace-1');
+    expect(deletes[0]).toContain('actor_kind=user');
+    await waitFor(() => expect(screen.queryByText('Workspace 共享事实')).toBeNull());
+  });
 });

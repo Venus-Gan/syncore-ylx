@@ -13,7 +13,7 @@
 
 - 新增 0024 `memory_commits`：owner 仅 Expert/Workspace，保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内 revision、审查状态、supersedes/copied_from、幂等键与撤销/软删除审计；WorkspaceExpert/checkpoint 不能成为 owner 或自动入库。
 - 新增 application MemoryCommit 用例与 `/api/workbench/memory-commits` 写入/读取/审查/撤销/复制/删除 API；跨作用域读取 404，复制要求源提交已审查且副本重新待审。备份/恢复按 owner 保留来源链，revision≥0024 要求 `memory_commits` 表。
-- 设置页新增最小长期记忆列表、提交、审查、撤销与删除入口；OpenAPI/TypeScript 同步，FUNCTIONAL_HEAD 升到 0024。参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+- 新增 0025 双父 merge（0022+0024），让旧 0024 库补跑 participants/next_composition；0024 的 down_revision 仍为 0021，FUNCTIONAL_HEAD 升到 0025。设置页新增最小长期记忆列表、提交、审查、撤销与删除入口；OpenAPI/TypeScript 同步。Workspace 永久删除同一事务清理该 owner 记忆，避免备份孤儿；并发相同幂等键回读既有提交。参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — H2-F05 受控 ask_expert 子调用
 

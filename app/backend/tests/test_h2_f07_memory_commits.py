@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
 
 from conftest import operation_id
 from sqlalchemy import select
 
+from application.memory_commits.use_cases import MemoryCommitCommands
+from backup import backup_host_database, remove_restore, restore_backup
 from db_models import RunAttemptRecord
+from errors import ConflictError
+from persistence.memory_commit_service import MemoryCommitService
 
 
 def _bootstrap(client) -> dict:
@@ -567,3 +574,108 @@ def test_superseding_an_older_revision_allocates_the_next_owner_revision(client)
     assert third.status_code == 201, third.text
     assert third.json()["revision"] == 3
     assert third.json()["supersedes_id"] == first.json()["id"]
+
+
+def test_permanent_workspace_delete_hard_deletes_owner_memory_and_backup_has_no_orphans(client):
+    _bootstrap(client)
+    root = client.app.state.settings.workspace_dir.parent / "f07-delete-memory-workspace"
+    created_workspace = client.post(
+        "/api/workbench/workspaces",
+        json={"name": "待删除记忆工作区", "root_path": str(root)},
+    )
+    assert created_workspace.status_code == 201, created_workspace.text
+    workspace = created_workspace.json()
+    conversation = _create_workspace_conversation(client, workspace["id"])
+    created = client.post(
+        "/api/workbench/memory-commits",
+        json={
+            "owner_kind": "workspace",
+            "owner_id": workspace["id"],
+            "source_conversation_id": conversation["id"],
+            "actor_kind": "user",
+            "actor_id": "local-user",
+            "content": "随 Workspace 永久删除的长期记忆",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    archived = client.post(f"/api/workbench/workspaces/{workspace['id']}/archive")
+    assert archived.status_code == 200, archived.text
+    deleted = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
+    assert deleted.status_code == 204, deleted.text
+
+    missing_owner = client.get(
+        "/api/workbench/memory-commits",
+        params={"owner_kind": "workspace", "owner_id": workspace["id"]},
+    )
+    assert missing_owner.status_code == 404
+    assert missing_owner.json()["error"]["code"] == "workspace_not_found"
+
+    database_url = client.app.state.settings.resolved_database_url
+    database = Path(database_url.removeprefix("sqlite:///"))
+    backup_root = client.app.state.settings.data_dir.parent / "f07-backups"
+    result = backup_host_database(database, backup_root)
+    ownership = result.manifest["baseline"]["ownership"]
+    assert ownership["memory_commits"]["total"] == 0
+    assert all(value == 0 for value in ownership["orphans"].values())
+
+    restored = restore_backup(result.backup_dir, temp_parent=backup_root / "restores")
+    try:
+        assert restored.history_counts["memory_commits"] == 0
+        assert restored.schema_before["missing_tables"] == []
+        assert restored.foreign_key_violations == 0
+    finally:
+        remove_restore(restored)
+
+
+def test_concurrent_idempotent_create_returns_existing_and_rejects_different_payload(client):
+    _bootstrap(client)
+    store = client.app.state.store
+    expert = _create_expert(client, "并发幂等专家")
+    conversation = _create_expert_conversation(client, expert["id"])
+    commands = MemoryCommitCommands(MemoryCommitService(store.sessions))
+
+    barrier = Barrier(2)
+
+    def create(content: str, key: str):
+        barrier.wait()
+        return commands.create(
+            owner_kind="expert",
+            owner_id=expert["id"],
+            source_conversation_id=conversation["id"],
+            actor_kind="user",
+            actor_id="local-user",
+            content=content,
+            idempotency_key=key,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        same_results = list(pool.map(lambda _: create("并发同一提交", "f07-concurrent-same"), range(2)))
+    assert same_results[0].id == same_results[1].id
+    assert same_results[0].revision == same_results[1].revision == 1
+
+    barrier = Barrier(2)
+
+    def create_different(content: str):
+        barrier.wait()
+        return commands.create(
+            owner_kind="expert",
+            owner_id=expert["id"],
+            source_conversation_id=conversation["id"],
+            actor_kind="user",
+            actor_id="local-user",
+            content=content,
+            idempotency_key="f07-concurrent-different",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(create_different, "并发内容 A"), pool.submit(create_different, "并发内容 B")]
+    outcomes = []
+    for future in futures:
+        try:
+            outcomes.append(future.result())
+        except ConflictError as exc:
+            assert exc.code == "memory_commit_idempotency_conflict"
+            outcomes.append(exc)
+    assert sum(not isinstance(item, ConflictError) for item in outcomes) == 1
+    assert sum(isinstance(item, ConflictError) for item in outcomes) == 1

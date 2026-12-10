@@ -13,6 +13,7 @@ import pytest
 
 from backup import (
     BackupError,
+    _required_tables_for_revision,
     backup_host_database,
     create_migration_baseline,
     remove_restore,
@@ -27,7 +28,12 @@ from db_models import (
     WorkspaceRuntimeConfigRecord,
     new_id,
 )
-from migration_revisions import FUNCTIONAL_HEAD
+from migration_revisions import (
+    FUNCTIONAL_HEAD,
+    REVISION_0022,
+    REVISION_0024,
+    REVISION_0025,
+)
 from migrations_runner import run_contract_migrations, run_migrations
 from store import WorkbenchStore
 
@@ -768,6 +774,19 @@ def test_post_migration_baseline_rejects_missing_table_and_runtime_mapping(tmp_p
         fixture.store.engine.dispose()
 
 
+def test_backup_required_tables_follow_participant_and_memory_branches():
+    participants_0022 = set(_required_tables_for_revision(REVISION_0022))
+    assert "conversation_participants" in participants_0022
+    assert "memory_commits" not in participants_0022
+
+    memory_0024 = set(_required_tables_for_revision(REVISION_0024))
+    assert "memory_commits" in memory_0024
+    assert "conversation_participants" not in memory_0024
+
+    merged_0025 = set(_required_tables_for_revision(REVISION_0025))
+    assert {"memory_commits", "conversation_participants"} <= merged_0025
+
+
 def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
     database, store, _ = _host_database(tmp_path)
     try:
@@ -788,7 +807,12 @@ def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
             verify_backup(foreign_key_copy)
         assert error.value.code == "foreign_key_violations"
 
-        for table in ("run_events", "workspace_runtime_configs", "messages"):
+        for table in (
+            "run_events",
+            "workspace_runtime_configs",
+            "messages",
+            "conversation_participants",
+        ):
             missing_table_copy = tmp_path / f"missing-{table}"
             shutil.copytree(result.backup_dir, missing_table_copy)
             with sqlite3.connect(missing_table_copy / "host.sqlite3") as connection:
@@ -826,6 +850,7 @@ def test_backup_includes_memory_commits_and_preserves_owner_and_source_chain(tmp
         result = backup_host_database(database, tmp_path / "backups")
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
         assert "memory_commits" in manifest["database"]["schema"]["required_table_counts"]
+        assert "conversation_participants" in manifest["database"]["schema"]["required_table_counts"]
         memory = manifest["baseline"]["ownership"]["memory_commits"]
         assert memory["total"] == 1
         assert memory["by_owner_kind"] == {"workspace": 1}
@@ -835,6 +860,7 @@ def test_backup_includes_memory_commits_and_preserves_owner_and_source_chain(tmp
         restored = restore_backup(result.backup_dir, temp_parent=tmp_path / "restores")
         try:
             assert restored.history_counts["memory_commits"] == 1
+            assert restored.history_counts["conversation_participants"] == 0
             with sqlite3.connect(restored.database_path) as connection:
                 connection.row_factory = sqlite3.Row
                 row = connection.execute(

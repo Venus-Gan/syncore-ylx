@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
+
+- 新增 0020：建立 `workspace_experts`，活跃 `(workspace_id, expert_id)` 部分唯一；实例固定 `expert_revision`，支持受控 `config_overrides`、显式同步、归档与永久删除。
+- 实例 runtime 固定为 `workspaces/<workspace-id>/runtime/participants/<instance-id>`（0700），不创建私有长期 memory namespace；删除只清理实例 runtime 与参与关系 seam，保留 Expert、Workspace 共享记忆和用户文件。
+- 新增 WorkspaceExpert 列表/创建/读取/配置更新/同步/归档/删除 API；所属 Workspace 存在活动 Run 时阻止变更。Expert 更新不自动升级实例，历史执行快照不变。
+- 设置页新增当前 Workspace 的实例添加、同步、归档与已归档实例删除入口；OpenAPI/TypeScript 同步，功能 head 前移到 0020。参与者、RunComposition/RunAttempt 与 MemoryCommit 仍未实现。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 ## 2026-12-10 — H2-F01 Expert CRUD 与直属多 Conversation
 
 - 新增 0019：Expert kind/source-root 校验、名称与直属会话索引；Expert 名称显式不唯一。新增 Expert 创建/归档/恢复与专家直属 Conversation API，创建 Expert 时派生来源 Workspace 的 working root 并建立私有 Home；default WRC 不进入 Expert API。

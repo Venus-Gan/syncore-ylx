@@ -456,3 +456,13 @@ E4 验收报告：
 ### 13.5 边界
 
 本票只完成 Expert CRUD 与专家直属多 Conversation。WorkspaceExpert、ConversationParticipant、RunComposition/RunAttempt、MemoryCommit、专家互调与 Workspace 内单专家执行均未实现，不能据 0019 或最小设置页宣称这些能力完成。
+
+### 13.6 F02 WorkspaceExpert 生命周期
+
+- `POST /api/workbench/workspace-experts` 以 `workspace_id`、`expert_id` 和可选 `config_overrides` 加入实例；Workspace 必须活跃，Expert 必须存在且未归档，活跃 `(workspace_id, expert_id)` 唯一。
+- `GET /api/workbench/workspace-experts?workspace_id=...` 默认返回活跃实例，`archived=true` 返回已归档历史；详情、配置更新、`sync`、`archive`、`DELETE` 均使用实例 ID。
+- 创建实例固定当前 `expert_revision`，建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`；Expert 更新不会自动同步，只有 `POST .../sync` 才提升 revision。
+- 实例所属 Workspace 存在活动 Run 时，配置更新、同步、归档与删除返回 `workspace_expert_busy`；归档实例仍有详情可读，但退出活跃列表。
+- 删除要求先归档；只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
+- `config_overrides` 当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；未知字段或放宽 Workspace 策略的字段返回 `workspace_expert_config_invalid`。
+- 验证入口：`app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py`、`app/frontend/src/app/ExpertSettings.test.tsx`、`app/frontend/tests/e2e/expert-crud.spec.ts`（WorkspaceExpert 用例）。

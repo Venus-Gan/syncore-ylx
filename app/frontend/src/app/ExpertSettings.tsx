@@ -6,6 +6,8 @@ import type {
   ExpertUpdate,
   Provider,
   Workspace,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
 } from '../api/types';
 
 interface ExpertSettingsProps {
@@ -13,11 +15,16 @@ interface ExpertSettingsProps {
   conversations: readonly Conversation[];
   providers: readonly Provider[];
   workspaces: readonly Workspace[];
+  workspaceExperts: readonly WorkspaceExpert[];
   currentWorkspaceId: string;
   onCreate: (body: ExpertCreate) => Promise<void>;
   onUpdate: (expertId: string, body: ExpertUpdate) => Promise<void>;
   onArchive: (expertId: string) => Promise<void>;
   onUnarchive: (expertId: string) => Promise<void>;
+  onCreateWorkspaceExpert: (body: WorkspaceExpertCreate) => Promise<void>;
+  onSyncWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onArchiveWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onDeleteWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
   onCreateConversation: (expertId: string) => Promise<void>;
   onOpenConversation: (conversationId: string) => void;
 }
@@ -65,11 +72,16 @@ export function ExpertSettings({
   conversations,
   providers,
   workspaces,
+  workspaceExperts,
   currentWorkspaceId,
   onCreate,
   onUpdate,
   onArchive,
   onUnarchive,
+  onCreateWorkspaceExpert,
+  onSyncWorkspaceExpert,
+  onArchiveWorkspaceExpert,
+  onDeleteWorkspaceExpert,
   onCreateConversation,
   onOpenConversation,
 }: ExpertSettingsProps) {
@@ -78,6 +90,7 @@ export function ExpertSettings({
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [workspaceExpertId, setWorkspaceExpertId] = useState('');
 
   useEffect(() => {
     if (editing?.kind === 'edit') {
@@ -93,6 +106,31 @@ export function ExpertSettings({
     () => experts.filter(expert => expert.archived_at === null),
     [experts],
   );
+  const currentWorkspaceInstances = useMemo(
+    () => workspaceExperts
+      .filter(instance => instance.workspace_id === currentWorkspaceId)
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at)),
+    [workspaceExperts, currentWorkspaceId],
+  );
+  const activeWorkspaceInstances = currentWorkspaceInstances.filter(
+    instance => instance.archived_at === null,
+  );
+  const archivedWorkspaceInstances = currentWorkspaceInstances.filter(
+    instance => instance.archived_at !== null,
+  );
+  const availableExperts = activeExperts.filter(
+    expert => !activeWorkspaceInstances.some(instance => instance.expert_id === expert.id),
+  );
+  const expertNames = useMemo(
+    () => new Map(experts.map(expert => [expert.id, expert.name] as const)),
+    [experts],
+  );
+
+  useEffect(() => {
+    if (!availableExperts.some(expert => expert.id === workspaceExpertId)) {
+      setWorkspaceExpertId(availableExperts[0]?.id ?? '');
+    }
+  }, [availableExperts, workspaceExpertId]);
   const editingExpert = editing?.kind === 'edit' ? editing.expert : null;
   const directConversations = useMemo(
     () => editingExpert
@@ -189,6 +227,67 @@ export function ExpertSettings({
     }
   };
 
+  const addToWorkspace = async () => {
+    if (!workspaceExpertId) return;
+    setBusy('workspace-add');
+    setError('');
+    setMessage('');
+    try {
+      await onCreateWorkspaceExpert({
+        workspace_id: currentWorkspaceId,
+        expert_id: workspaceExpertId,
+        config_overrides: {},
+      });
+      setMessage('专家实例已加入当前 Workspace；runtime 与 checkpoint 独立。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '加入 Workspace 失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const syncWorkspaceInstance = async (instance: WorkspaceExpert) => {
+    setBusy('workspace-sync-' + instance.id);
+    setError('');
+    setMessage('');
+    try {
+      await onSyncWorkspaceExpert(instance.id);
+      setMessage('实例已显式同步到 Expert 最新 revision；既有历史 Run 不变。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '同步实例失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const archiveWorkspaceInstance = async (instance: WorkspaceExpert) => {
+    setBusy('workspace-archive-' + instance.id);
+    setError('');
+    setMessage('');
+    try {
+      await onArchiveWorkspaceExpert(instance.id);
+      setMessage('实例已归档；不能加入新 Conversation，历史仍可读取。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '归档实例失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const deleteWorkspaceInstance = async (instance: WorkspaceExpert) => {
+    setBusy('workspace-delete-' + instance.id);
+    setError('');
+    setMessage('');
+    try {
+      await onDeleteWorkspaceExpert(instance.id);
+      setMessage('已删除实例 runtime 与执行状态；Workspace 共享记忆、文件和 Expert 保留。');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '删除实例失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const createConversation = async () => {
     if (!editingExpert || editingExpert.archived_at) return;
     setBusy('conversation');
@@ -218,6 +317,95 @@ export function ExpertSettings({
 
       {error && <p className="runtime-save-error" role="alert">{error}</p>}
       {message && <p className="runtime-save-success" role="status">{message}</p>}
+
+      <section className="workspace-expert-settings" aria-label="WorkspaceExpert 实例">
+        <div className="appearance-heading">
+          <div>
+            <h2>当前工作区专家实例</h2>
+            <p>实例固定加入时的 Expert revision，只使用 Workspace 共享长期记忆；Expert 更新不会自动同步。</p>
+          </div>
+        </div>
+        <div className="workspace-expert-add">
+          <label className="runtime-field">
+            <span>加入 Expert</span>
+            <select
+              aria-label="加入工作区的 Expert"
+              value={workspaceExpertId}
+              disabled={availableExperts.length === 0 || busy === 'workspace-add'}
+              onChange={event => setWorkspaceExpertId(event.target.value)}
+            >
+              {availableExperts.length === 0 ? (
+                <option value="">没有可加入的活跃 Expert</option>
+              ) : availableExperts.map(expert => (
+                <option key={expert.id} value={expert.id}>{expert.name}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="dialog-button is-primary"
+            disabled={!workspaceExpertId || busy === 'workspace-add'}
+            onClick={() => void addToWorkspace()}
+          >
+            加入当前工作区
+          </button>
+        </div>
+        {activeWorkspaceInstances.length === 0 ? (
+          <p className="runtime-settings-empty">当前 Workspace 还没有活跃专家实例。</p>
+        ) : (
+          <ul className="workspace-expert-list" aria-label="活跃 WorkspaceExpert">
+            {activeWorkspaceInstances.map(instance => (
+              <li key={instance.id} className="workspace-expert-row">
+                <div>
+                  <strong>{expertNames.get(instance.expert_id) ?? instance.expert_id} · 实例</strong>
+                  <small>Expert revision {instance.expert_revision} · 运行目录独立</small>
+                </div>
+                <div className="workspace-expert-actions">
+                  <button
+                    type="button"
+                    className="dialog-button"
+                    disabled={busy === 'workspace-sync-' + instance.id}
+                    onClick={() => void syncWorkspaceInstance(instance)}
+                  >
+                    同步 revision
+                  </button>
+                  <button
+                    type="button"
+                    className="dialog-button"
+                    disabled={busy === 'workspace-archive-' + instance.id}
+                    onClick={() => void archiveWorkspaceInstance(instance)}
+                  >
+                    归档实例
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {archivedWorkspaceInstances.length > 0 && (
+          <div className="workspace-expert-archived" aria-label="已归档 WorkspaceExpert">
+            <h3>已归档实例</h3>
+            <ul className="workspace-expert-list">
+              {archivedWorkspaceInstances.map(instance => (
+                <li key={instance.id} className="workspace-expert-row is-archived">
+                  <div>
+                    <strong>{expertNames.get(instance.expert_id) ?? instance.expert_id} · 已归档实例</strong>
+                    <small>Expert revision {instance.expert_revision} · 历史只读</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="dialog-button"
+                    disabled={busy === 'workspace-delete-' + instance.id}
+                    onClick={() => void deleteWorkspaceInstance(instance)}
+                  >
+                    删除实例
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       <div className="expert-layout">
         <div className="expert-list" aria-label="Expert 列表">

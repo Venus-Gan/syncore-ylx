@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from config import Settings
 from contract_gate import ContractGateError, initialize_empty_contract
 from main import create_app
-from migration_revisions import CONTRACT_REVISION, PRECONTRACT_REVISION, REVISION_0019
+from migration_revisions import CONTRACT_REVISION, PRECONTRACT_REVISION, REVISION_0020
 from migrations_runner import ContractMigrationNotAuthorized, current_migration_revision, run_migrations
 
 NOW = "2026-12-10T00:00:00+00:00"
@@ -84,7 +84,7 @@ def test_normal_startup_upgrades_contracted_0018_database_to_functional_head(tmp
         assert direct.status_code == 200, direct.text
         assert [item["id"] for item in direct.json()] == ["conversation-before-0019"]
 
-    assert current_migration_revision(database_url) == REVISION_0019
+    assert current_migration_revision(database_url) == REVISION_0020
 
 
 def test_0017_database_stays_behind_contract_gate_on_normal_startup(tmp_path):
@@ -107,7 +107,7 @@ def test_run_migrations_head_from_0017_requires_contract_but_0018_can_advance(tm
     initialize_contract = initialize_empty_contract(database_url, data_dir)
     assert initialize_contract["revision_after"] == CONTRACT_REVISION
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0019
+    assert current_migration_revision(database_url) == REVISION_0020
 
 
 def test_0019_adds_expert_checks_and_direct_conversation_index(tmp_path):

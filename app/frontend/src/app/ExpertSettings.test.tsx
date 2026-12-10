@@ -1,6 +1,6 @@
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import type {Conversation, Expert, Provider, Workspace} from '../api/types';
+import type {Conversation, Expert, Provider, Workspace, WorkspaceExpert} from '../api/types';
 import {ExpertSettings} from './ExpertSettings';
 
 const workspace: Workspace = {
@@ -84,17 +84,41 @@ const conversation: Conversation = {
   updated_at: '2026-01-02T00:00:00Z',
 };
 
+const activeInstance: WorkspaceExpert = {
+  id: 'workspace-expert-1',
+  workspace_id: workspace.id,
+  expert_id: expert.id,
+  expert_revision: 2,
+  config_overrides: {},
+  runtime_home: '/tmp/data/workspaces/workspace-1/runtime/participants/workspace-expert-1',
+  archived_at: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+const archivedInstance: WorkspaceExpert = {
+  ...activeInstance,
+  id: 'workspace-expert-2',
+  expert_revision: 1,
+  archived_at: '2026-01-02T00:00:00Z',
+};
+
 function renderSettings(overrides: Partial<Parameters<typeof ExpertSettings>[0]> = {}) {
   const props = {
     experts: [expert, archivedExpert],
     conversations: [conversation],
     providers: [provider],
     workspaces: [workspace],
+    workspaceExperts: [activeInstance, archivedInstance],
     currentWorkspaceId: workspace.id,
     onCreate: vi.fn().mockResolvedValue(undefined),
     onUpdate: vi.fn().mockResolvedValue(undefined),
     onArchive: vi.fn().mockResolvedValue(undefined),
     onUnarchive: vi.fn().mockResolvedValue(undefined),
+    onCreateWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
+    onSyncWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
+    onArchiveWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
+    onDeleteWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
     onCreateConversation: vi.fn().mockResolvedValue(undefined),
     onOpenConversation: vi.fn(),
     ...overrides,
@@ -163,5 +187,27 @@ describe('ExpertSettings', () => {
     fireEvent.click(screen.getByText('归档专家').closest('button')!);
     expect(screen.getByText(/Expert 已归档，历史会话仍可打开/)).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '新建直属会话'})).toBeDisabled();
+  });
+
+  it('adds an Expert instance to the current workspace', async () => {
+    const props = renderSettings({workspaceExperts: []});
+    fireEvent.click(screen.getByRole('button', {name: '加入当前工作区'}));
+    await waitFor(() => expect(props.onCreateWorkspaceExpert).toHaveBeenCalledTimes(1));
+    expect(props.onCreateWorkspaceExpert).toHaveBeenCalledWith({
+      workspace_id: workspace.id,
+      expert_id: expert.id,
+      config_overrides: {},
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('专家实例已加入当前 Workspace');
+  });
+
+  it('syncs, archives and deletes WorkspaceExpert instances explicitly', async () => {
+    const props = renderSettings();
+    fireEvent.click(screen.getByRole('button', {name: '同步 revision'}));
+    await waitFor(() => expect(props.onSyncWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-1'));
+    fireEvent.click(screen.getByRole('button', {name: '归档实例'}));
+    await waitFor(() => expect(props.onArchiveWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-1'));
+    fireEvent.click(screen.getByRole('button', {name: '删除实例'}));
+    await waitFor(() => expect(props.onDeleteWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-2'));
   });
 });

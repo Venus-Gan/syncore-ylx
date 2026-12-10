@@ -168,6 +168,42 @@ class ExpertRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class WorkspaceExpertRecord(Base):
+    """Expert 在 Workspace 内的参与实例；只持有执行状态，不拥有长期记忆。"""
+
+    __tablename__ = "workspace_experts"
+    __table_args__ = (
+        CheckConstraint(
+            "expert_revision >= 1",
+            name="ck_workspace_experts_revision",
+        ),
+        Index(
+            "uq_workspace_experts_active_pair",
+            "workspace_id",
+            "expert_id",
+            unique=True,
+            sqlite_where=text("archived_at IS NULL"),
+        ),
+        Index("ix_workspace_experts_workspace_archived", "workspace_id", "archived_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        index=True,
+    )
+    expert_id: Mapped[str] = mapped_column(
+        ForeignKey("experts.id", ondelete="RESTRICT"),
+        index=True,
+    )
+    expert_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    config_overrides: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
+    runtime_home: Mapped[str] = mapped_column(Text)
+    archived_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
 class ConversationRecord(Base):
     __tablename__ = "conversations"
     __table_args__ = (

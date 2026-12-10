@@ -103,6 +103,17 @@ def expert_runtime_home(data_dir: Path, expert_id: str) -> Path:
     return Path(data_dir).resolve() / "experts" / require_component(expert_id, "expert_id")
 
 
+def workspace_expert_runtime_home(data_dir: Path, workspace_id: str, workspace_expert_id: str) -> Path:
+    return (
+        Path(data_dir).resolve()
+        / "workspaces"
+        / require_component(workspace_id, "workspace_id")
+        / "runtime"
+        / "participants"
+        / require_component(workspace_expert_id, "workspace_expert_id")
+    )
+
+
 def journal_path(data_dir: Path) -> Path:
     root = Path(data_dir).resolve()
     directory = ensure_private_dir_within(root / JOURNAL_DIR, root, create=True)

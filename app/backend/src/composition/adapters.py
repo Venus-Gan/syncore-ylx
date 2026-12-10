@@ -25,6 +25,7 @@ from application.views import (
     RunTraceView,
     RunView,
     SecretStoreStatusView,
+    WorkspaceExpertView,
     WorkspaceView,
 )
 from artifacts import resolve_artifact_path
@@ -38,6 +39,7 @@ from composition.records import (
     run_view,
     runtime_config_view,
     snapshot_view,
+    workspace_expert_view,
     workspace_view,
 )
 from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
@@ -155,6 +157,50 @@ class WorkspaceStoreAdapter:
                     created_at=iso_now(),
                 )
             )
+
+
+class WorkspaceExpertStoreAdapter:
+    """WorkspaceExpert 生命周期用例到持久化服务的窄适配。"""
+
+    def __init__(self, lifecycle: Any):
+        self.lifecycle = lifecycle
+
+    def list(self, workspace_id: str, archived: bool = False) -> list[WorkspaceExpertView]:
+        return [workspace_expert_view(item) for item in self.lifecycle.list(workspace_id, archived)]
+
+    def get(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.get(workspace_expert_id))
+
+    def create(
+        self,
+        *,
+        workspace_id: str,
+        expert_id: str,
+        config_overrides: dict,
+    ) -> WorkspaceExpertView:
+        return workspace_expert_view(
+            self.lifecycle.create(
+                workspace_id=workspace_id,
+                expert_id=expert_id,
+                config_overrides=config_overrides,
+            )
+        )
+
+    def update_config(
+        self,
+        workspace_expert_id: str,
+        config_overrides: dict,
+    ) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.update_config(workspace_expert_id, config_overrides))
+
+    def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.sync(workspace_expert_id))
+
+    def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.archive(workspace_expert_id))
+
+    def delete(self, workspace_expert_id: str) -> None:
+        self.lifecycle.delete(workspace_expert_id)
 
 
 class WorkspaceDirectoryAdapter:

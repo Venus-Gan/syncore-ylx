@@ -455,7 +455,7 @@ E4 验收报告：
 
 ### 13.5 边界
 
-本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础。ConversationParticipant、RunComposition、MemoryCommit、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019/0020/0021 或最小设置页宣称这些能力完成。
+本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit。ConversationParticipant、RunComposition、记忆自动注入运行时、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019/0020/0021/0024 或最小设置页宣称这些能力完成。
 
 ### 13.6 F02 WorkspaceExpert 生命周期
 
@@ -474,7 +474,7 @@ E4 验收报告：
 
 ### 14.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；0017 及更早仍停在 contract 闸门。
+- 0021 引入时普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；当前功能 head 已由 0024 接续到 `0024_h2_memory_commits`，0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
@@ -501,3 +501,35 @@ E4 验收报告：
 - `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、持久 tool.started 重启检测、retry 拒绝、人工结算、新 Attempt 不重放、Invocation 与 0020→0021 回填/降级。
 - `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq、settle-unknown 与 retry。
 - 全量后端、Ruff、前端 tsc/Vitest/build、Playwright、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。
+
+## 15. 0024 MemoryCommit 与长期记忆写入
+
+> 适用版本：0021 已应用之后的普通功能演进。0024 从 0021 直接升级；0022/0023 预留给并行切片，Alembic 仍需保持单 head。
+
+### 15.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0024_h2_memory_commits`；0017 及更早仍停在 contract 闸门。
+- 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。
+- 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
+- 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
+
+### 15.2 写入、审查与隔离
+
+- 只有 `POST /api/workbench/memory-commits`（application MemoryCommit 用例）写入；runtime/execution/checkpoint 没有写表路径，普通 Run/checkpoint 不自动产生提交。
+- 来源 Conversation 必须与 owner 同作用域；只提供 Run/Attempt 时由应用补齐 Conversation/Run；runtime actor 至少提供一个来源 ID。
+- revision 由 owner 内当前最大值递增；`supersedes_id` 必须指向同一 owner 且未撤销/删除。相同幂等键与相同内容/actor/来源重放返回原提交，不同内容返回 `memory_commit_idempotency_conflict`。
+- 列表/读取/审查/撤销/删除都必须带 `owner_kind`+`owner_id`；跨作用域读取返回 `memory_commit_not_found`。审查、撤销、删除仅允许 `actor_kind=user`。
+- 跨作用域复制使用 `POST /api/workbench/memory-commits/{id}/copy`：源必须已审查通过且未撤销/删除，目标必须不同；副本保留来源链与 `copied_from_id`，重新进入 `pending`，不做后台同步。
+- 删除是软删除；撤销/删除保留内容 hash 与来源链，默认列表隐藏，`include_revoked/include_deleted` 可审计读取。
+
+### 15.3 前端与契约
+
+- 设置页“长期记忆”按当前 Workspace 或 Expert 选择 owner，列出 revision/审查/来源链，提供显式提交、通过/拒绝、撤销与删除；不提供 checkpoint 提升按钮。
+- OpenAPI 快照与 TypeScript 由 `pnpm generate:contracts` 生成；新增 DTO 为 MemoryCommitDTO/Create/Review/Actor/Copy。
+
+### 15.4 验证入口
+
+- `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、幂等、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、runtime/checkpoint 排除。
+- `app/backend/tests/test_h2_f07_migrations.py`：0018→0024、约束、软删除复制目标与降级重升级。
+- `app/backend/tests/test_backup.py`：revision≥0024 必需表、owner 统计与恢复后来源链。
+- `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。

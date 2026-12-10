@@ -20,7 +20,13 @@ from backup import (
     verify_backup,
     verify_migration_baseline,
 )
-from db_models import ConversationRecord, ExpertRecord, WorkspaceRuntimeConfigRecord, new_id
+from db_models import (
+    ConversationRecord,
+    ExpertRecord,
+    MemoryCommitRecord,
+    WorkspaceRuntimeConfigRecord,
+    new_id,
+)
 from migration_revisions import FUNCTIONAL_HEAD
 from migrations_runner import run_contract_migrations, run_migrations
 from store import WorkbenchStore
@@ -792,5 +798,55 @@ def test_backup_rejects_foreign_key_violation_and_missing_key_table(tmp_path):
             with pytest.raises(BackupError) as missing_error:
                 verify_backup(missing_table_copy)
             assert missing_error.value.code == "missing_key_tables", table
+    finally:
+        store.engine.dispose()
+
+
+def test_backup_includes_memory_commits_and_preserves_owner_and_source_chain(tmp_path):
+    database, store, conversation = _host_database(tmp_path)
+    content = "Workspace 长期记忆"
+    commit_id = new_id()
+    with store.sessions.begin() as session:
+        session.add(
+            MemoryCommitRecord(
+                id=commit_id,
+                owner_kind="workspace",
+                owner_id=conversation.workspace_id,
+                source_conversation_id=conversation.id,
+                actor_kind="user",
+                actor_id="local-user",
+                content=content,
+                content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                revision=1,
+                review_status="approved",
+                created_at="2026-12-10T00:00:00+00:00",
+            )
+        )
+    try:
+        result = backup_host_database(database, tmp_path / "backups")
+        manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+        assert "memory_commits" in manifest["database"]["schema"]["required_table_counts"]
+        memory = manifest["baseline"]["ownership"]["memory_commits"]
+        assert memory["total"] == 1
+        assert memory["by_owner_kind"] == {"workspace": 1}
+        assert memory["by_review_status"] == {"approved": 1}
+        assert memory["deleted"] == 0
+
+        restored = restore_backup(result.backup_dir, temp_parent=tmp_path / "restores")
+        try:
+            assert restored.history_counts["memory_commits"] == 1
+            with sqlite3.connect(restored.database_path) as connection:
+                connection.row_factory = sqlite3.Row
+                row = connection.execute(
+                    "SELECT owner_kind, owner_id, source_conversation_id, content_hash "
+                    "FROM memory_commits WHERE id = ?",
+                    (commit_id,),
+                ).fetchone()
+            assert row["owner_kind"] == "workspace"
+            assert row["owner_id"] == conversation.workspace_id
+            assert row["source_conversation_id"] == conversation.id
+            assert row["content_hash"] == hashlib.sha256(content.encode("utf-8")).hexdigest()
+        finally:
+            remove_restore(restored)
     finally:
         store.engine.dispose()

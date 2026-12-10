@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — MemoryCommit 长期记忆契约
+
+- **类型**：新增 HTTP 契约 / 生成物 / 数据库迁移
+- **变更内容**：新增 `GET/POST /api/workbench/memory-commits`、`GET/DELETE /memory-commits/{id}`、`POST /memory-commits/{id}/review|revoke|copy`；新增 `MemoryCommitDTO`、`MemoryCommitCreate`、`MemoryCommitReview`、`MemoryCommitActor`、`MemoryCommitCopy`。owner_kind 枚举仅 expert/workspace，review_status 为 pending/approved/rejected；读取与变更均要求 owner_kind+owner_id，跨作用域读取返回 404。
+- **兼容性**：全部为新增路径与 DTO；复制只在源提交已审查通过时创建重新待审副本，不自动同步。OpenAPI/TypeScript 已重新生成。
+- **迁移与回滚**：Alembic head 升到 0024，新增 memory_commits 与 owner/revision/幂等/复制索引；0024 为普通功能迁移，回滚需整体回退代码、生成物与 0024。0018 contract 仍不可降级。
+- **验证**：OpenAPI/TS 生成、contracts 28 项、F07 API/迁移/备份回归、前端 tsc/Vitest/build 与 Playwright。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — Run/Attempt 两层与 attempt_id 契约
 
 - **类型**：HTTP DTO / SSE Schema / 生成物 / 数据库迁移

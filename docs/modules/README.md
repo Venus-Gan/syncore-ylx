@@ -18,7 +18,7 @@
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
 | `marketplace` | 市场/资产中心 | `services/marketplace` | 骨架；服务未初始化 | 待创建 | 待创建 |
 | `worker` | 异步任务与消费者 | `services/worker` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
-| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope、工作台契约及 22 个校验测试已实现 | [总览](contracts/overview.md) | [历史](contracts/history.md) |
+| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope、工作台契约及 28 个校验测试已实现 | [总览](contracts/overview.md) | [历史](contracts/history.md) |
 | `typescript-shared` | TypeScript 共享包 | `packages/typescript` | 开发中；P0 契约生成链已建立，共享构建配置待配置 | 待创建 | 待创建 |
 | `python-shared` | Python 共享包 | `packages/python` | 骨架；公共包未初始化 | 待创建 | 待创建 |
 | `infra` | 基础设施 | `infra` | 骨架；运行配置未编写 | 待创建 | 待创建 |

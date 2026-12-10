@@ -14,6 +14,7 @@ from application.views import (
     ExpertView,
     HomeFailure,
     HostHome,
+    MemoryCommitView,
     ProviderDiscoveryResult,
     ProviderDraft,
     ProviderExportView,
@@ -32,6 +33,7 @@ from artifacts import resolve_artifact_path
 from composition.records import (
     conversation_view,
     expert_view,
+    memory_commit_view,
     provider_model_view,
     provider_preset_view,
     provider_view,
@@ -201,6 +203,169 @@ class WorkspaceExpertStoreAdapter:
 
     def delete(self, workspace_expert_id: str) -> None:
         self.lifecycle.delete(workspace_expert_id)
+
+
+class MemoryCommitStoreAdapter:
+    """MemoryCommit 用例到持久化服务的窄适配。"""
+
+    def __init__(self, service: Any):
+        self.service = service
+
+    def list(
+        self,
+        owner_kind: str,
+        owner_id: str,
+        *,
+        review_status: str | None = None,
+        include_revoked: bool = False,
+        include_deleted: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[MemoryCommitView]:
+        return [
+            memory_commit_view(item)
+            for item in self.service.list(
+                owner_kind,
+                owner_id,
+                review_status=review_status,
+                include_revoked=include_revoked,
+                include_deleted=include_deleted,
+                limit=limit,
+                offset=offset,
+            )
+        ]
+
+    def get(
+        self,
+        commit_id: str,
+        owner_kind: str,
+        owner_id: str,
+        *,
+        include_revoked: bool = False,
+        include_deleted: bool = False,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.get(
+                commit_id,
+                owner_kind,
+                owner_id,
+                include_revoked=include_revoked,
+                include_deleted=include_deleted,
+            )
+        )
+
+    def create(
+        self,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        source_conversation_id: str | None,
+        source_run_id: str | None,
+        source_attempt_id: str | None,
+        actor_kind: str,
+        actor_id: str,
+        content: str,
+        content_hash: str,
+        supersedes_id: str | None,
+        idempotency_key: str | None,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.create(
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                source_conversation_id=source_conversation_id,
+                source_run_id=source_run_id,
+                source_attempt_id=source_attempt_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+                content=content,
+                content_hash=content_hash,
+                supersedes_id=supersedes_id,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    def copy(
+        self,
+        *,
+        commit_id: str,
+        source_owner_kind: str,
+        source_owner_id: str,
+        target_owner_kind: str,
+        target_owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+        idempotency_key: str | None,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.copy(
+                commit_id=commit_id,
+                source_owner_kind=source_owner_kind,
+                source_owner_id=source_owner_id,
+                target_owner_kind=target_owner_kind,
+                target_owner_id=target_owner_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    def review(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        decision: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.review(
+                commit_id,
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                decision=decision,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+            )
+        )
+
+    def revoke(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.revoke(
+                commit_id,
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+            )
+        )
+
+    def delete(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> None:
+        self.service.delete(
+            commit_id,
+            owner_kind=owner_kind,
+            owner_id=owner_id,
+            actor_kind=actor_kind,
+            actor_id=actor_id,
+        )
 
 
 class WorkspaceDirectoryAdapter:

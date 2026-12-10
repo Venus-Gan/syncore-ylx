@@ -8,6 +8,7 @@ from typing import Any
 from application.artifacts.use_cases import ArtifactDownloads
 from application.conversations.use_cases import ConversationCommands, ConversationQueries
 from application.experts.use_cases import ExpertCommands, ExpertQueries
+from application.memory_commits.use_cases import MemoryCommitCommands, MemoryCommitQueries
 from application.providers.use_cases import ProviderCommands, ProviderQueries
 from application.runs.api_use_cases import RunCommands, RunQueries
 from application.workbench.use_cases import ArchiveQueries, BootstrapQueries
@@ -23,6 +24,7 @@ from composition.adapters import (
     ConversationStoreAdapter,
     ExpertRuntimeAdapter,
     ExpertStoreAdapter,
+    MemoryCommitStoreAdapter,
     ProviderBindingAdapter,
     ProviderCatalogAdapter,
     ProviderReferenceAdapter,
@@ -38,6 +40,7 @@ from composition.adapters import (
     WorkspaceStoreAdapter,
 )
 from persistence.expert_service import ExpertService
+from persistence.memory_commit_service import MemoryCommitService
 from persistence.workspace_expert_service import WorkspaceExpertService
 
 
@@ -51,6 +54,8 @@ class ApplicationServices:
     expert_commands: ExpertCommands
     workspace_experts: WorkspaceExpertQueries
     workspace_expert_commands: WorkspaceExpertCommands
+    memory_commits: MemoryCommitQueries
+    memory_commit_commands: MemoryCommitCommands
     conversations: ConversationQueries
     conversation_commands: ConversationCommands
     providers: ProviderQueries
@@ -80,6 +85,7 @@ def build_services(
         settings.data_dir,
     )
     workspace_expert_store = WorkspaceExpertStoreAdapter(instance_lifecycle)
+    memory_commit_store = MemoryCommitStoreAdapter(MemoryCommitService(store.sessions))
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
     conversation_experts = ConversationExpertsAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)
@@ -120,6 +126,8 @@ def build_services(
         ),
         workspace_experts=WorkspaceExpertQueries(workspace_expert_store),
         workspace_expert_commands=WorkspaceExpertCommands(workspace_expert_store),
+        memory_commits=MemoryCommitQueries(memory_commit_store),
+        memory_commit_commands=MemoryCommitCommands(memory_commit_store),
         conversations=ConversationQueries(conversation_store, conversation_experts, conversation_runtime),
         conversation_commands=ConversationCommands(
             conversation_store,

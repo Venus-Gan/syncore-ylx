@@ -1,4 +1,4 @@
-import {ArrowLeft, Bot, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
+import {ArrowLeft, BookOpen, Bot, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
 import type {
   Conversation,
   Expert,
@@ -13,9 +13,10 @@ import type {
 } from '../api/types';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
 import {ExpertSettings} from './ExpertSettings';
+import {MemorySettings} from './MemorySettings';
 import {WorkspaceRuntimeSettings} from './WorkspaceRuntimeSettings';
 
-export type SettingsSection = 'experts' | 'runtime' | 'providers' | 'appearance';
+export type SettingsSection = 'experts' | 'memory' | 'runtime' | 'providers' | 'appearance';
 
 interface SettingsPageProps {
   section: SettingsSection;
@@ -52,6 +53,7 @@ const sections: Array<{
   icon: typeof ServerCog;
 }> = [
   {id: 'experts', label: '专家', group: 'WORKBENCH', icon: Bot},
+  {id: 'memory', label: '长期记忆', group: 'WORKBENCH', icon: BookOpen},
   {id: 'runtime', label: '工作区运行配置', group: 'WORKBENCH', icon: SlidersHorizontal},
   {id: 'providers', label: '模型与供应商', group: 'WORKBENCH', icon: ServerCog},
   {id: 'appearance', label: '外观', group: 'APPEARANCE', icon: Palette},
@@ -61,6 +63,10 @@ const sectionCopy: Record<SettingsSection, {title: string; description: string}>
   experts: {
     title: '专家',
     description: '创建、编辑和归档用户 Expert，管理当前 Workspace 的专家实例，并从独立 Home 发起直属会话。',
+  },
+  memory: {
+    title: '长期记忆',
+    description: '按 Expert 或 Workspace 审查、撤销和软删除显式 MemoryCommit；checkpoint 不会自动成为长期记忆。',
   },
   runtime: {
     title: '工作区运行配置',
@@ -174,6 +180,8 @@ export function SettingsPage({
             onCreateConversation={onCreateExpertConversation}
             onOpenConversation={onOpenConversation}
           />
+        ) : section === 'memory' ? (
+          <MemorySettings currentWorkspaceId={workspaceId} experts={experts} />
         ) : section === 'runtime' ? (
           <WorkspaceRuntimeSettings
             workspaceId={workspaceId}

@@ -113,6 +113,76 @@ class ExpertConversationCreate(BaseModel):
     title: str = Field(default="新的会话", min_length=1, max_length=200)
 
 
+MemoryOwnerKind = Literal["expert", "workspace"]
+MemoryActorKind = Literal["user", "runtime"]
+MemoryReviewStatus = Literal["pending", "approved", "rejected"]
+
+
+class MemoryCommitDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    owner_kind: MemoryOwnerKind
+    owner_id: str
+    source_conversation_id: str | None
+    source_run_id: str | None
+    source_attempt_id: str | None
+    actor_kind: MemoryActorKind
+    actor_id: str
+    content: str
+    content_hash: str
+    revision: int
+    review_status: MemoryReviewStatus
+    created_at: str
+    supersedes_id: str | None
+    copied_from_id: str | None
+    reviewed_at: str | None
+    reviewed_by_kind: str | None
+    reviewed_by_id: str | None
+    revoked: bool
+    revoked_at: str | None
+    revoked_by_kind: str | None
+    revoked_by_id: str | None
+    deleted: bool
+    deleted_at: str | None
+    deleted_by_kind: str | None
+    deleted_by_id: str | None
+
+
+class MemoryCommitCreate(BaseModel):
+    owner_kind: MemoryOwnerKind
+    owner_id: str = Field(min_length=1, max_length=32)
+    source_conversation_id: str | None = Field(default=None, min_length=1, max_length=32)
+    source_run_id: str | None = Field(default=None, min_length=1, max_length=32)
+    source_attempt_id: str | None = Field(default=None, min_length=1, max_length=32)
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+    content: str = Field(min_length=1, max_length=100_000)
+    supersedes_id: str | None = Field(default=None, min_length=1, max_length=32)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class MemoryCommitReview(BaseModel):
+    decision: Literal["approved", "rejected"]
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+
+
+class MemoryCommitActor(BaseModel):
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+
+
+class MemoryCommitCopy(BaseModel):
+    source_owner_kind: MemoryOwnerKind
+    source_owner_id: str = Field(min_length=1, max_length=32)
+    target_owner_kind: MemoryOwnerKind
+    target_owner_id: str = Field(min_length=1, max_length=32)
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
+
+
 class WorkspaceRuntimeConfigDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     workspace_id: str

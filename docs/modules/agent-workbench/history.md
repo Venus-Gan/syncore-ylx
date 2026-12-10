@@ -2,6 +2,23 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F07 MemoryCommit 与长期记忆写入
+
+- **类型**：功能 / 数据库迁移 / application 用例 / API / 契约 / 前端 / 测试 / 文档
+- **状态或版本**：新增 `0024_h2_memory_commits`；FUNCTIONAL_HEAD 升到 0024。Expert/Workspace 长期记忆可显式提交、审查、撤销与软删除；参与者与 RunComposition 未实现。
+- **背景与原因**：此前长期记忆只有目标设计，Host 没有可审计的显式提交事实。需要把 owner、来源 Conversation/Run/Attempt、actor、内容 hash、revision、审查与撤销收束到 application 边界，并明确 WorkspaceExpert/checkpoint 不能写入长期记忆。
+- **变更内容**：
+  - 新增 `memory_commits`：owner_kind 仅 `expert`/`workspace`，来源链、actor、SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间；约束拒绝 WorkspaceExpert 与非法 actor/review 状态。
+  - 新增 `application/memory_commits` 用例与窄 ports；持久化校验 owner 存在、来源 Conversation 归属、Run/Attempt 链一致、同 owner supersedes、幂等键重放内容一致，并由应用计算内容 hash。
+  - 新增 `/api/workbench/memory-commits` 列表/创建/读取/审查/撤销/复制/删除；读取与变更都要求显式 owner 参数，跨作用域读取返回 404。跨作用域复制只能从已审查通过且未撤销/删除的源提交创建新的待审副本。
+  - 删除为软删除，保留内容 hash 与来源链；撤销记录 actor/时间。备份必需表在 revision≥0024 时包含 `memory_commits`，所有权摘要按 owner 统计审查/撤销/删除状态，恢复保留 owner 与来源链。
+  - 设置页新增“长期记忆”入口，支持按当前 Workspace/Expert 列出、提交、通过/拒绝、撤销与删除；OpenAPI/TypeScript 同步。
+- **影响模块**：0024 迁移、db_models、application/memory_commits、persistence/memory_commit_service、composition、API/schemas、backup、OpenAPI/TS、SettingsPage/MemorySettings/styles、H2 spec/runbook/roadmap/changelog。
+- **兼容性**：0021 结构未修改；0024 从 0021 直接升级，序号 0022/0023 预留给并行切片，Alembic 保持单 head。历史备份不要求该表；0018 后普通启动继续升级到 0024，0017 及更早仍停在 contract 闸门。检查点/runtime 不自动产生提交。
+- **验证**：新增 9 项 F07 API/迁移/备份/runtime 排除回归；F07 后端测试、备份记忆回归、OpenAPI/TS 生成、前端 tsc 与 MemorySettings Vitest 通过。详见总览验证段。
+- **未验证项**：参与者、RunComposition 与记忆注入运行时上下文尚未实现；真实外部模型与 Windows/macOS 未在本票重跑。
+- **关联链接**：[0024 迁移](../../../app/backend/migrations/versions/0024_h2_memory_commits.py)、[F07 API 测试](../../../app/backend/tests/test_h2_f07_memory_commits.py)、[F07 迁移测试](../../../app/backend/tests/test_h2_f07_migrations.py)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)。
+
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 
 - **类型**：功能 / 数据库迁移 / 状态机 / API / 契约 / 前端展示 / 测试 / 文档

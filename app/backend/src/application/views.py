@@ -52,6 +52,36 @@ class WorkspaceExpertView:
 
 
 @dataclass(frozen=True)
+class MemoryCommitView:
+    id: str
+    owner_kind: str
+    owner_id: str
+    source_conversation_id: str | None
+    source_run_id: str | None
+    source_attempt_id: str | None
+    actor_kind: str
+    actor_id: str
+    content: str
+    content_hash: str
+    revision: int
+    review_status: str
+    created_at: str
+    supersedes_id: str | None
+    copied_from_id: str | None
+    reviewed_at: str | None
+    reviewed_by_kind: str | None
+    reviewed_by_id: str | None
+    revoked: bool
+    revoked_at: str | None
+    revoked_by_kind: str | None
+    revoked_by_id: str | None
+    deleted: bool
+    deleted_at: str | None
+    deleted_by_kind: str | None
+    deleted_by_id: str | None
+
+
+@dataclass(frozen=True)
 class ConversationOwnerView:
     """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
 

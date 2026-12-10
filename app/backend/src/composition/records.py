@@ -12,6 +12,7 @@ from application.views import (
     ConversationView,
     ExecutionSnapshotView,
     ExpertView,
+    MemoryCommitView,
     MessageView,
     ProviderModelView,
     ProviderPresetView,
@@ -87,6 +88,37 @@ def workspace_expert_view(record: Any) -> WorkspaceExpertView:
         archived_at=record.archived_at,
         created_at=record.created_at,
         updated_at=record.updated_at,
+    )
+
+
+def memory_commit_view(record: Any) -> MemoryCommitView:
+    return MemoryCommitView(
+        id=record.id,
+        owner_kind=record.owner_kind,
+        owner_id=record.owner_id,
+        source_conversation_id=record.source_conversation_id,
+        source_run_id=record.source_run_id,
+        source_attempt_id=record.source_attempt_id,
+        actor_kind=record.actor_kind,
+        actor_id=record.actor_id,
+        content=record.content,
+        content_hash=record.content_hash,
+        revision=record.revision,
+        review_status=record.review_status,
+        created_at=record.created_at,
+        supersedes_id=record.supersedes_id,
+        copied_from_id=record.copied_from_id,
+        reviewed_at=record.reviewed_at,
+        reviewed_by_kind=record.reviewed_by_kind,
+        reviewed_by_id=record.reviewed_by_id,
+        revoked=bool(record.revoked),
+        revoked_at=record.revoked_at,
+        revoked_by_kind=record.revoked_by_kind,
+        revoked_by_id=record.revoked_by_id,
+        deleted=bool(record.deleted),
+        deleted_at=record.deleted_at,
+        deleted_by_kind=record.deleted_by_kind,
+        deleted_by_id=record.deleted_by_id,
     )
 
 

@@ -2,9 +2,9 @@
 
 > 所属模块：`agent-workbench`
 > 适用环境：local
-> 状态：draft
-> 最后验证：2026-12-10，H2 功能层完成；真实生产根已从 0018 升级到 0028（3 Workspace/4 Conversation/1 Run/1 Message，0 Expert/0 Artifact），正常 Host/API 冒烟通过；受控 E4、0018→0028 冷迁移、旧 0022/0024 补表、单 head、备份/恢复和 11 条 H2 Playwright 已覆盖；真实外部 Provider、Windows/macOS 未验证
-> 对应版本或提交：`feat/h2-f06-main-switch`（F06 post-merge；集成 tip 见 Git 历史）
+> 状态：verified
+> 最后验证：2026-12-10，H2 已 verified；冷迁移、备份/恢复、生产 Host/API 冒烟和 11 条 H2 Playwright 已覆盖；真实外部 Provider、Windows/macOS 未验证。当前阶段、生产 revision 和验证边界见[项目当前状态](../status.md)，证据摘要见[H2 证据索引](../work/h2/evidence/README.md)
+> 对应版本或提交：见 Git 历史
 
 ## 1. 目的与边界
 
@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0028）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（该切片完成时结束于 0028）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -408,7 +408,7 @@ E4 验收报告：
 
 - 0018 是 contract 迁移，`downgrade` 明确失败；不要尝试降级或手工重建旧表。
 - 证据失败、DDL 失败或清理失败都保留当前数据库与旧 Home。恢复到 H2 前身份只能使用原始 E0 v2；恢复到 0017 contract 前结构使用 pre-contract 快照，两者按第 5/6 节恢复到全新目录，再启动当前 Host。
-- 当前状态：受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过；真实生产根已于 2026-12-10 迁移到 0018，随后由普通启动升级到 0019，包含 3 Workspace、4 Conversation、1 Message、1 failed Run、3 WRC，无用户 Expert/Artifact；旧表/旧列/旧映射/旧 Home 已删除，post-09 备份恢复通过。
+- 该切片完成时的迁移记录：受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，旧表/旧列/旧映射/旧 Home 已删除，post-09 备份恢复通过；详细证据摘要见[H2 证据索引](../work/h2/evidence/README.md)。
 - 删除成功后才可在验收记录中标记 H2 出口完成；旧备份仍需按保留策略保存。
 
 验证入口：
@@ -426,7 +426,7 @@ E4 验收报告：
 ### 13.1 启动策略
 
 - 当前库 revision 为 0017 或更早：普通启动只升到 0017 并停止，仍要求显式 contract。空库同样停在闸门，不能通过普通启动直接初始化 0018。
-- 当前库 revision 为 0018 或更新：普通启动先把后续功能迁移应用到当前 `FUNCTIONAL_HEAD`。本切片完成时为 `0021_h2_run_attempts`；当前已推进到 `0028_h2_snapshot_prompt`（§20），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
+- 当前库 revision 为 0018 或更新：普通启动继续应用后续功能迁移。本切片完成时为 `0021_h2_run_attempts`；后续切片见下文，再执行 bootstrap；0018 已删除的旧表不会被重新创建。
 - 直接 `alembic upgrade head` 仍会被 env.py 的 0018 contract 检查拦截；只有受控 contract 命令或“当前 revision 已 >=0018”的启动路径可以越过 0018。
 - 0019 是普通功能迁移，失败时整批回滚且 revision 不前进；升级前仍建议保留 0018 备份，尤其是大量 Expert/Conversation 数据。
 
@@ -474,7 +474,7 @@ E4 验收报告：
 
 ### 14.1 启动与迁移
 
-- 0021 引入时该切片普通启动应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；随后 0024 接续、0025 合并、0026/0027/0028 继续推进。当前普通启动应用 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`（§20）。0017 及更早仍停在 contract 闸门。
+- 0021 引入时该切片普通启动应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；随后 0024 接续、0025 合并、0026/0027/0028 继续推进。该切片完成时的功能 head 为 `0028_h2_snapshot_prompt`（§20）。0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
@@ -504,11 +504,11 @@ E4 验收报告：
 
 ## 15. 0024 MemoryCommit 与长期记忆写入
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后为 0026（§18），F09 后为 0027（§19），F10 后当前 head 为 0028（§20）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
+> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后为 0026（§18），F09 后为 0027（§19），F10 后为 0028（§20）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
 
 ### 15.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用后续功能迁移；0017 及更早仍停在 contract 闸门。
 - 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。0024 的 down_revision 保持 0021，0025 再与 0022 合并。
 - 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
 - 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
@@ -531,13 +531,13 @@ E4 验收报告：
 ### 15.4 验证入口
 
 - `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、并发幂等回读、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、Workspace 永久删除清理 owner 记忆后的备份/恢复、runtime/checkpoint 排除。
-- `app/backend/tests/test_h2_f07_migrations.py`：0018→0025 merge、继续推进到当前 head 0028、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
+- `app/backend/tests/test_h2_f07_migrations.py`：0018→0025 merge、继续推进到该切片完成时的 head 0028、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
 - `app/backend/tests/test_backup.py`：0022/0024/0025 分支感知必需表、缺表拒绝、owner 统计与恢复后来源链。
 - `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
 
 ## 16. 0021 上的受控 ask_expert 子调用
 
-> 适用版本：0021 已应用；该切片基于 0025 集成链。当前功能 head 为 `0028_h2_snapshot_prompt`（§20）。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+> 适用版本：0021 已应用；该切片基于 0025 集成链。该切片完成时的功能 head 为 `0028_h2_snapshot_prompt`（§20）。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
 
 ### 16.1 前置条件
 
@@ -568,11 +568,11 @@ E4 验收报告：
 
 ## 17. 0022 ConversationParticipant 与 next_composition
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级；该切片基于 0024 接续并经 0025 合并的链路，当前功能 head 已到 `0028_h2_snapshot_prompt`（§20）。0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级；该切片基于 0024 接续并经 0025 合并的链路，该切片完成时功能 head 已到 `0028_h2_snapshot_prompt`（§20）。0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
 
 ### 17.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用后续功能迁移；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
 - 0022 为 `conversations` 增加可空 `next_composition JSON`，创建 `conversation_participants` 表、`(conversation_id, workspace_expert_id)` 唯一索引与两个外键级联索引。迁移不回填历史参与者或草稿。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0021 备份。降级只移除 0022 结构并保留历史 Conversation/Run 数据。
 
@@ -606,7 +606,7 @@ E4 验收报告：
 
 ### 18.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用后续功能迁移；0017 及更早仍停在 contract 闸门。
 - 0026 以 SQLite 表重建方式把 `runs.scope_kind` 的 CHECK 从 `workspace/expert` 放宽为包含 `workspace_expert`；列、`uq_run_operation`、活动 Run 部分唯一索引与外键保持，迁移末尾校验 `foreign_key_check`。
 - `execution_snapshots.scope_kind` 自 0021 起无该 CHECK，无需重建；Run 与 Snapshot 共用同一 scope_kind。备份必需表不变，因为 0026 不新增表。
 - 降级 0026 前先统计 `runs.scope_kind='workspace_expert'`；存在此类历史时拒绝并提示人工审查，只有计数为 0 才恢复旧 CHECK。失败整批回滚，revision 不前进。
@@ -632,7 +632,7 @@ E4 验收报告：
 
 ### 19.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用后续功能迁移；0017 及更早仍停在 contract 闸门。
 - 0027 为 `runs` 与 `execution_snapshots` 增加可空 `composition_json JSON`。迁移按每个历史 Run 已持久化的 `scope_kind/scope_id/workspace_id/runtime_revision/created_at` 生成 legacy composition：主执行者为原 scope、参与者为空，hash 由固定字段重新计算；同一 Run 的所有历史 Snapshot 写同一组合。迁移不读取 Conversation 当前草稿。
 - 组合列刻意不作为 ORM 常规列：仓储按目标 schema 是否含该列读取/写入，保证 0017/0018 只读路径不会出现 `no such column`。测试用 `create_all` 会显式补列。
 - 降级 0027 删除两列并丢失请求级组合，重新升级只回填 legacy 形状，不伪造参与者；需要保留组合审计时先备份并整体回退代码/生成物，不能只降级 revision。
@@ -667,7 +667,7 @@ E4 验收报告：
 
 ### 20.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用后续功能迁移；0017 及更早仍停在 contract 闸门。
 - 0028 为 `execution_snapshots` 增加非空 `system_prompt` 与 `prompt_hash`。新 Run 准入解析完整 prompt（含 A2UI 后缀）后一次写入；HITL 恢复、retry 与 Runtime Adapter 只读 Snapshot。
 - 历史 Snapshot 无法还原当时完整 prompt；升级时覆盖 Workspace/WorkspaceExpert/Expert 三类 scope，从当前 WRC/Expert/WorkspaceExpert override 做一次显式回填并计算 hash。A2UI 开启的历史行追加升级时当前 A2UI snippet；历史逐字后缀不可恢复是明确降级策略，当前 snippet 无法生成时迁移失败关闭，不静默省略。该回填是迁移时兼容动作，不是运行时读取 live Expert。
 - 0028 同时放宽 `experts` 的来源/工作根成对约束：允许来源 Workspace 永久删除后 `source_workspace_id=NULL` 且保留 `working_root`。Expert 定义、Home 与历史 Run 不随 Workspace 删除。降级前如存在这类独立 Expert 会拒绝，需先人工确认来源语义。

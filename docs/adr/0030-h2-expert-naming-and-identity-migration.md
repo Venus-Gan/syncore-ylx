@@ -105,11 +105,8 @@ H2 出口使用以下名称，不保留长期兼容别名：
 - [H2 专家作用域 spec](../specs/local-harness/h2-expert-scopes.md)
 - [ADR-0028：Workspace RunComposition 与记忆边界](0028-workspace-run-composition-and-memory.md)
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
-- 09 后旧结构入口只剩：0001–0017 历史迁移、历史文档、迁移前备份说明与 `scripts/migrate_legacy_workbench.py` 的只读恢复指引；当前 `db_models` 不再有 Profile ORM 类型或旧列，`/profiles` 404 守卫只作为历史契约注释。
-- 0018 contract 迁移删除旧表、旧列、旧映射与登记旧 Home；`RuntimeIdentity` 使用显式 `scope_kind/scope_id` 和 `experts.source_workspace_id/working_root`。删除不可降级，恢复只能使用迁移前备份。普通启动（含空库）只到 0017；0018 由 `scripts/h2_contract_apply.py` 在证据闸门通过后显式应用，直接 Alembic head 在 0018 入口被拒绝。无数据的全新空库通过 `--initialize-empty` 显式初始化，不伪造 E0/E4 证据。
-- 真正的原始 E0 v2 备份（0016/0017 之前、旧 schema/旧 Home）与 `--prepare` 后的 0017 pre-contract 快照（v3、含新 Home hash）是两份不同证据：前者用于回到 H2 前身份，后者用于 0018 闸门。E4 在从 0017 快照恢复的副本上以 `SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 执行，闸门用稳定旧表摘要证明生产库未被 E4 写入。
-
-本 ADR 记录目标决策。截至本修复分支，Expert API、所有权 DTO、代码命名收敛、0017 pre-contract 验收模式与 0018 受控删除路径已实现；自动化验收只使用 tmp_path 临时数据根与 Fake/受控 Provider。真实 Host/E4、真实用户数据根和真实外部模型仍未执行，09 票不得标记为真实完成。完整 Expert CRUD、WorkspaceExpert、RunComposition 等 H2 功能仍未实现。
+- 实施状态、功能 head、生产 revision、已验证/未验证边界统一见[项目当前状态](../status.md)，H2 交付结论见[H2 收尾](../work/h2/closeout.md)；本 ADR 不重复维护这些值。
+- 0018 contract 删除旧表、旧列、旧映射与登记旧 Home 后不可降级；恢复只能使用迁移前备份。该结论属于稳定迁移约束，具体执行步骤见[H2 迁移手册](../runbooks/h2-expert-migration.md)。
 
 ## 验证与复审
 

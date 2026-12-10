@@ -10,8 +10,8 @@ Runbook 保存可重复执行的操作步骤，服务于启动、构建、排障
 | [Agent 工作台启动、验证与恢复](agent-workbench.md) | `agent-workbench` | local | verified | 2026-12-07，Linux 合并基线；Windows 与真实模型 smoke 见模块历史 |
 | [Agent 工作台换设备验收](agent-workbench-acceptance.md) | `agent-workbench` | local | verified | 2026-12-06，Windows；其他设备按手册重新执行 |
 | [本地 Langfuse 部署与验证](langfuse-local.md) | `agent-workbench` | local | verified | 2026-12-07，Linux；成功 Run、HITL、失败与不可用隔离已验证，取消待补 |
-| [数据库迁移与恢复](database-migrations.md) | `api` | local / test / prod | draft | 2026-12-09，仅临时数据库自动化；H2 基线未在真实数据根执行 |
-| [H2 Expert 迁移与恢复](h2-expert-migration.md) | `agent-workbench` | local | draft | 2026-12-09，临时数据库与 CLI 自动化 Smoke；06 备份白名单已切换，真实数据根未执行 |
+| [数据库迁移与恢复](database-migrations.md) | `api` | local / test / prod | verified | 2026-12-10，H2 迁移链、备份恢复与正常 Host/API 冒烟通过 |
+| [H2 Expert 迁移与恢复](h2-expert-migration.md) | `agent-workbench` | local | verified | 2026-12-10，0018→0028 冷迁移、备份恢复、生产升级和 H2 11 条验收通过 |
 
 ## 状态语义
 

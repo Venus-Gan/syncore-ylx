@@ -15,7 +15,7 @@
   - 实例归档保留参与关系供历史读取，但从所有草稿中移除；实例删除移除参与关系；Conversation 与 Workspace 删除清理参与者。
 - **影响模块**：0022 迁移、ConversationParticipant ORM、Conversation repository/service、application conversation ports/use cases/views、HTTP schemas/routes、composition records/adapters、WorkspaceExpert 归档/删除清理、OpenAPI/TS、InspectorPanel/ConversationComposition/App/client/styles。
 - **兼容性**：0022 为增量功能迁移，不改写 0018/0019/0020/0021 结构；旧 Conversation 的 next_composition 为 NULL、participants 为空，普通 Workspace 仍可执行。参与者不是 Conversation 所有者，归档/删除不删除 Expert 或 Workspace 共享状态。
-- **验证**：新增 5 项 F03 迁移/API 回归，覆盖 0021→0022 升级与降级、唯一约束/外键、attach/detach 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化、快照摘要、实例归档/删除与 Conversation/Workspace 清理；后端 439 项、Ruff check/format、前端 tsc/137 项 Vitest/build、Playwright 31 passed/1 skipped（含组合选择器真实浏览器流程）、OpenAPI/TS、contracts 27 项、迁移、边界、内部架构与文档检查通过；合并集成分支 7b17343 后，F03/F05/F07 联合验证为后端 455 项、前端 139 项 Vitest、contracts 28 项与同一组检查通过。
+- **验证**：新增 5 项 F03 迁移/API 回归，覆盖 0021→0022 升级与降级、唯一约束/外键、attach/detach 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化、快照摘要、实例归档/删除与 Conversation/Workspace 清理；后端 439 项、Ruff check/format、前端 tsc/137 项 Vitest/build、Playwright 31 passed/1 skipped（含组合选择器真实浏览器流程）、OpenAPI/TS、contracts 27 项、迁移、边界、内部架构与文档检查通过；合并集成分支 7b17343 后，F03/F05/F07 联合验证为后端 456 项、前端 139 项 Vitest、contracts 28 项与同一组检查通过。
 - **未验证项**：ask_expert 子调用、直接切换主执行者、RunComposition、MemoryCommit、真实外部模型与平台矩阵未在本票验证。
 - **关联链接**：[0022 迁移](../../../app/backend/migrations/versions/0022_h2_conversation_participants.py)、[F03 后端测试](../../../app/backend/tests/test_h2_f03_participants_composition.py)、[组合组件](../../../app/frontend/src/features/conversation/ConversationComposition.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
@@ -46,11 +46,11 @@
   - 新增 runtime `ask_expert(workspace_expert_id, task)` 工具：模型参数只有目标 ID 和任务文本；run/attempt/conversation/workspace/memory 上下文只从 LangGraph `ToolRuntime.configurable` 注入。仅 Workspace 主请求挂载，子调用请求明确不挂载，不能继续派生。
   - 子调用创建 `AgentInvocation`，使用实例 `runtime_home`、`workspace_expert_id` 作为独立 runtime identity、独立 `invocation_thread_id` 和父 Run 的 Workspace memory namespace；不创建 Conversation，不写私有长期 memory。
   - 事件写入父 Run 调用树：`invocation.started/completed/failed/cancelled/timed_out` 及子工具事件；顶层携带父 `run_id/attempt_id`，payload 携带 `invocation_id/parent_invocation_id/workspace_expert_id`。子文本只作为 tool result 返回主 Agent，不污染父 Run 消息 delta。
-  - 取消父 Run 时取消子工具并结算 Invocation；超时落 `timed_out`；子工具已接受但结果丢失落 `interrupted`，父 Run 同步 `interrupted` + `unknown_side_effects`，禁止自动重放。
+  - 取消父 Run 时取消子工具并结算 Invocation；超时落 `timed_out`；子工具已接受但结果丢失落 `interrupted`，父 Run 同步 `interrupted` + `unknown_side_effects`，禁止自动重放。成功收尾前再次检查子流 `pending_tools`；即使子流正常结束，只要存在未结算 `tool.started`，也先取消子 runtime 并按未知副作用结算，不能记为 succeeded。
   - `GET /runs/{id}/trace` 增加 `invocations` 调用事实列表（含 parent/thread/status/usage/error）；前端 RunTrace 渲染最小专家调用树。结构化日志增加 `run_id/attempt_id/invocation_id/conversation_id` 关联字段，日志契约与 OpenAPI/TS 同步。
 - **影响模块**：application/runs/ask_expert、runtime/octop/ask_expert、AgentFactory/StreamProjector、Run loop/coordinator/store/Attempt repository、Run trace API/DTO、frontend RunTrace/styles、logging contract、OpenAPI/TS、H2 spec/runbook/overview/changelog。
 - **兼容性**：复用 0021 的 `agent_invocations` 表，无 DDL 变化；`RunTraceDTO` 只新增默认空列表，旧客户端可忽略。ask_expert 默认只在 Workspace scope 注入，Expert 直属与子调用不可用；不改 Workspace/Sandbox policy，不接受模型传入的权限或记忆参数。
-- **验证**：新增 7 项 F05 回归，覆盖成功回传、Invocation 关联与独立 thread、Workspace memory 继承、无侧栏会话、嵌套/未登记/跨 Workspace/归档拒绝、真实 Octop 工具仅工作区挂载、父 Run 取消整树结算、超时、未知副作用与 trace/日志关联；前端 RunTrace 3 项 Vitest 与 tsc 通过。F05 分支后端全量 441 项；合并 F07 后集成全量 450 项、前端 136 项 Vitest/build、契约 28 项通过。
+- **验证**：新增 8 项 F05 回归，覆盖成功回传、Invocation 关联与独立 thread、Workspace memory 继承、无侧栏会话、嵌套/未登记/跨 Workspace/归档拒绝、真实 Octop 工具仅工作区挂载、父 Run 取消整树结算、超时、异常与子流正常结束但工具未结算的未知副作用、trace/日志关联；前端 RunTrace 3 项 Vitest 与 tsc 通过。同步集成分支 21b3a2e 后后端全量 456 项、前端 139 项 Vitest/build、契约 28 项通过。
 - **未验证项**：WorkspaceExpert 直接担任主执行者、参与者/RunComposition、专家互调与多级 Invocation 树未实现；真实外部模型下的 ask_expert 工具调用未在本票重跑。
 - **关联链接**：[F05 后端测试](../../../app/backend/tests/test_h2_f05_ask_expert.py)、[AskExpertService](../../../app/backend/src/application/runs/ask_expert.py)、[Octop 工具](../../../app/backend/src/runtime/octop/ask_expert.py)、[H2 Spec](../../specs/local-harness/h2-expert-scopes.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 

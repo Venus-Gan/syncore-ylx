@@ -556,11 +556,12 @@ E4 验收报告：
 
 - 未登记 ID、跨 Workspace、归档实例/Expert/Workspace、非主 Agent 或子调用继续派生均失败关闭，不创建 Invocation 或子 Conversation。
 - 子调用超时落 `timed_out`，父 Run 可继续；若超时前已有未完成子工具，则按未知副作用处理。
+- 子流正常结束但仍有已接受子工具没有 `tool.completed/tool.failed` 时，先取消子 runtime，再按未知副作用结算 Invocation 与父 Run；不得把缺失结果当成成功。
 - 无需数据回滚；代码回滚时保留 `agent_invocations` 历史行仍可读，不能自动重放未知副作用。
 
 ### 16.4 验证入口
 
-- `app/backend/tests/test_h2_f05_ask_expert.py`：成功回传、Invocation 关联/独立 thread/共享 memory、无侧栏会话、权限与归档拒绝、工具上下文、父 Run 取消、超时、未知副作用、trace/日志关联。
+- `app/backend/tests/test_h2_f05_ask_expert.py`：成功回传、Invocation 关联/独立 thread/共享 memory、无侧栏会话、权限与归档拒绝、工具上下文、父 Run 取消、超时、异常与子流正常结束但工具未结算的未知副作用、trace/日志关联。
 - `app/frontend/src/features/conversation/RunTrace.test.tsx`：调用树状态与错误展示。
 - OpenAPI/TS 生成、contracts、全量后端、Ruff、前端 tsc/Vitest/build 与文档/架构检查。
 

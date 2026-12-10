@@ -5,7 +5,7 @@
 ## 开始修改前
 
 1. 阅读根目录 `README.md`，通过 `docs/README.md` 定位资料。
-2. 修改模块时读取对应 `overview.md`、近期 `history.md` 和目标代码；文件尚不存在时查看 `docs/modules/README.md` 中的状态。
+2. 修改模块时读取对应 `overview.md`、[该模块最近月份历史](docs/history/README.md)和目标代码；文件尚不存在时查看 `docs/modules/README.md` 中的状态。
 3. 修改架构、契约或目录时查阅对应现有资料；资料缺失时以用户当次需求为准，并明确新增约定。
 4. 涉及多个模块时，先列出受影响的契约、生产者、消费者和生成物。
 
@@ -45,7 +45,7 @@
 
 ## 文档、注释与图
 
-- 变更时更新哪些文档统一按 [docs/README.md §6](docs/README.md) 的表格执行；实现状态只在 README 与模块索引登记，本文件不重复清单。
+- 变更时更新哪些文档统一按 [docs/README.md §6](docs/README.md) 的表格执行；当前阶段、功能 head、生产 revision 与验证边界只在 [docs/status.md](docs/status.md) 登记，本文件不重复清单。
 - 术语变化更新 `docs/glossary.md`。
 - 更新 `docs/roadmap.md` 时遵守其中的收录与退出规则：只保留当前基线、正在推进和未来阶段，完成项进入 history/changelog 后按期移除，任务细节不追加到 roadmap。
 - 新模块使用 `docs/templates/`；模块未初始化时不批量生成无内容的地图。

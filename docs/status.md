@@ -39,13 +39,13 @@
 | 浏览器 | Playwright 42 passed / 1 skipped（视觉快照按设计跳过）；其中 H2 验收 11 条，auto fixture 断言无 `/profiles` 请求和 console/page error |
 | 迁移与恢复 | 0018 空库与真实生产只读副本升级到 0028；旧 0022/0024 补表、单 head、迁移前后备份与恢复演练通过 |
 | 生产冒烟 | 正常 Host/API 冒烟通过；生产数据库 integrity 通过、外键违规 0 |
+| 真实外部 Provider | 2026-12-10 在 0028 隔离数据根补跑通过：Workspace/Expert 真实 Run、HITL、Artifact、checkpoint 与 Snapshot prompt/hash |
 | 终审 | 最终独立总审 PASS，P0/P1=0 |
 
 证据摘要、可复现命令和边界见[H2 证据索引](work/h2/evidence/README.md)，完整过程记录见[工作台历史](history/agent-workbench/2026-12.md)。
 
 ## 4. 未验证与已知风险
 
-- 真实外部 Provider 未在本轮重新验证；H2 验收使用 Fake/受控 Provider 与真实生产只读副本。
 - Windows 与 macOS 未验证；生产验证和最终矩阵运行在 Linux。
 - 团队编排不属于 H2，未实现也未验收。
 - 后端全量与 Playwright 串行执行时通过；此前二者并行时出现过一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险。

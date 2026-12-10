@@ -15,6 +15,7 @@ from db_models import (
     ConversationParticipantRecord,
     ConversationRecord,
     ExpertRecord,
+    MemoryCommitRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -265,6 +266,7 @@ class WorkspaceService:
                 raise NotFoundError("workspace_not_found", "Workspace 不存在")
             if workspace.archived_at is None:
                 raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
+            tables = set(inspect(session.connection()).get_table_names())
             source_expert = session.scalar(
                 select(ExpertRecord.id).where(ExpertRecord.source_workspace_id == workspace_id).limit(1)
             )
@@ -307,7 +309,6 @@ class WorkspaceService:
                         synchronize_session=False
                     )
                     session.query(RunRecord).filter(RunRecord.id.in_(run_ids)).delete(synchronize_session=False)
-                tables = set(inspect(session.connection()).get_table_names())
                 if "conversation_participants" in tables:
                     session.query(ConversationParticipantRecord).filter(
                         ConversationParticipantRecord.conversation_id.in_(conversation_ids)
@@ -345,6 +346,13 @@ class WorkspaceService:
             session.query(ArtifactRecord).filter(ArtifactRecord.workspace_id == workspace_id).delete(
                 synchronize_session=False
             )
+            if "memory_commits" in tables:
+                # Workspace 永久删除必须与 owner 记忆同一事务清理；软删除会留下
+                # owner 已不存在的孤儿行，使备份关系校验失败。
+                session.query(MemoryCommitRecord).filter(
+                    MemoryCommitRecord.owner_kind == "workspace",
+                    MemoryCommitRecord.owner_id == workspace_id,
+                ).delete(synchronize_session=False)
             session.query(WorkspaceRuntimeConfigRecord).filter(
                 WorkspaceRuntimeConfigRecord.workspace_id == workspace_id
             ).delete(synchronize_session=False)

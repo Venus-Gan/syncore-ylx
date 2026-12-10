@@ -220,7 +220,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 - Expert 与 Workspace 之间复制记忆只能由用户显式审查摘要，不做后台同步。
 - 删除、备份与恢复按 owner 执行，保留来源链，不恢复出跨作用域副本。
 
-> 实现状态（2026-12-10）：0024 已实现 `memory_commits`、application MemoryCommit 用例与 `/api/workbench/memory-commits` 写入/读取/审查/撤销/软删除；owner 仅 Expert/Workspace，来源 Conversation/Run/Attempt 由应用补齐并校验，内容 SHA-256、owner 内 revision、幂等键、supersedes 与跨作用域复制来源可审计。复制要求源提交已审查通过且副本重新待审；checkpoint/runtime 不写该表，备份/恢复保留 owner 与来源链。参与者与 RunComposition 未由本切片实现。
+> 实现状态（2026-12-10）：0024 已实现 `memory_commits`、application MemoryCommit 用例与 `/api/workbench/memory-commits` 写入/读取/审查/撤销/软删除；0022 与 0024 均从 0021 分叉，0025_h2_participants_merge 双父合并为唯一 head 0025，不存在 0023；旧 0024 库升级到 0025 会补跑 participants/next_composition。owner 仅 Expert/Workspace，来源 Conversation/Run/Attempt 由应用补齐并校验，内容 SHA-256、owner 内 revision、幂等键（并发冲突回读既有提交）、supersedes 与跨作用域复制来源可审计。复制要求源提交已审查通过且副本重新待审；checkpoint/runtime 不写该表，Workspace 永久删除同一事务清理 owner 记忆，备份/恢复保留 owner 与来源链。参与者与 RunComposition 未由本切片实现。
 
 ## 5. 应用与 API 切片
 

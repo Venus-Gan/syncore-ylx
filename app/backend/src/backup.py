@@ -30,7 +30,12 @@ from typing import Any, Final
 
 from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
-from migration_revisions import REVISION_0021, REVISION_0024, is_at_or_after
+from migration_revisions import (
+    REVISION_0021,
+    is_at_or_after,
+    revision_includes_memory_commits,
+    revision_includes_participants,
+)
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
 # v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 接受 0017 旧结构 E0 备份
@@ -63,6 +68,8 @@ ATTEMPT_REQUIRED_TABLES: Final = (
 )
 # 0024 之后长期记忆也是 Host DB 的一部分；旧备份不要求该表。
 MEMORY_REQUIRED_TABLES: Final = ("memory_commits",)
+# 0022 参与者表与 0024 是并行分支；旧 0024 备份不要求该表，0025 merge 后才要求。
+PARTICIPANT_REQUIRED_TABLES: Final = ("conversation_participants",)
 SECRET_FILENAMES: Final = frozenset(
     {
         ".env",
@@ -126,7 +133,9 @@ def _required_tables_for_revision(revision: str | None) -> tuple[str, ...]:
     required = list(REQUIRED_TABLES)
     if is_at_or_after(revision, REVISION_0021):
         required.extend(ATTEMPT_REQUIRED_TABLES)
-    if is_at_or_after(revision, REVISION_0024):
+    if revision_includes_participants(revision):
+        required.extend(PARTICIPANT_REQUIRED_TABLES)
+    if revision_includes_memory_commits(revision):
         required.extend(MEMORY_REQUIRED_TABLES)
     return tuple(required)
 
@@ -601,6 +610,13 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "total": int(connection.execute("SELECT COUNT(*) FROM a2ui_messages").fetchone()[0] or 0),
             },
             "memory_commits": _memory_commit_metadata(connection, tables),
+            "conversation_participants": {
+                "total": (
+                    int(connection.execute("SELECT COUNT(*) FROM conversation_participants").fetchone()[0] or 0)
+                    if "conversation_participants" in tables
+                    else 0
+                ),
+            },
             "orphans": orphans,
             "runtime_id_mapping": runtime_mapping,
         }
@@ -1308,6 +1324,8 @@ def _history_counts(database: Path) -> dict[str, int]:
         readable = ["messages", "a2ui_messages", "runs", "artifacts"]
         if "memory_commits" in tables:
             readable.append("memory_commits")
+        if "conversation_participants" in tables:
+            readable.append("conversation_participants")
         counts = {
             table: int(connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()[0] or 0)
             for table in readable
@@ -1320,6 +1338,10 @@ def _history_counts(database: Path) -> dict[str, int]:
             connection.execute(
                 "SELECT id, owner_kind, owner_id, content_hash, source_conversation_id, "
                 "supersedes_id, revoked_at, deleted_at FROM memory_commits LIMIT 1"
+            ).fetchall()
+        if "conversation_participants" in tables:
+            connection.execute(
+                "SELECT id, conversation_id, workspace_expert_id, role FROM conversation_participants LIMIT 1"
             ).fetchall()
         return counts
     except sqlite3.DatabaseError as exc:

@@ -4,8 +4,8 @@
 不能成为 owner。表保留显式来源链、actor、内容 hash、revision、审查/撤销/软删除
 与跨作用域复制来源，删除只做软删除以保留审计链。
 
-0022 由 ConversationParticipant 切片占用，0023 预留给并行开发的 ask_expert 切片；
-本迁移在当前集成链上从 0022 推进，Alembic 只要求单 head，不要求序号连续。
+0022 由 ConversationParticipant 切片独立占用，与 0024 都从 0021 分叉；
+0025_h2_participants_merge 负责在需要两个能力时合并两条分支。当前没有 0023。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0024_h2_memory_commits"
-down_revision = "0022_h2_conversation_participants"
+down_revision = "0021_h2_run_attempts"
 branch_labels = None
 depends_on = None
 
@@ -82,23 +82,23 @@ def upgrade() -> None:
         "CREATE INDEX ix_memory_commits_owner_review ON memory_commits (owner_kind, owner_id, review_status)"
     )
     bind.exec_driver_sql(
-        "CREATE INDEX ix_memory_commits_source_conversation ON memory_commits (source_conversation_id)"
+        "CREATE INDEX ix_memory_commits_source_conversation_id ON memory_commits (source_conversation_id)"
     )
-    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_source_run ON memory_commits (source_run_id)")
-    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_source_attempt ON memory_commits (source_attempt_id)")
-    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_supersedes ON memory_commits (supersedes_id)")
-    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_copied_from ON memory_commits (copied_from_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_source_run_id ON memory_commits (source_run_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_source_attempt_id ON memory_commits (source_attempt_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_supersedes_id ON memory_commits (supersedes_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_memory_commits_copied_from_id ON memory_commits (copied_from_id)")
 
 
 def downgrade() -> None:
     bind = op.get_bind()
     _begin(bind)
     for index in (
-        "ix_memory_commits_copied_from",
-        "ix_memory_commits_supersedes",
-        "ix_memory_commits_source_attempt",
-        "ix_memory_commits_source_run",
-        "ix_memory_commits_source_conversation",
+        "ix_memory_commits_copied_from_id",
+        "ix_memory_commits_supersedes_id",
+        "ix_memory_commits_source_attempt_id",
+        "ix_memory_commits_source_run_id",
+        "ix_memory_commits_source_conversation_id",
         "ix_memory_commits_owner_review",
         "ix_memory_commits_owner_created",
         "uq_memory_commits_copy_target",

@@ -31,8 +31,8 @@
   - 删除为软删除，保留内容 hash 与来源链；撤销记录 actor/时间。备份必需表在 revision≥0024 时包含 `memory_commits`，所有权摘要按 owner 统计审查/撤销/删除状态，恢复保留 owner 与来源链。
   - 设置页新增“长期记忆”入口，支持按当前 Workspace/Expert 列出、提交、通过/拒绝、撤销与删除；OpenAPI/TypeScript 同步。
 - **影响模块**：0024 迁移、db_models、application/memory_commits、persistence/memory_commit_service、composition、API/schemas、backup、OpenAPI/TS、SettingsPage/MemorySettings/styles、H2 spec/runbook/roadmap/changelog。
-- **兼容性**：0021 结构未修改；0024 从 0021 直接升级，序号 0022/0023 预留给并行切片，Alembic 保持单 head。历史备份不要求该表；0018 后普通启动继续升级到 0024，0017 及更早仍停在 contract 闸门。检查点/runtime 不自动产生提交。
-- **验证**：新增 9 项 F07 API/迁移/备份/runtime 排除回归；F07 后端测试、备份记忆回归、OpenAPI/TS 生成、前端 tsc 与 MemorySettings Vitest 通过。详见总览验证段。
+- **兼容性**：0021 结构未修改；0022 与 0024 均从 0021 分叉，0025_h2_participants_merge 以双父合并两条分支，当前唯一 head 为 0025；不存在 0023 迁移。旧 0024 库升级到 0025 时由 Alembic 补跑 0022 的 participants/next_composition，不会丢失已有 memory_commits。历史备份不要求新表；0018 后普通启动继续升级到 0025，0017 及更早仍停在 contract 闸门。检查点/runtime 不自动产生提交。
+- **验证**：新增 16 项 F07 API/迁移/备份/runtime 排除回归和 2 项前端 MemorySettings 组件回归；覆盖唯一 head 0025、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants、ORM/迁移索引一致、Workspace 永久删除同事务清理 owner 记忆、并发同幂等键回读、分支感知备份必需表和前端软删除。最终后端全量 462 项、前端 140 项、Playwright 31 passed/1 skipped、contracts 28 项、Ruff、OpenAPI/Schema、文档/边界/内部架构检查通过。详见总览验证段。
 - **未验证项**：参与者、RunComposition 与记忆注入运行时上下文尚未实现；真实外部模型与 Windows/macOS 未在本票重跑。
 - **关联链接**：[0024 迁移](../../../app/backend/migrations/versions/0024_h2_memory_commits.py)、[F07 API 测试](../../../app/backend/tests/test_h2_f07_memory_commits.py)、[F07 迁移测试](../../../app/backend/tests/test_h2_f07_migrations.py)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)。
 

@@ -14,6 +14,7 @@ REVISION_0020 = "0020_h2_workspace_experts"
 REVISION_0021 = "0021_h2_run_attempts"
 REVISION_0022 = "0022_h2_conversation_participants"
 REVISION_0024 = "0024_h2_memory_commits"
+REVISION_0025 = "0025_h2_participants_merge"
 
 ORDERED_REVISIONS = (
     REVISION_0016,
@@ -24,11 +25,12 @@ ORDERED_REVISIONS = (
     REVISION_0021,
     REVISION_0022,
     REVISION_0024,
+    REVISION_0025,
 )
 PRECONTRACT_REVISION = REVISION_0017
 CONTRACT_REVISION = REVISION_0018
 # 普通启动在 0018 已应用后可以继续升级到的功能 head；新增后续迁移时同步前移。
-FUNCTIONAL_HEAD = REVISION_0024
+FUNCTIONAL_HEAD = REVISION_0025
 
 
 def revision_rank(revision: str | None) -> int:
@@ -44,3 +46,21 @@ def revision_rank(revision: str | None) -> int:
 
 def is_at_or_after(revision: str | None, target: str) -> bool:
     return revision_rank(revision) >= revision_rank(target)
+
+
+def revision_includes_participants(revision: str | None) -> bool:
+    """0022 与 0024 是并行分支；旧 0024 不能被 rank 误判为含参与者表。"""
+
+    if revision == REVISION_0022:
+        return True
+    if revision == REVISION_0024:
+        return False
+    return is_at_or_after(revision, REVISION_0025)
+
+
+def revision_includes_memory_commits(revision: str | None) -> bool:
+    """0024 或已到 merge 0025 的库才包含 memory_commits。"""
+
+    if revision == REVISION_0024:
+        return True
+    return is_at_or_after(revision, REVISION_0025)

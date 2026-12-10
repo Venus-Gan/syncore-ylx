@@ -7,7 +7,7 @@
 - **类型**：新增 HTTP 契约 / 生成物 / 数据库迁移
 - **变更内容**：新增 `GET/POST /api/workbench/memory-commits`、`GET/DELETE /memory-commits/{id}`、`POST /memory-commits/{id}/review|revoke|copy`；新增 `MemoryCommitDTO`、`MemoryCommitCreate`、`MemoryCommitReview`、`MemoryCommitActor`、`MemoryCommitCopy`。owner_kind 枚举仅 expert/workspace，review_status 为 pending/approved/rejected；读取与变更均要求 owner_kind+owner_id，跨作用域读取返回 404。
 - **兼容性**：全部为新增路径与 DTO；复制只在源提交已审查通过时创建重新待审副本，不自动同步。OpenAPI/TypeScript 已重新生成。
-- **迁移与回滚**：Alembic head 升到 0024，新增 memory_commits 与 owner/revision/幂等/复制索引；0024 为普通功能迁移，回滚需整体回退代码、生成物与 0024。0018 contract 仍不可降级。
+- **迁移与回滚**：0024 新增 memory_commits 与 owner/revision/幂等/复制索引，仍从 0021 升级；0025 以 0022+0024 双父 merge 后成为唯一 head，旧 0024 库升级到 0025 会补跑 participants/next_composition。回滚需整体回退代码、生成物与对应 revision。0018 contract 仍不可降级。
 - **验证**：OpenAPI/TS 生成、contracts 28 项、F07 API/迁移/备份回归、前端 tsc/Vitest/build 与 Playwright。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
@@ -16,7 +16,7 @@
 - **类型**：HTTP DTO / 日志 Schema / 生成物
 - **变更内容**：`RunTraceDTO` 新增 `invocations`，元素为 `RunInvocationDTO`（id、run_id、attempt_id、parent_invocation_id、workspace_expert_id、invocation_thread_id、status、usage、error 与时间）；状态包含 `pending/running/succeeded/failed/cancelled/timed_out/interrupted`。结构化日志 Envelope 增加 `run_id`、`attempt_id`、`invocation_id`、`conversation_id` 可选关联字段。OpenAPI 与 TypeScript 已重新生成。
 - **兼容性**：`invocations` 默认空列表，旧客户端可忽略；日志字段均为可选，不改变既有必填字段。没有新增数据库迁移，`agent_invocations` 沿用 0021。
-- **迁移与回滚**：不新增 Alembic revision；集成分支功能 head 为 0024，代码回滚只需回退本切片与生成物。
+- **迁移与回滚**：不新增 Alembic revision；当时集成分支功能 head 为 0024，后续 0025 合并 0022/0024 两条分支，代码回滚只需回退本切片与生成物。
 - **验证**：OpenAPI/TS 生成、contracts 测试、F05 后端/API 回归、前端 tsc/Vitest。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[日志 Schema](../../../packages/contracts/logging/log-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
 

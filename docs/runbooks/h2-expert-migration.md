@@ -504,12 +504,12 @@ E4 验收报告：
 
 ## 15. 0024 MemoryCommit 与长期记忆写入
 
-> 适用版本：0021 已应用之后的普通功能演进。0024 从 0022 直接升级；0023 预留给并行切片，Alembic 仍需保持单 head。
+> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，当前唯一 head 为 0025。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
 
 ### 15.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0024_h2_memory_commits`；0017 及更早仍停在 contract 闸门。
-- 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0025_h2_participants_merge`；0017 及更早仍停在 contract 闸门。
+- 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。0024 的 down_revision 保持 0021，0025 再与 0022 合并。
 - 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
 - 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
 
@@ -521,6 +521,7 @@ E4 验收报告：
 - 列表/读取/审查/撤销/删除都必须带 `owner_kind`+`owner_id`；跨作用域读取返回 `memory_commit_not_found`。审查、撤销、删除仅允许 `actor_kind=user`。
 - 跨作用域复制使用 `POST /api/workbench/memory-commits/{id}/copy`：源必须已审查通过且未撤销/删除，目标必须不同；副本保留来源链与 `copied_from_id`，重新进入 `pending`，不做后台同步。
 - 删除是软删除；撤销/删除保留内容 hash 与来源链，默认列表隐藏，`include_revoked/include_deleted` 可审计读取。
+- Workspace 永久删除在同一事务硬删除该 owner 的 memory_commits，保留其他 owner 与跨作用域副本；备份必需表按分支判定：0022 要求 `conversation_participants`，0024 要求 `memory_commits`，0025 两者都要求，旧 0024 不会被误判为已含参与者表。
 
 ### 15.3 前端与契约
 
@@ -529,8 +530,8 @@ E4 验收报告：
 
 ### 15.4 验证入口
 
-- `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、幂等、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、runtime/checkpoint 排除。
-- `app/backend/tests/test_h2_f07_migrations.py`：0018→0024、约束、软删除复制目标与降级重升级。
+- `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、并发幂等回读、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、Workspace 永久删除清理 owner 记忆后的备份/恢复、runtime/checkpoint 排除。
+- `app/backend/tests/test_h2_f07_migrations.py`：0018→0025、唯一 head 0025、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
 - `app/backend/tests/test_backup.py`：revision≥0024 必需表、owner 统计与恢复后来源链。
 - `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
 
@@ -570,7 +571,7 @@ E4 验收报告：
 
 ### 17.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0024_h2_memory_commits`；0022 从 0021 升级，0024 从 0022 升级。0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0025_h2_participants_merge`；0022 与 0024 均从 0021 分叉，0025 合并两条分支。0017 及更早仍停在 contract 闸门。
 - 0022 为 `conversations` 增加可空 `next_composition JSON`，创建 `conversation_participants` 表、`(conversation_id, workspace_expert_id)` 唯一索引与两个外键级联索引。迁移不回填历史参与者或草稿。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0021 备份。降级只移除 0022 结构并保留历史 Conversation/Run 数据。
 

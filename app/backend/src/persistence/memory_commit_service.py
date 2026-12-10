@@ -276,6 +276,41 @@ class MemoryCommitService:
                 session.flush()
                 return record
         except IntegrityError as exc:
+            if idempotency_key:
+                # 并发插入同一幂等键时，唯一索引会让其中一个事务失败；回读已提交
+                # 的同一请求，只有在内容/actor/来源不同时才报告幂等冲突。
+                with self.sessions() as session:
+                    conversation_id, run_id, attempt_id = self._source(
+                        session,
+                        owner_kind=owner_kind,
+                        owner_id=owner_id,
+                        source_conversation_id=source_conversation_id,
+                        source_run_id=source_run_id,
+                        source_attempt_id=source_attempt_id,
+                    )
+                    existing = session.scalar(
+                        select(MemoryCommitRecord).where(
+                            MemoryCommitRecord.owner_kind == owner_kind,
+                            MemoryCommitRecord.owner_id == owner_id,
+                            MemoryCommitRecord.idempotency_key == idempotency_key,
+                        )
+                    )
+                    if existing is not None:
+                        if not self._same_idempotent_request(
+                            existing,
+                            content_hash=content_hash,
+                            actor_kind=actor_kind,
+                            actor_id=actor_id,
+                            source_conversation_id=conversation_id,
+                            source_run_id=run_id,
+                            source_attempt_id=attempt_id,
+                            supersedes_id=supersedes_id,
+                        ):
+                            raise ConflictError(
+                                "memory_commit_idempotency_conflict",
+                                "同一 idempotency_key 不能提交不同的长期记忆",
+                            ) from exc
+                        return existing
             raise ConflictError(
                 "memory_commit_conflict",
                 "长期记忆 revision 或幂等键并发冲突，请重试",

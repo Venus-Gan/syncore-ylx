@@ -201,13 +201,32 @@ describe('ExpertSettings', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('专家实例已加入当前 Workspace');
   });
 
-  it('syncs, archives and deletes WorkspaceExpert instances explicitly', async () => {
+  it('syncs, archives and requires confirmation before deleting WorkspaceExpert', async () => {
     const props = renderSettings();
     fireEvent.click(screen.getByRole('button', {name: '同步 revision'}));
     await waitFor(() => expect(props.onSyncWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-1'));
     fireEvent.click(screen.getByRole('button', {name: '归档实例'}));
     await waitFor(() => expect(props.onArchiveWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-1'));
+
     fireEvent.click(screen.getByRole('button', {name: '删除实例'}));
+    expect(props.onDeleteWorkspaceExpert).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', {name: '永久删除 WorkspaceExpert'});
+    expect(within(dialog).getByText(/runtime、checkpoint 与执行状态会被永久删除/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', {name: '确认永久删除'}));
     await waitFor(() => expect(props.onDeleteWorkspaceExpert).toHaveBeenCalledWith('workspace-expert-2'));
+  });
+
+  it('disables revision sync when the owning Expert is archived', () => {
+    renderSettings({
+      workspaceExperts: [{
+        ...activeInstance,
+        id: 'workspace-expert-3',
+        expert_id: archivedExpert.id,
+      }],
+    });
+    const row = screen.getByText('归档专家 · 实例').closest('li');
+    expect(row).not.toBeNull();
+    expect(within(row!).getByRole('button', {name: '同步 revision'})).toBeDisabled();
+    expect(within(row!).getByText(/Expert 已归档，不能同步 revision/)).toBeInTheDocument();
   });
 });

@@ -120,3 +120,18 @@ def test_openapi_exposes_workspace_expert_lifecycle():
     } <= set(instance)
     create = schema["components"]["schemas"]["WorkspaceExpertCreate"]
     assert {"workspace_id", "expert_id"} <= set(create["required"])
+    overrides = schema["components"]["schemas"]["WorkspaceExpertConfigOverrides"]
+    assert set(overrides["properties"]) == {
+        "prompt",
+        "model",
+        "provider_id",
+        "thinking",
+        "reasoning_level",
+    }
+    assert overrides["additionalProperties"] is False
+    assert overrides.get("required", []) == []
+    assert instance["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+    assert create["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+    update = schema["components"]["schemas"]["WorkspaceExpertUpdate"]
+    assert update["required"] == ["config_overrides"]
+    assert update["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")

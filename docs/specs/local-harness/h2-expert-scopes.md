@@ -224,7 +224,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-A：专家直属与 Workspace 配置
 
-> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；WorkspaceExpert、参与者、RunComposition/RunAttempt、MemoryCommit 未实现。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
+> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；本切片不含 WorkspaceExpert，生命周期见 E-B。参与者、RunComposition/RunAttempt、MemoryCommit 未实现。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
 
 - Expert 创建、读取、更新、归档；活动 Run 阻止 material change。
 - 普通 Workspace 的 default 配置通过 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 读写，Expert API 不暴露该记录。
@@ -234,7 +234,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-B：WorkspaceExpert 生命周期
 
-> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系、加入 Conversation 与执行切换尚未实现，归档后的新 Conversation 拒绝由后续参与者切片承接。
+> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系、加入 Conversation 与执行切换尚未实现。本切片只保留 archived_at seam，归档后禁止加入新 Conversation 由 F03 实现。
 
 - Workspace 添加 Expert，固定当前 revision，创建独立 runtime_home/checkpoint namespace，不创建私有长期 memory namespace。
 - 更新实例配置和显式同步最新 Expert 版本，活动 Run 阻止变更。

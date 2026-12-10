@@ -1542,16 +1542,29 @@ export type components = {
             /** Updated At */
             readonly updated_at: string;
         };
+        /**
+         * WorkspaceExpertConfigOverrides
+         * @description 实例可覆盖的执行配置；未知字段在 schema 边界失败，运行时仍保留白名单。
+         */
+        readonly WorkspaceExpertConfigOverrides: {
+            /** Prompt */
+            readonly prompt?: string | null;
+            /** Model */
+            readonly model?: string | null;
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /** Thinking */
+            readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+        };
         /** WorkspaceExpertCreate */
         readonly WorkspaceExpertCreate: {
             /** Workspace Id */
             readonly workspace_id: string;
             /** Expert Id */
             readonly expert_id: string;
-            /** Config Overrides */
-            readonly config_overrides?: {
-                readonly [key: string]: unknown;
-            };
+            readonly config_overrides?: components["schemas"]["WorkspaceExpertConfigOverrides"];
         };
         /** WorkspaceExpertDTO */
         readonly WorkspaceExpertDTO: {
@@ -1566,10 +1579,7 @@ export type components = {
              * @default 1
              */
             readonly expert_revision: number;
-            /** Config Overrides */
-            readonly config_overrides?: {
-                readonly [key: string]: unknown;
-            };
+            readonly config_overrides?: components["schemas"]["WorkspaceExpertConfigOverrides"];
             /** Runtime Home */
             readonly runtime_home: string;
             /** Archived At */
@@ -1581,10 +1591,7 @@ export type components = {
         };
         /** WorkspaceExpertUpdate */
         readonly WorkspaceExpertUpdate: {
-            /** Config Overrides */
-            readonly config_overrides: {
-                readonly [key: string]: unknown;
-            };
+            readonly config_overrides: components["schemas"]["WorkspaceExpertConfigOverrides"];
         };
         /** WorkspaceRuntimeConfigDTO */
         readonly WorkspaceRuntimeConfigDTO: {

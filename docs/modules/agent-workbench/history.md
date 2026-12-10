@@ -5,18 +5,19 @@
 ## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
 
 - **类型**：功能 / API / 数据库迁移 / 前端 / 契约 / 测试 / 文档
-- **状态或版本**：新增 `0020_h2_workspace_experts`；WorkspaceExpert 加入、配置覆盖、显式同步、归档与删除可用；参与者、RunComposition/RunAttempt 与 MemoryCommit 未实现
+- **状态或版本**：新增 `0020_h2_workspace_experts`；WorkspaceExpert 加入、typed 配置覆盖、显式同步、归档与确认删除可用；参与者、RunComposition/RunAttempt 与 MemoryCommit 未实现
 - **背景与原因**：0019 只完成 Expert 定义与直属 Conversation；Workspace 需要为 Expert 建立固定版本、独立 runtime 且只使用 Workspace 共享记忆的参与实例。
 - **变更内容**：
-  - 新增 `workspace_experts`：workspace/expert 外键、固定 `expert_revision`、JSON `config_overrides`、受控 `runtime_home`、归档时间；活跃 `(workspace_id, expert_id)` 部分唯一，归档释放唯一键。
+  - 新增 `workspace_experts`：workspace/expert 外键、固定 `expert_revision`、JSON 存储的 typed `config_overrides`、受控 `runtime_home`、归档时间；活跃 `(workspace_id, expert_id)` 部分唯一，归档释放唯一键。
   - 新增 `/workspace-experts` 列表/创建/读取/配置更新/同步/归档/删除 API；创建校验 Workspace 活跃、Expert 存在且未归档，并建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`。不创建私有长期 memory namespace。
   - Expert 更新只改自身 revision，实例保持旧 revision，只有显式 sync 才升级；所属 Workspace 有活动 Run 时更新、同步、归档与删除返回冲突。
-  - 归档实例退出活跃列表但详情仍可读；永久删除要求先归档，只清理实例 runtime 与 `conversation_participants` seam，保留 Expert Home、Workspace runtime、共享记忆和用户文件。
-  - 设置页新增当前 Workspace 实例添加、同步、归档与已归档实例删除；OpenAPI/TypeScript 同步，普通启动功能 head 前移到 0020。
+  - 归档实例退出活跃列表但详情仍可读；永久删除要求先归档并二次确认，后端先把 runtime 隔离重命名，DB 提交后才清理，事务失败恢复原目录；只清理实例 runtime 与 `conversation_participants` seam，保留 Expert Home、Workspace runtime、共享记忆和用户文件。
+  - `config_overrides` 改为 typed `WorkspaceExpertConfigOverrides`（prompt/model/provider_id/thinking/reasoning_level），未知字段在 schema 与运行时白名单均返回稳定错误码。
+  - 设置页新增当前 Workspace 实例添加、同步、归档与确认删除；归档 Expert 的活跃实例禁用 revision 同步并显示原因；OpenAPI/TypeScript 同步，普通启动功能 head 前移到 0020。
 - **影响模块**：0020 迁移、WorkspaceExpert ORM/application/persistence/API/composition、Workspace runtime 路径、ExpertSettings/SettingsPage/App/client/styles、OpenAPI/TS、spec/roadmap/changelog/runbook。
 - **兼容性**：0020 为增量功能迁移，不改写 0019 结构；0018 仍不可降级。归档不删除历史或共享状态；同一 Expert 可跨 Workspace 建立相互隔离的实例。
-- **验证**：新增 6 项生命周期与迁移测试，覆盖固定 revision、0700 runtime、活跃唯一、归档释放唯一键、Workspace 活动 Run 冲突、归档历史、删除边界、多 Workspace 隔离；F01 迁移/启动回归更新到 0020。后端全量、前端全量、Expert E2E、OpenAPI/TS、契约、边界、内部架构与文档检查通过。
-- **未验证项**：参与者与加入 Conversation、RunComposition/RunAttempt、ask_expert、MemoryCommit 未实现；Windows/macOS 与真实外部模型未在本票验证。
+- **验证**：新增 7 项生命周期与迁移测试，覆盖固定 revision、typed config/稳定错误码、0700 runtime、活跃唯一、归档释放唯一键、Workspace 活动 Run 冲突、归档历史、删除边界、删除事务失败恢复与多 Workspace 隔离；F01 迁移/启动回归更新到 0020。后端全量、前端全量、Expert E2E、OpenAPI/TS、契约、边界、内部架构与文档检查通过。
+- **未验证项**：参与者与加入 Conversation、RunComposition/RunAttempt、ask_expert、MemoryCommit 未实现；归档后禁止加入新 Conversation 仅保留 `archived_at` seam，实现属于 F03；Windows/macOS 与真实外部模型未在本票验证。
 - **关联链接**：[0020 迁移](../../../app/backend/migrations/versions/0020_h2_workspace_experts.py)、[F02 后端测试](../../../app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py)、[Expert 设置](../../../app/frontend/src/app/ExpertSettings.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 ## 2026-12-10 — H2-F01 Expert CRUD 与专家直属 Conversation
 

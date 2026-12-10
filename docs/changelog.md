@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — 0028 上补跑真实外部 Provider 验收
+
+- 在隔离数据根（`initialize-empty` 到 0018 后由 Host 升级到 `0028_h2_snapshot_prompt`）用外部 OpenAI Chat Provider 完成当前版本的真实模型验收，生产根保持只读、未写入。
+- 10 项检查全部通过：模型发现、真实补全、普通 Workspace Run、Expert 直属 Run、`write_file` HITL approve、Artifact 下载与 hash 一致、Workspace/Expert 所有权隔离、Snapshot `system_prompt`/`prompt_hash`、两个 Home 的 checkpoint/memory、0018→0028 迁移。
+- 凭据只在进程环境与 SecretStore 使用并在验收后删除；证据不入库。OpenAI Responses/Anthropic Messages 与真实 Langfuse 本轮未重跑，真实网络/浏览器工具属 H5 范围。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-10 — H2 功能完成，生产根升级到 0028
 
 - F01–F10 完成：Expert CRUD/直属会话、WorkspaceExpert、参与者/next_composition、RunAttempt/Snapshot/Invocation、ask_expert、主执行者切换、MemoryCommit、请求级 RunComposition、Snapshot prompt 冻结与 Expert 生命周期加固。

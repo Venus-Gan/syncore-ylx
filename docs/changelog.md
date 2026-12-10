@@ -158,6 +158,11 @@
 - 新增迁移闸门和操作脚本，缺表、映射缺失、Agent Home hash 变化、伪造 manifest、活动 Run 或恢复失败均停止且不写回原库；人工恢复只允许新目录。
 - 新增 H2 迁移 Runbook；不改运行行为、HTTP 契约、数据库 schema 或前端。详见[工作台历史](modules/agent-workbench/history.md)与[H2 基线 Runbook](runbooks/h2-expert-migration.md)。
 
+## 2026-12-09 — CI 跨平台测试卫生
+
+- workbench CI matrix 改为 `fail-fast: false`，Windows 失败不再取消 Ubuntu 的 E2E 结果。
+- pytest 不再固定 `.pytest_tmp` basetemp，交由 pytest 自动管理；`ylx test` 启动前清理旧固定目录，避免中断后的残留污染本地重跑。
+- 新增 `scripts/check_cross_platform_paths.py`，在 `ylx test` 与 CI 文档作业中拒绝测试里的 `Path("/...")`，推动使用 `tmp_path` 或当前平台 anchor。详见[CLI 历史](modules/cli/history.md)与[测试策略](testing/README.md)。
 ## 2026-12-09 — H1-G6b 后端内部 AST 门禁
 
 - 后端内部依赖方向成为 `ylx test` 与 CI 的可执行门禁：共享 AST 解析器覆盖绝对/相对/别名/深层 import，hard deny 禁止 application→具体 adapter、api→records/session、runtime→persistence、domain/shared 反向依赖和重复 port。

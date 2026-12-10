@@ -22,6 +22,7 @@ jobs:
         run: |
           python3 scripts/check_docs.py
           python3 scripts/check_toolchain.py
+          python3 scripts/check_cross_platform_paths.py
 
   contracts:
     name: 公共技术契约 Schema 校验
@@ -90,6 +91,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     defaults:

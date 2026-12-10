@@ -66,8 +66,28 @@ def test_test_covers_changed_module_consumers_and_contracts(tmp_path: Path):
     assert "packages/contracts" in steps[1]
     assert steps[2][-1] == "typecheck"
     assert steps[3][-1] == "test"
+    assert steps[-3][1:] == ["scripts/check_cross_platform_paths.py"]
     assert steps[-2][1:] == ["scripts/check_boundaries.py"]
     assert steps[-1][1:] == ["scripts/check_internal_architecture.py"]
+
+
+def test_test_cleans_legacy_pytest_tmp_before_running(tmp_path: Path):
+    stale = tmp_path / "app/backend/.pytest_tmp"
+    stale.mkdir(parents=True)
+    (stale / "stale.txt").write_text("stale", encoding="utf-8")
+
+    def assert_cleaned(steps, cwd):
+        assert not stale.exists()
+        return 0
+
+    with (
+        patch("syncore_ylx_cli.commands.workbench.project_root", return_value=tmp_path),
+        patch("syncore_ylx_cli.commands.workbench.run_steps", side_effect=assert_cleaned),
+    ):
+        result = runner.invoke(app, ["test"])
+
+    assert result.exit_code == 0
+    assert not stale.exists()
 
 
 def test_nonzero_step_is_propagated(tmp_path: Path):

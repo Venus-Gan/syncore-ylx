@@ -8,8 +8,11 @@ import pytest
 from conftest import apply_contract_upgrade_for_test, authorized_client
 
 from config import Settings
+from db_models import RunRecord
 from main import create_app
 from migrations_runner import downgrade_migrations, run_migrations
+from persistence.repositories.artifact import ArtifactRepository
+from store import WorkbenchStore
 
 NOW = "2026-12-09T00:00:00+00:00"
 
@@ -396,3 +399,127 @@ def test_0017_downgrade_restores_legacy_runtime_ids_and_reupgrade_is_idempotent(
         assert connection.execute("SELECT runtime_id FROM runs WHERE id = 'run-expert-1'").fetchone() == (expert_id,)
         assert connection.execute("SELECT COUNT(*) FROM runs").fetchone() == (3,)
         assert connection.execute("SELECT COUNT(*) FROM artifacts").fetchone() == (3,)
+
+
+def test_0017_rebuilds_artifacts_with_nullable_profile_and_preserves_legacy_rows(tmp_path):
+    database, database_url = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+
+    with sqlite3.connect(database) as connection:
+        profile_column = next(
+            row for row in connection.execute("PRAGMA table_info(artifacts)") if row[1] == "profile_id"
+        )
+        assert profile_column[3] == 0
+        artifact_indexes = {
+            row[1] for row in connection.execute("PRAGMA index_list(artifacts)") if row[1].startswith("ix_artifacts_")
+        }
+        assert artifact_indexes == {
+            "ix_artifacts_profile_id",
+            "ix_artifacts_run_id",
+            "ix_artifacts_workspace_id",
+            "ix_artifacts_expert_owner_id",
+        }
+        assert {(row[2], row[3]) for row in connection.execute("PRAGMA foreign_key_list(artifacts)")} == {
+            ("agent_profiles", "profile_id"),
+            ("runs", "run_id"),
+            ("workspaces", "workspace_id"),
+            ("experts", "expert_owner_id"),
+        }
+
+        expert_ids = dict(connection.execute("SELECT legacy_profile_id, expert_id FROM legacy_profile_expert_map"))
+        assert connection.execute(
+            "SELECT id, profile_id, workspace_id, expert_owner_id FROM artifacts ORDER BY id"
+        ).fetchall() == [
+            ("artifact-default-1", "legacy-default-1", "workspace-1", None),
+            ("artifact-expert-1", "legacy-expert-1", None, expert_ids["legacy-expert-1"]),
+            ("artifact-expert-2", "legacy-expert-2", None, expert_ids["legacy-expert-2"]),
+        ]
+
+
+def test_artifact_repository_creates_rows_without_profile_id_on_0017(tmp_path):
+    database, database_url = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+
+    store = WorkbenchStore(database_url)
+    repository = ArtifactRepository()
+    with store.sessions.begin() as session:
+        workspace_run = session.get(RunRecord, "run-default-1")
+        expert_run = session.get(RunRecord, "run-expert-1")
+        assert workspace_run is not None and expert_run is not None
+        workspace_artifact = repository.save(
+            session,
+            workspace_run,
+            "legacy-default-1",
+            "E4 default",
+            "artifacts/e4-default.txt",
+            "text/plain",
+            15,
+            content_hash="a" * 64,
+        )
+        expert_artifact = repository.save(
+            session,
+            expert_run,
+            session.get(RunRecord, "run-expert-1").runtime_id,
+            "E4 expert",
+            "artifacts/e4-expert.txt",
+            "text/plain",
+            14,
+            content_hash="b" * 64,
+        )
+        workspace_artifact_id = workspace_artifact.id
+        expert_artifact_id = expert_artifact.id
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT profile_id, workspace_id, expert_owner_id FROM artifacts WHERE id = ?",
+            (workspace_artifact_id,),
+        ).fetchone() == (None, "workspace-1", None)
+        assert connection.execute(
+            "SELECT profile_id, workspace_id, expert_owner_id FROM artifacts WHERE id = ?",
+            (expert_artifact_id,),
+        ).fetchone() == (None, None, expert_run.runtime_id)
+        assert connection.execute("SELECT COUNT(*) FROM artifacts").fetchone() == (5,)
+
+
+def test_0017_downgrade_backfills_new_artifact_profiles_before_restoring_not_null(tmp_path):
+    database, database_url = _database(tmp_path)
+    _seed_legacy_two_workspaces(tmp_path, database, database_url)
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+
+    store = WorkbenchStore(database_url)
+    with store.sessions.begin() as session:
+        run = session.get(RunRecord, "run-default-1")
+        artifact = ArtifactRepository().save(
+            session,
+            run,
+            "legacy-default-1",
+            "E4 default",
+            "artifacts/e4-default.txt",
+            "text/plain",
+            15,
+        )
+        artifact_id = artifact.id
+
+    downgrade_migrations(database_url, "0016_h2_expert_runtime_expand")
+    with sqlite3.connect(database) as connection:
+        profile_column = next(
+            row for row in connection.execute("PRAGMA table_info(artifacts)") if row[1] == "profile_id"
+        )
+        assert profile_column[3] == 1
+        assert connection.execute(
+            "SELECT profile_id, workspace_id, expert_owner_id FROM artifacts WHERE id = ?",
+            (artifact_id,),
+        ).fetchone() == ("legacy-default-1", "workspace-1", None)
+
+    run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        profile_column = next(
+            row for row in connection.execute("PRAGMA table_info(artifacts)") if row[1] == "profile_id"
+        )
+        assert profile_column[3] == 0
+        assert connection.execute("SELECT profile_id FROM artifacts WHERE id = ?", (artifact_id,)).fetchone() == (
+            "legacy-default-1",
+        )

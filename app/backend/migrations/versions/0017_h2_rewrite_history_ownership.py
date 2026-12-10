@@ -1,9 +1,10 @@
-"""0017：锁定历史所有权并把用户 Expert 的 Run runtime_id 重写为新 Expert ID。
+"""0017：锁定历史所有权，重写 Expert Run 身份，并让 Artifact 旧 Profile 列可空。
 
-本迁移只改数据，不移动文件、不删除旧表/旧列/旧 Home。default Run 保留原
-runtime_id，后续由 WorkspaceRuntimeConfig 解析；用户 Expert Run 的 runtime_id
-改写为 experts.id，后续由 Expert 解析。任一计数、映射、外键或活动 Run 门禁失败
-时整批回滚，Alembic 版本不前进。
+本迁移不移动文件、不删除旧表/旧 Home。default Run 保留原 runtime_id，后续由
+WorkspaceRuntimeConfig 解析；用户 Expert Run 的 runtime_id 改写为 experts.id，
+后续由 Expert 解析。artifacts 以表重建方式保留旧行 profile_id，同时允许
+0017 pre-contract 阶段的新 Artifact 只写 workspace_id/expert_owner_id。任一计数、
+映射、外键或活动 Run 门禁失败时整批回滚，Alembic 版本不前进。
 """
 
 from __future__ import annotations
@@ -220,6 +221,72 @@ def _validate_after_rewrite(bind) -> None:
         _fail(f"{mismatched_ownership} 个 Artifact 未继承所属 Conversation 所有权")
 
 
+def _create_artifacts_table(bind, table: str, *, profile_nullable: bool) -> None:
+    profile_column = "profile_id VARCHAR(32)" if profile_nullable else "profile_id VARCHAR(32) NOT NULL"
+    bind.exec_driver_sql(
+        f"CREATE TABLE {table} ("
+        "id VARCHAR(32) NOT NULL, "
+        f"{profile_column}, "
+        "run_id VARCHAR(32) NOT NULL, "
+        "name VARCHAR(200) NOT NULL, "
+        "relative_path TEXT NOT NULL, "
+        "content_type VARCHAR(120) NOT NULL, "
+        "size INTEGER NOT NULL, "
+        "created_at VARCHAR(40) NOT NULL, "
+        "root_kind VARCHAR(16) NOT NULL DEFAULT 'agent_home', "
+        "content_hash VARCHAR(64), "
+        "workspace_id VARCHAR(32) REFERENCES workspaces (id), "
+        "expert_owner_id VARCHAR(32) REFERENCES experts (id), "
+        "PRIMARY KEY (id), "
+        "FOREIGN KEY(profile_id) REFERENCES agent_profiles (id), "
+        "FOREIGN KEY(run_id) REFERENCES runs (id)"
+        ")"
+    )
+
+
+def _create_artifact_indexes(bind) -> None:
+    bind.exec_driver_sql("CREATE INDEX ix_artifacts_profile_id ON artifacts (profile_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_artifacts_run_id ON artifacts (run_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_artifacts_workspace_id ON artifacts (workspace_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_artifacts_expert_owner_id ON artifacts (expert_owner_id)")
+
+
+def _copy_artifacts(bind) -> None:
+    bind.exec_driver_sql(
+        "INSERT INTO artifacts_new "
+        "(id, profile_id, run_id, name, relative_path, content_type, size, created_at, root_kind, "
+        "content_hash, workspace_id, expert_owner_id) "
+        "SELECT id, profile_id, run_id, name, relative_path, content_type, size, created_at, root_kind, "
+        "content_hash, workspace_id, expert_owner_id FROM artifacts"
+    )
+    bind.exec_driver_sql("DROP TABLE artifacts")
+    bind.exec_driver_sql("ALTER TABLE artifacts_new RENAME TO artifacts")
+    _create_artifact_indexes(bind)
+
+
+def _rebuild_artifacts_with_nullable_profile(bind) -> None:
+    """保留旧行 profile_id，并允许 0017 新 Artifact 不提供该旧列。"""
+    _create_artifacts_table(bind, "artifacts_new", profile_nullable=True)
+    _copy_artifacts(bind)
+
+
+def _restore_required_artifact_profiles(bind) -> None:
+    """降级前用 Run 所属 Conversation 的旧 Profile 回填 0017 新写入的 Artifact。"""
+    bind.execute(
+        sa.text(
+            "UPDATE artifacts SET profile_id = ("
+            "SELECT c.profile_id FROM runs r JOIN conversations c ON c.id = r.conversation_id "
+            "WHERE r.id = artifacts.run_id"
+            ") WHERE profile_id IS NULL"
+        )
+    )
+    unresolved = _count(bind, "SELECT COUNT(*) FROM artifacts WHERE profile_id IS NULL")
+    if unresolved:
+        _fail(f"{unresolved} 个 Artifact 缺少可回填的旧 Profile，不能降级到 0016")
+    _create_artifacts_table(bind, "artifacts_new", profile_nullable=False)
+    _copy_artifacts(bind)
+
+
 def _rewrite_runs_to_experts(bind) -> None:
     bind.execute(
         sa.text(
@@ -257,6 +324,7 @@ def upgrade() -> None:
     _validate_before_rewrite(bind)
     _rewrite_runs_to_experts(bind)
     _validate_after_rewrite(bind)
+    _rebuild_artifacts_with_nullable_profile(bind)
 
 
 def downgrade() -> None:
@@ -273,6 +341,7 @@ def downgrade() -> None:
     if active:
         _fail(f"{active} 个 Run 仍处于活动状态，不能降级历史身份迁移")
     _restore_runs_to_legacy_profiles(bind)
+    _restore_required_artifact_profiles(bind)
     bind.exec_driver_sql("DROP INDEX IF EXISTS ix_runs_scope")
     bind.exec_driver_sql("ALTER TABLE runs DROP COLUMN scope_id")
     bind.exec_driver_sql("ALTER TABLE runs DROP COLUMN scope_kind")

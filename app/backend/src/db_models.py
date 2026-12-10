@@ -50,12 +50,16 @@ def _loaded_composition(record, table: str) -> dict | None:
         text(f"SELECT composition_json FROM {table} WHERE id = :id"),
         {"id": record.id},
     ).scalar()
-    if isinstance(raw, str):
+    if raw is None:
+        record._composition_json = None
+    elif isinstance(raw, str):
         try:
-            raw = json.loads(raw)
+            parsed = json.loads(raw)
         except json.JSONDecodeError:
-            raw = None
-    record._composition_json = raw if isinstance(raw, dict) else None
+            parsed = {}
+        record._composition_json = parsed if isinstance(parsed, dict) else {}
+    else:
+        record._composition_json = raw if isinstance(raw, dict) else {}
     return record._composition_json
 
 

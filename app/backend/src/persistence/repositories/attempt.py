@@ -215,12 +215,15 @@ class AttemptRepository:
 
     @staticmethod
     def _decode_composition(value) -> dict | None:
+        if value is None:
+            return None
         if isinstance(value, str):
             try:
                 value = json.loads(value)
             except json.JSONDecodeError:
-                return None
-        return value if isinstance(value, dict) else None
+                # 非 NULL 的损坏值保留为非空哨兵，交给投影失败关闭而不是回退 legacy。
+                return {}
+        return value if isinstance(value, dict) else {}
 
     def snapshot_for_attempt(
         self, session: Session, attempt_id: str

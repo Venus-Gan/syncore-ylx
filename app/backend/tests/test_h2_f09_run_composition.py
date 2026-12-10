@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from conftest import authorized_client, create_test_app, operation_id
@@ -376,3 +377,99 @@ def test_0027_backfills_legacy_composition_and_roundtrips_migration(tmp_path):
     with sqlite3.connect(database) as connection:
         raw_run_again = connection.execute("SELECT composition_json FROM runs WHERE id = 'run-f09'").fetchone()[0]
     assert RunComposition.from_dict(json.loads(raw_run_again)) == composition
+
+
+def test_archived_expert_replay_returns_original_run_before_resolving_composition(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        workspace_id = bootstrap["current_workspace_id"]
+        conversation = _conversation(client, workspace_id, "归档后重放")
+        expert = _create_expert(client, "重放专家")
+        instance = _add_instance(client, workspace_id, expert["id"])
+        _attach(client, conversation["id"], instance["id"])
+        assert _set_composition(client, conversation["id"], instance["id"], [instance["id"]]).status_code == 200
+
+        operation = operation_id("f09-replay")
+        first = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={"message": "short", "operation_id": operation},
+        )
+        assert first.status_code == 202, first.text
+        original = first.json()["run"]
+        _events(client, original["id"])
+        assert original["composition"]["primary_kind"] == "workspace_expert"
+        original_composition = original["composition"]
+
+        assert client.post(f"/api/workbench/experts/{expert['id']}/archive").status_code == 200
+        replay = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={"message": "short", "operation_id": operation},
+        )
+        assert replay.status_code == 202, replay.text
+        body = replay.json()
+        assert body["idempotent_replay"] is True
+        assert body["run"]["id"] == original["id"]
+        assert body["run"]["composition"] == original_composition
+        assert body["run"]["attempts"][0]["snapshot"]["composition"] == original_composition
+
+        stored = client.get(f"/api/workbench/runs/{original['id']}").json()
+        assert stored["composition"] == original_composition
+        assert stored["attempts"][0]["snapshot"]["composition"] == original_composition
+
+
+def test_corrupt_composition_does_not_silently_fall_back_to_legacy(settings):
+    import sqlite3
+
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        conversation = _conversation(client, bootstrap["current_workspace_id"], "损坏组合")
+        run, _ = _run(client, conversation["id"], "f09-corrupt")
+        database = Path(app.state.settings.resolved_database_url.removeprefix("sqlite:///"))
+        with sqlite3.connect(database) as connection:
+            connection.execute(
+                "UPDATE runs SET composition_json = ? WHERE id = ?",
+                ('{"primary_kind": "workspace"}', run["id"]),
+            )
+            connection.execute(
+                "UPDATE execution_snapshots SET composition_json = ? WHERE run_id = ?",
+                ('{"primary_kind": "workspace"}', run["id"]),
+            )
+            connection.commit()
+
+        stored = client.get(f"/api/workbench/runs/{run['id']}").json()
+        assert stored["composition"] is None
+        assert stored["attempts"][0]["snapshot"]["composition"] is None
+        # 失败关闭不是回退 legacy：损坏行没有合法的 primary_id/hash，不再派生可用组合。
+        assert stored["composition"] != {"primary_kind": "workspace", "primary_id": bootstrap["current_workspace_id"]}
+
+
+def test_retry_and_cancel_keep_run_and_attempt_composition(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        workspace_id = bootstrap["current_workspace_id"]
+        conversation = _conversation(client, workspace_id, "重试取消组合")
+        run, _ = _run(client, conversation["id"], "f09-retry")
+        store = app.state.store
+        frozen = run["composition"]
+
+        retried, _ = store.retry_run(run["id"])
+        retry_snapshot = store.get_run_with_attempts(retried.id)
+        attempts = retry_snapshot._attempts
+        assert len(attempts) == 2
+        assert retry_snapshot.composition_json == frozen
+        assert all(attempt._snapshot.composition_json == frozen for attempt in attempts)
+        assert store.get_run(run["id"]).composition_json == frozen
+
+        cancel_conversation = _conversation(client, workspace_id, "取消组合")
+        pending, _ = store.create_run(cancel_conversation["id"], operation_id("f09-cancel"), "hold")
+        cancel_composition = pending.composition_json
+        assert cancel_composition is not None
+        cancelled = client.post(f"/api/workbench/runs/{pending.id}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
+        assert store.get_run(pending.id).composition_json == cancel_composition
+        cancel_attempt = store.get_run_with_attempts(pending.id)._attempts[0]
+        assert cancel_attempt._snapshot.composition_json == cancel_composition

@@ -689,6 +689,16 @@ class WorkbenchStore:
         identity: RuntimeIdentity | None = None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
+        # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
+        # 执行者随后被归档或草稿变化而重新校验当前组合。
+        with self.sessions.begin() as session:
+            existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+            if existing is not None:
+                original = self._conversations.user_message_for_run(session, existing.id)
+                if original and original.content != message:
+                    raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                self._attempts.ensure_for_run(session, existing)
+                return existing, True
         if composition is None or identity is None:
             composition, identity = self.resolve_run_composition(conversation)
         if conversation.expert_owner_id is not None:

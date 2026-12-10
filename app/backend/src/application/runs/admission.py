@@ -65,6 +65,9 @@ class RunAdmission:
             current = self.store.get_conversation(conversation_id)
             if current.archived_at is not None:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
+            # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
+            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+                return self.store.create_run(conversation_id, operation_id, message)
             # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
             # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
             composition, identity = self.store.resolve_run_composition(current)

@@ -180,13 +180,18 @@ def conversation_view(record: Any) -> ConversationView:
 
 def composition_view(record: Any) -> RunCompositionView | None:
     value = getattr(record, "_composition_json", None) or getattr(record, "composition_json", None)
-    composition: RunComposition | None = None
-    if isinstance(value, dict):
+    if value is not None:
+        # 0027 已持久化组合时必须严格校验；损坏行返回不可用，禁止静默回退 legacy。
+        if not isinstance(value, dict):
+            return None
         try:
             composition = RunComposition.from_dict(value)
         except ValueError:
-            composition = None
-    if composition is None and getattr(record, "scope_kind", None):
+            return None
+    else:
+        # 只有旧 schema 缺列或 0027 行为 NULL 时才按 scope 回退 legacy。
+        if not getattr(record, "scope_kind", None):
+            return None
         try:
             composition = RunComposition.legacy(
                 scope_kind=getattr(record, "scope_kind", None),
@@ -196,8 +201,6 @@ def composition_view(record: Any) -> RunCompositionView | None:
             )
         except ValueError:
             return None
-    if composition is None:
-        return None
     return RunCompositionView(
         primary_kind=composition.primary_kind,
         primary_id=composition.primary_id,

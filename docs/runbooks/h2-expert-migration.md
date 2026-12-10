@@ -508,7 +508,7 @@ E4 验收报告：
 
 ### 15.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0026_h2_workspace_expert_main`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
 - 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。0024 的 down_revision 保持 0021，0025 再与 0022 合并。
 - 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
 - 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
@@ -572,7 +572,7 @@ E4 验收报告：
 
 ### 17.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0026_h2_workspace_expert_main`；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
 - 0022 为 `conversations` 增加可空 `next_composition JSON`，创建 `conversation_participants` 表、`(conversation_id, workspace_expert_id)` 唯一索引与两个外键级联索引。迁移不回填历史参与者或草稿。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0021 备份。降级只移除 0022 结构并保留历史 Conversation/Run 数据。
 
@@ -606,7 +606,7 @@ E4 验收报告：
 
 ### 18.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0026_h2_workspace_expert_main`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
 - 0026 以 SQLite 表重建方式把 `runs.scope_kind` 的 CHECK 从 `workspace/expert` 放宽为包含 `workspace_expert`；列、`uq_run_operation`、活动 Run 部分唯一索引与外键保持，迁移末尾校验 `foreign_key_check`。
 - `execution_snapshots.scope_kind` 自 0021 起无该 CHECK，无需重建；Run 与 Snapshot 共用同一 scope_kind。备份必需表不变，因为 0026 不新增表。
 - 降级 0026 前先统计 `runs.scope_kind='workspace_expert'`；存在此类历史时拒绝并提示人工审查，只有计数为 0 才恢复旧 CHECK。失败整批回滚，revision 不前进。
@@ -642,7 +642,9 @@ E4 验收报告：
 - Run 准入在运行身份临界区内同时读取 `Conversation.next_composition` 与 `conversation_participants`，生成 `primary_kind/primary_id/participant_workspace_expert_ids/requested_revision/created_at/hash`。参与者必须已加入当前 Conversation、属于同一 Workspace，且实例与 Expert 未归档；WorkspaceExpert 主执行者仍校验实例 runtime Home。
 - 无专家主执行者时 primary_kind=`workspace`、primary_id 为 Workspace ID；专家直接主执行时为 `workspace_expert`，primary_id 为实例 ID。Expert 直属 Conversation 为 `expert`，参与者为空。`requested_revision` 取冻结执行身份的 runtime_revision/expert_revision。
 - 创建 Run 与首个 Attempt 后写 `run.composition_selected` 持久事件，payload 含 run_id、attempt_id、composition_hash 与完整组合；Run seq 与事件序号在同一事务内推进。
-- `RunDTO`、`ExecutionSnapshotDTO` 和 Conversation Snapshot 的 runs 返回 `composition`；后续修改 next_composition 只影响新 Run，历史 Run/Snapshot 与事件不变。旧 Run 无组合列值或读取旧 schema 时按 scope 回退 legacy 投影。
+- 幂等重放必须先于组合解析：同一 operation_id 已完成 Run 的重放直接返回原 Run 并补齐 Attempt，即使 Expert/WorkspaceExpert 随后归档；不同消息仍按原 operation_id 冲突失败。
+- 取消与 retry 不改变 Run 组合：取消只推进 Run/Attempt 状态；retry 新建 Attempt/Snapshot 时继承 Run 的冻结组合。
+- `RunDTO`、`ExecutionSnapshotDTO` 和 Conversation Snapshot 的 runs 返回 `composition`；后续修改 next_composition 只影响新 Run，历史 Run/Snapshot 与事件不变。只有旧 schema 缺列或 0027 行为 NULL 时才按 scope 回退 legacy；非空但 hash/字段损坏的组合返回不可用，禁止静默伪造历史。
 - 前端 RunTrace 展示冻结主执行者、参与者数量与组合 hash 前缀；它展示 Run/Snapshot 事实，不把当前草稿回填历史。
 
 ### 19.3 失败与回滚
@@ -653,6 +655,6 @@ E4 验收报告：
 
 ### 19.4 验证入口
 
-- `app/backend/tests/test_h2_f09_run_composition.py`：领域 hash/严格校验、普通 Workspace、参与者 roster、F06 专家切换、ask_expert 父 Run、草稿变更不影响旧 Run、legacy 回填、0026↔0027 升降级与单 head。
+- `app/backend/tests/test_h2_f09_run_composition.py`：领域 hash/严格校验、普通 Workspace、参与者 roster、F06 专家切换、ask_expert 父 Run、草稿变更不影响旧 Run、legacy 回填、0026↔0027 升降级、已归档 Expert 的幂等重放、损坏组合失败关闭与 retry/cancel 组合不变。
 - F04/F06/F07 迁移 head 断言、`test_workbench.py` 事件顺序与 `test_g3a_event_persistence.py` 序号回归已同步计入 `run.composition_selected`。
 - `app/frontend/src/features/conversation/RunTrace.test.tsx`：组合摘要；OpenAPI/TS、contracts、全量后端、Ruff、前端 tsc/Vitest/build、迁移/备份、边界、内部架构与文档检查。

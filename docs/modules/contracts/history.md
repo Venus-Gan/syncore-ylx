@@ -6,7 +6,7 @@
 
 - **类型**：HTTP DTO / 生成物 / 数据库迁移
 - **变更内容**：新增 `RunCompositionDTO`（primary_kind、primary_id、participant_workspace_expert_ids、requested_revision、created_at、hash）；`RunDTO` 与 `ExecutionSnapshotDTO` 增加可空 `composition`。`run.composition_selected` 作为持久 Run 事件，payload 至少携带 run_id、attempt_id、composition_hash 与完整组合；RunEvent Envelope 的既有 run/attempt 关联不变。
-- **兼容性**：新增字段均可空或带默认，旧客户端可忽略；旧 Run 通过 0027 legacy 回填或读取时按 scope 回退，不要求客户端迁移。后端不把组合列加入旧 schema 的常规 ORM 查询，0017/0018 只读路径保持可用。
+- **兼容性**：新增字段均可空或带默认，旧客户端可忽略；旧 Run 通过 0027 legacy 回填或读取时按 scope 回退，不要求客户端迁移。只有缺列/NULL 才回退；非空损坏组合返回 `null` 不可用，不伪造历史。后端不把组合列加入旧 schema 的常规 ORM 查询，0017/0018 只读路径保持可用。
 - **迁移与回滚**：0027 为 `runs` 与 `execution_snapshots` 增加 `composition_json` 并回填历史 Run；FUNCTIONAL_HEAD 升到 0027。降级删除组合列，重新升级按 legacy 形状回填，需整体回退代码与生成物。
 - **验证**：OpenAPI/TS 重新生成，F09 后端/迁移/API 回归、F04/F06/F07 head 断言、契约与前端 RunTrace 测试。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[执行模型](../../specs/local-harness/execution-model.md)。

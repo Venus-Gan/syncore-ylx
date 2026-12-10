@@ -6,7 +6,8 @@
 
 - 新增 0027：`runs.composition_json` 与 `execution_snapshots.composition_json` 固化请求级组合；0021–0026 历史 Run 回填 legacy composition（scope_kind/scope_id、空参与者、原 runtime_revision），不读取当前草稿。FUNCTIONAL_HEAD 升到 0027，唯一 head 仍为单链。
 - Run 准入在运行身份临界区内一次性冻结 `Conversation.next_composition` 与参与者 roster，生成带 `primary_kind/primary_id/participant_workspace_expert_ids/requested_revision/created_at/hash` 的 RunComposition；参与者必须属于同一 Workspace、已加入 Conversation 且实例/Expert 未归档。F06 主执行者解析改消费该冻结对象，创建 Run 与 Snapshot 后发出携带 run_id/attempt_id/composition_hash 的 `run.composition_selected` 事件。
-- RunDTO/ExecutionSnapshotDTO 与 Conversation Snapshot 暴露 `composition`；历史 Run 与后续草稿修改互不影响，旧 schema 下组合列由仓储按列存在性读取，不进入 0017/0018 只读 ORM 查询。前端运行轨迹展示冻结主执行者、参与者数量与组合 hash 前缀。OpenAPI/TypeScript 已重新生成。
+- RunDTO/ExecutionSnapshotDTO 与 Conversation Snapshot 暴露 `composition`；历史 Run 与后续草稿修改互不影响，旧 schema 下组合列由仓储按列存在性读取，不进入 0017/0018 只读 ORM 查询。非空损坏组合返回不可用，只有缺列/NULL 才回退 legacy。前端运行轨迹展示冻结主执行者、参与者数量与组合 hash 前缀。OpenAPI/TypeScript 已重新生成。
+- 同 operation_id 重放先于组合解析并返回原 Run，即使执行者随后归档；retry/cancel 不改变 Run 与既有 Attempt 的组合。新增 F09 回归覆盖归档重放、损坏组合与 retry/cancel 不变性。
 - 详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)、[执行模型](specs/local-harness/execution-model.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换

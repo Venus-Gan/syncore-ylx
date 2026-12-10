@@ -2062,6 +2062,94 @@
         }
       }
     },
+    "/api/workbench/runs/{run_id}/retry": {
+      "post": {
+        "summary": "Retry",
+        "operationId": "retry_api_workbench_runs__run_id__retry_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/runs/{run_id}/settle-unknown": {
+      "post": {
+        "summary": "Settle Unknown",
+        "operationId": "settle_unknown_api_workbench_runs__run_id__settle_unknown_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnknownSideEffectSettlementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/runs/{run_id}/approval": {
       "post": {
         "summary": "Approval",
@@ -2265,6 +2353,17 @@
           "approval_id": {
             "type": "string",
             "title": "Approval Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
           },
           "title": {
             "type": "string",
@@ -2493,6 +2592,17 @@
           "run_id": {
             "type": "string",
             "title": "Run Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
           },
           "name": {
             "type": "string",
@@ -3224,6 +3334,137 @@
           "models"
         ],
         "title": "DiscoverModelsResponse"
+      },
+      "ExecutionSnapshotDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scope_kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "workspace_expert",
+              "expert"
+            ],
+            "title": "Scope Kind"
+          },
+          "scope_id": {
+            "type": "string",
+            "title": "Scope Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "runtime_id": {
+            "type": "string",
+            "title": "Runtime Id"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision"
+          },
+          "config_hash": {
+            "type": "string",
+            "title": "Config Hash"
+          },
+          "policy_hash": {
+            "type": "string",
+            "title": "Policy Hash"
+          },
+          "resolved_capabilities": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Resolved Capabilities"
+          },
+          "working_root": {
+            "type": "string",
+            "title": "Working Root"
+          },
+          "runtime_home": {
+            "type": "string",
+            "title": "Runtime Home"
+          },
+          "memory_namespace": {
+            "type": "string",
+            "title": "Memory Namespace"
+          },
+          "a2ui_enabled": {
+            "type": "boolean",
+            "title": "A2Ui Enabled"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scope_kind",
+          "scope_id",
+          "workspace_id",
+          "runtime_id",
+          "provider_id",
+          "model",
+          "thinking",
+          "reasoning_level",
+          "runtime_revision",
+          "config_hash",
+          "policy_hash",
+          "working_root",
+          "runtime_home",
+          "memory_namespace",
+          "a2ui_enabled",
+          "created_at"
+        ],
+        "title": "ExecutionSnapshotDTO"
       },
       "ExpertConversationCreate": {
         "properties": {
@@ -4048,6 +4289,169 @@
         "type": "object",
         "title": "ProviderUpdate"
       },
+      "RunAttemptDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "execution_snapshot_id": {
+            "type": "string",
+            "title": "Execution Snapshot Id"
+          },
+          "attempt_no": {
+            "type": "integer",
+            "title": "Attempt No"
+          },
+          "parent_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attempt Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "waiting_for_approval",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unknown_side_effects": {
+            "type": "boolean",
+            "title": "Unknown Side Effects",
+            "default": false
+          },
+          "unknown_settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled At"
+          },
+          "unknown_settled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled By"
+          },
+          "unknown_settlement_result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_effect",
+                  "handled",
+                  "abandoned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settlement Result"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionSnapshotDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "execution_snapshot_id",
+          "attempt_no",
+          "parent_attempt_id",
+          "status",
+          "error",
+          "created_at",
+          "started_at",
+          "ended_at",
+          "updated_at"
+        ],
+        "title": "RunAttemptDTO"
+      },
       "RunCreate": {
         "properties": {
           "message": {
@@ -4169,6 +4573,24 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "active_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Attempt Id"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/RunAttemptDTO"
+            },
+            "type": "array",
+            "title": "Attempts"
           }
         },
         "type": "object",
@@ -4360,6 +4782,43 @@
           "fallback"
         ],
         "title": "SecretStoreStatusDTO"
+      },
+      "UnknownSideEffectSettlementRequest": {
+        "properties": {
+          "actor": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Actor"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "no_effect",
+              "handled",
+              "abandoned"
+            ],
+            "title": "Result"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actor",
+          "result"
+        ],
+        "title": "UnknownSideEffectSettlementRequest"
       },
       "UsageDTO": {
         "properties": {

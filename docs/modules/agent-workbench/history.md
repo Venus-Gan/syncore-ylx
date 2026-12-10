@@ -2,10 +2,28 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
+
+- **类型**：功能 / 数据库迁移 / 状态机 / API / 契约 / 前端展示 / 测试 / 文档
+- **状态或版本**：新增 `0021_h2_run_attempts`；FUNCTIONAL_HEAD 升到 0021。Run/Attempt 两层事实、Attempt 关联与历史回填可用；参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。
+- **背景与原因**：Run 之前只有兼容快照列，没有不可变执行事实；审批、Artifact、事件与子调用无法稳定关联到某次具体执行，也无法区分普通 HITL、取消、恢复和重试。
+- **变更内容**：
+  - 新增 `execution_snapshots`、`run_attempts`、`agent_invocations`。每个 Attempt 唯一引用一个 Snapshot；`(run_id, attempt_no)` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt。
+  - Snapshot 唯一定义 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；执行循环改为只消费 Attempt Snapshot，Run 旧列保留为历史兼容投影。
+  - Run 状态由全部 Attempt 汇总（cancelling 为资源结算宽限期）；普通 HITL 留在同一 Attempt，取消结算当前 Attempt，重启恢复与显式重试创建新 Attempt/Snapshot。重启恢复会读取持久 tool 事件：存在未结算 `tool.started` 或 unknown 标记时，Run/Attempt 置 `unknown_side_effects=True` 并带 `backend_restart` 原因；retry 拒绝，只有人工结算后才允许。
+  - RunEvent、Approval、Artifact 增加可空 `attempt_id` 并回填历史；SSE 顶层与 payload 携带 attempt_id；AgentInvocation 预留 run/attempt/parent/workspace_expert/thread/status/usage/error 基础。
+  - 0021 从 0020 升级并回填历史 Run、审批、产物与事件；0017 pre-contract 只读快照兼容旧 schema；备份必需表按 revision 条件扩展。
+  - 新增 `POST /api/workbench/runs/{id}/retry` 与 `POST /runs/{id}/settle-unknown`；人工结算把 actor/result/note/时间写入 `run.unknown_side_effects_settled` 事件，再清除 Attempt 的 unknown 标记，并在 RunAttemptDTO 暴露 unknown_settled_at/by/result。RunDTO 增加 active_attempt_id/attempts 与 Snapshot 投影；前端运行轨迹显示“第 N 次执行”。
+- **影响模块**：domain/run_attempts、db_models、Attempt repository、store、Run admission/execution loop/journal、Approval/Artifact/RunEvent、Run API/DTO、OpenAPI/TS、前端 RunTrace；0021 迁移；备份与 H2 pre-contract 兼容。
+- **兼容性**：0018/0019/0020 未修改；旧 Run 列与 DTO 字段保留，新增字段向后兼容。0018 之后普通启动升级到 0021；0017 及更早仍停在 contract 闸门。未知副作用不自动重放，重试只接受已结算 Run。
+- **验证**：新增 10 项 F04 回归；后端全量、Ruff check/format、前端 tsc/134 项 Vitest/build、Playwright 30 passed/1 skipped、OpenAPI/TS、契约、备份/恢复、边界与内部架构检查通过。0017 历史仓储用例只补可空 `attempt_id` 列以兼容新 ORM，不改变 0017 所有权断言。详见总览验证段。
+- **未验证项**：参与者、RunComposition、ask_expert 调用树与 MemoryCommit 未实现；Windows/macOS 与真实外部模型未在本票重跑。
+- **关联链接**：[0021 迁移](../../../app/backend/migrations/versions/0021_h2_run_attempts.py)、[F04 后端测试](../../../app/backend/tests/test_h2_f04_run_attempts.py)、[F04 API 测试](../../../app/backend/tests/test_h2_f04_run_api.py)、[执行模型](../../specs/local-harness/execution-model.md)。
+
 ## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
 
 - **类型**：功能 / API / 数据库迁移 / 前端 / 契约 / 测试 / 文档
-- **状态或版本**：新增 `0020_h2_workspace_experts`；WorkspaceExpert 加入、typed 配置覆盖、显式同步、归档与确认删除可用；参与者、RunComposition/RunAttempt 与 MemoryCommit 未实现
+- **状态或版本**：新增 `0020_h2_workspace_experts`；WorkspaceExpert 加入、typed 配置覆盖、显式同步、归档与确认删除可用；参与者、RunComposition 与 MemoryCommit 未实现，RunAttempt 由 F04 接续完成
 - **背景与原因**：0019 只完成 Expert 定义与直属 Conversation；Workspace 需要为 Expert 建立固定版本、独立 runtime 且只使用 Workspace 共享记忆的参与实例。
 - **变更内容**：
   - 新增 `workspace_experts`：workspace/expert 外键、固定 `expert_revision`、JSON 存储的 typed `config_overrides`、受控 `runtime_home`、归档时间；活跃 `(workspace_id, expert_id)` 部分唯一，归档释放唯一键。
@@ -17,8 +35,9 @@
 - **影响模块**：0020 迁移、WorkspaceExpert ORM/application/persistence/API/composition、Workspace runtime 路径、ExpertSettings/SettingsPage/App/client/styles、OpenAPI/TS、spec/roadmap/changelog/runbook。
 - **兼容性**：0020 为增量功能迁移，不改写 0019 结构；0018 仍不可降级。归档不删除历史或共享状态；同一 Expert 可跨 Workspace 建立相互隔离的实例。
 - **验证**：新增 7 项生命周期与迁移测试，覆盖固定 revision、typed config/稳定错误码、0700 runtime、活跃唯一、归档释放唯一键、Workspace 活动 Run 冲突、归档历史、删除边界、删除事务失败恢复与多 Workspace 隔离；F01 迁移/启动回归更新到 0020。后端全量、前端全量、Expert E2E、OpenAPI/TS、契约、边界、内部架构与文档检查通过。
-- **未验证项**：参与者与加入 Conversation、RunComposition/RunAttempt、ask_expert、MemoryCommit 未实现；归档后禁止加入新 Conversation 仅保留 `archived_at` seam，实现属于 F03；Windows/macOS 与真实外部模型未在本票验证。
+- **未验证项**：参与者与加入 Conversation、RunComposition、ask_expert、MemoryCommit 未实现，RunAttempt 由 F04 接续完成；归档后禁止加入新 Conversation 仅保留 `archived_at` seam，实现属于 F03；Windows/macOS 与真实外部模型未在本票验证。
 - **关联链接**：[0020 迁移](../../../app/backend/migrations/versions/0020_h2_workspace_experts.py)、[F02 后端测试](../../../app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py)、[Expert 设置](../../../app/frontend/src/app/ExpertSettings.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F01 Expert CRUD 与专家直属 Conversation
 
 - **类型**：功能 / API / 数据库迁移 / 启动策略 / 前端 / 契约 / 测试 / 文档

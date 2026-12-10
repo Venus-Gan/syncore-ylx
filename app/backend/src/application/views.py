@@ -190,6 +190,49 @@ class SecretStoreStatusView:
 
 
 @dataclass(frozen=True)
+class ExecutionSnapshotView:
+    id: str
+    scope_kind: str
+    scope_id: str
+    workspace_id: str | None
+    runtime_id: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    config_hash: str
+    policy_hash: str
+    resolved_capabilities: dict[str, Any]
+    working_root: str
+    runtime_home: str
+    memory_namespace: str
+    a2ui_enabled: bool
+    created_at: str
+
+
+@dataclass(frozen=True)
+class RunAttemptView:
+    id: str
+    run_id: str
+    execution_snapshot_id: str
+    attempt_no: int
+    parent_attempt_id: str | None
+    status: str
+    error: str | None
+    usage: dict[str, Any] | None
+    unknown_side_effects: bool
+    unknown_settled_at: str | None
+    unknown_settled_by: str | None
+    unknown_settlement_result: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+    updated_at: str
+    snapshot: ExecutionSnapshotView | None = None
+
+
+@dataclass(frozen=True)
 class RunView:
     id: str
     conversation_id: str
@@ -202,6 +245,8 @@ class RunView:
     usage: dict[str, Any] | None
     created_at: str
     updated_at: str
+    active_attempt_id: str | None = None
+    attempts: list[RunAttemptView] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -259,6 +304,7 @@ class ArtifactView:
     workspace_id: str | None
     expert_owner_id: str | None
     run_id: str
+    attempt_id: str | None
     name: str
     root_kind: str | None
     relative_path: str
@@ -271,6 +317,7 @@ class ArtifactView:
 @dataclass(frozen=True)
 class ApprovalView:
     approval_id: str
+    attempt_id: str | None
     title: str
     description: str
     action: str

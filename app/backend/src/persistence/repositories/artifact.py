@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+from sqlalchemy import desc, inspect, select
+from sqlalchemy.orm import Session, undefer
 
 from db_models import ArtifactRecord, ConversationRecord, RunRecord
 from errors import WorkbenchError
@@ -58,6 +58,9 @@ class ArtifactRepository:
         if (workspace_id is None) == (expert_owner_id is None):
             return []
         query = select(ArtifactRecord)
+        columns = {column["name"] for column in inspect(session.get_bind()).get_columns("artifacts")}
+        if "attempt_id" in columns:
+            query = query.options(undefer(ArtifactRecord.attempt_id))
         if workspace_id is not None:
             query = query.where(ArtifactRecord.workspace_id == workspace_id)
         else:

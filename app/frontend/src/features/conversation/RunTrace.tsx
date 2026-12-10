@@ -1,5 +1,5 @@
 import {Check, ChevronDown, Circle, LoaderCircle, TriangleAlert} from 'lucide-react';
-import type {ApprovalPayload, Run, RunEvent, RunTrace as HistoricalTrace, RunTraceStep} from '../../api/types';
+import type {ApprovalPayload, Run, RunAttempt, RunEvent, RunTrace as HistoricalTrace, RunTraceStep} from '../../api/types';
 
 interface RunTraceProps {
   run: Run | null;
@@ -25,6 +25,13 @@ const statusCopy: Record<string, string> = {
   cancelled: '已取消',
   interrupted: '已中断',
 };
+
+function attemptLabel(attempts: readonly RunAttempt[], activeAttemptId?: string | null): string {
+  const active = attempts.find(attempt => attempt.id === activeAttemptId);
+  const attempt = active ?? attempts[attempts.length - 1];
+  if (!attempt) return '';
+  return '第 ' + attempt.attempt_no + ' 次执行';
+}
 
 function durationLabel(start: string, end?: string | null): string {
   const started = Date.parse(start);
@@ -127,6 +134,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       : lastTool?.title || (reasoning ? '思考中' : statusCopy[run.status] || '执行中');
   const tokenValue = run.usage?.total_tokens;
   const meta = [
+    attemptLabel(run.attempts ?? [], run.active_attempt_id),
     steps.length ? steps.length + ' 步' : '',
     durationLabel(run.created_at, terminal ? run.updated_at : null),
     typeof tokenValue === 'number' ? tokenValue.toLocaleString('zh-CN') + ' tokens' : '',

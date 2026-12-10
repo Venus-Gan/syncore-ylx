@@ -30,6 +30,7 @@ from typing import Any, Final
 
 from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
+from migration_revisions import REVISION_0021, is_at_or_after
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
 # v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 接受 0017 旧结构 E0 备份
@@ -53,6 +54,12 @@ REQUIRED_TABLES: Final = (
     "artifacts",
     "approvals",
     "run_events",
+)
+# 0021 之后新增的事实表；0017/0018 的迁移前基线与旧备份不要求这些表。
+ATTEMPT_REQUIRED_TABLES: Final = (
+    "execution_snapshots",
+    "run_attempts",
+    "agent_invocations",
 )
 SECRET_FILENAMES: Final = frozenset(
     {
@@ -242,9 +249,12 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
         if "alembic_version" in tables:
             row = connection.execute("SELECT version_num FROM alembic_version LIMIT 1").fetchone()
             alembic_version = str(row[0]) if row and row[0] is not None else None
+        required_tables = REQUIRED_TABLES + (
+            ATTEMPT_REQUIRED_TABLES if is_at_or_after(alembic_version, REVISION_0021) else ()
+        )
 
         counts: dict[str, int] = {}
-        for table in REQUIRED_TABLES:
+        for table in required_tables:
             if table in tables:
                 count_row = connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()
                 counts[table] = int(count_row[0] or 0) if count_row else 0
@@ -267,7 +277,7 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
             "page_count": int(page_count_row[0] or 0) if page_count_row else 0,
             "freelist_count": int(freelist_row[0] or 0) if freelist_row else 0,
             "tables": tables,
-            "missing_tables": [table for table in REQUIRED_TABLES if table not in tables],
+            "missing_tables": [table for table in required_tables if table not in tables],
             "key_table_counts": counts,
             "required_table_counts": counts,
             "table_counts": table_counts,
@@ -292,7 +302,10 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
     connection = _connect(database)
     try:
         tables = _table_rows(connection)
-        missing = [table for table in REQUIRED_TABLES if table not in tables]
+        revision_row = connection.execute("SELECT version_num FROM alembic_version LIMIT 1").fetchone()
+        revision = str(revision_row[0]) if revision_row and revision_row[0] is not None else None
+        required_tables = REQUIRED_TABLES + (ATTEMPT_REQUIRED_TABLES if is_at_or_after(revision, REVISION_0021) else ())
+        missing = [table for table in required_tables if table not in tables]
         if missing:
             _fail("missing_key_tables", "基线数据库缺少关键表")
         expert_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(experts)")}

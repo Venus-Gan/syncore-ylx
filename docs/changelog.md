@@ -2,19 +2,27 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
+
+- 新增 0021：`execution_snapshots`、`run_attempts`、`agent_invocations`，并为 RunEvent/Approval/Artifact 增加 attempt_id 与历史回填；每个 Attempt 唯一引用不可变 Snapshot，一个 Run 只有一个活动 Attempt。
+- 执行准入创建 Attempt+Snapshot，执行循环只消费 Snapshot；HITL 保持同一 Attempt，取消结算当前 Attempt，重启恢复/显式重试创建新 Attempt 与新 Snapshot。Run 状态由 Attempt 汇总（cancelling 为资源结算宽限期）；重启时读取持久事件，未结算 tool.started 或未知工具副作用会置 unknown_side_effects 并禁止 retry。
+- 新增 Run retry 与 `POST /runs/{id}/settle-unknown` API：人工结算记录 actor/result/note 与时间事件，只有结算后才允许 retry；新 Attempt 不复用旧工具事实。RunDTO/快照暴露 Attempt 两层与 Snapshot；SSE/事件、审批、Artifact、Invocation 携带 attempt_id，事件 seq 跨 Attempt 单调；前端运行轨迹显示第 N 次执行。OpenAPI/TypeScript 同步，FUNCTIONAL_HEAD 升到 0021。
+- 0017 pre-contract 只读快照与 0018 后功能迁移路径保持兼容；WorkspaceExpert 已由 0020 提供，参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
 
 - 新增 0020：建立 `workspace_experts`，活跃 `(workspace_id, expert_id)` 部分唯一；实例固定 `expert_revision`，支持受控 typed `config_overrides`、显式同步、归档与确认删除。
 - 实例 runtime 固定为 `workspaces/<workspace-id>/runtime/participants/<instance-id>`（0700），不创建私有长期 memory namespace；删除需二次确认，先隔离 runtime、DB 提交后清理，事务失败可恢复，只移除实例状态并保留 Expert、Workspace 共享记忆和用户文件。
 - 新增 WorkspaceExpert 列表/创建/读取/配置更新/同步/归档/删除 API；所属 Workspace 存在活动 Run 时阻止变更。Expert 更新不自动升级实例，历史执行快照不变。
-- 设置页新增当前 Workspace 的实例添加、同步、归档与确认删除入口；归档 Expert 的实例禁用同步并说明原因；OpenAPI/TypeScript 同步，功能 head 前移到 0020。参与者、RunComposition/RunAttempt 与 MemoryCommit 仍未实现；归档后禁止加入新 Conversation 由 F03 承接。
+- 设置页新增当前 Workspace 的实例添加、同步、归档与确认删除入口；归档 Expert 的实例禁用同步并说明原因；OpenAPI/TypeScript 同步，功能 head 前移到 0020。参与者、RunComposition 与 MemoryCommit 仍未实现；RunAttempt 已由 F04 接续完成；归档后禁止加入新 Conversation 由 F03 承接。
 - 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F01 Expert CRUD 与直属多 Conversation
 
 - 新增 0019：Expert kind/source-root 校验、名称与直属会话索引；Expert 名称显式不唯一。新增 Expert 创建/归档/恢复与专家直属 Conversation API，创建 Expert 时派生来源 Workspace 的 working root 并建立私有 Home；default WRC 不进入 Expert API。
 - 执行 revision 只随 prompt/provider/model/thinking/reasoning 变化；活动 Run 只阻止 material change。归档阻止新直属会话与新 Run，历史会话/快照可读；专家直属 Run 复用现有执行、取消、HITL、Artifact 与恢复路径。
 - 启动策略改为 0017 及更早仍受 contract 闸门保护，已处于 0018 的库正常升级到功能 head（当前 0019）；直接 Alembic head 仍不能绕过 0018。设置页新增最小 Expert 管理与直属会话入口，OpenAPI/TypeScript 同步。
-- WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit 未实现，不能据本票宣称这些能力完成。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+- 本票未实现 WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit；WorkspaceExpert 由 F02、RunAttempt/Snapshot 由 F04 接续，不能据本票宣称这些能力完成。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — H2 真实生产根迁移到 0018
 

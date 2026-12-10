@@ -9,7 +9,7 @@ import pytest
 from conftest import operation_id
 
 from contract_gate import initialize_empty_contract
-from migration_revisions import REVISION_0020
+from migration_revisions import FUNCTIONAL_HEAD
 from migrations_runner import current_migration_revision, run_migrations
 
 NOW = "2026-12-10T00:00:00+00:00"
@@ -318,7 +318,7 @@ def test_0018_database_upgrades_to_0020_and_enforces_active_uniqueness(tmp_path:
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0020
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
 
     workspace_root = tmp_path / "workspace"
     with sqlite3.connect(database) as connection:

@@ -7,6 +7,8 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 from application.runs.expert import effective_expert
@@ -23,6 +25,8 @@ class ExecutionLoopStore(Protocol):
     """一次 Run 执行循环所需的最小持久化能力；事务边界由注入实现负责。"""
 
     def get_run(self, run_id: str) -> Any: ...
+
+    def execution_context_for_run(self, run_id: str) -> dict: ...
 
     def get_runtime_identity(
         self,
@@ -122,14 +126,46 @@ class ExecutionLoop:
         self.tasks[run_id] = task
 
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
-        run = self.store.get_run(run_id)
+        context = self.store.execution_context_for_run(run_id)
+        run = context["run"]
+        attempt = context["attempt"]
+        snapshot = context["snapshot"]
         expert = self.store.get_runtime_identity(
-            run.runtime_id,
-            scope_kind=run.scope_kind,
-            scope_id=run.scope_id,
-            workspace_id=run.workspace_id,
+            snapshot.runtime_id,
+            scope_kind=snapshot.scope_kind,
+            scope_id=snapshot.scope_id,
+            workspace_id=snapshot.workspace_id,
         )
-        runtime_request = self.runtime.request_from_run(run, expert)
+        # 执行只消费 Attempt 的不可变 Snapshot；路径、模型与策略不从当前配置漂移。
+        expert = replace(
+            expert,
+            workspace=snapshot.working_root or expert.workspace,
+            agent_home=snapshot.runtime_home or expert.agent_home,
+            provider_id=snapshot.provider_id,
+            model=snapshot.model or expert.model,
+            thinking=snapshot.thinking,
+            reasoning_level=snapshot.reasoning_level,
+            runtime_revision=snapshot.runtime_revision,
+            a2ui_enabled=bool(snapshot.a2ui_enabled),
+        )
+        runtime_view = SimpleNamespace(
+            id=run.id,
+            conversation_id=run.conversation_id,
+            operation_id=run.operation_id,
+            workspace_id=snapshot.workspace_id,
+            runtime_id=snapshot.runtime_id,
+            provider_id=snapshot.provider_id,
+            model=snapshot.model,
+            thinking=snapshot.thinking,
+            reasoning_level=snapshot.reasoning_level,
+            runtime_revision=snapshot.runtime_revision,
+            config_hash=snapshot.config_hash,
+            a2ui_enabled=bool(snapshot.a2ui_enabled),
+        )
+        runtime_request = replace(
+            self.runtime.request_from_run(runtime_view, expert),
+            attempt_id=attempt.id,
+        )
         with log_context(
             run_id=run.id,
             conversation_id=run.conversation_id,
@@ -314,7 +350,13 @@ class ExecutionLoop:
 
     async def _settle_terminal(self, run, target: str, error: str | None, payload: dict) -> bool:
         try:
-            self.store.transition(run.id, ACTIVE_STATUSES, target, error)
+            self.store.transition(
+                run.id,
+                ACTIVE_STATUSES,
+                target,
+                error,
+                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+            )
         except WorkbenchError as exc:
             if exc.code != "run_status_conflict":
                 raise
@@ -336,7 +378,13 @@ class ExecutionLoop:
         if resolved == "interrupted":
             payload["unknown_side_effects"] = True
         try:
-            self.store.transition(run.id, ACTIVE_STATUSES, resolved, error)
+            self.store.transition(
+                run.id,
+                ACTIVE_STATUSES,
+                resolved,
+                error,
+                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+            )
         except WorkbenchError as exc:
             if exc.code != "run_status_conflict":
                 raise

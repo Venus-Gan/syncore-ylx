@@ -16,9 +16,9 @@
 
 | 阶段 | 文档 | 目标内容 | 当前实现 |
 | --- | --- | --- | --- |
-| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | 未迁移 |
+| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | RunAttempt/Snapshot/Invocation 基础已由 0021 实现；RunComposition/SetupRequest 未实现 |
 | H1 | [模块治理](h1-module-governance.md) | 分层、调用方 ports、facade 迁移、目录与 AST | 已实现（PR #4） |
-| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 进行中；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期与 0019/0020 功能迁移已实现，参与者/RunComposition/MemoryCommit 未完成 |
+| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 进行中；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、0019/0020 功能迁移与 0021 RunAttempt/Snapshot/Invocation 已实现，参与者/RunComposition/MemoryCommit 未完成 |
 | H3 | [执行沙箱](h3-execution-sandbox.md) | Execution、Output、bubblewrap、进程与编码验证 | 未开始 |
 | H4 | [运行可靠性](h4-run-reliability.md) | Attempt 恢复、副作用、Steering、预算与真实 Eval | 未开始 |
 | H5 | [Web/Browser/内容](h5-web-browser-knowledge.md) | Search/Fetch、Browser、附件、Office 与知识 | 未开始 |

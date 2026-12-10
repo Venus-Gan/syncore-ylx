@@ -51,6 +51,19 @@ class RunCommands:
     async def cancel(self, run_id: str) -> None:
         await self.control.cancel(run_id)
 
+    async def retry(self, run_id: str) -> None:
+        await self.control.retry(run_id)
+
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None:
+        await self.control.settle_unknown(run_id, actor=actor, result=result, note=note)
+
     async def approve(
         self,
         run_id: str,

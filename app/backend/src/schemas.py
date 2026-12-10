@@ -321,6 +321,57 @@ class UsageDTO(BaseModel):
     calls: int = 0
 
 
+class ExecutionSnapshotDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scope_kind: Literal["workspace", "workspace_expert", "expert"]
+    scope_id: str
+    workspace_id: str | None
+    runtime_id: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    config_hash: str
+    policy_hash: str
+    resolved_capabilities: dict[str, Any] = Field(default_factory=dict)
+    working_root: str
+    runtime_home: str
+    memory_namespace: str
+    a2ui_enabled: bool
+    created_at: str
+
+
+class RunAttemptDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    run_id: str
+    execution_snapshot_id: str
+    attempt_no: int
+    parent_attempt_id: str | None
+    status: Literal[
+        "pending",
+        "running",
+        "waiting_for_approval",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "interrupted",
+    ]
+    error: str | None
+    usage: UsageDTO | None = None
+    unknown_side_effects: bool = False
+    unknown_settled_at: str | None = None
+    unknown_settled_by: str | None = None
+    unknown_settlement_result: Literal["no_effect", "handled", "abandoned"] | None = None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+    updated_at: str
+    snapshot: ExecutionSnapshotDTO | None = None
+
+
 class RunDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -334,6 +385,8 @@ class RunDTO(BaseModel):
     usage: UsageDTO | None = None
     created_at: str
     updated_at: str
+    active_attempt_id: str | None = None
+    attempts: list[RunAttemptDTO] = Field(default_factory=list)
 
 
 class RunTraceStepDTO(BaseModel):
@@ -383,6 +436,7 @@ class ArtifactDTO(BaseModel):
     workspace_id: str | None
     expert_owner_id: str | None
     run_id: str
+    attempt_id: str | None = None
     name: str
     root_kind: str | None = None
     relative_path: str
@@ -395,6 +449,12 @@ class ArtifactDTO(BaseModel):
 class RunCreate(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
     operation_id: str = Field(min_length=8, max_length=120)
+
+
+class UnknownSideEffectSettlementRequest(BaseModel):
+    actor: str = Field(min_length=1, max_length=120)
+    result: Literal["no_effect", "handled", "abandoned"]
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class RunCreateResult(BaseModel):
@@ -422,6 +482,7 @@ class ActionRequest(BaseModel):
 
 class ApprovalDTO(BaseModel):
     approval_id: str
+    attempt_id: str | None = None
     title: str
     description: str
     action: str

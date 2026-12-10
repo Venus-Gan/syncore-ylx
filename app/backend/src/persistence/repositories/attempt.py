@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from sqlalchemy import desc, inspect, select
+from sqlalchemy.orm import Session
+
+from db_models import (
+    AgentInvocationRecord,
+    ExecutionSnapshotRecord,
+    RunAttemptRecord,
+    RunEventRecord,
+    RunRecord,
+    iso_now,
+)
+from domain.run_attempts import (
+    ACTIVE_ATTEMPT_STATUSES,
+    TERMINAL_ATTEMPT_STATUSES,
+    checked_attempt_status,
+    run_status_to_attempt_status,
+)
+
+SNAPSHOT_FIELDS = (
+    "scope_kind",
+    "scope_id",
+    "workspace_id",
+    "runtime_id",
+    "provider_id",
+    "model",
+    "thinking",
+    "reasoning_level",
+    "runtime_revision",
+    "config_hash",
+    "policy_hash",
+    "policy",
+    "resolved_capabilities",
+    "working_root",
+    "runtime_home",
+    "memory_namespace",
+    "a2ui_enabled",
+)
+
+
+class AttemptRepository:
+    """RunAttempt、ExecutionSnapshot 与 Invocation 的持久化细节。"""
+
+    def create_initial(self, session: Session, run: RunRecord, snapshot: dict[str, Any]) -> RunAttemptRecord:
+        if self.for_run(session, run.id):
+            raise ValueError("Run 已有 Attempt，不能重复创建初始 Attempt")
+        snapshot_record = self._create_snapshot(session, run.id, snapshot)
+        attempt = RunAttemptRecord(
+            run_id=run.id,
+            execution_snapshot_id=snapshot_record.id,
+            attempt_no=1,
+            status="pending",
+            created_at=run.created_at,
+            updated_at=run.created_at,
+        )
+        session.add(attempt)
+        session.flush()
+        return attempt
+
+    def ensure_for_run(self, session: Session, run: RunRecord) -> RunAttemptRecord:
+        """旧 Run 或直接构造记录缺少 Attempt 时，按现有 Run 列做一次兼容回填。"""
+        existing = self.latest(session, run.id)
+        if existing is not None:
+            return existing
+        return self.create_initial(session, run, self.snapshot_from_run(run))
+
+    def _create_snapshot(self, session: Session, run_id: str, values: dict[str, Any]) -> ExecutionSnapshotRecord:
+        data = {field: values.get(field) for field in SNAPSHOT_FIELDS}
+        record = ExecutionSnapshotRecord(
+            run_id=run_id,
+            scope_kind=str(data.get("scope_kind") or "workspace"),
+            scope_id=str(data.get("scope_id") or ""),
+            workspace_id=data.get("workspace_id"),
+            runtime_id=str(data.get("runtime_id") or ""),
+            provider_id=data.get("provider_id"),
+            model=str(data.get("model") or ""),
+            thinking=data.get("thinking"),
+            reasoning_level=data.get("reasoning_level"),
+            runtime_revision=int(data.get("runtime_revision") or 1),
+            config_hash=str(data.get("config_hash") or ""),
+            policy_hash=str(data.get("policy_hash") or ""),
+            policy=dict(data.get("policy") or {}),
+            resolved_capabilities=dict(data.get("resolved_capabilities") or {}),
+            working_root=str(data.get("working_root") or ""),
+            runtime_home=str(data.get("runtime_home") or ""),
+            memory_namespace=str(data.get("memory_namespace") or ""),
+            a2ui_enabled=bool(data.get("a2ui_enabled", True)),
+            created_at=iso_now(),
+        )
+        session.add(record)
+        session.flush()
+        return record
+
+    @staticmethod
+    def snapshot_from_run(run: RunRecord) -> dict[str, Any]:
+        return {
+            "scope_kind": run.scope_kind,
+            "scope_id": run.scope_id,
+            "workspace_id": run.workspace_id,
+            "runtime_id": run.runtime_id,
+            "provider_id": run.provider_id,
+            "model": run.model,
+            "thinking": run.thinking,
+            "reasoning_level": run.reasoning_level,
+            "runtime_revision": run.runtime_revision,
+            "config_hash": run.config_hash,
+            "policy_hash": "",
+            "policy": {},
+            "resolved_capabilities": {},
+            "working_root": "",
+            "runtime_home": "",
+            "memory_namespace": "",
+            "a2ui_enabled": bool(run.a2ui_enabled),
+        }
+
+    def create_retry(self, session: Session, run: RunRecord) -> RunAttemptRecord:
+        previous = self.latest(session, run.id)
+        if previous is None:
+            previous = self.ensure_for_run(session, run)
+        previous_snapshot = self.snapshot(session, previous.execution_snapshot_id)
+        if previous_snapshot is None:
+            raise ValueError("Attempt 缺少 ExecutionSnapshot")
+        values = {field: getattr(previous_snapshot, field) for field in SNAPSHOT_FIELDS}
+        snapshot_record = self._create_snapshot(session, run.id, values)
+        attempt = RunAttemptRecord(
+            run_id=run.id,
+            execution_snapshot_id=snapshot_record.id,
+            attempt_no=int(previous.attempt_no) + 1,
+            parent_attempt_id=previous.id,
+            status="pending",
+            created_at=iso_now(),
+            updated_at=iso_now(),
+        )
+        session.add(attempt)
+        session.flush()
+        return attempt
+
+    def latest(self, session: Session, run_id: str) -> RunAttemptRecord | None:
+        return session.scalar(
+            select(RunAttemptRecord)
+            .where(RunAttemptRecord.run_id == run_id)
+            .order_by(desc(RunAttemptRecord.attempt_no))
+            .limit(1)
+        )
+
+    def active(self, session: Session, run_id: str) -> RunAttemptRecord | None:
+        return session.scalar(
+            select(RunAttemptRecord)
+            .where(
+                RunAttemptRecord.run_id == run_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .order_by(desc(RunAttemptRecord.attempt_no))
+            .limit(1)
+        )
+
+    def for_run(self, session: Session, run_id: str) -> list[RunAttemptRecord]:
+        return list(
+            session.scalars(
+                select(RunAttemptRecord).where(RunAttemptRecord.run_id == run_id).order_by(RunAttemptRecord.attempt_no)
+            )
+        )
+
+    def snapshot(self, session: Session, snapshot_id: str) -> ExecutionSnapshotRecord | None:
+        return session.get(ExecutionSnapshotRecord, snapshot_id)
+
+    def snapshot_for_attempt(
+        self, session: Session, attempt_id: str
+    ) -> tuple[RunAttemptRecord, ExecutionSnapshotRecord]:
+        attempt = session.get(RunAttemptRecord, attempt_id)
+        if attempt is None:
+            raise ValueError("RunAttempt 不存在")
+        snapshot = session.get(ExecutionSnapshotRecord, attempt.execution_snapshot_id)
+        if snapshot is None:
+            raise ValueError("RunAttempt 缺少 ExecutionSnapshot")
+        return attempt, snapshot
+
+    def sync_run_status(
+        self,
+        session: Session,
+        run: RunRecord,
+        target: str,
+        error: str | None = None,
+        *,
+        unknown_side_effects: bool | None = None,
+    ) -> RunAttemptRecord | None:
+        attempt_status = run_status_to_attempt_status(target)
+        if attempt_status is None:
+            return self.active(session, run.id)
+        attempt = self.active(session, run.id)
+        if attempt is None:
+            # 兼容直接创建/旧数据：补齐一次 Attempt 后再同步，不能让事实静默丢失。
+            attempt = self.ensure_for_run(session, run)
+        if attempt.status in TERMINAL_ATTEMPT_STATUSES and attempt.status != attempt_status:
+            return attempt
+        now = iso_now()
+        attempt.status = checked_attempt_status(attempt_status)
+        if attempt.status == "running" and attempt.started_at is None:
+            attempt.started_at = now
+        if attempt.status in TERMINAL_ATTEMPT_STATUSES:
+            attempt.ended_at = now
+            attempt.error = error
+            attempt.usage = run.usage
+            if unknown_side_effects is not None:
+                attempt.unknown_side_effects = bool(unknown_side_effects)
+        attempt.updated_at = now
+        return attempt
+
+    def interrupt_run(
+        self,
+        session: Session,
+        run: RunRecord,
+        error: str,
+        *,
+        unknown_side_effects: bool = False,
+    ) -> None:
+        self.sync_run_status(
+            session,
+            run,
+            "interrupted",
+            error,
+            unknown_side_effects=unknown_side_effects,
+        )
+
+    @staticmethod
+    def schema_available(session: Session) -> bool:
+        """0017 pre-contract 验收只读历史，不能假定 0021 已应用。"""
+        return inspect(session.get_bind()).has_table("run_attempts")
+
+    def attach(self, session: Session, runs: Iterable[RunRecord]) -> list[RunRecord]:
+        items = list(runs)
+        if not self.schema_available(session):
+            return items
+        for run in items:
+            attempts = self.for_run(session, run.id)
+            for attempt in attempts:
+                attempt._snapshot = self.snapshot(session, attempt.execution_snapshot_id)
+                settlement = session.scalar(
+                    select(RunEventRecord)
+                    .where(
+                        RunEventRecord.run_id == run.id,
+                        RunEventRecord.attempt_id == attempt.id,
+                        RunEventRecord.type == "run.unknown_side_effects_settled",
+                    )
+                    .order_by(desc(RunEventRecord.seq))
+                    .limit(1)
+                )
+                attempt._settlement = dict(settlement.payload) if settlement is not None else None
+            active = next(
+                (attempt for attempt in reversed(attempts) if attempt.status in ACTIVE_ATTEMPT_STATUSES),
+                None,
+            )
+            run._attempts = attempts
+            run._active_attempt_id = active.id if active is not None else None
+        return items
+
+    def create_invocation(
+        self,
+        session: Session,
+        *,
+        run_id: str,
+        attempt_id: str,
+        invocation_thread_id: str,
+        parent_invocation_id: str | None = None,
+        workspace_expert_id: str | None = None,
+        status: str = "pending",
+        usage: dict | None = None,
+        error: str | None = None,
+    ) -> AgentInvocationRecord:
+        now = iso_now()
+        record = AgentInvocationRecord(
+            run_id=run_id,
+            attempt_id=attempt_id,
+            parent_invocation_id=parent_invocation_id,
+            workspace_expert_id=workspace_expert_id,
+            invocation_thread_id=invocation_thread_id,
+            status=status,
+            usage=usage,
+            error=error,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(record)
+        session.flush()
+        return record

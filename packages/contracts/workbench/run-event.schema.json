@@ -28,6 +28,12 @@
       "type": "string",
       "minLength": 8
     },
+    "attempt_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "seq": {
       "type": "integer",
       "minimum": 1
@@ -49,6 +55,7 @@
         "a2ui.message",
         "a2ui.error",
         "artifact.available",
+        "run.unknown_side_effects_settled",
         "run.reset"
       ]
     },

@@ -21,7 +21,8 @@ from backup import (
     verify_migration_baseline,
 )
 from db_models import ConversationRecord, ExpertRecord, WorkspaceRuntimeConfigRecord, new_id
-from migrations_runner import run_contract_migrations
+from migration_revisions import FUNCTIONAL_HEAD
+from migrations_runner import run_contract_migrations, run_migrations
 from store import WorkbenchStore
 
 
@@ -55,6 +56,7 @@ def _host_database(tmp_path: Path) -> HostFixture:
     database = tmp_path / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     run_contract_migrations(database_url)
+    run_migrations(database_url, "head")
     store = WorkbenchStore(database_url, data_dir=tmp_path / "data")
     workspace = store.ensure_workspace(tmp_path / "workspace", "测试工作区")
     runtime_id = new_id()
@@ -141,7 +143,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
         assert manifest["database"]["sha256"] == result.manifest["database"]["sha256"]
         assert manifest["format_version"] == 3
         assert manifest["schema_phase"] == "h2-post-migration"
-        assert manifest["database"]["schema"]["alembic_version"] == "0018_h2_contract_cleanup"
+        assert manifest["database"]["schema"]["alembic_version"] == FUNCTIONAL_HEAD
         assert {"experts", "workspace_runtime_configs", "artifacts"} <= set(
             manifest["database"]["schema"]["required_table_counts"]
         )
@@ -503,7 +505,7 @@ def test_post_migration_baseline_records_new_tables_ownership_and_runtime_home(t
             temp_parent=tmp_path / "baseline-restores",
         )
         baseline = result.baseline
-        assert baseline["schema"]["alembic_version"] == "0018_h2_contract_cleanup"
+        assert baseline["schema"]["alembic_version"] == FUNCTIONAL_HEAD
         assert baseline["schema"]["missing_tables"] == []
         assert set(baseline["schema"]["required_table_counts"]) >= {
             "workspaces",

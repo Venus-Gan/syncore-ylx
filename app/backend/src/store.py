@@ -16,6 +16,7 @@ from db_models import (
     ConversationRecord,
     ExpertRecord,
     MessageRecord,
+    RunAttemptRecord,
     RunEventRecord,
     RunRecord,
     WorkspaceRecord,
@@ -30,9 +31,12 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
-from errors import ConflictError, WorkbenchError
+from domain.policy import policy_hash, workspace_sandbox_policy
+from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
+from errors import ConflictError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
+from persistence.repositories.attempt import AttemptRepository
 from persistence.repositories.conversation import ConversationRepository
 from persistence.repositories.expert import ExpertRepository
 from persistence.repositories.run import (
@@ -65,6 +69,20 @@ __all__ = [
     "run_transition_sources",
 ]
 
+_RUN_SNAPSHOT_FIELDS = (
+    "workspace_id",
+    "runtime_id",
+    "provider_id",
+    "model",
+    "thinking",
+    "reasoning_level",
+    "runtime_revision",
+    "config_hash",
+    "a2ui_enabled",
+    "scope_kind",
+    "scope_id",
+)
+
 DEFAULT_WORKSPACE_AGENT_NAME = "Syncore Studio"
 DEFAULT_WORKSPACE_AGENT_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
@@ -85,6 +103,7 @@ class WorkbenchStore:
         self._experts = ExpertRepository()
         self._conversations = ConversationRepository()
         self._runs = RunRepository()
+        self._attempts = AttemptRepository()
         self._events = EventRepository()
         self._approvals = ApprovalRepository()
         self._artifacts = ArtifactRepository()
@@ -338,6 +357,86 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._runs.get(session, run_id)
 
+    def get_run_with_attempts(self, run_id: str) -> RunRecord:
+        with self.sessions() as session:
+            run = self._runs.get(session, run_id)
+            return self._attempts.attach(session, [run])[0]
+
+    def attempts_for_run(self, run_id: str) -> list[RunAttemptRecord]:
+        with self.sessions() as session:
+            self._runs.get(session, run_id)
+            return self._attempts.for_run(session, run_id)
+
+    def active_attempt_for_run(self, run_id: str) -> RunAttemptRecord | None:
+        with self.sessions() as session:
+            return self._attempts.active(session, run_id)
+
+    def execution_context_for_run(self, run_id: str) -> dict:
+        """返回当前 Attempt 及其唯一 Snapshot；供执行循环消费。"""
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
+            if snapshot is None:
+                raise WorkbenchError("execution_snapshot_missing", "RunAttempt 缺少执行快照", 500)
+            return {"run": run, "attempt": attempt, "snapshot": snapshot}
+
+    def current_attempt_id(self, run_id: str) -> str | None:
+        attempt = self.active_attempt_for_run(run_id)
+        if attempt is not None:
+            return attempt.id
+        attempts = self.attempts_for_run(run_id)
+        return attempts[-1].id if attempts else None
+
+    def create_invocation(
+        self,
+        *,
+        run_id: str,
+        attempt_id: str,
+        invocation_thread_id: str,
+        parent_invocation_id: str | None = None,
+        workspace_expert_id: str | None = None,
+        status: str = "pending",
+        usage: dict | None = None,
+        error: str | None = None,
+    ):
+        with self.sessions.begin() as session:
+            return self._attempts.create_invocation(
+                session,
+                run_id=run_id,
+                attempt_id=attempt_id,
+                invocation_thread_id=invocation_thread_id,
+                parent_invocation_id=parent_invocation_id,
+                workspace_expert_id=workspace_expert_id,
+                status=status,
+                usage=usage,
+                error=error,
+            )
+
+    def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
+        """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            if run.status not in RUN_REOPEN_SOURCES:
+                raise ConflictError("run_retry_active", "Run 尚未结算，不能重试")
+            previous = self._attempts.latest(session, run.id)
+            if previous is None:
+                previous = self._attempts.ensure_for_run(session, run)
+            if previous.unknown_side_effects:
+                raise ConflictError(
+                    "run_unknown_side_effects",
+                    "上一次执行存在未知副作用，不能自动重放；请先人工结算",
+                )
+            original = self._conversations.user_message_for_run(session, run.id)
+            if original is None:
+                raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
+            self._attempts.create_retry(session, run)
+            run.status = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
+            run.error = None
+            run.updated_at = iso_now()
+            session.flush()
+            return run, original.content
+
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> RunRecord | None:
         with self.sessions() as session:
             return self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -379,6 +478,24 @@ class WorkbenchStore:
                 title=title,
             )
 
+    @staticmethod
+    def _policy_payload(policy) -> dict:
+        return {
+            "mode": policy.mode,
+            "readable_roots": [root.as_posix() for root in policy.readable_roots],
+            "writable_roots": [root.as_posix() for root in policy.writable_roots],
+            "network": policy.network,
+            "env_allowlist": sorted(policy.env_allowlist),
+            "additional_toolchain_roots": [root.as_posix() for root in policy.additional_toolchain_roots],
+            "limits": {
+                "wall_seconds": policy.limits.wall_seconds,
+                "cpu_seconds": policy.limits.cpu_seconds,
+                "memory_bytes": policy.limits.memory_bytes,
+                "process_count": policy.limits.process_count,
+                "output_bytes": policy.limits.output_bytes,
+            },
+        }
+
     def create_run(
         self,
         conversation_id: str,
@@ -395,7 +512,7 @@ class WorkbenchStore:
         if expected_owner_id != identity.scope_id:
             raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
         snapshot = (
-            runtime_request.run_snapshot()
+            dict(runtime_request.run_snapshot())
             if runtime_request is not None
             else {
                 "workspace_id": identity.workspace_id,
@@ -417,6 +534,21 @@ class WorkbenchStore:
         )
         snapshot["scope_kind"] = identity.scope_kind
         snapshot["scope_id"] = identity.scope_id
+        policy = workspace_sandbox_policy(identity.workspace)
+        attempt_snapshot = {
+            **snapshot,
+            "policy_hash": policy_hash(policy),
+            "policy": self._policy_payload(policy),
+            "resolved_capabilities": {"a2ui_enabled": bool(snapshot.get("a2ui_enabled"))},
+            "working_root": identity.workspace,
+            "runtime_home": identity.agent_home,
+            "memory_namespace": (
+                f"expert:{identity.scope_id}"
+                if identity.scope_kind == "expert"
+                else f"workspace:{identity.workspace_id}"
+            ),
+        }
+        run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
         try:
             with self.sessions.begin() as session:
                 existing = self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -424,10 +556,12 @@ class WorkbenchStore:
                     original = self._conversations.user_message_for_run(session, existing.id)
                     if original and original.content != message:
                         raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                    self._attempts.ensure_for_run(session, existing)
                     return existing, True
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
-                run = self._runs.create(session, conversation_id, operation_id, snapshot)
+                run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
+                self._attempts.create_initial(session, run, attempt_snapshot)
                 self._conversations.add_message(session, conversation_id, run.id, "user", message)
                 self._conversations.touch_for_new_run(session, conversation_id, message)
                 return run, False
@@ -482,21 +616,50 @@ class WorkbenchStore:
         expected: str | tuple[str, ...] | list[str] | set[str],
         target: str,
         error: str | None = None,
+        *,
+        unknown_side_effects: bool | None = None,
     ) -> RunRecord:
-        """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
+        """以 expected 为比较条件原子推进 Run 与当前 Attempt。"""
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         with self.sessions.begin() as session:
-            return self._runs.transition(session, run_id, expected, target, error)
+            run = self._runs.transition(session, run_id, expected, target, error)
+            self._attempts.sync_run_status(
+                session,
+                run,
+                target,
+                error,
+                unknown_side_effects=unknown_side_effects,
+            )
+            # cancelling 是 Run 的资源结算宽限期，没有对应 Attempt 状态；
+            # 其余 Run 事实必须能从 Attempt 完整汇总。
+            if target != "cancelling":
+                aggregated = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
+                if aggregated != run.status:
+                    run.status = aggregated
+                    run.updated_at = iso_now()
+            return run
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""
         return self.transition(run_id, RUN_STATUSES, status, error)
 
-    def append_event(self, run_id: str, event_type: str, payload: dict, durable: bool = True) -> tuple[int, str, str]:
+    def append_event(
+        self,
+        run_id: str,
+        event_type: str,
+        payload: dict,
+        durable: bool = True,
+        attempt_id: str | None = None,
+    ) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
-            return self._events.append(session, run_id, event_type, payload, durable)
+            resolved = attempt_id or self._attempts.active(session, run_id)
+            resolved_id = resolved.id if hasattr(resolved, "id") else resolved
+            if resolved_id is None:
+                latest = self._attempts.latest(session, run_id)
+                resolved_id = latest.id if latest is not None else None
+            return self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
 
     def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
         with self.sessions.begin() as session:
@@ -519,7 +682,8 @@ class WorkbenchStore:
         content_hash: str | None = None,
     ) -> ArtifactRecord:
         with self.sessions.begin() as session:
-            return self._artifacts.save(
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            artifact = self._artifacts.save(
                 session,
                 run,
                 runtime_id,
@@ -530,6 +694,8 @@ class WorkbenchStore:
                 root_kind=root_kind,
                 content_hash=content_hash,
             )
+            artifact.attempt_id = attempt.id
+            return artifact
 
     def record_usage(self, run_id: str, usage: dict, call_id: str | None = None) -> RunRecord:
         """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
@@ -553,7 +719,10 @@ class WorkbenchStore:
     def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
         with self.sessions.begin() as session:
-            return self._approvals.create_pending(session, run, event)
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            result = self._approvals.create_pending(session, run, event, attempt_id=attempt.id)
+            self._attempts.sync_run_status(session, run, "waiting_for_approval")
+            return result
 
     def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
@@ -607,7 +776,10 @@ class WorkbenchStore:
         with self.sessions() as session:
             conversation = self._conversations.get(session, conversation_id)
             owner = self.runtime_identity_for_conversation(conversation)
-            runs = self._runs.list_for_conversation(session, conversation_id)
+            runs = self._attempts.attach(
+                session,
+                self._runs.list_for_conversation(session, conversation_id),
+            )
             messages = self._conversations.messages(session, conversation_id)
             a2ui = self._conversations.a2ui_messages(session, conversation_id)
             artifacts = self._artifacts.list_for_owner(
@@ -650,8 +822,84 @@ class WorkbenchStore:
     def interrupt_active_runs(self) -> int:
         with self.sessions.begin() as session:
             runs = self._runs.interrupt_active(session)
+            attempt_schema = self._attempts.schema_available(session)
+            for run in runs:
+                if not attempt_schema:
+                    continue
+                attempt = self._attempts.active(session, run.id)
+                open_calls: list[str] = []
+                flagged = False
+                if attempt is not None:
+                    open_calls, flagged = self._events.unknown_side_effect_facts(
+                        session,
+                        run.id,
+                        attempt.id,
+                    )
+                unknown = bool(open_calls or flagged)
+                if open_calls:
+                    preview = ", ".join(open_calls[:8])
+                    if len(open_calls) > 8:
+                        preview += ", …"
+                    error = f"backend_restart: unsettled_tool_calls: {preview}"
+                elif flagged:
+                    error = "backend_restart: runtime_reported_unknown_side_effects"
+                else:
+                    error = "backend_restart: 后端重启，运行已中断"
+                run.error = error
+                run.updated_at = iso_now()
+                self._attempts.interrupt_run(
+                    session,
+                    run,
+                    error,
+                    unknown_side_effects=unknown,
+                )
+                run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
             self._approvals.cancel_all_active(session)
             return len(runs)
+
+    def settle_unknown_side_effects(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None = None,
+    ):
+        """人工结算未知副作用；结算事实写入不可变 RunEvent 后才允许 retry。"""
+        clean_actor = actor.strip()
+        if not clean_actor:
+            raise ValidationError("settlement_actor_invalid", "结算人不能为空")
+        if result not in {"no_effect", "handled", "abandoned"}:
+            raise ValidationError("settlement_result_invalid", "未知的结算结果")
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            attempt = self._attempts.latest(session, run.id)
+            if attempt is None or not attempt.unknown_side_effects:
+                raise ConflictError("run_no_unknown_side_effects", "该 Run 没有待结算的未知副作用")
+            if run.status not in TERMINAL_STATUSES:
+                raise ConflictError("run_not_settled", "Run 尚未结算，不能人工结算未知副作用")
+            settled_at = iso_now()
+            payload = {
+                "actor": clean_actor,
+                "result": result,
+                "note": note,
+                "settled_at": settled_at,
+                "previous_error": attempt.error,
+            }
+            self._events.append(
+                session,
+                run.id,
+                "run.unknown_side_effects_settled",
+                payload,
+                attempt_id=attempt.id,
+            )
+            attempt.unknown_side_effects = False
+            attempt.error = f"{attempt.error or '未知副作用'}；已由 {clean_actor} 结算：{result}"
+            attempt.updated_at = settled_at
+            run.error = f"{run.error or '未知副作用'}；已人工结算：{result}"
+            run.updated_at = settled_at
+            run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
+            return run
 
     def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:
         with self.sessions() as session:

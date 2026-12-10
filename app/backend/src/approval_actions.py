@@ -257,6 +257,7 @@ def public_approval(record) -> dict[str, Any]:
     risk = stored.get("risk") if isinstance(stored.get("risk"), dict) else record.risk
     public = {
         "approval_id": record.interrupt_id,
+        "attempt_id": getattr(record, "__dict__", {}).get("attempt_id"),
         "kind": record.kind,
         "tool_name": tool_name,
         "action": record.action,

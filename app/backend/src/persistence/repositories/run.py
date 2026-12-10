@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import desc, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import desc, inspect, select, update
+from sqlalchemy.orm import Session, undefer
 
 from db_models import (
     ApprovalRecord,
@@ -319,6 +319,8 @@ class EventRepository:
         event_type: str,
         payload: dict,
         durable: bool = True,
+        *,
+        attempt_id: str | None = None,
     ) -> tuple[int, str, str]:
         row = session.execute(
             update(RunRecord)
@@ -330,24 +332,82 @@ class EventRepository:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
         if durable:
+            stored_payload = dict(payload)
+            if attempt_id is not None:
+                stored_payload["attempt_id"] = attempt_id
             session.add(
                 RunEventRecord(
                     run_id=run_id,
                     seq=seq,
+                    attempt_id=attempt_id,
                     conversation_id=conversation_id,
                     operation_id=operation_id,
                     type=event_type,
-                    payload=payload,
+                    payload=stored_payload,
                 )
             )
             session.flush()
         return seq, conversation_id, operation_id
 
-    def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
-        return list(
-            session.scalars(
-                select(RunEventRecord)
-                .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
-                .order_by(RunEventRecord.seq)
+    def unknown_side_effect_facts(
+        self,
+        session: Session,
+        run_id: str,
+        attempt_id: str | None = None,
+    ) -> tuple[list[str], bool]:
+        """从持久事件判定未结算工具与运行时显式未知副作用。
+
+        只读取 fact 行，不依赖进程内 pending_tool_calls；新 Attempt 不会因旧
+        Attempt 的事件被重新标记。
+        """
+        rows = session.execute(
+            select(
+                RunEventRecord.seq,
+                RunEventRecord.type,
+                RunEventRecord.payload,
+                RunEventRecord.attempt_id,
             )
+            .where(
+                RunEventRecord.run_id == run_id,
+                RunEventRecord.type.in_(
+                    (
+                        "tool.started",
+                        "tool.completed",
+                        "tool.failed",
+                        "tool.cancelled",
+                        "run.interrupted",
+                        "run.unknown_side_effects_settled",
+                    )
+                ),
+            )
+            .order_by(RunEventRecord.seq)
         )
+        open_calls: set[str] = set()
+        flagged = False
+        for seq, event_type, payload, event_attempt_id in rows:
+            if attempt_id is not None and event_attempt_id != attempt_id:
+                continue
+            data = payload if isinstance(payload, dict) else {}
+            if event_type == "run.unknown_side_effects_settled":
+                open_calls.clear()
+                flagged = False
+                continue
+            if data.get("unknown_side_effects") is True:
+                flagged = True
+            call_id = str(data.get("tool_call_id") or data.get("call_id") or f"seq:{seq}")
+            if event_type == "tool.started":
+                open_calls.add(call_id)
+            elif event_type in ("tool.completed", "tool.failed", "tool.cancelled"):
+                open_calls.discard(call_id)
+        return sorted(open_calls), flagged
+
+    def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
+        query = (
+            select(RunEventRecord)
+            .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
+            .order_by(RunEventRecord.seq)
+        )
+        columns = {column["name"] for column in inspect(session.get_bind()).get_columns("run_events")}
+        if "attempt_id" in columns:
+            query = query.options(undefer(RunEventRecord.attempt_id))
+        return list(session.scalars(query))

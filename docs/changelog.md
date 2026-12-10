@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F08 前端最终整合与 H2 验收矩阵
+
+- 前端完成 Expert 管理、WorkspaceExpert 生命周期、参与者/next_composition 主执行者切换、Run/Attempt 历史、ask_expert 调用树与 MemoryCommit 审查/撤销/删除的最终整合，并修复 `#/settings/memory` 深链刷新错误落到 Provider 页的缺陷。
+- 新增隔离数据根上的 7 条 H2 Playwright 验收：普通 Workspace、Expert 直属多会话、参与与主执行者切换、多 Workspace 隔离、归档语义、MemoryCommit、ask_expert 调用树；同时断言无 `/profiles` 请求、console/page error=0。
+- 最终检查：后端 471、契约 28、CLI 86、前端 143 项与 Playwright 38 passed / 1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/交付边界/内部架构通过。0018 空库与真实生产库副本（0018）均升级到 0026，单 head、旧 0022/0024 补表、备份与临时恢复 0 外键违规通过。
+- 未验证：真实外部 Provider、Windows/macOS；完整 RunComposition、切换事件与团队编排仍不在本票范围。详见[工作台历史](modules/agent-workbench/history.md)与[H2 spec](specs/local-harness/h2-expert-scopes.md)。
+
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 
 - 新增 0026：以 SQLite 表重建方式把 `runs.scope_kind` CHECK 放宽到 `workspace_expert`，保留唯一约束、活动 Run 索引与外键；降级前拒绝含 WorkspaceExpert Run 历史的库。FUNCTIONAL_HEAD 升到 0026，备份必需表不变。

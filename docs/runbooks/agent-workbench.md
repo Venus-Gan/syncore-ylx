@@ -112,7 +112,7 @@ mise exec -- python scripts/check_docs.py
 
 `ylx test` 已包含交付根与后端内部 AST 检查；单独运行内部检查用于定位 layer、hard deny、重复 port 或 legacy baseline 漂移。CI 在有 PR base / push before 时追加 `--baseline-base-ref`，禁止通过新增 source+target 或增加计数扩大基线；同 target rekey 仍按新增拒绝。
 
-当前已验证：后端 41 项、公共契约 22 项、Web 42 项、CLI 15 项测试，以及 16 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+当前已验证（2026-12-10，Linux）：后端全量 471 项、公共契约 28 项、CLI 86 项、Web 143 项 Vitest 通过；Ruff check/format、TypeScript、Vite 构建、OpenAPI/TS 零漂移、文档/UI/交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）检查通过。Playwright 全量 38 passed / 1 skipped（按设计跳过视觉快照采集），其中 H2 验收 7 条覆盖普通 Workspace、Expert 直属多会话、WorkspaceExpert 参与与主执行者切换、多 Workspace 隔离、归档语义、MemoryCommit 审查/撤销/删除与 ask_expert 调用树，并断言无 `/profiles` 请求、浏览器 console error=0。迁移方面：0018 空库升级到 0026、真实生产库副本从 0018 升级到 0026、单 head、旧 0022/0024 补表矩阵、post-09 备份与临时恢复均通过（副本 integrity ok、外键 0）。真实外部 Provider、Windows/macOS 与完整 RunComposition/团队编排未在本轮重跑或实现。
 
 浏览器 E2E 首次需要安装 Chromium：
 

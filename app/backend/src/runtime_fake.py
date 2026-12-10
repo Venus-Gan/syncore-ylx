@@ -5,8 +5,10 @@ import hashlib
 from pathlib import Path
 
 from a2ui_projector import table_message
+from application.runs.ports import AskExpertContext
 from approval_actions import resume_decision_value
 from config import Settings
+from errors import WorkbenchError
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
 
 
@@ -92,6 +94,11 @@ class FakeRuntime:
         prompt = message or ""
         if "模拟 Provider 401" in prompt:
             raise RuntimeError("Error code: 401 - Invalid API key")
+        if isinstance(expert, RuntimeRequest) and expert.allow_ask_expert and prompt.startswith("ASK_EXPERT:"):
+            workspace_expert_id = prompt.partition(":")[2].strip()
+            async for event in self._ask_expert_events(expert, conversation_id, run_id, workspace_expert_id):
+                yield event
+            return
         if "审批" in prompt or "写入" in prompt:
             self.pending[conversation_id] = prompt
             yield {"type": "text", "content": "我准备在隔离工作区写入一份运行报告。"}
@@ -121,6 +128,81 @@ class FakeRuntime:
         for token in response:
             await asyncio.sleep(self.settings.stream_delay)
             yield {"type": "text", "content": token}
+
+    async def _ask_expert_events(
+        self,
+        expert: RuntimeRequest,
+        conversation_id: str,
+        run_id: str,
+        workspace_expert_id: str,
+    ):
+        """E2E/本地演示用受控子调用：只通过 Host 的 ask_expert port，不伪造调用事实。"""
+        yield {
+            "type": "tool.started",
+            "payload": {
+                "tool_call_id": "fake-ask-expert",
+                "name": "ask_expert",
+                "index": 0,
+                "status": "started",
+                "arguments": {"workspace_expert_id": workspace_expert_id, "task": "复核方案"},
+                "paths": [],
+                "content_summary": "复核方案",
+                "duration_ms": 0,
+            },
+        }
+        if self.ask_expert_backend is None:
+            yield {
+                "type": "tool.failed",
+                "payload": {
+                    "tool_call_id": "fake-ask-expert",
+                    "name": "ask_expert",
+                    "index": 0,
+                    "status": "failed",
+                    "error_code": "ask_expert_unavailable",
+                    "duration_ms": 0,
+                },
+            }
+            return
+        context = AskExpertContext(
+            run_id=run_id,
+            attempt_id=expert.event_attempt_id or "",
+            conversation_id=conversation_id,
+            workspace_id=expert.workspace_id,
+            operation_id=str((expert.run_context or {}).get("operation_id") or ""),
+            memory_namespace=expert.resolved_memory_namespace,
+            scope_kind="workspace",
+            main_agent=True,
+        )
+        try:
+            result = await self.ask_expert_backend.invoke(
+                context=context,
+                workspace_expert_id=workspace_expert_id,
+                task="复核方案",
+            )
+        except WorkbenchError as exc:
+            yield {
+                "type": "tool.failed",
+                "payload": {
+                    "tool_call_id": "fake-ask-expert",
+                    "name": "ask_expert",
+                    "index": 0,
+                    "status": "failed",
+                    "error_code": exc.code,
+                    "duration_ms": 0,
+                },
+            }
+            return
+        yield {
+            "type": "tool.completed",
+            "payload": {
+                "tool_call_id": "fake-ask-expert",
+                "name": "ask_expert",
+                "index": 0,
+                "status": "completed",
+                "duration_ms": 0,
+            },
+        }
+        yield {"type": "text", "content": f"主 Agent 收到：{result}"}
 
     def cancel(self, expert, conversation_id: str) -> None:
         del expert

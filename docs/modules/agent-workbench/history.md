@@ -2,6 +2,24 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F08 前端最终整合与 H2 验收矩阵
+
+- **类型**：前端整合 / 端到端验收 / 迁移验证 / 缺陷修复 / 文档
+- **状态或版本**：F08 done；F02–F07 的验收条件已由本轮全量检查真实覆盖。H2 完整 RunComposition/团队编排仍不在本票范围。
+- **背景与原因**：0019–0026 已分别交付 Expert、WorkspaceExpert、参与/主执行者、RunAttempt、ask_expert 与 MemoryCommit，但缺少一个在隔离数据根上串起设置页、检查器、运行轨迹与迁移/备份的最终验收面，也没有覆盖记忆深链刷新。
+- **变更内容**：
+  - 新增 `tests/e2e/h2-acceptance.spec.ts` 7 条 Playwright 用例：普通 Workspace 无参与者运行；Expert 直属多会话历史隔离与归档后历史可读；WorkspaceExpert 添加→参与者→next_composition 主执行者切换→新 Attempt 使用实例且历史 Snapshot 不变；同一 Expert 多 Workspace 实例隔离与跨 Workspace 参与者拒绝；实例归档后拒绝新参与者但历史 Run 可读；MemoryCommit 提交/审查/撤销/删除；ask_expert 子调用树且不生成侧栏 Conversation。
+  - 用例使用独立 Workspace 与自动恢复当前 Workspace 的 fixture，避免污染全量套件；统一断言浏览器不请求 `/profiles` 且 console/page error 为 0；端到端选择器收紧到具体状态/标题，覆盖初次直链与刷新。
+  - 修复 `#/settings/memory` 深链：`parseRoute()` 缺少 `memory` 分支，直接进入或刷新会错误落到 Provider 设置页；现按设置导航正确进入长期记忆。
+  - fake runtime 增加仅测试/演示用的 `ASK_EXPERT:<instance-id>` 触发，经 Host `ask_expert` port 执行真实校验、Invocation 与调用树，不新增产品 API 或旁路权限。
+  - 同步 OpenAPI/TS（重生成零漂移）、H2 spec/索引、工作台 overview/history/changelog/roadmap/runbook 与票 02–07/F08 状态。
+- **影响模块**：`app/frontend` App 路由与 H2 E2E、`app/backend` fake runtime 测试触发、H2 文档与工作台模块文档。
+- **兼容性**：只修复深链路由并增加测试辅助路径，不改变产品 API、数据库结构、执行身份或历史数据；普通 Workspace/Expert 直属/WorkspaceExpert 行为保持 0019–0026 语义。
+- **验证**：后端全量 471 项、公共契约 28 项、CLI 86 项、前端 143 项 Vitest、tsc 与 Vite build 通过；Playwright 全量 38 passed / 1 skipped（设计跳过视觉快照采集）；Ruff check/format、OpenAPI/TS 零漂移、文档/UI/交付边界/内部架构（16 legacy / 0 NEW / 0 STALE）通过。
+- **迁移与恢复**：0018 空库升级到 0026；真实生产库副本（当前 0018，3 Workspace/4 Conversation/1 Run/1 Message）升级到 0026，`integrity_check=ok`、外键 0、单 head；旧 0022/0024 分支补表矩阵通过；post-09 备份与临时恢复 0 外键违规。原生产数据根只读复制，未被修改。
+- **未验证项**：真实外部 Provider、Windows/macOS 未在本轮重跑；F05 子调用失败/超时/未知副作用分支由后端 API/单元回归覆盖，未在浏览器 E2E 重复；完整 RunComposition、切换事件与团队编排未实现。
+- **关联链接**：[H2 E2E](../../../app/frontend/tests/e2e/h2-acceptance.spec.ts)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 
 - **类型**：功能 / 数据库迁移 / 执行身份 / API 行为 / 前端展示 / 测试 / 文档

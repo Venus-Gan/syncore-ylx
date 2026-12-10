@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，完整 RunComposition 对象与团队编排仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现；F08 已完成 Expert/WorkspaceExpert/参与者/主执行者/Run-Attempt/调用树/MemoryCommit 前端整合与 H2 Playwright 验收矩阵，0018 空库与真实生产副本升级到 0026、单 head 和旧 0022/0024 补表矩阵均已验证；完整 RunComposition 对象、切换事件与团队编排仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -236,7 +236,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-B：WorkspaceExpert 生命周期
 
-> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系与加入 Conversation 已由 F03/0022 实现；归档实例不能加入新 Conversation，只能保留历史摘要；执行切换尚未实现。
+> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系与加入 Conversation 已由 F03/0022 实现；归档实例不能加入新 Conversation，只能保留历史摘要；WorkspaceExpert 直接担任下一 Attempt 主执行者已由 F06/0026 实现，F08 浏览器验收覆盖添加、同步、归档与实例归档后拒绝新参与者、历史可读。
 
 - Workspace 添加 Expert，固定当前 revision，创建独立 runtime_home/checkpoint namespace，不创建私有长期 memory namespace。
 - 更新实例配置和显式同步最新 Expert 版本，活动 Run 阻止变更。
@@ -254,7 +254,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-D：查询与前端投影
 
-> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要；专家直属仍返回 owner 摘要，全局待处理/搜索未改。
+> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要与 ask_expert 调用树；设置页提供 Expert/WorkspaceExpert 生命周期、按 owner 的 MemoryCommit 列表/审查/撤销/删除。F08 已用隔离数据根的 Playwright 矩阵覆盖普通 Workspace、Expert 直属多会话、参与/主执行者切换、多 Workspace 隔离、归档语义、调用树、无 `/profiles` 请求与 console error=0；专家直属仍返回 owner 摘要，全局待处理/搜索未改。
 
 - Workspace 侧栏只查询 workspace_id；专家侧栏只查询 expert_owner_id。
 - Workspace Conversation 返回 participants 摘要，专家直属返回 owner 摘要。
@@ -289,6 +289,8 @@ content_hash / revision / review_status / created_at / supersedes_id?
 | 并发 | 同 Conversation 单活跃 Run，同实例线程锁，重复 attach/sync/delete 幂等 |
 | 契约 | OpenAPI/TS 重生成一致；前端与 API 同批切换，`/profiles` 与旧字段无残留 |
 | 安全 | Workspace 上限不可提升，私有路径、secret 和其他 scope 内容不进入 SSE/日志 |
+
+> F08 最终验收（2026-12-10，Linux）：后端全量 471 项、公共契约 28 项、CLI 86 项、前端 143 项 Vitest 与全量 Playwright 38 passed / 1 skipped 通过；H2 专用 Playwright 7 条覆盖上表普通 Workspace、专家直属多会话、单专家参与/主执行者切换、多 Workspace 隔离、归档、MemoryCommit、ask_expert 调用树、无 `/profiles` 与 console error=0。0018 空库与当前真实生产库副本（0018）均升级到 0026，单 head、旧 0022/0024 补表、备份与临时恢复 0 外键违规通过。真实外部 Provider、Windows/macOS 与完整 RunComposition/团队编排未在本轮验证。
 
 ## 8. 明确不做
 

@@ -18,7 +18,7 @@
 ## 2026-12-10 — H2-F05 受控 ask_expert 子调用
 
 - 新增 Workspace 主 Agent 的 `ask_expert(workspace_expert_id, task)`：只允许主 Agent 调用，校验实例活跃、同 Workspace、Expert/Workspace 未归档；实例 runtime Home、独立 invocation thread、Workspace 共享 memory，不创建侧栏 Conversation，不允许子调用继续派生。
-- 子调用写入 `AgentInvocation`，事件进入父 Run 调用树并携带 run/attempt/invocation/parent/workspace_expert 关联；父 Run 取消结算整棵树。失败、超时与子工具未知副作用分别落 `failed/timed_out/interrupted`，未知副作用使父 Run 进入 `interrupted`。
+- 子调用写入 `AgentInvocation`，事件进入父 Run 调用树并携带 run/attempt/invocation/parent/workspace_expert 关联；父 Run 取消结算整棵树。失败、超时与子工具未知副作用分别落 `failed/timed_out/interrupted`，未知副作用使父 Run 进入 `interrupted`。成功收尾前会检查子流未结算的 `tool.started`；即使子流正常结束，也先取消子 runtime 并按未知副作用结算，不能记为 succeeded。
 - `RunTraceDTO` 增加 `invocations` 调用事实，前端运行轨迹展示最小专家调用树；日志 Envelope 增加 run/attempt/invocation/conversation 关联字段。OpenAPI/TypeScript 已重生成。
 - 复用 0021 的 `agent_invocations`，不新增迁移；集成分支功能 head 由 0024 接续。WorkspaceExpert 直接主执行者切换、参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 

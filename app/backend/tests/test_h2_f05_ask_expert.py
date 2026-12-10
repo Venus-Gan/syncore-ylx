@@ -28,6 +28,7 @@ class AskExpertRuntime(FakeRuntime):
         self.child_started = threading.Event()
         self.child_sleep_seconds = 0.0
         self.child_error_after_tool_start = False
+        self.child_unsettled_tool = False
 
     def bind_ask_expert_backend(self, backend) -> None:
         self.ask_expert_backend = backend
@@ -56,6 +57,21 @@ class AskExpertRuntime(FakeRuntime):
                     },
                 }
                 raise RuntimeError("child tool result lost")
+            if self.child_unsettled_tool:
+                yield {
+                    "type": "tool.started",
+                    "payload": {
+                        "tool_call_id": "child-call",
+                        "name": "write_file",
+                        "index": 0,
+                        "status": "started",
+                        "arguments": {},
+                        "paths": [],
+                        "content_summary": "写入",
+                        "duration_ms": 0,
+                    },
+                }
+                return
             yield {"type": "text", "content": f"专家处理：{message or ''}"}
             return
         if isinstance(expert, RuntimeRequest) and expert.allow_ask_expert and message == "ASK_EXPERT":
@@ -547,3 +563,32 @@ async def test_ask_expert_tool_reads_only_host_context_and_rejects_missing_conte
             runtime=missing,
         )
     assert "ask_expert_not_allowed" in str(rejected.value)
+
+
+def test_ask_expert_child_tool_started_without_result_interrupts_invocation_and_run(settings):
+    runtime = AskExpertRuntime(settings)
+    runtime.child_unsettled_tool = True
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        conversation = bootstrap["snapshot"]["conversation"]
+        _create_ask_expert_instance(client, runtime, bootstrap["current_workspace_id"], "未结算子工具专家")
+        run = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={"message": "ASK_EXPERT", "operation_id": operation_id("f05-unsettled-child-tool")},
+        ).json()["run"]
+        events = _events(client, run["id"], stop="run.interrupted")
+        assert not any(event["type"] == "run.completed" for event in events)
+        assert not any(event["type"] == "invocation.completed" for event in events)
+        assert any(event["type"] == "invocation.tool.started" for event in events)
+        failed = [event for event in events if event["type"] == "invocation.failed"]
+        assert failed
+        assert failed[-1]["payload"]["error_code"] == "ask_expert_unknown_side_effects"
+        assert failed[-1]["payload"]["unknown_side_effects"] is True
+
+        invocation = app.state.store.invocations_for_run(run["id"])[0]
+        assert invocation.status == "interrupted"
+        assert invocation.error == "ask_expert_unknown_side_effects"
+        final_run = client.get(f"/api/workbench/runs/{run['id']}").json()
+        assert final_run["status"] == "interrupted"
+        assert final_run["attempts"][0]["unknown_side_effects"] is True

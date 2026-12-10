@@ -257,6 +257,15 @@ class AskExpertService:
                     ),
                     timeout=self.timeout_seconds,
                 )
+            if state.pending_tools:
+                # 子流正常结束但仍有已接受工具没有结果：不能把缺失结果当成成功，
+                # 先停止子 runtime，再走现有未知副作用异常路径结算 Invocation 与父 Run。
+                self.runtime.cancel(child_request, thread_id)
+                raise WorkbenchError(
+                    "ask_expert_unknown_side_effects",
+                    "WorkspaceExpert 工具已接受但结果未知，副作用状态不明确",
+                    502,
+                )
             if state.hitl_required:
                 raise ConflictError(
                     "ask_expert_requires_approval",

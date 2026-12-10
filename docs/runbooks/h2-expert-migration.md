@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-09，临时数据库与文件系统自动化测试；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 受控出口已覆盖默认停机闸门、pre-contract 启动、证据校验、升级、失败回滚、Host 读取、SQLite 解析、旧 Home 清理与备份恢复，尚未在真实用户数据根执行
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 受控出口已覆盖默认停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除与 post-09 恢复；生产真实数据根尚未迁移
 > 对应版本或提交：`fix/h2-code-review`（集成基线 `feat/agent-workbench-h2-expert-migration@b10a189`）
 
 ## 1. 目的与边界
@@ -408,7 +408,7 @@ E4 验收报告：
 
 - 0018 是 contract 迁移，`downgrade` 明确失败；不要尝试降级或手工重建旧表。
 - 证据失败、DDL 失败或清理失败都保留当前数据库与旧 Home。恢复到 H2 前身份只能使用原始 E0 v2；恢复到 0017 contract 前结构使用 pre-contract 快照，两者按第 5/6 节恢复到全新目录，再启动当前 Host。
-- 当前状态：临时数据根/Fake/受控 Provider 自动化验收已覆盖 pre-contract 启动与 contract 闸门；真实 Host/E4、真实外部模型和真实用户数据根尚未执行，不能据此宣称 H2 真实出口完成。
+- 当前状态：受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，覆盖真实 Workspace/Expert Run、Artifact、checkpoint/memory、恢复副本、0018 删除与 post-09 恢复；真实生产数据根尚未迁移。
 - 删除成功后才可在验收记录中标记 H2 出口完成；旧备份仍需按保留策略保存。
 
 验证入口：

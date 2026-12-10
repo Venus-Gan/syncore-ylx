@@ -2,7 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
-> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；仅完成 tmp_path 临时数据根 + Fake/受控 Provider 自动化验收，真实 Host/E4、真实用户数据根和真实外部模型尚未执行，不能宣称 H2 真实出口完成
+> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过并完成 0018 删除与 post-09 恢复；真实生产数据根尚未迁移
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无

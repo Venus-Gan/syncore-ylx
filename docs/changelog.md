@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2 受控真实 Provider E4 通过
+
+- 使用受控 0015 数据集 + 真实 Provider 完成 H2 E4：真实 Workspace/Expert Run、Artifact 下载、checkpoint/memory、0017 pre-contract v3 快照、独立恢复副本、Playwright 双入口、0018 contract 删除与 post-09 备份恢复全部通过。
+- 真实 E4 先复现并推动修复了 0017 pre-contract 阶段新 Artifact 不写旧 `profile_id` 的 P0；修复后新 Artifact 以 `profile_id=NULL` 落库，0018 正常删除旧列。
+- 生产真实数据根尚未迁移，仍需按 [H2 迁移手册](runbooks/h2-expert-migration.md) 执行 E0、pre-contract、E4 与 contract。详见[工作台历史](modules/agent-workbench/history.md)。
+
 ## 2026-12-10 — H2 E4 Artifact 迁移期 Profile 可空修复
 
 - 修复真实 E4 在 0017 pre-contract 阶段 `write_file` 新 Artifact 触发 `artifacts.profile_id` NOT NULL 的 P0：0017 重建 `artifacts` 表，保留旧 `profile_id` 值与所有权列，将该列改为可空并重建索引/外键；0018 仍按契约删除该列。

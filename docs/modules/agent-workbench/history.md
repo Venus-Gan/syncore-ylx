@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2 受控真实 Provider E4 通过
+
+- **类型**：验收 / 迁移 / 真实 Provider / 浏览器 / 数据恢复
+- **状态或版本**：受控 0015 数据集 + 真实 Provider；0017 pre-contract E4 与 0018 contract 通过；生产真实数据根尚未迁移
+- **背景与原因**：此前只有 tmp_path + Fake/受控 Provider 验收，不能证明真实模型调用、Artifact 落库、checkpoint/memory 与恢复副本。真实 E4 首先复现了 0017 阶段新 Artifact 未写旧 `profile_id` 的 P0，修复后才能通过。
+- **变更内容**：生成含 default/Expert/Conversation/Run/Artifact/checkpoint 的 0015 数据集，创建原始 E0 v2；升级到 0017 并 `--prepare`；在 0017 pre-contract Host 上使用真实 Provider 分别执行 Workspace 与 Expert Run；生成 0017 pre-contract v3 快照，恢复到独立目录并重定位所有 Home；在副本完成历史、Artifact、Expert API、`/profiles` 404、Playwright 双入口和恢复副本真实短对话；生成 acceptance/recovery 证据并执行 0018，最后创建 post-09 v3 备份并独立恢复。
+- **影响模块**：agent-workbench、迁移 Runbook、备份/恢复、前端 E2E；生产 `~/.syncore-ylx` 未读写，未提交测试数据或密钥。
+- **兼容性**：验证对象是受控 0015 数据集，不是生产数据根；真实生产迁移仍需按 Runbook 执行 E0、pre-contract 快照、E4 与 contract。
+- **验证**：Workspace Run 61.9s / 30883 tokens、Expert Run 13.2s / 31329 tokens、恢复副本短对话 5.6s 均成功；两枚真实 Artifact 下载 200；checkpoint 各增至 3；六项 E4 checks 全部 passed；0018 后旧表/旧列/旧映射/旧 Home 删除，Conversation=2、Message=6、Run=4、Artifact=4、Expert=1、WRC=1，外键 0；post-09 恢复通过。
+- **未验证项**：真实生产数据根、真实用户历史数据量/权限、Windows/macOS 未迁移验证；真实模型输出质量不属于迁移验收。
+- **关联链接**：[H2 Runbook](../../runbooks/h2-expert-migration.md)、[0017 迁移](../../../app/backend/migrations/versions/0017_h2_rewrite_history_ownership.py)、[0018 迁移](../../../app/backend/migrations/versions/0018_h2_contract_cleanup.py)
+
 ## 2026-12-10 — H2 E4 P0：迁移期 Artifact Profile 可空修复
 
 - **类型**：修复 / 数据库迁移 / 持久化 / 回归测试 / 文档

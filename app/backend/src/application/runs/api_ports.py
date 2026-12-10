@@ -19,6 +19,15 @@ class RunControl(Protocol):
 
     async def retry(self, run_id: str) -> None: ...
 
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None: ...
+
     async def approve(
         self,
         run_id: str,

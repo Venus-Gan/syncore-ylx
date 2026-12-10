@@ -18,7 +18,7 @@ from db_models import (
     RunAttemptRecord,
     RunEventRecord,
 )
-from migration_revisions import FUNCTIONAL_HEAD, REVISION_0019, REVISION_0021
+from migration_revisions import FUNCTIONAL_HEAD, REVISION_0020, REVISION_0021
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 from runtime_adapter import FakeRuntime
 from store import WorkbenchStore
@@ -201,14 +201,14 @@ def test_agent_invocation_foundation_persists_attempt_tree_links(tmp_path):
         assert {row.attempt_id for row in rows} == {attempt.id}
 
 
-def test_0021_backfills_historical_runs_and_association_columns(tmp_path):
+def test_0020_to_0021_backfills_historical_runs_and_association_columns(tmp_path):
     data_dir = tmp_path / "agent"
     data_dir.mkdir()
     database = data_dir / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
-    run_migrations(database_url, REVISION_0019)
-    assert current_migration_revision(database_url) == REVISION_0019
+    run_migrations(database_url, REVISION_0020)
+    assert current_migration_revision(database_url) == REVISION_0020
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(
@@ -284,8 +284,8 @@ def test_0021_backfills_historical_runs_and_association_columns(tmp_path):
             == attempt["id"]
         )
 
-    downgrade_migrations(database_url, REVISION_0019)
-    assert current_migration_revision(database_url) == REVISION_0019
+    downgrade_migrations(database_url, REVISION_0020)
+    assert current_migration_revision(database_url) == REVISION_0020
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert {"execution_snapshots", "run_attempts", "agent_invocations"}.isdisjoint(tables)
@@ -319,8 +319,76 @@ async def test_cancel_settles_current_attempt_and_restart_recovery_opens_a_new_o
     assert store.interrupt_active_runs() == 1
     interrupted = _attempts(store, run.id)[0]
     assert interrupted.status == "interrupted"
-    assert interrupted.unknown_side_effects is False
     recovered, message = store.retry_run(run.id)
     assert message == "short"
     assert recovered.status == "pending"
     assert [item.attempt_no for item in _attempts(store, run.id)] == [1, 2]
+
+
+async def test_restart_detects_unsettled_tool_and_requires_manual_settlement(tmp_path):
+    store, coordinator = make_coordinator(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, operation_id("attempt-unsettled"), "short")
+    store.transition(run.id, "pending", "running")
+    attempt = _attempts(store, run.id)[0]
+    store.append_event(
+        run.id,
+        "tool.started",
+        {"tool_call_id": "call-pending", "name": "write_file", "status": "started"},
+        attempt_id=attempt.id,
+    )
+
+    assert store.interrupt_active_runs() == 1
+    interrupted = store.get_run(run.id)
+    unsettled = _attempts(store, run.id)[0]
+    assert interrupted.status == "interrupted"
+    assert unsettled.status == "interrupted"
+    assert unsettled.unknown_side_effects is True
+    assert "unsettled_tool_calls" in (interrupted.error or "")
+    assert "call-pending" in (unsettled.error or "")
+    with pytest.raises(Exception) as blocked:
+        store.retry_run(run.id)
+    assert getattr(blocked.value, "code", None) == "run_unknown_side_effects"
+
+    store.settle_unknown_side_effects(
+        run.id,
+        actor="reviewer-a",
+        result="no_effect",
+        note="checked persisted tool args; no write reached workspace",
+    )
+    settled = _attempts(store, run.id)[0]
+    assert settled.unknown_side_effects is False
+    with store.sessions() as session:
+        event = session.scalar(
+            select(RunEventRecord).where(
+                RunEventRecord.run_id == run.id,
+                RunEventRecord.type == "run.unknown_side_effects_settled",
+            )
+        )
+        assert event is not None
+        assert event.attempt_id == attempt.id
+        assert event.payload["actor"] == "reviewer-a"
+        assert event.payload["result"] == "no_effect"
+        assert event.payload["note"]
+
+    retried, message = store.retry_run(run.id)
+    assert message == "short"
+    assert retried.status == "pending"
+    second = _attempts(store, run.id)[1]
+    assert second.attempt_no == 2
+    assert second.unknown_side_effects is False
+    coordinator.start_run(retried.id, message)
+    await asyncio.wait_for(asyncio.gather(*list(coordinator.tasks.values())), timeout=5)
+    assert store.get_run(run.id).status == "succeeded"
+    with store.sessions() as session:
+        new_events = list(
+            session.scalars(
+                select(RunEventRecord).where(
+                    RunEventRecord.run_id == run.id,
+                    RunEventRecord.attempt_id == second.id,
+                )
+            )
+        )
+        assert new_events
+        assert all(event.payload.get("tool_call_id") != "call-pending" for event in new_events)
+        assert all(event.type != "tool.started" for event in new_events)

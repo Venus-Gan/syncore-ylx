@@ -222,6 +222,9 @@ class RunAttemptView:
     error: str | None
     usage: dict[str, Any] | None
     unknown_side_effects: bool
+    unknown_settled_at: str | None
+    unknown_settled_by: str | None
+    unknown_settlement_result: str | None
     created_at: str
     started_at: str | None
     ended_at: str | None

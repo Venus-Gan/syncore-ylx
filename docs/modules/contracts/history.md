@@ -5,8 +5,8 @@
 ## 2026-12-10 — Run/Attempt 两层与 attempt_id 契约
 
 - **类型**：HTTP DTO / SSE Schema / 生成物 / 数据库迁移
-- **变更内容**：RunDTO 增加 `active_attempt_id` 与 `attempts`；新增 RunAttemptDTO、ExecutionSnapshotDTO；ArtifactDTO/ApprovalDTO 增加可空 `attempt_id`；新增 `POST /api/workbench/runs/{run_id}/retry`。SSE Run Event 增加可空顶层 `attempt_id`，payload 同步携带；TypeScript 生成物已更新。
-- **兼容性**：新增字段均有默认/可空，旧客户端继续读取原有 Run 字段；0018/0019/0020 契约不变。Run retry 仅接受已结算且无未知副作用的 Run；重试创建新 Attempt/Snapshot。
+- **变更内容**：RunDTO 增加 `active_attempt_id` 与 `attempts`；新增 RunAttemptDTO（含 unknown_settled_at/by/result 审计字段）、ExecutionSnapshotDTO；ArtifactDTO/ApprovalDTO 增加可空 `attempt_id`；新增 `POST /api/workbench/runs/{run_id}/retry` 与 `POST /runs/{run_id}/settle-unknown`（actor/result/note）。SSE Run Event 增加可空顶层 `attempt_id` 和 `run.unknown_side_effects_settled` 类型；TypeScript 生成物已更新。
+- **兼容性**：新增字段均有默认/可空，旧客户端继续读取原有 Run 字段；0018/0019/0020 契约不变。Run retry 仅接受已结算且无未知副作用的 Run；结算 API 只接受存在未知副作用的已结算 Run，结算事件记录 actor/result，重试创建新 Attempt/Snapshot。
 - **迁移与回滚**：Alembic head 升到 0021，新增 Attempt/Snapshot/Invocation 表并回填历史关联；0021 为普通功能迁移，回滚需整体回退代码、生成物与 0021。0018 仍不可降级。
 - **验证**：OpenAPI 快照/Typescript 重新生成、contracts 测试、F04 后端/API 回归、前端 tsc/Vitest/build。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[事件 Schema](../../../packages/contracts/workbench/run-event.schema.json)、[工作台历史](../agent-workbench/history.md)。

@@ -362,6 +362,9 @@ class RunAttemptDTO(BaseModel):
     error: str | None
     usage: UsageDTO | None = None
     unknown_side_effects: bool = False
+    unknown_settled_at: str | None = None
+    unknown_settled_by: str | None = None
+    unknown_settlement_result: Literal["no_effect", "handled", "abandoned"] | None = None
     created_at: str
     started_at: str | None
     ended_at: str | None
@@ -446,6 +449,12 @@ class ArtifactDTO(BaseModel):
 class RunCreate(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
     operation_id: str = Field(min_length=8, max_length=120)
+
+
+class UnknownSideEffectSettlementRequest(BaseModel):
+    actor: str = Field(min_length=1, max_length=120)
+    result: Literal["no_effect", "handled", "abandoned"]
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class RunCreateResult(BaseModel):

@@ -10,6 +10,7 @@ from db_models import (
     AgentInvocationRecord,
     ExecutionSnapshotRecord,
     RunAttemptRecord,
+    RunEventRecord,
     RunRecord,
     iso_now,
 )
@@ -209,8 +210,21 @@ class AttemptRepository:
         attempt.updated_at = now
         return attempt
 
-    def interrupt_run(self, session: Session, run: RunRecord, error: str) -> None:
-        self.sync_run_status(session, run, "interrupted", error, unknown_side_effects=False)
+    def interrupt_run(
+        self,
+        session: Session,
+        run: RunRecord,
+        error: str,
+        *,
+        unknown_side_effects: bool = False,
+    ) -> None:
+        self.sync_run_status(
+            session,
+            run,
+            "interrupted",
+            error,
+            unknown_side_effects=unknown_side_effects,
+        )
 
     @staticmethod
     def schema_available(session: Session) -> bool:
@@ -225,6 +239,17 @@ class AttemptRepository:
             attempts = self.for_run(session, run.id)
             for attempt in attempts:
                 attempt._snapshot = self.snapshot(session, attempt.execution_snapshot_id)
+                settlement = session.scalar(
+                    select(RunEventRecord)
+                    .where(
+                        RunEventRecord.run_id == run.id,
+                        RunEventRecord.attempt_id == attempt.id,
+                        RunEventRecord.type == "run.unknown_side_effects_settled",
+                    )
+                    .order_by(desc(RunEventRecord.seq))
+                    .limit(1)
+                )
+                attempt._settlement = dict(settlement.payload) if settlement is not None else None
             active = next(
                 (attempt for attempt in reversed(attempts) if attempt.status in ACTIVE_ATTEMPT_STATUSES),
                 None,

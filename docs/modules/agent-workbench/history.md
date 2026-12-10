@@ -10,13 +10,13 @@
 - **变更内容**：
   - 新增 `execution_snapshots`、`run_attempts`、`agent_invocations`。每个 Attempt 唯一引用一个 Snapshot；`(run_id, attempt_no)` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt。
   - Snapshot 唯一定义 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；执行循环改为只消费 Attempt Snapshot，Run 旧列保留为历史兼容投影。
-  - Run 状态由当前 Attempt 同步汇总；普通 HITL 留在同一 Attempt，取消结算当前 Attempt，重启恢复与显式重试创建新 Attempt/Snapshot。未知副作用记录的 Attempt 拒绝自动重放。
+  - Run 状态由全部 Attempt 汇总（cancelling 为资源结算宽限期）；普通 HITL 留在同一 Attempt，取消结算当前 Attempt，重启恢复与显式重试创建新 Attempt/Snapshot。重启恢复会读取持久 tool 事件：存在未结算 `tool.started` 或 unknown 标记时，Run/Attempt 置 `unknown_side_effects=True` 并带 `backend_restart` 原因；retry 拒绝，只有人工结算后才允许。
   - RunEvent、Approval、Artifact 增加可空 `attempt_id` 并回填历史；SSE 顶层与 payload 携带 attempt_id；AgentInvocation 预留 run/attempt/parent/workspace_expert/thread/status/usage/error 基础。
   - 0021 从 0020 升级并回填历史 Run、审批、产物与事件；0017 pre-contract 只读快照兼容旧 schema；备份必需表按 revision 条件扩展。
-  - 新增 `POST /api/workbench/runs/{id}/retry`；RunDTO 增加 active_attempt_id/attempts 与 Snapshot 投影；前端运行轨迹显示“第 N 次执行”。
+  - 新增 `POST /api/workbench/runs/{id}/retry` 与 `POST /runs/{id}/settle-unknown`；人工结算把 actor/result/note/时间写入 `run.unknown_side_effects_settled` 事件，再清除 Attempt 的 unknown 标记，并在 RunAttemptDTO 暴露 unknown_settled_at/by/result。RunDTO 增加 active_attempt_id/attempts 与 Snapshot 投影；前端运行轨迹显示“第 N 次执行”。
 - **影响模块**：domain/run_attempts、db_models、Attempt repository、store、Run admission/execution loop/journal、Approval/Artifact/RunEvent、Run API/DTO、OpenAPI/TS、前端 RunTrace；0021 迁移；备份与 H2 pre-contract 兼容。
 - **兼容性**：0018/0019/0020 未修改；旧 Run 列与 DTO 字段保留，新增字段向后兼容。0018 之后普通启动升级到 0021；0017 及更早仍停在 contract 闸门。未知副作用不自动重放，重试只接受已结算 Run。
-- **验证**：新增 8 项 F04 回归；后端全量、Ruff check/format、前端 tsc/133 项 Vitest/build、OpenAPI/TS、契约、备份/恢复、边界与内部架构检查通过。详见总览验证段。
+- **验证**：新增 10 项 F04 回归；后端全量、Ruff check/format、前端 tsc/134 项 Vitest/build、Playwright 30 passed/1 skipped、OpenAPI/TS、契约、备份/恢复、边界与内部架构检查通过。0017 历史仓储用例只补可空 `attempt_id` 列以兼容新 ORM，不改变 0017 所有权断言。详见总览验证段。
 - **未验证项**：参与者、RunComposition、ask_expert 调用树与 MemoryCommit 未实现；Windows/macOS 与真实外部模型未在本票重跑。
 - **关联链接**：[0021 迁移](../../../app/backend/migrations/versions/0021_h2_run_attempts.py)、[F04 后端测试](../../../app/backend/tests/test_h2_f04_run_attempts.py)、[F04 API 测试](../../../app/backend/tests/test_h2_f04_run_api.py)、[执行模型](../../specs/local-harness/execution-model.md)。
 

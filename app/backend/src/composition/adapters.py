@@ -545,6 +545,16 @@ class RunControlAdapter:
     async def retry(self, run_id: str) -> None:
         await self.coordinator.retry(run_id)
 
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None:
+        await self.coordinator.settle_unknown(run_id, actor=actor, result=result, note=note)
+
     async def approve(
         self,
         run_id: str,

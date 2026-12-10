@@ -120,6 +120,21 @@ class RunCoordinator:
         run, message = self.store.retry_run(run_id)
         self.loop.start_run(run.id, message)
 
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None:
+        self.store.settle_unknown_side_effects(
+            run_id,
+            actor=actor,
+            result=result,
+            note=note,
+        )
+
     async def approve(
         self,
         run_id: str,

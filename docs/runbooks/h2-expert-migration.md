@@ -483,8 +483,10 @@ E4 验收报告：
 
 - 每次实际执行先创建 RunAttempt 与唯一 ExecutionSnapshot；Snapshot 保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace。
 - 普通 HITL 在原 Attempt 内运行 ⇄ 等待审批；取消结算当前 Attempt；重启恢复、终态重试或替换执行配置创建新 Attempt 与新 Snapshot。
-- 每个 Run 最多一个活动 Attempt（部分唯一索引）。Run 展示状态由活动 Attempt/HITL 汇总，旧路由不得直接改写。
-- 未知副作用记录的 Attempt 拒绝自动重放；`POST /api/workbench/runs/{run_id}/retry` 只接受已结算且无未知副作用的 Run。
+- 每个 Run 最多一个活动 Attempt（部分唯一索引）。Run 展示状态由全部 Attempt 汇总（`cancelling` 为资源结算宽限期），旧路由不得直接改写。
+- 重启恢复扫描当前 Attempt 的持久事件：存在未结算 `tool.started`（无 completed/failed/cancelled）或运行时 unknown 标记时，Run/Attempt 置 `unknown_side_effects=True`，原因为 `backend_restart: unsettled_tool_calls: <ids>`。
+- `POST /api/workbench/runs/{run_id}/retry` 只接受已结算且无未知副作用的 Run；unknown 时返回 `run_unknown_side_effects`。
+- `POST /api/workbench/runs/{run_id}/settle-unknown` 接收 `actor/result/note`，`result ∈ no_effect|handled|abandoned`；写入 `run.unknown_side_effects_settled` 事件后才清除 Attempt unknown 标记，并在 RunAttemptDTO 暴露 `unknown_settled_at/by/result`；新 Attempt 不重放旧工具。
 - RunEvent seq 跨 Attempt 单调；事件、Approval、Artifact 与 AgentInvocation 都带真实 attempt_id。
 
 ### 14.3 兼容性
@@ -492,9 +494,10 @@ E4 验收报告：
 - 0017 pre-contract 只读验收仍可在旧 schema 读取历史 Run/消息/Artifact；Attempt 表缺失时快照不附加 Attempt 层，不创建 0021 表。
 - 备份必需表按 revision 条件扩展：0017/0018 基线与旧备份不要求三张新表；revision≥0021 时必须包含。
 - 旧 RunDTO 字段保留；新增 `active_attempt_id`、`attempts`、Attempt/Snapshot DTO 与 `attempt_id` 均为可空/默认字段。
+- 0017 历史仓储用例只在测试库补可空 `attempt_id` 列以兼容新 ORM；它不改变 0017 所有权、profile 回填或降级断言，也不是生产迁移路径。
 
 ### 14.4 验证入口
 
-- `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、恢复、未知副作用、Invocation 与 0020→0021 回填。
-- `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq 与 retry。
-- 全量后端、Ruff、前端 tsc/Vitest/build、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。
+- `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、持久 tool.started 重启检测、retry 拒绝、人工结算、新 Attempt 不重放、Invocation 与 0020→0021 回填/降级。
+- `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq、settle-unknown 与 retry。
+- 全量后端、Ruff、前端 tsc/Vitest/build、Playwright、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。

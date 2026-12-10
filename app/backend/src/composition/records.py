@@ -152,6 +152,7 @@ def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
 
 
 def run_attempt_view(record: Any) -> RunAttemptView:
+    settlement = getattr(record, "_settlement", None) or {}
     return RunAttemptView(
         id=record.id,
         run_id=record.run_id,
@@ -162,6 +163,9 @@ def run_attempt_view(record: Any) -> RunAttemptView:
         error=record.error,
         usage=record.usage,
         unknown_side_effects=bool(record.unknown_side_effects),
+        unknown_settled_at=settlement.get("settled_at"),
+        unknown_settled_by=settlement.get("actor"),
+        unknown_settlement_result=settlement.get("result"),
         created_at=record.created_at,
         started_at=record.started_at,
         ended_at=record.ended_at,

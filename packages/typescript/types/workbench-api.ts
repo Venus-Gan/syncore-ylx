@@ -757,6 +757,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/runs/{run_id}/settle-unknown": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Settle Unknown */
+        readonly post: operations["settle_unknown_api_workbench_runs__run_id__settle_unknown_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}/approval": {
         readonly parameters: {
             readonly query?: never;
@@ -1468,6 +1485,12 @@ export type components = {
              * @default false
              */
             readonly unknown_side_effects: boolean;
+            /** Unknown Settled At */
+            readonly unknown_settled_at?: string | null;
+            /** Unknown Settled By */
+            readonly unknown_settled_by?: string | null;
+            /** Unknown Settlement Result */
+            readonly unknown_settlement_result?: ("no_effect" | "handled" | "abandoned") | null;
             /** Created At */
             readonly created_at: string;
             /** Started At */
@@ -1582,6 +1605,18 @@ export type components = {
             readonly fallback: boolean;
             /** Warning */
             readonly warning?: string | null;
+        };
+        /** UnknownSideEffectSettlementRequest */
+        readonly UnknownSideEffectSettlementRequest: {
+            /** Actor */
+            readonly actor: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            readonly result: "no_effect" | "handled" | "abandoned";
+            /** Note */
+            readonly note?: string | null;
         };
         /** UsageDTO */
         readonly UsageDTO: {
@@ -3417,6 +3452,41 @@ export interface operations {
         readonly responses: {
             /** @description Successful Response */
             readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly settle_unknown_api_workbench_runs__run_id__settle_unknown_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["UnknownSideEffectSettlementRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

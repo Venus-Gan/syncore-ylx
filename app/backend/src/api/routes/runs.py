@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, Request
 
 from api.dependencies import services
 from api.sse import event_stream
-from schemas import ApprovalRequest, RunDTO, RunTraceDTO
+from schemas import ApprovalRequest, RunDTO, RunTraceDTO, UnknownSideEffectSettlementRequest
 
 trace_router = APIRouter()
 router = APIRouter()
@@ -36,6 +36,18 @@ async def cancel(run_id: str, request: Request):
 async def retry(run_id: str, request: Request):
     use_cases = services(request)
     await use_cases.run_commands.retry(run_id)
+    return use_cases.runs.get(run_id)
+
+
+@router.post("/workbench/runs/{run_id}/settle-unknown", response_model=RunDTO)
+async def settle_unknown(run_id: str, body: UnknownSideEffectSettlementRequest, request: Request):
+    use_cases = services(request)
+    await use_cases.run_commands.settle_unknown(
+        run_id,
+        actor=body.actor,
+        result=body.result,
+        note=body.note,
+    )
     return use_cases.runs.get(run_id)
 
 

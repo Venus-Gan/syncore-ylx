@@ -32,8 +32,8 @@ from domain.execution import (
     run_transition_sources,
 )
 from domain.policy import policy_hash, workspace_sandbox_policy
-from domain.run_attempts import RUN_REOPEN_SOURCES
-from errors import ConflictError, WorkbenchError
+from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
+from errors import ConflictError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
 from persistence.repositories.attempt import AttemptRepository
@@ -431,7 +431,7 @@ class WorkbenchStore:
             if original is None:
                 raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
             self._attempts.create_retry(session, run)
-            run.status = "pending"
+            run.status = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
             run.error = None
             run.updated_at = iso_now()
             session.flush()
@@ -631,6 +631,13 @@ class WorkbenchStore:
                 error,
                 unknown_side_effects=unknown_side_effects,
             )
+            # cancelling 是 Run 的资源结算宽限期，没有对应 Attempt 状态；
+            # 其余 Run 事实必须能从 Attempt 完整汇总。
+            if target != "cancelling":
+                aggregated = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
+                if aggregated != run.status:
+                    run.status = aggregated
+                    run.updated_at = iso_now()
             return run
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
@@ -815,10 +822,84 @@ class WorkbenchStore:
     def interrupt_active_runs(self) -> int:
         with self.sessions.begin() as session:
             runs = self._runs.interrupt_active(session)
+            attempt_schema = self._attempts.schema_available(session)
             for run in runs:
-                self._attempts.interrupt_run(session, run, "backend_restart")
+                if not attempt_schema:
+                    continue
+                attempt = self._attempts.active(session, run.id)
+                open_calls: list[str] = []
+                flagged = False
+                if attempt is not None:
+                    open_calls, flagged = self._events.unknown_side_effect_facts(
+                        session,
+                        run.id,
+                        attempt.id,
+                    )
+                unknown = bool(open_calls or flagged)
+                if open_calls:
+                    preview = ", ".join(open_calls[:8])
+                    if len(open_calls) > 8:
+                        preview += ", …"
+                    error = f"backend_restart: unsettled_tool_calls: {preview}"
+                elif flagged:
+                    error = "backend_restart: runtime_reported_unknown_side_effects"
+                else:
+                    error = "backend_restart: 后端重启，运行已中断"
+                run.error = error
+                run.updated_at = iso_now()
+                self._attempts.interrupt_run(
+                    session,
+                    run,
+                    error,
+                    unknown_side_effects=unknown,
+                )
+                run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
             self._approvals.cancel_all_active(session)
             return len(runs)
+
+    def settle_unknown_side_effects(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None = None,
+    ):
+        """人工结算未知副作用；结算事实写入不可变 RunEvent 后才允许 retry。"""
+        clean_actor = actor.strip()
+        if not clean_actor:
+            raise ValidationError("settlement_actor_invalid", "结算人不能为空")
+        if result not in {"no_effect", "handled", "abandoned"}:
+            raise ValidationError("settlement_result_invalid", "未知的结算结果")
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            attempt = self._attempts.latest(session, run.id)
+            if attempt is None or not attempt.unknown_side_effects:
+                raise ConflictError("run_no_unknown_side_effects", "该 Run 没有待结算的未知副作用")
+            if run.status not in TERMINAL_STATUSES:
+                raise ConflictError("run_not_settled", "Run 尚未结算，不能人工结算未知副作用")
+            settled_at = iso_now()
+            payload = {
+                "actor": clean_actor,
+                "result": result,
+                "note": note,
+                "settled_at": settled_at,
+                "previous_error": attempt.error,
+            }
+            self._events.append(
+                session,
+                run.id,
+                "run.unknown_side_effects_settled",
+                payload,
+                attempt_id=attempt.id,
+            )
+            attempt.unknown_side_effects = False
+            attempt.error = f"{attempt.error or '未知副作用'}；已由 {clean_actor} 结算：{result}"
+            attempt.updated_at = settled_at
+            run.error = f"{run.error or '未知副作用'}；已人工结算：{result}"
+            run.updated_at = settled_at
+            run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
+            return run
 
     def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:
         with self.sessions() as session:

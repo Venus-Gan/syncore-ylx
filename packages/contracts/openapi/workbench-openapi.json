@@ -2101,6 +2101,55 @@
         }
       }
     },
+    "/api/workbench/runs/{run_id}/settle-unknown": {
+      "post": {
+        "summary": "Settle Unknown",
+        "operationId": "settle_unknown_api_workbench_runs__run_id__settle_unknown_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnknownSideEffectSettlementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/runs/{run_id}/approval": {
       "post": {
         "summary": "Approval",
@@ -4308,6 +4357,44 @@
             "title": "Unknown Side Effects",
             "default": false
           },
+          "unknown_settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled At"
+          },
+          "unknown_settled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled By"
+          },
+          "unknown_settlement_result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_effect",
+                  "handled",
+                  "abandoned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settlement Result"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -4695,6 +4782,43 @@
           "fallback"
         ],
         "title": "SecretStoreStatusDTO"
+      },
+      "UnknownSideEffectSettlementRequest": {
+        "properties": {
+          "actor": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Actor"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "no_effect",
+              "handled",
+              "abandoned"
+            ],
+            "title": "Result"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actor",
+          "result"
+        ],
+        "title": "UnknownSideEffectSettlementRequest"
       },
       "UsageDTO": {
         "properties": {

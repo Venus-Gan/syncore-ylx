@@ -33,7 +33,7 @@ from local_security import (
     load_or_create_local_token,
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
-from migration_revisions import CONTRACT_REVISION, REVISION_0017, is_at_or_after
+from migration_revisions import CONTRACT_REVISION, FUNCTIONAL_HEAD, REVISION_0017, is_at_or_after
 from migrations_runner import current_migration_revision, run_migrations
 from observability import create_observability
 from providers import ProviderService
@@ -85,6 +85,8 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             if cleanup_manifest_exists(settings.data_dir):
                 # 0018 已完成但上次旧 Home 清理未完成；无同一闸门时不得自动重试。
                 raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
+            # 0018 之后是普通功能迁移；已过 contract 的库在启动时继续到功能 head。
+            run_migrations(database_url, FUNCTIONAL_HEAD)
         elif settings.h2_precontract_acceptance:
             # 显式 pre-contract 验收只允许在恢复出来的 0017 E0 副本上运行；
             # 不应用 0018，也不删除旧 Home。旧 0017 缺 review 字段时必须先 contract

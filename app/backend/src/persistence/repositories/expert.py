@@ -26,6 +26,8 @@ class ExpertRepository:
         session: Session,
         expert_id: str,
         name: str | None,
+        description: str | None,
+        description_set: bool,
         prompt: str | None,
         provider_id: str | None,
         model: str | None,
@@ -41,6 +43,9 @@ class ExpertRepository:
         material_change = False
         if name is not None and expert.name != name:
             expert.name = name
+        if description_set and expert.description != description:
+            # 描述只是展示字段，不进入运行快照，也不递增 runtime_revision。
+            expert.description = description
         if prompt is not None and expert.prompt != prompt:
             expert.prompt = prompt
             material_change = True

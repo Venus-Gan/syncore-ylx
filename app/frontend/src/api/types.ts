@@ -2,6 +2,9 @@ import type {components, SyncoreWorkbenchRunEvent} from '@syncore-ylx/contracts'
 
 export type Workspace = components['schemas']['WorkspaceDTO'];
 export type Expert = components['schemas']['ExpertDTO'];
+export type ExpertCreate = components['schemas']['ExpertCreate'];
+export type ExpertUpdate = components['schemas']['ExpertUpdate'];
+export type ExpertConversationCreate = components['schemas']['ExpertConversationCreate'];
 export type WorkspaceRuntimeConfig = components['schemas']['WorkspaceRuntimeConfigDTO'];
 export type WorkspaceRuntimeConfigUpdate = components['schemas']['WorkspaceRuntimeConfigUpdate'];
 export type Conversation = components['schemas']['ConversationDTO'];

@@ -56,11 +56,17 @@ def run_migrations(
     *,
     contract_authorized: bool = False,
 ) -> None:
-    """升级到指定 revision；默认只到 0017，不应用不可逆 0018。"""
+    """升级到指定 revision；默认只到 0017，不应用不可逆 0018。
+
+    已经处于 0018 或更新的数据库可以普通升级到后续功能迁移（0019+）；从
+    0017 及更早版本跨过 0018 仍必须走显式 contract 授权。
+    """
+    current = current_migration_revision(database_url)
     targets_contract = revision == "head" or (
         revision in {CONTRACT_REVISION} or is_at_or_after(revision, CONTRACT_REVISION)
     )
-    if targets_contract and not contract_authorized:
+    applies_contract = not is_at_or_after(current, CONTRACT_REVISION)
+    if targets_contract and applies_contract and not contract_authorized:
         raise ContractMigrationNotAuthorized()
     command.upgrade(_migration_config(database_url, contract_authorized=contract_authorized), revision)
 

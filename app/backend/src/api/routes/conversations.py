@@ -76,8 +76,8 @@ async def delete_conversation(conversation_id: str, request: Request):
 
 
 @run_router.post("/workbench/conversations", response_model=ConversationDTO)
-def create_conversation(body: ConversationCreate, request: Request):
-    return services(request).conversation_commands.create(body.workspace_id, body.title)
+async def create_conversation(body: ConversationCreate, request: Request):
+    return await services(request).conversation_commands.create(body.workspace_id, body.title)
 
 
 @run_router.get("/workbench/conversations/{conversation_id}/snapshot", response_model=ConversationSnapshot)

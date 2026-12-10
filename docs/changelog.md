@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F01 Expert CRUD 与直属多 Conversation
+
+- 新增 0019：Expert kind/source-root 校验、名称与直属会话索引；Expert 名称显式不唯一。新增 Expert 创建/归档/恢复与专家直属 Conversation API，创建 Expert 时派生来源 Workspace 的 working root 并建立私有 Home；default WRC 不进入 Expert API。
+- 执行 revision 只随 prompt/provider/model/thinking/reasoning 变化；活动 Run 只阻止 material change。归档阻止新直属会话与新 Run，历史会话/快照可读；专家直属 Run 复用现有执行、取消、HITL、Artifact 与恢复路径。
+- 启动策略改为 0017 及更早仍受 contract 闸门保护，已处于 0018 的库正常升级到功能 head（当前 0019）；直接 Alembic head 仍不能绕过 0018。设置页新增最小 Expert 管理与直属会话入口，OpenAPI/TypeScript 同步。
+- WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit 未实现，不能据本票宣称这些能力完成。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2 真实生产根迁移到 0018
 
 - 真实生产数据根已从 0014 迁移到 `0018_h2_contract_cleanup`：先完整备份并校验 hash，创建原始 E0 v2，升级 0017、执行 `--prepare`、生成生产 pre-contract v3、在独立副本完成历史/Run/checkpoint/浏览器验收，再执行 0018 与 post-09 恢复。

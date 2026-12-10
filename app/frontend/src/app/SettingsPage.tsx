@@ -1,13 +1,19 @@
-import {ArrowLeft, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
+import {ArrowLeft, Bot, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
 import type {
+  Conversation,
+  Expert,
+  ExpertCreate,
+  ExpertUpdate,
   Provider,
+  Workspace,
   WorkspaceRuntimeConfig,
   WorkspaceRuntimeConfigUpdate,
 } from '../api/types';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
+import {ExpertSettings} from './ExpertSettings';
 import {WorkspaceRuntimeSettings} from './WorkspaceRuntimeSettings';
 
-export type SettingsSection = 'runtime' | 'providers' | 'appearance';
+export type SettingsSection = 'experts' | 'runtime' | 'providers' | 'appearance';
 
 interface SettingsPageProps {
   section: SettingsSection;
@@ -16,9 +22,18 @@ interface SettingsPageProps {
   workspaceId: string;
   runtimeConfig: WorkspaceRuntimeConfig | null;
   providers: readonly Provider[];
+  experts: readonly Expert[];
+  conversations: readonly Conversation[];
+  workspaces: readonly Workspace[];
   onThemeChange: (theme: 'dark' | 'light') => void;
   onSectionChange: (section: SettingsSection) => void;
   onSaveRuntimeConfig: (body: WorkspaceRuntimeConfigUpdate) => Promise<void>;
+  onCreateExpert: (body: ExpertCreate) => Promise<void>;
+  onUpdateExpert: (expertId: string, body: ExpertUpdate) => Promise<void>;
+  onArchiveExpert: (expertId: string) => Promise<void>;
+  onUnarchiveExpert: (expertId: string) => Promise<void>;
+  onCreateExpertConversation: (expertId: string) => Promise<void>;
+  onOpenConversation: (conversationId: string) => void;
   onBack: () => void;
   onChanged: () => Promise<void>;
 }
@@ -29,12 +44,17 @@ const sections: Array<{
   group: string;
   icon: typeof ServerCog;
 }> = [
+  {id: 'experts', label: '专家', group: 'WORKBENCH', icon: Bot},
   {id: 'runtime', label: '工作区运行配置', group: 'WORKBENCH', icon: SlidersHorizontal},
   {id: 'providers', label: '模型与供应商', group: 'WORKBENCH', icon: ServerCog},
   {id: 'appearance', label: '外观', group: 'APPEARANCE', icon: Palette},
 ];
 
 const sectionCopy: Record<SettingsSection, {title: string; description: string}> = {
+  experts: {
+    title: '专家',
+    description: '创建、编辑和归档用户 Expert，并从独立 Home 发起直属会话；历史会话保持可读。',
+  },
   runtime: {
     title: '工作区运行配置',
     description: '编辑普通 Workspace 的默认提示词、Provider、模型与推理设置；保存后只影响新 Run。',
@@ -57,9 +77,18 @@ export function SettingsPage({
   workspaceId,
   runtimeConfig,
   providers,
+  experts,
+  conversations,
+  workspaces,
   onThemeChange,
   onSectionChange,
   onSaveRuntimeConfig,
+  onCreateExpert,
+  onUpdateExpert,
+  onArchiveExpert,
+  onUnarchiveExpert,
+  onCreateExpertConversation,
+  onOpenConversation,
   onBack,
   onChanged,
 }: SettingsPageProps) {
@@ -114,7 +143,21 @@ export function SettingsPage({
           </button>
         </header>
 
-        {section === 'runtime' ? (
+        {section === 'experts' ? (
+          <ExpertSettings
+            experts={experts}
+            conversations={conversations}
+            providers={providers}
+            workspaces={workspaces}
+            currentWorkspaceId={workspaceId}
+            onCreate={onCreateExpert}
+            onUpdate={onUpdateExpert}
+            onArchive={onArchiveExpert}
+            onUnarchive={onUnarchiveExpert}
+            onCreateConversation={onCreateExpertConversation}
+            onOpenConversation={onOpenConversation}
+          />
+        ) : section === 'runtime' ? (
           <WorkspaceRuntimeSettings
             workspaceId={workspaceId}
             config={runtimeConfig}

@@ -5,13 +5,13 @@
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
 > 最后核对：2026-12-09
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已实现 0016 expand、0017 历史 Run 身份重写、04 运行数据复制、05 普通 Workspace runtime-config 写路径切换、06 迁移后备份白名单、07 Expert API/DTO 硬切、08 Profile→Expert 命名收敛，09 受控出口路径已在受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 上通过，真实生产根已于 2026-12-10 迁移到 0018；内部运行、HTTP DTO 与 Artifact 均按 Workspace/Expert 所有权解析，`/profiles` 已删除；contract 应用后的 schema 不再保留 AgentProfile 旧表、旧列或旧映射，真实数据根已应用 0018
+> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；H2 已实现 0016 expand、0017 历史 Run 身份重写、04 运行数据复制、05 普通 Workspace runtime-config 写路径切换、06 迁移后备份白名单、07 Expert API/DTO 硬切、08 Profile→Expert 命名收敛、09 受控出口，以及 0019 Expert CRUD/专家直属多 Conversation 与 0018 后正常启动功能迁移；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产根已于 2026-12-10 迁移到 0018；内部运行、HTTP DTO 与 Artifact 均按 Workspace/Expert 所有权解析，`/profiles` 已删除；WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit 仍未实现
 
 ## 1. 功能与目标
 
 Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先稳定类似 Codex/DSH 的 Workspace/Conversation/Run 主链路；专家、ACP、用户体系与平台能力后置。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
-本地 Harness 同时保留普通 Workspace 对话与专家双作用域：专家直属 Conversation 以 Expert 为主 Agent；Workspace Conversation 可通过 RunComposition 在普通主 Agent、单专家与团队之间按轮次切换，也可在 Run 内发起受控子调用。Workspace 内只有共享长期记忆，WorkspaceExpert 不拥有私有长期记忆。普通无专家对话继续保留，专家团和平台能力后置。M1 已实现的界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、全屏设置页；专家新界面属于 H2 实施内容，不能据此视为已完成。
+本地 Harness 同时保留普通 Workspace 对话与专家双作用域：专家直属 Conversation 以 Expert 为主 Agent；Workspace Conversation 可通过 RunComposition 在普通主 Agent、单专家与团队之间按轮次切换，也可在 Run 内发起受控子调用。Workspace 内只有共享长期记忆，WorkspaceExpert 不拥有私有长期记忆。普通无专家对话继续保留，专家团和平台能力后置。M1 已实现的界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、全屏设置页；H2 已在设置页提供最小 Expert 列表/创建/编辑/归档/恢复与直属多会话入口，仍不包含完整设计系统页面。
 
 ```text
 工作区范围：当前工作区 ▾ / 全部工作区
@@ -27,13 +27,13 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 模型与密钥
 ```
 
-实际显示“工作区范围下拉 + 新建对话 + 搜索 + 状态 chips + 分组/排序 + 会话列表 + 本地运行信息 + Workspace 运行配置 + 模型与密钥”。未实现的入口（专家 CRUD、技能、MCP、资料库）不渲染成灰色死按钮；按后续阶段逐步开放。会话行显示状态圆点、标题和时间；Expert 直属会话会标注只读专家名并在当前工作区范围下保留入口，不显示模型名或 token；选择「全部工作区」时自动按工作区分组，Expert 直属会话按专家单独成组，分组切回时间时每行时间前带工作区或专家标签。
+实际显示“工作区范围下拉 + 新建对话 + 搜索 + 状态 chips + 分组/排序 + 会话列表 + 本地运行信息 + Workspace 运行配置 + 模型与密钥 + 最小 Expert 管理”。未实现的入口（技能、MCP、资料库、WorkspaceExpert）不渲染成灰色死按钮；按后续阶段逐步开放。会话行显示状态圆点、标题和时间；Expert 直属会话会标注只读专家名并在当前工作区范围下保留入口，不显示模型名或 token；选择「全部工作区」时自动按工作区分组，Expert 直属会话按专家单独成组，分组切回时间时每行时间前带工作区或专家标签。
 
 当前明确缺口（下一批）：
 
 - Provider 配置已接通 GUI，三种协议已在 Provider/Runtime、HTTP/SSE 和真实浏览器 UI 主链路通过验证，Linux/Windows 系统凭据库已验收；异常服务形态仍未完整覆盖。
-- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunComposition/RunAttempt 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs` 与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`；06 已把备份必需表与 runtime Home 校验切到 WRC/Expert 新结构；07 已上线 `/experts` 列表/读取/更新，删除 `/profiles`（所有方法 404）；08 已完成代码命名收敛；09 已在临时数据根 + Fake/受控 Provider 上完成旧库升级、历史消息/Run/Artifact、checkpoint/memory、备份恢复与旧 Home 清理自动化验收，并提供受控 contract 命令删除 `agent_profiles`、`legacy_profile_expert_map`、Conversation/Artifact 的 `profile_id` 与迁移期旧列。普通启动（含空库）只到 0017；0018 必须由显式命令校验 0017 pre-contract 快照、E4 验收、恢复演练及当前稳定旧表与快照的一致性后应用；真实 Host/E4、真实用户数据根或真实外部模型证据仍未提供，不能宣称真实出口完成。
-- 09 提供受控删除：`agent_profiles`、`legacy_profile_expert_map`、旧 `agents/<profile-id>` 与迁移期旧列只在显式 contract 命令通过 0017 pre-contract 快照/E4/恢复演练闸门后删除；默认启动（含空库）不会应用 0018 或删除，直接 Alembic head 被拒绝，旧库升级后只能依赖迁移前备份恢复，不能降级回旧结构。真实 E4 仍未执行。`/api/workbench/profiles` 已在 07 删除。
+- 专家执行组合与记忆目标已由 ADR-0028 确定，H2 命名与身份迁移由 ADR-0030 确定，统一能力依赖由 ADR-0029 确定；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit 仍待实施。0016 已增量建立 `experts`、`workspace_runtime_configs` 与 Conversation/Artifact 所有权列；0017 已把 Expert 历史 Run 改到新 ID，并让内部 Run/Artifact 从 WRC/Expert 解析 Home；04 已把旧 checkpoint、memory、Artifact 与必要运行状态复制到 `experts/<expert-id>` 和 `workspaces/<workspace-id>/runtime`，并完成表级 namespace 映射；05 已把普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 切到 `GET/PATCH /workspaces/{id}/runtime-config`；06 已把备份必需表与 runtime Home 校验切到 WRC/Expert 新结构；07 已上线 `/experts` 列表/读取/更新，删除 `/profiles`（所有方法 404）；08 已完成代码命名收敛；09 已完成受控 contract 与旧 Home 清理；0019 新增 Expert 创建/归档/恢复、直属 Conversation 创建与 0018 后功能迁移启动策略，并为 Expert/Conversation 增加必要约束与索引。普通启动在 0017 及更早仍停在 contract 闸门；已处于 0018 的库会正常升级到功能 head（当前 0019）。0018 仍只能由显式命令校验 0017 pre-contract 快照、E4 验收、恢复演练及当前稳定旧表与快照的一致性后应用；真实 Host/E4、真实用户数据根或真实外部模型证据仍未提供，不能宣称真实出口完成。
+- 09 提供受控删除：`agent_profiles`、`legacy_profile_expert_map`、旧 `agents/<profile-id>` 与迁移期旧列只在显式 contract 命令通过 0017 pre-contract 快照/E4/恢复演练闸门后删除；0017 及更早的普通启动不会应用 0018 或删除，直接 Alembic head 仍被拒绝；已处于 0018 的库可由普通启动继续应用 0019+ 功能迁移，不能据此回退 0018。旧库升级后只能依赖迁移前备份恢复，不能降级回旧结构。`/api/workbench/profiles` 已在 07 删除。
 - Skills/MCP 管理与记忆编辑器尚未开始；完整能力地图已建立，Web Search/Fetch/Browser、附件/Office/本地知识、自动化、Headless 与本地专家团均按 H5–H8 实施，不把上游功能登记为已实现。
 - 上下文用量依赖 runtime 返回；不可用时界面明确显示未知，不做 token 估算。
 - 设置页、供应商与运行轨迹的待实现规格见 [frontend-settings-provider-spec](frontend-settings-provider-spec.md)；专家团后置，普通 Workspace 对话不强制存在参与者，专家直属与 Workspace 参与是两类 Conversation 所有权。
@@ -44,7 +44,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 | --- | --- | --- |
 | 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 普通 Workspace 运行配置 | 已实现 | 设置页通过 `GET/PATCH /workspaces/{id}/runtime-config` 编辑提示词、Provider/模型、thinking、reasoning 与 `runtime_revision`；default 配置不进入专家列表，旧 `/profiles` 不能修改；活动 Run 阻止 material change，归档 Workspace 拒绝读写 |
-| 专家配置 | 部分实现 | `GET /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{id}` 已按新 Expert ID 提供迁移所需的列表/读取/更新；default WRC 不进入列表，活动 Run 返回 `expert_busy`；完整 Expert CRUD 未开放 |
+| 专家配置 | 可用（最小范围） | `GET/POST /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{id}`、archive/unarchive 与 `POST /experts/{id}/conversations`；default WRC 不进入列表；创建落 `source_workspace_id/working_root` 与 `experts/<id>` Home；活动 Run 只阻止执行配置 material change；名称不唯一，以 ID 标识；WorkspaceExpert/参与者/RunComposition 仍未开放 |
 | Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；预设与自定义在同一创建视图选择模板；本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退当前 Workspace 的 runtime config；8 档 Reasoning 选择待运行时 gate |
@@ -57,7 +57,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 | 主题与玻璃分层 | 已实现 | 默认明亮主题（主色 `#4176E6`、近黑主按钮），深色仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃 |
 | 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider、Workspace 运行配置与外观已提升为全屏 `#/settings/*` 路由，旧抽屉组件保留兼容测试 |
 | 对话阅读 | 已实现 | 未选择专家时按普通 Harness 对话呈现：用户轻量短气泡、助手无卡片正文；同角色消息分组；时间、复制、Markdown/代码块、默认折叠 reasoning 面板和未知/错误态 |
-| 专家管理 | 迁移与身份切片已实现，CRUD 后置 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；ADR-0030 已确定 Expert 命名、新 ID、旧表删除与运行数据迁移；0016 建立新表/所有权列，0017 重写 Expert Run 身份并接通 WRC/Expert 解析，04 建立受控 Home 复制与 memory namespace 映射，05 完成普通 Workspace runtime-config 读写切片，07 完成 Expert API 与 DTO 硬切并删除 `/profiles`，08 完成命名收敛，09 完成临时数据根/Fake 验收与受控删除路径，真实 Host/E4 待执行；完整 Expert CRUD、WorkspaceExpert 与 RunComposition 仍未实施 |
+| 专家管理 | Expert CRUD 与直属多会话已实现；WorkspaceExpert/RunComposition 后置 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；ADR-0030 已确定 Expert 命名、新 ID、旧表删除与运行数据迁移；0016 建立新表/所有权列，0017 重写 Expert Run 身份并接通 WRC/Expert 解析，04 建立受控 Home 复制与 memory namespace 映射，05 完成普通 Workspace runtime-config 读写切片，07 完成 Expert API 与 DTO 硬切并删除 `/profiles`，08 完成命名收敛，09 完成受控出口，0019 完成 Expert 创建/编辑/归档/恢复、直属多 Conversation 与功能迁移启动策略；WorkspaceExpert、参与者与 RunComposition/RunAttempt 仍未实施 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态；RunCoordinator 保留兼容 facade，准入、执行循环与事件日志/SSE 订阅已分属独立组件 |
 | Execution port 与 Fake | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；domain 定义 `RuntimeScope/ExecutionSnapshot/ProcessEvent/ProcessResult`；Fake 覆盖启动、stdout/stderr、退出、取消、超时、未知副作用、截断与资源结算；真实 Shell/bwrap 未接入 |
@@ -218,7 +218,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 工作区目录选择 | `POST /api/workbench/workspaces/pick` | v1 | backend / Web | 仅回环；打开宿主系统目录选择器，确认后按目录名创建工作区，取消返回 204 |
 | Provider 管理 | `GET/POST /api/workbench/providers`、`PATCH/DELETE /{id}` | v1 | backend / Web | 权威配置写 Host SQLite，密钥由独立 SecretStore 管理；YAML/JSON 仅用于导入导出；活动 Run 或 Expert/WRC 当前绑定阻止删除；会话级覆盖可解绑，历史 Run 快照保留 |
 | 模型发现 | `POST /api/workbench/providers/discover-models` | v1 | backend / Web | 后端代理，限制 http/https、超时、重定向和响应大小；固定直连，不继承宿主代理环境 |
-| Expert 读取与更新 | `GET /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{expert_id}` | v1 | backend / Web | 只返回用户 Expert，不含 default WRC；PATCH 保持活动 Run 冲突语义；不提供创建/删除 |
+| Expert 管理与直属会话 | `GET/POST /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{expert_id}`、`POST /{id}/archive`、`POST /{id}/unarchive`、`POST /{id}/conversations` | v1 | backend / Web | 只返回用户 Expert，不含 default WRC；创建从来源 Workspace 派生 working root 并建立私有 Home；名称/描述不改变 revision，执行配置变化递增；活动 Run 只阻止 material change；归档阻止新直属会话与新 Run，历史会话与快照只读保留；名称不唯一，以 ID 标识 |
 | 旧 Profile API | ~~`/api/workbench/profiles`~~ | 已删除 | — | 07 起所有方法返回 404，不保留兼容别名；OpenAPI 与生成 TypeScript 不含该路径 |
 | Conversation 管理与快照 | HTTP | v1 | backend / Web | DTO 用 `workspace_id` 与 `expert_owner_id` 恰好一个非空表达所有权，不再返回 `profile_id`；创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；`POST /{id}/archive\|unarchive` 管理归档；DELETE 仅允许已归档会话并级联应用读模型；归档会话禁止创建 Run；会话可覆盖 provider/model/thinking；`pending_approval_kind` 用于区分待确认/待回答 |
 | 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖当前 Workspace runtime config，活动 Run 禁止切换 |
@@ -252,8 +252,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Provider 配置 | 工作台 | Host SQLite `provider_accounts/provider_models` | 0012 迁移；仅保存 `secret_ref`，YAML/JSON 仅导入导出 | 预设、协议、端点与模型元数据；未知能力不伪造 |
 | Provider 凭据 | 独立 SecretStore | OS Keychain；显式受限文件回退或开发 Env | 文件回退 `0600`、加锁、原子替换和备份；损坏即失败 | 不进入 API 响应、SQLite、导出或日志 |
 | WorkspaceRuntimeConfig | 工作台 | 应用 SQLite `workspace_runtime_configs` | 0016 新增；每个 Workspace 唯一，保留原 `runtime_id` 与 `runtime_revision`；0017 起 default Run/Artifact 的 `runtime_id` 由本表解析配置与 `runtime_home`；04 在复制完成后把 `runtime_home` 切到 `workspaces/<workspace-id>/runtime`；05 起本表是普通 Workspace 唯一可编辑事实源；0018 删除迁移期 legacy 列 | 普通 Workspace 主 Agent 的内部执行配置，不进入 Expert 列表；不存在旧 Profile 反向覆盖路径 |
-| Expert | 工作台 | 应用 SQLite `experts` | 0016 新增；只保存用户 Expert，使用新不透明 ID，`agent_home` 指向 `experts/<expert-id>`；0017 把用户 Expert 历史 Run 的 `runtime_id` 改为本表 ID；0018 增加稳定的 `source_workspace_id`、`working_root` 并删除旧映射 | 本地专家定义；RuntimeIdentity/Snapshot 只读取本表来源字段，不再依赖迁移映射 |
-| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id`，0017 起两列是所有权事实源；0018 删除 `profile_id` 并增加“恰好一个所有者”检查约束 | 必须恰好归属一个 Workspace 或一个 Expert；可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
+| Expert | 工作台 | 应用 SQLite `experts` | 0016 新增；只保存用户 Expert，使用新不透明 ID，`agent_home` 指向 `experts/<expert-id>`；0017 把用户 Expert 历史 Run 的 `runtime_id` 改为本表 ID；0018 增加稳定的 `source_workspace_id`、`working_root` 并删除旧映射；0019 增加 kind/source-root 检查、名称索引与归档索引 | 本地专家定义；名称不唯一，以 ID 标识；RuntimeIdentity/Snapshot 只读取本表来源字段，不再依赖迁移映射 |
+| Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id`，0017 起两列是所有权事实源；0018 删除 `profile_id` 并增加“恰好一个所有者”检查约束；0019 增加 Expert 直属会话的部分复合索引 | 必须恰好归属一个 Workspace 或一个 Expert；可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；状态机与 `operation_id` 幂等约束见 §3.3/§7.2 | 状态、错误摘要、模型选择和关联 ID |
 | RuntimeScope / ExecutionSnapshot | 工作台 domain | H1 不持久化；由 RunAttempt 的不可变快照引用 | 纯值对象；workspace_expert 共享 Workspace memory namespace，policy_hash 由 scope policy 派生 | 路径、策略与关联 ID；H1 不写数据库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
@@ -267,9 +267,9 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 
 H2 E0 迁移前基线由 01/04 版本的 `backup.py` 生成 manifest v2，记录旧 Profile/旧 Home 关系。06 起 `backup.py` 只创建和校验 manifest v3：必需表切到 `workspace_runtime_configs`、`experts`、Conversation/Run/Artifact 等新表，所有权摘要按 WRC/Expert 运行身份记录，运行 Home 只记录文件数/大小/hash；v2 以 `legacy_backup_incompatible` 明确拒绝。09 后必需表不再包含旧映射，备份数据库也不应出现旧表。备份仍不包含 memory、Artifact 文件或 Agent Home 文件本体；操作和失败停止见[H2 迁移 Runbook](../../runbooks/h2-expert-migration.md)。
 
-0016 expand 完成 E1 的结构与身份映射；0017 完成历史身份重写；05–08 完成运行配置、备份、API 与命名切换；09 提供受控出口：显式 contract 命令在 0017 pre-contract 快照、E4 验收无 P0/P1、恢复演练与当前 Home hash 全部通过后，才应用 0018；Expert 来源 Workspace/受管工作根已在 0017 落稳定字段，0018 负责删除旧表、旧列、旧映射与登记旧 Home。默认启动（含空库）只到 0017；空库走显式初始化命令。0018 失败整批回滚且不可降级，恢复只能使用迁移前备份。真实 E4 未执行。
+0016 expand 完成 E1 的结构与身份映射；0017 完成历史身份重写；05–08 完成运行配置、备份、API 与命名切换；09 提供受控出口：显式 contract 命令在 0017 pre-contract 快照、E4 验收无 P0/P1、恢复演练与当前 Home hash 全部通过后，才应用 0018；Expert 来源 Workspace/受管工作根已在 0017 落稳定字段，0018 负责删除旧表、旧列、旧映射与登记旧 Home；0019 提供 Expert CRUD/直属会话所需约束、索引与启动后功能迁移。0017 及更早的普通启动仍停在 contract 闸门，空库走显式初始化命令；已处于 0018 的库由普通启动继续升级到功能 head（当前 0019）。0018 失败整批回滚且不可降级，恢复只能使用迁移前备份。
 
-04 采用受控迁移步骤而不是 Alembic 文件操作：09 后默认 Host 只升到 0017 并停止；操作者先运行 contract 命令的 `--prepare` 执行 `migrate_runtime_data`，创建 0017 pre-contract 快照和验收证据后，再用 `--apply` 应用 0018、采集并清理旧 Home，最后执行正常 bootstrap。白名单为顶部 `AGENTS.md/BOOTSTRAP.md/MEMORY.md/USER.md/PROACTIVE.md`、`.octop/*.sqlite`、`.octop/agents/**`、`.octop/sessions/**` 与 Host 登记为 `agent_home` 的 Artifact 文件；排除 `.octop/_builtin_skills`、数据库 WAL/SHM 和未登记目录。default 保留原 runtime_id 与 namespace；Expert 把 `syncore_<sha24(old-profile-id)>` 的 memory 表、FTS 影子表、索引和 trigger 整体映射到新 Expert namespace，并把 checkpoint metadata 的 `agent_id`/`lc_agent_name` 回填为新 ID。复制使用 SQLite backup、staging 与 SHA-256/行摘要/完整性/FTS 校验，全部通过后才更新 WRC/Expert Home；journal 位于 `.h2-runtime-migration/journal.json`。目标已存在但无 journal 时必须与源复制结果逐文件一致才允许接管，否则失败关闭；有历史 Run 的作用域缺少旧 Home、memory.sqlite 或可解析 checkpoint 时也失败。复制完成后 0018 才删除旧 Home、旧表与旧映射。
+04 采用受控迁移步骤而不是 Alembic 文件操作：0017 及更早的默认 Host 只升到 0017 并停止；操作者先运行 contract 命令的 `--prepare` 执行 `migrate_runtime_data`，创建 0017 pre-contract 快照和验收证据后，再用 `--apply` 应用 0018、采集并清理旧 Home；0018 已应用后，普通启动继续执行 0019+ 功能迁移。白名单为顶部 `AGENTS.md/BOOTSTRAP.md/MEMORY.md/USER.md/PROACTIVE.md`、`.octop/*.sqlite`、`.octop/agents/**`、`.octop/sessions/**` 与 Host 登记为 `agent_home` 的 Artifact 文件；排除 `.octop/_builtin_skills`、数据库 WAL/SHM 和未登记目录。default 保留原 runtime_id 与 namespace；Expert 把 `syncore_<sha24(old-profile-id)>` 的 memory 表、FTS 影子表、索引和 trigger 整体映射到新 Expert namespace，并把 checkpoint metadata 的 `agent_id`/`lc_agent_name` 回填为新 ID。复制使用 SQLite backup、staging 与 SHA-256/行摘要/完整性/FTS 校验，全部通过后才更新 WRC/Expert Home；journal 位于 `.h2-runtime-migration/journal.json`。目标已存在但无 journal 时必须与源复制结果逐文件一致才允许接管，否则失败关闭；有历史 Run 的作用域缺少旧 Home、memory.sqlite 或可解析 checkpoint 时也失败。复制完成后 0018 才删除旧 Home、旧表与旧映射。
 
 WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变量在缺失时播种；启动不再创建或覆盖旧 Profile。M1 的模型选择保存到 Conversation，避免切换会话时串用模型。Provider/模型配置见 ADR-0014。
 
@@ -408,6 +408,8 @@ H2 ticket 04 运行数据复制验证（2026-12-09，Linux）：新增 22 项 Ho
 H2 ticket 09 出口验收（2026-12-09，Linux）：新增 13 项 Host application boundary/文件系统/CLI 回归，覆盖默认启动停在 0017、CLI `--prepare` 直接调用、缺证据/无效 manifest/P0 报告在 DDL 前失败、E0 后新增 Message 或删除映射触发当前库绑定失败、有效证据才升级并清理、cleanup pending 无闸门不重试、0018 表重建后注入 DDL 失败整批回滚、0015 旧库升级到 post-09、Workspace 与 Expert 历史消息/Run/Artifact、新 Home checkpoint/memory、旧 Home 安全删除、WRC 编辑、Expert 直属 Run 快照、`/profiles` 404、post-09 备份/临时恢复与缺表/坏路径/尾斜杠/symlink/缺失旧 Home 失败关闭；另将 0016/0017 迁移专项固定到 pre-contract 版本。后端全量、Ruff、前端 tsc/Vitest/build、Playwright、契约与文档检查见提交记录；真实外部模型未在本票运行，验收使用 Fake/受控 Provider。
 
 H2 E4 Artifact 可空修复验证（2026-12-10，Linux）：新增 3 项 Host 边界/迁移回归，先在旧 0017 schema 稳定复现真实 E4 的 `NOT NULL constraint failed: artifacts.profile_id`，修复后验证旧行 `profile_id`/四个索引/四个外键保留、当前 `ArtifactRepository` 的 Workspace/Expert 新行 `profile_id=NULL`、0017 降级到 0016 时回填新行旧 Profile 并恢复 NOT NULL、重新升级后保留；0017→0016→0015 降级与 0015→0017→0018 受控 contract 均通过。后端全量 404 项、contracts 26 项、Ruff check/format、文档链接、交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）通过；未重跑真实模型 E4、未操作真实用户数据根、未应用 0018。
+
+H2-F01 Expert CRUD 与直属 Conversation 验证（2026-12-10，Linux）：新增 4 项迁移/启动回归和 8 项 Host application boundary/异步回归，覆盖 0018 生产型库正常升级到 0019、0017 仍停在 contract 闸门、0019 kind/source-root 检查与直属会话部分索引、Expert 创建 Home/来源工作根、名称不唯一、Provider 绑定、展示字段不递增 revision、活动 Run 只阻止 material change、归档阻止新建直属会话与新 Run 但历史可读、直属多会话按 owner 过滤、Run 执行/HITL/Artifact/取消、Expert Home 与 memory namespace 隔离。后端全量、Ruff check/format、前端 tsc/129 项 Vitest/build、Expert CRUD Playwright、OpenAPI/TS 生成、契约、边界与内部架构检查通过。WorkspaceExpert、参与者、RunAttempt 与 MemoryCommit 未实现。
 
 H2 ticket 06 备份白名单验证（2026-12-09，Linux）：`test_backup.py` 改为通过 WRC/新所有权夹具建立 Host，旧 Profile Home 故意不创建；18 项覆盖 manifest v3、新表必需计数、WRC/Expert runtime_id 映射、Workspace/Expert 双所有权恢复、显式 checkpoint 复制、v2 明确拒绝、缺新表、外键违规、运行 Home hash 篡改、活动 Run 与恢复后所有者一致性。后端全量 349 项、Ruff、文档、交付边界与内部架构检查通过；备份仍不包含 memory、Artifact 文件或运行 Home 文件本体。
 

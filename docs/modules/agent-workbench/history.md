@@ -2,6 +2,24 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F01 Expert CRUD 与专家直属 Conversation
+
+- **类型**：功能 / API / 数据库迁移 / 启动策略 / 前端 / 契约 / 测试 / 文档
+- **状态或版本**：新增 `0019_h2_expert_crud`；Expert 创建/读取/更新/归档/恢复与直属多 Conversation 可用；WorkspaceExpert、参与者、RunAttempt 与 MemoryCommit 未实现
+- **背景与原因**：0018 之后 Expert 只有列表/读取/更新，用户无法创建 Expert 或直属 Conversation；普通启动又只识别到 0018，后续功能迁移没有安全的应用路径。生产库已在 0018，需要在不放宽 0017 contract 闸门的前提下应用 0019+。
+- **变更内容**：
+  - 新增 0019 表重建与索引：`experts.kind` 限定 builtin/custom，`source_workspace_id` 与 `working_root` 必须同时存在或同时为空；名称显式不唯一，以 ID 标识；为名称/归档/来源和 `(expert_owner_id, updated_at)` 直属会话查询建立索引。
+  - 新增 `POST /experts`、archive/unarchive、`POST /experts/{id}/conversations`。创建 Expert 从来源 Workspace（缺省当前 Workspace）派生 working root，建立 0700 `experts/<id>` Home 与受控 journal；default WRC 不进入 Expert API。
+  - 展示字段 name/description 不改变 `runtime_revision`，prompt/provider/model/thinking/reasoning 变化才递增；活动 Run 只阻止执行配置 material change，名称/描述可更新；归档阻止新直属会话与新 Run，历史会话/快照仍可读。
+  - 专家直属 Conversation 复用现有 Run 执行、取消、HITL、Artifact 与恢复路径；`GET /conversations` 支持 `expert_owner_id` 过滤，禁止同时按 Workspace 与 Expert 过滤；归档 Expert 的会话保留在专家历史列表中。
+  - 普通启动策略：revision 位于 0017 及更早仍停在 contract 闸门；revision>=0018 时继续升级到功能 head（当前 0019）。直接 Alembic head 的 0018 闸门保持不变。
+  - 设置页新增最小 Expert 管理（列表、创建、编辑、归档/恢复、新建/打开直属会话）；OpenAPI 与 TypeScript 同步。
+- **影响模块**：`app/backend/src/experts.py` 对应的 `persistence/expert_service.py`、experts/application routes、store/repository、run admission、migrations_runner/main、0019；`app/frontend/src` 的 ExpertSettings/SettingsPage/App/client/styles 与 E2E；OpenAPI/TS 生成物；H2 spec、overview、Runbook 与 changelog。
+- **兼容性**：0019 是普通功能迁移，不改写 0018 已删除结构；0018 仍不可降级。Expert 名称不唯一是有意策略；归档不删除 Home 或历史数据。已有 0018 库启动会自动升级到 0019，0017 旧库不会自动跨过闸门。
+- **验证**：新增 4 项迁移/启动回归与 8 项 Host/异步回归，覆盖生产型 0018 数据升级、0017 闸门、约束/索引、创建/Home/来源根、名称重复、Provider 绑定、revision、活动 Run、归档历史、直属多会话、Run/HITL/Artifact/取消与 Home/memory 隔离。后端全量、Ruff、前端 tsc/129 项 Vitest/build、Expert CRUD + 全量 Playwright、OpenAPI/TS、契约、边界、内部架构与文档检查见最终记录。
+- **未验证项**：WorkspaceExpert、参与者、RunComposition/RunAttempt、MemoryCommit 未实现；真实外部模型与 Windows/macOS 未在本票验证。
+- **关联链接**：[0019 迁移](../../../app/backend/migrations/versions/0019_h2_expert_crud.py)、[F01 后端测试](../../../app/backend/tests/test_h2_f01_expert_crud.py)、[F01 迁移测试](../../../app/backend/tests/test_h2_f01_migrations.py)、[Expert 设置](../../../app/frontend/src/app/ExpertSettings.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2 真实生产根迁移到 0018
 
 - **类型**：生产迁移 / 验收 / 备份恢复 / 浏览器

@@ -195,8 +195,14 @@ class ConversationStoreAdapter:
     def snapshot(self, conversation_id: str) -> Any:
         return snapshot_view(self.coordinator.apply_snapshot(self.store.snapshot(conversation_id)))
 
-    def create(self, workspace_id: str | None, title: str) -> ConversationView:
-        return conversation_view(self.store.create_conversation(workspace_id, title))
+    def create(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationView:
+        return conversation_view(self.store.create_conversation(workspace_id, title, expert_owner_id=expert_owner_id))
 
     def rename(self, conversation_id: str, title: str) -> ConversationView:
         return self._project(self.conversations.rename(conversation_id, title))
@@ -269,8 +275,9 @@ class ProviderBindingAdapter:
 
 
 class ExpertStoreAdapter:
-    def __init__(self, store: Any):
+    def __init__(self, store: Any, lifecycle: Any):
         self.store = store
+        self.lifecycle = lifecycle
 
     def list(self) -> list[ExpertView]:
         return [expert_view(item) for item in self.store.list_experts()]
@@ -278,10 +285,37 @@ class ExpertStoreAdapter:
     def get(self, expert_id: str) -> ExpertView:
         return expert_view(self.store.get_expert(expert_id))
 
+    def create(
+        self,
+        *,
+        name: str,
+        description: str | None,
+        prompt: str,
+        provider_id: str | None,
+        model: str,
+        thinking: bool | None,
+        reasoning_level: str | None,
+        source_workspace_id: str | None,
+    ) -> ExpertView:
+        return expert_view(
+            self.lifecycle.create(
+                name=name,
+                description=description,
+                prompt=prompt,
+                provider_id=provider_id,
+                model=model,
+                thinking=thinking,
+                reasoning_level=reasoning_level,
+                source_workspace_id=source_workspace_id,
+            )
+        )
+
     def update(
         self,
         expert_id: str,
         name: str | None,
+        description: str | None,
+        description_set: bool,
         prompt: str | None,
         provider_id: str | None,
         model: str | None,
@@ -295,6 +329,8 @@ class ExpertStoreAdapter:
             self.store.update_expert(
                 expert_id,
                 name,
+                description,
+                description_set,
                 prompt,
                 provider_id,
                 model,
@@ -305,6 +341,12 @@ class ExpertStoreAdapter:
                 reasoning_level_set,
             )
         )
+
+    def archive(self, expert_id: str) -> ExpertView:
+        return expert_view(self.lifecycle.archive(expert_id))
+
+    def unarchive(self, expert_id: str) -> ExpertView:
+        return expert_view(self.lifecycle.unarchive(expert_id))
 
 
 class ExpertRuntimeAdapter:

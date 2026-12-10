@@ -48,13 +48,29 @@ class ExpertDTO(BaseModel):
     updated_at: str
 
 
+class ExpertCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    prompt: str = Field(min_length=1)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+    source_workspace_id: str | None = Field(default=None, min_length=1, max_length=32)
+
+
 class ExpertUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
     prompt: str | None = Field(default=None, min_length=1)
     provider_id: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
     thinking: bool | None = None
     reasoning_level: str | None = None
+
+
+class ExpertConversationCreate(BaseModel):
+    title: str = Field(default="新的会话", min_length=1, max_length=200)
 
 
 class WorkspaceRuntimeConfigDTO(BaseModel):

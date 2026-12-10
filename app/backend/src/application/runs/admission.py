@@ -19,6 +19,8 @@ class AdmissionStore(Protocol):
 
     def get_workspace(self, workspace_id: str) -> Any: ...
 
+    def get_expert(self, expert_id: str) -> Any: ...
+
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> Any | None: ...
 
     def create_run(
@@ -62,6 +64,10 @@ class RunAdmission:
             # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
             # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
             identity = self.store.runtime_identity_for_conversation(current)
+            if identity.scope_kind == "expert":
+                expert_record = self.store.get_expert(identity.scope_id)
+                if expert_record.archived_at is not None:
+                    raise ConflictError("expert_archived", "所属 Expert 已归档，请先恢复后再运行")
             expert = effective_expert(identity, current)
             workspace = self.store.get_workspace(identity.workspace_id)
             if workspace.archived_at is not None:

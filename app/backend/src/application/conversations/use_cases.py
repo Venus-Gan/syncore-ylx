@@ -31,6 +31,12 @@ class ConversationQueries:
         expert_owner_id: str | None = None,
         archived: bool = False,
     ) -> list[ConversationView]:
+        if workspace_id and expert_owner_id:
+            raise WorkbenchError(
+                "conversation_owner_conflict",
+                "不能同时按 Workspace 与 Expert 过滤会话",
+                422,
+            )
         return self.conversations.list(workspace_id, expert_owner_id, archived=archived)
 
     def snapshot(self, conversation_id: str) -> SnapshotView:
@@ -74,8 +80,18 @@ class ConversationCommands:
         self.providers = providers
         self.locks = locks
 
-    def create(self, workspace_id: str | None, title: str) -> ConversationView:
-        return self.writer.create(workspace_id, title)
+    async def create(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationView:
+        if expert_owner_id is None:
+            return self.writer.create(workspace_id, title)
+        # 与 Expert 归档共用同一运行身份锁，避免归档检查与新建会话交错。
+        async with self.locks.locked_runtimes({expert_owner_id}):
+            return self.writer.create(workspace_id, title, expert_owner_id=expert_owner_id)
 
     def rename(self, conversation_id: str, title: str) -> ConversationView:
         return self.writer.rename(conversation_id, title)

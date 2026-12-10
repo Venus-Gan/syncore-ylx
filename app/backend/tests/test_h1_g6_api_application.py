@@ -224,6 +224,8 @@ async def test_expert_update_uses_port_and_reconfigures_only_for_material_change
     updated = await service.update(
         "expert-1",
         name="new",
+        description=None,
+        description_set=False,
         prompt=None,
         provider_id=None,
         provider_set=False,
@@ -243,6 +245,8 @@ async def test_expert_update_uses_port_and_reconfigures_only_for_material_change
     await service.update(
         "expert-1",
         name=None,
+        description=None,
+        description_set=False,
         prompt=None,
         provider_id="provider-1",
         provider_set=False,

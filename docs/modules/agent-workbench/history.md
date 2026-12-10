@@ -2,6 +2,13 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2 F03/F05/F07 候选集成
+
+- **类型**：集成 / 验证 / 文档
+- **状态或版本**：候选分支从 `21b3a2e` 依次合并 F07 `d420136` 与 F05 `17b4092`，保留 0025 双父 merge、分支感知备份、Workspace 永久删除硬清理记忆，以及 `ask_expert` 未结算子工具中断。
+- **验证**：后端 463 项、Ruff check/format、前端 tsc/140 项 Vitest/build、Playwright 31 passed/1 skipped、contracts 28 项、OpenAPI/TS 生成无漂移、文档/边界/内部架构通过；F05 专用回归验证 Invocation/Run interrupted、Attempt `unknown_side_effects=true` 且无 `run.completed`。
+- **边界**：未实现 RunComposition、直接主执行者切换、专家互调；未启动 F06。
+
 ## 2026-12-10 — H2-F03 ConversationParticipant 与 next_composition
 
 - **类型**：功能 / 数据库迁移 / API / 契约 / 前端展示 / 测试 / 文档

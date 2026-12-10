@@ -15,7 +15,7 @@
 ## H0 当前基线
 
 - 产品根为 app/，包含 frontend、backend、scripts；没有旧 apps/web 双写。
-- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0024），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/Snapshot/Invocation 基础、ConversationParticipant/next_composition 草稿与 MemoryCommit 已由 0019/0020/0021/0022/0024 实现，0025 合并两条迁移分支；ADR-0028 的 RunComposition 与执行切换目标仍待实施。octop-harness 是唯一 Agent 内核。
+- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0025），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/Snapshot/Invocation 基础、ConversationParticipant/next_composition 草稿与 MemoryCommit 已由 0019/0020/0021/0022/0024 实现，0025 合并两条迁移分支；ADR-0028 的 RunComposition 与执行切换目标仍待实施。octop-harness 是唯一 Agent 内核。
 - Runtime 隔离、执行快照、EventJournal/SSE reset、真实 HITL/tool/usage/Artifact、取消删除和本地 API 安全已落地。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；三种协议、Reasoning adapter、真实用量和真实文件工具审批已验证。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 交付根边界和默认关闭的 Langfuse 已落地。

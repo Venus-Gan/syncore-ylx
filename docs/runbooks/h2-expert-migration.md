@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0024）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0025）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -474,7 +474,7 @@ E4 验收报告：
 
 ### 14.1 启动与迁移
 
-- 0021 引入时普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；当前功能 head 已由 0024 接续到 `0024_h2_memory_commits`，0017 及更早仍停在 contract 闸门。
+- 0021 引入时普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；当前功能 head 已由 0024 接续到 `0025_h2_participants_merge`，0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
@@ -532,12 +532,12 @@ E4 验收报告：
 
 - `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、并发幂等回读、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、Workspace 永久删除清理 owner 记忆后的备份/恢复、runtime/checkpoint 排除。
 - `app/backend/tests/test_h2_f07_migrations.py`：0018→0025、唯一 head 0025、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
-- `app/backend/tests/test_backup.py`：revision≥0024 必需表、owner 统计与恢复后来源链。
+- `app/backend/tests/test_backup.py`：0022/0024/0025 分支感知必需表、缺表拒绝、owner 统计与恢复后来源链。
 - `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
 
 ## 16. 0021 上的受控 ask_expert 子调用
 
-> 适用版本：0021 已应用；集成分支功能 head 为 0024。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+> 适用版本：0021 已应用；集成分支功能 head 为 0025。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
 
 ### 16.1 前置条件
 
@@ -568,7 +568,7 @@ E4 验收报告：
 
 ## 17. 0022 ConversationParticipant 与 next_composition
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级，当前集成链由 0024 接续；0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级，当前集成链由 0024 接续并经 0025 合并；0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
 
 ### 17.1 启动与迁移
 

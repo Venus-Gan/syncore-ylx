@@ -41,6 +41,7 @@
     "type": {
       "enum": [
         "run.started",
+        "run.composition_selected",
         "run.completed",
         "run.failed",
         "run.cancelled",

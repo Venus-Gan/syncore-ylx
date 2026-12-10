@@ -1067,6 +1067,7 @@ details[open].run-trace.is-live .run-trace-steps { order: 1; }
 .run-result-meta span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .run-result-meta svg { color: var(--text-faint); }
 .run-trace-executor { margin: 0; padding: 7px 8px 0; color: var(--text-faint); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
+.run-trace-composition { margin: 0; padding: 2px 8px 0; color: var(--text-faint); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
 .run-trace.is-settled .run-trace-steps { border-top: 1px solid var(--line); }
 @keyframes run-live-breath {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent); opacity: 1; }

@@ -19,6 +19,7 @@ from application.views import (
     ProviderPresetView,
     ProviderView,
     RunAttemptView,
+    RunCompositionView,
     RunInvocationView,
     RunTraceStepView,
     RunTraceView,
@@ -29,6 +30,7 @@ from application.views import (
     WorkspaceView,
 )
 from domain.conversation_composition import stored_next_composition
+from domain.run_composition import RunComposition
 
 
 def workspace_view(record: Any) -> WorkspaceView:
@@ -176,6 +178,39 @@ def conversation_view(record: Any) -> ConversationView:
     )
 
 
+def composition_view(record: Any) -> RunCompositionView | None:
+    value = getattr(record, "_composition_json", None) or getattr(record, "composition_json", None)
+    if value is not None:
+        # 0027 已持久化组合时必须严格校验；损坏行返回不可用，禁止静默回退 legacy。
+        if not isinstance(value, dict):
+            return None
+        try:
+            composition = RunComposition.from_dict(value)
+        except ValueError:
+            return None
+    else:
+        # 只有旧 schema 缺列或 0027 行为 NULL 时才按 scope 回退 legacy。
+        if not getattr(record, "scope_kind", None):
+            return None
+        try:
+            composition = RunComposition.legacy(
+                scope_kind=getattr(record, "scope_kind", None),
+                scope_id=getattr(record, "scope_id", None),
+                requested_revision=max(1, int(getattr(record, "runtime_revision", 1) or 1)),
+                created_at=str(getattr(record, "created_at", "")),
+            )
+        except ValueError:
+            return None
+    return RunCompositionView(
+        primary_kind=composition.primary_kind,
+        primary_id=composition.primary_id,
+        participant_workspace_expert_ids=list(composition.participant_workspace_expert_ids),
+        requested_revision=composition.requested_revision,
+        created_at=composition.created_at,
+        hash=composition.hash,
+    )
+
+
 def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
     if record is None:
         return None
@@ -197,6 +232,7 @@ def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
         runtime_home=record.runtime_home,
         memory_namespace=record.memory_namespace,
         a2ui_enabled=bool(record.a2ui_enabled),
+        composition=composition_view(record),
         created_at=record.created_at,
     )
 
@@ -237,6 +273,7 @@ def run_view(record: Any) -> RunView:
         usage=record.usage,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        composition=composition_view(record),
         active_attempt_id=getattr(record, "_active_attempt_id", None),
         attempts=[run_attempt_view(item) for item in getattr(record, "_attempts", [])],
     )

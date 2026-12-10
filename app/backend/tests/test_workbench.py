@@ -91,7 +91,8 @@ def test_streaming_run_is_idempotent_and_restored(client):
     assert replay["run"]["id"] == run_id
 
     events = read_events(client, run_id)
-    assert events[0]["type"] == "run.started"
+    assert events[0]["type"] == "run.composition_selected"
+    assert events[1]["type"] == "run.started"
     assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
     assert events[-1]["type"] == "run.completed"
     text = "".join(event["payload"]["text"] for event in events if event["type"] == "message.delta")

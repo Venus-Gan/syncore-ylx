@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import desc, inspect, select
+from sqlalchemy import bindparam, desc, inspect, select, text
 from sqlalchemy.orm import Session
 
 from db_models import (
@@ -39,6 +40,7 @@ SNAPSHOT_FIELDS = (
     "runtime_home",
     "memory_namespace",
     "a2ui_enabled",
+    "composition_json",
 )
 
 
@@ -91,8 +93,18 @@ class AttemptRepository:
             a2ui_enabled=bool(data.get("a2ui_enabled", True)),
             created_at=iso_now(),
         )
+        composition_json = dict(data["composition_json"]) if data.get("composition_json") else None
         session.add(record)
         session.flush()
+        record._composition_json = composition_json
+        if composition_json is not None and self._has_composition_column(session):
+            session.execute(
+                text("UPDATE execution_snapshots SET composition_json = :value WHERE id = :snapshot_id"),
+                {
+                    "value": json.dumps(composition_json, ensure_ascii=False, sort_keys=True),
+                    "snapshot_id": record.id,
+                },
+            )
         return record
 
     @staticmethod
@@ -115,6 +127,7 @@ class AttemptRepository:
             "runtime_home": "",
             "memory_namespace": "",
             "a2ui_enabled": bool(run.a2ui_enabled),
+            "composition_json": getattr(run, "_composition_json", None),
         }
 
     def create_retry(self, session: Session, run: RunRecord) -> RunAttemptRecord:
@@ -166,7 +179,51 @@ class AttemptRepository:
         )
 
     def snapshot(self, session: Session, snapshot_id: str) -> ExecutionSnapshotRecord | None:
-        return session.get(ExecutionSnapshotRecord, snapshot_id)
+        record = session.get(ExecutionSnapshotRecord, snapshot_id)
+        if record is not None:
+            self.attach_compositions(session, [record])
+        return record
+
+    @staticmethod
+    def _has_composition_column(session: Session) -> bool:
+        return "composition_json" in {
+            item["name"] for item in inspect(session.connection()).get_columns("execution_snapshots")
+        }
+
+    def attach_compositions(
+        self,
+        session: Session,
+        snapshots: Iterable[ExecutionSnapshotRecord],
+    ) -> list[ExecutionSnapshotRecord]:
+        items = list(snapshots)
+        if not items:
+            return items
+        if not self._has_composition_column(session):
+            for item in items:
+                item._composition_json = None
+            return items
+        rows = session.execute(
+            text("SELECT id, composition_json FROM execution_snapshots WHERE id IN :ids").bindparams(
+                bindparam("ids", expanding=True)
+            ),
+            {"ids": [item.id for item in items]},
+        ).all()
+        values = {snapshot_id: self._decode_composition(value) for snapshot_id, value in rows}
+        for item in items:
+            item._composition_json = values.get(item.id)
+        return items
+
+    @staticmethod
+    def _decode_composition(value) -> dict | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                # 非 NULL 的损坏值保留为非空哨兵，交给投影失败关闭而不是回退 legacy。
+                return {}
+        return value if isinstance(value, dict) else {}
 
     def snapshot_for_attempt(
         self, session: Session, attempt_id: str

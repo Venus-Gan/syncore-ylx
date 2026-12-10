@@ -2,23 +2,25 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
-## 2026-12-10 — H2-F08 前端最终整合与 H2 验收矩阵
+## 2026-12-10 — H2-F09 请求级 RunComposition 与 Snapshot 参与者投影
 
-- **类型**：前端整合 / 端到端验收 / 迁移验证 / 缺陷修复 / 文档
-- **状态或版本**：F08 done；F02–F07 的验收条件已由本轮全量检查真实覆盖。H2 完整 RunComposition/团队编排仍不在本票范围。
-- **背景与原因**：0019–0026 已分别交付 Expert、WorkspaceExpert、参与/主执行者、RunAttempt、ask_expert 与 MemoryCommit，但缺少一个在隔离数据根上串起设置页、检查器、运行轨迹与迁移/备份的最终验收面，也没有覆盖记忆深链刷新。
+- **类型**：功能 / 数据库迁移 / 领域模型 / API 契约 / SSE 事件 / 前端展示 / 测试 / 文档
+- **状态或版本**：新增 `0027_h2_run_composition`；FUNCTIONAL_HEAD 升到 0027，唯一 head 为 0027。Run 创建时冻结请求级 RunComposition，Run 与 ExecutionSnapshot 共享该投影；团队编排仍未实现。
+- **背景与原因**：0022 的 `next_composition` 是可编辑草稿，F06 在准入时多次读取 live 草稿解析主执行者；Run/Snapshot 没有参与者 roster 与请求级组合事实，历史 Run 无法证明当时执行的是哪一组参与者，草稿并发或后续修改也可能污染请求边界。
 - **变更内容**：
-  - 新增 `tests/e2e/h2-acceptance.spec.ts` 7 条 Playwright 用例：普通 Workspace 无参与者运行；Expert 直属多会话历史隔离与归档后历史可读；WorkspaceExpert 添加→参与者→next_composition 主执行者切换→新 Attempt 使用实例且历史 Snapshot 不变；同一 Expert 多 Workspace 实例隔离与跨 Workspace 参与者拒绝；实例归档后拒绝新参与者但历史 Run 可读；MemoryCommit 提交/审查/撤销/删除；ask_expert 子调用树且不生成侧栏 Conversation。
-  - 用例使用独立 Workspace 与自动恢复当前 Workspace 的 fixture，避免污染全量套件；统一断言浏览器不请求 `/profiles` 且 console/page error 为 0；端到端选择器收紧到具体状态/标题，覆盖初次直链与刷新。
-  - 修复 `#/settings/memory` 深链：`parseRoute()` 缺少 `memory` 分支，直接进入或刷新会错误落到 Provider 设置页；现按设置导航正确进入长期记忆。
-  - fake runtime 增加仅测试/演示用的 `ASK_EXPERT:<instance-id>` 触发，经 Host `ask_expert` port 执行真实校验、Invocation 与调用树，不新增产品 API 或旁路权限。
-  - 同步 OpenAPI/TS（重生成零漂移）、H2 spec/索引、工作台 overview/history/changelog/roadmap/runbook 与票 02–07/F08 状态。
-- **影响模块**：`app/frontend` App 路由与 H2 E2E、`app/backend` fake runtime 测试触发、H2 文档与工作台模块文档。
-- **兼容性**：只修复深链路由并增加测试辅助路径，不改变产品 API、数据库结构、执行身份或历史数据；普通 Workspace/Expert 直属/WorkspaceExpert 行为保持 0019–0026 语义。
-- **验证**：后端全量 471 项、公共契约 28 项、CLI 86 项、前端 143 项 Vitest、tsc 与 Vite build 通过；Playwright 全量 38 passed / 1 skipped（设计跳过视觉快照采集）；Ruff check/format、OpenAPI/TS 零漂移、文档/UI/交付边界/内部架构（16 legacy / 0 NEW / 0 STALE）通过。
-- **迁移与恢复**：0018 空库升级到 0026；真实生产库副本（当前 0018，3 Workspace/4 Conversation/1 Run/1 Message）升级到 0026，`integrity_check=ok`、外键 0、单 head；旧 0022/0024 分支补表矩阵通过；post-09 备份与临时恢复 0 外键违规。原生产数据根只读复制，未被修改。
-- **未验证项**：真实外部 Provider、Windows/macOS 未在本轮重跑；F05 子调用失败/超时/未知副作用分支由后端 API/单元回归覆盖，未在浏览器 E2E 重复；完整 RunComposition、切换事件与团队编排未实现。
-- **关联链接**：[H2 E2E](../../../app/frontend/tests/e2e/h2-acceptance.spec.ts)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+  - 新增 domain `RunComposition`：主执行者 kind/id、去重有序参与者、requested_revision、created_at 与 SHA-256 hash；严格校验专家主执行者属于参与者、revision 为正整数，读取历史 JSON 时重算 hash，legacy 形状只允许空参与者的历史回填。
+  - 新增 0027：为 `runs` 与 `execution_snapshots` 增加 `composition_json`，按历史 Run 的 scope_kind/scope_id/runtime_revision/created_at 回填 legacy composition（空参与者），所有历史 Snapshot 同步写入同一组合。降级删除两列，重新升级再次按 legacy 形状回填，不伪造参与者。
+  - 准入在运行身份锁内从 `Conversation.next_composition` 与 `conversation_participants` 冻结组合；参与者必须已加入当前 Conversation、同 Workspace、实例与 Expert 未归档，专家主执行者仍走实例 runtime Home/revision 校验。Run/Snapshot 与执行路径不再在创建后回读 live 草稿。
+  - 创建 Run 与首个 Attempt 后写入 `run.composition_selected` 持久事件，payload 含 run_id、attempt_id、composition_hash 与完整组合；Run seq 与事件序号保持一致。
+  - 幂等重放先于组合解析：同 operation_id 直接返回原 Run 并补齐 Attempt，不因 Expert/WorkspaceExpert 随后归档而失败；消息冲突校验保持原语义。
+  - `RunDTO`、`ExecutionSnapshotDTO` 增加 `RunCompositionDTO | null`，Conversation Snapshot 的 runs 同步返回；只有旧 schema 缺列或 0027 行为 NULL 时才按 scope 回退 legacy。非空的损坏组合返回不可用，不静默伪造历史。0027 组合列不映射为 ORM 常规列，避免 0017/0018 只读 schema 的查询失败。
+  - retry 创建的新 Attempt/Snapshot 继承 Run 的冻结组合；取消只结算 Attempt/Run 状态，不重写组合。历史 Attempt 继续保留各自快照。
+  - 前端 RunTrace 在历史/活动过程详情展示冻结主执行者、参与者数量与组合 hash 前缀；后续草稿切换不改变已创建 Run 的展示。
+- **影响模块**：0027 迁移、migration_revisions、domain/run_composition、store、Run/Snapshot 仓储、Application Run/Snapshot View、schemas、composition/records、RunEvent、后端 F04/F06/F07/F09 测试、frontend RunTrace/styles、OpenAPI/TypeScript、H2 spec/execution model/roadmap/overview/runbook/changelog。
+- **兼容性**：0018–0026 历史库结构不改写，只增量加列并回填 legacy 组合；旧 Run 仍可读，参与者为空不表示当时没有草稿。历史 Run/Snapshot 不随后续 next_composition 变化。备份必需表不变，因为 0027 不新增表；降级会丢弃组合列，需在维护窗口整体回退代码、生成物与 revision。
+- **验证**：新增 9 项 F09 后端测试，覆盖领域 hash/严格校验、普通 Workspace、参与者 roster、F06 专家切换、ask_expert 父 Run、草稿变更不影响旧 Run、legacy 回填、0026↔0027 升降级、已归档 Expert 的同 operation_id 幂等重放、损坏组合不回退 legacy、retry/cancel 后 Run/Attempt 组合不变；相关 F04/F06/F07 迁移 head 断言与事件序列回归同步更新。后端全量 480 项、Ruff check/format、前端 tsc/144 项 Vitest/build、contracts 28 项、Playwright 31 passed/1 skipped、OpenAPI/TS 零漂移、备份/迁移、边界（16 legacy / 0 NEW / 0 STALE）与文档检查通过。
+- **未验证项**：团队/多专家编排、SetupRequest、依赖解析、真实外部模型与跨平台矩阵不在本票范围；Playwright 未新增 F09 专属场景。
+- **关联链接**：[0027 迁移](../../../app/backend/migrations/versions/0027_h2_run_composition.py)、[RunComposition 领域](../../../app/backend/src/domain/run_composition.py)、[F09 后端测试](../../../app/backend/tests/test_h2_f09_run_composition.py)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[执行模型](../../specs/local-harness/execution-model.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 

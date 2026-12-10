@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD、WorkspaceExpert、RunComposition 等能力仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit 仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -223,6 +223,8 @@ content_hash / revision / review_status / created_at / supersedes_id?
 ## 5. 应用与 API 切片
 
 ### E-A：专家直属与 Workspace 配置
+
+> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；WorkspaceExpert、参与者、RunComposition/RunAttempt、MemoryCommit 未实现。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
 
 - Expert 创建、读取、更新、归档；活动 Run 阻止 material change。
 - 普通 Workspace 的 default 配置通过 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 读写，Expert API 不暴露该记录。

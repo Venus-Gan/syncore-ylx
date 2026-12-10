@@ -14,6 +14,7 @@ from db_models import (
     ArtifactRecord,
     Base,
     ConversationRecord,
+    ExpertRecord,
     MessageRecord,
     RunEventRecord,
     RunRecord,
@@ -231,7 +232,9 @@ class WorkbenchStore:
         self,
         expert_id: str,
         name: str | None,
-        prompt: str | None,
+        description: str | None = None,
+        description_set: bool = False,
+        prompt: str | None = None,
         provider_id: str | None = None,
         model: str | None = None,
         provider_id_set: bool = False,
@@ -241,12 +244,22 @@ class WorkbenchStore:
         reasoning_level_set: bool = False,
     ):
         with self.sessions.begin() as session:
-            if self._runs.has_active_for_expert(session, expert_id):
-                raise ConflictError("expert_busy", "Expert 仍有活动 Run，不能更新配置")
+            current = self._experts.get(session, expert_id)
+            material_change = (
+                (prompt is not None and prompt != current.prompt)
+                or (provider_id_set and provider_id != current.provider_id)
+                or (model is not None and model != current.model)
+                or (thinking_set and thinking != current.thinking)
+                or (reasoning_level_set and reasoning_level != current.reasoning_level)
+            )
+            if material_change and self._runs.has_active_for_expert(session, expert_id):
+                raise ConflictError("expert_busy", "Expert 仍有活动 Run，不能修改执行配置")
             return self._experts.update(
                 session,
                 expert_id,
                 name,
+                description,
+                description_set,
                 prompt,
                 provider_id,
                 model,
@@ -333,7 +346,26 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._runs.active_for_conversation(session, conversation_id)
 
-    def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
+    def create_conversation(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationRecord:
+        if expert_owner_id is not None:
+            with self.sessions.begin() as session:
+                expert = session.get(ExpertRecord, expert_owner_id)
+                if expert is None:
+                    raise WorkbenchError("expert_not_found", "Expert 不存在", 404)
+                if expert.archived_at is not None:
+                    raise ConflictError("expert_archived", "已归档的 Expert 不能创建直属会话，请先恢复")
+                return self._conversations.create(
+                    session,
+                    workspace_id=None,
+                    expert_owner_id=expert_owner_id,
+                    title=title,
+                )
         resolved_id = workspace_id or self.current_workspace_id()
         workspace = self.get_workspace(resolved_id)
         if workspace.archived_at is not None:

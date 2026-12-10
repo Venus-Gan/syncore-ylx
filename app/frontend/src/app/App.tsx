@@ -49,9 +49,11 @@ function parseRoute(): Route {
   if (hash === 'settings' || hash.startsWith('settings/')) {
     const section: SettingsSection = hash.includes('appearance')
       ? 'appearance'
-      : hash.includes('runtime')
-        ? 'runtime'
-        : 'providers';
+      : hash.includes('experts')
+        ? 'experts'
+        : hash.includes('runtime')
+          ? 'runtime'
+          : 'providers';
     return {view: 'settings', section};
   }
   return {view: 'workbench'};
@@ -191,6 +193,33 @@ export function App() {
     } catch {
       // 保留上一次 API 结果或 Bootstrap 兜底，不把本地读取失败伪装成空列表。
     }
+  };
+
+  const createExpert = async (body: Parameters<typeof workbenchApi.createExpert>[0]) => {
+    await workbenchApi.createExpert(body);
+    await loadExperts();
+  };
+
+  const updateExpert = async (expertId: string, body: Parameters<typeof workbenchApi.updateExpert>[1]) => {
+    await workbenchApi.updateExpert(expertId, body);
+    await loadExperts();
+  };
+
+  const archiveExpert = async (expertId: string) => {
+    await workbenchApi.archiveExpert(expertId);
+    await loadExperts();
+  };
+
+  const unarchiveExpert = async (expertId: string) => {
+    await workbenchApi.unarchiveExpert(expertId);
+    await loadExperts();
+  };
+
+  const createExpertConversation = async (expertId: string) => {
+    const conversation = await workbenchApi.createExpertConversation(expertId, '未命名探索');
+    await reloadBootstrap();
+    closeSettings();
+    await selectConversation(conversation.id);
   };
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
@@ -888,9 +917,21 @@ export function App() {
             workspaceId={bootstrap.current_workspace_id}
             runtimeConfig={currentRuntimeConfig}
             providers={bootstrap.providers ?? []}
+            experts={experts ?? bootstrap.experts}
+            conversations={bootstrap.conversations}
+            workspaces={bootstrap.workspaces}
             onThemeChange={setTheme}
             onSectionChange={section => openSettings(section)}
             onSaveRuntimeConfig={saveRuntimeConfig}
+            onCreateExpert={createExpert}
+            onUpdateExpert={updateExpert}
+            onArchiveExpert={archiveExpert}
+            onUnarchiveExpert={unarchiveExpert}
+            onCreateExpertConversation={createExpertConversation}
+            onOpenConversation={conversationId => {
+              closeSettings();
+              void selectConversation(conversationId);
+            }}
             onBack={closeSettings}
             onChanged={reloadBootstrap}
           />

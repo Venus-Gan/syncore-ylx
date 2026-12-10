@@ -4,12 +4,12 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：draft  
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过，真实生产根已迁移到 0018；H2 0016/0017、04 运行数据复制、06 备份白名单与 09 受控契约删除已覆盖升级/回滚、证据闸门、真实模型 Run 与临时恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过，真实生产根已迁移到 0018 并由普通启动升级到 0019；H2 0016/0017、04 运行数据复制、06 备份白名单、09 受控契约删除与 0019 Expert CRUD 功能迁移已覆盖升级/回滚、证据闸门、真实模型 Run 与临时恢复
 > 对应版本或提交：`feat/h2-ticket-06`
 
 ## 1. 当前可用范围
 
-本地工作台已有 Alembic 执行器、0001–0018 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写、04 运行数据复制、06 备份白名单与 09 受控契约删除已建立 Expert/WorkspaceRuntimeConfig、受控运行 Home 并移除旧 Profile 结构；普通启动只到 0017，0018 必须由显式 `scripts/h2_contract_apply.py` 校验 E0 备份、E4 报告与恢复演练后应用。0018 降级不可逆，失败只能使用迁移前备份恢复到新目录；迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
+本地工作台已有 Alembic 执行器、0001–0019 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写、04 运行数据复制、06 备份白名单、09 受控契约删除与 0019 Expert CRUD 已建立 Expert/WorkspaceRuntimeConfig、受控运行 Home 并移除旧 Profile 结构；0017 及更早的普通启动停在 contract 闸门，0018 必须由显式 `scripts/h2_contract_apply.py` 校验 E0 备份、E4 报告与恢复演练后应用；已处于 0018 的库由普通启动继续迁移到功能 head（当前 0019）。0018 降级不可逆，失败只能使用迁移前备份恢复到新目录；迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
 Git 回退只恢复迁移源码，不会撤销已经应用的数据库变化。生产恢复不能默认依赖 `downgrade`。
 

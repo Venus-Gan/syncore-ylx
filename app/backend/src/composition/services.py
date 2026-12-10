@@ -32,6 +32,7 @@ from composition.adapters import (
     WorkspaceDirectoryAdapter,
     WorkspaceStoreAdapter,
 )
+from persistence.expert_service import ExpertService
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,11 @@ def build_services(
     secret_store: Any,
     coordinator: Any,
     settings: Any,
+    expert_lifecycle: ExpertService | None = None,
 ) -> ApplicationServices:
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
-    expert_store = ExpertStoreAdapter(store)
+    lifecycle = expert_lifecycle or ExpertService(store.sessions, settings.data_dir, settings.openai_model)
+    expert_store = ExpertStoreAdapter(store, lifecycle)
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
     conversation_experts = ConversationExpertsAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)

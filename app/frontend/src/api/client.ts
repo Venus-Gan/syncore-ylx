@@ -7,6 +7,8 @@ import type {
   DiscoverModelsRequest,
   DiscoverModelsResponse,
   Expert,
+  ExpertCreate,
+  ExpertUpdate,
   Provider,
   ProviderModel,
   ProviderPreset,
@@ -207,17 +209,31 @@ export const workbenchApi = {
   secretStoreStatus: () => request<SecretStoreStatus>('/providers/secret-store'),
   listExperts: () => request<Expert[]>('/experts'),
   getExpert: (expertId: string) => request<Expert>('/experts/' + expertId),
-  updateExpert: (
-    expertId: string,
-    body: {
-      name?: string;
-      prompt?: string;
-      provider_id?: string | null;
-      model?: string;
-      thinking?: boolean | null;
-      reasoning_level?: string | null;
-    },
-  ) => request<Expert>('/experts/' + expertId, {method: 'PATCH', body: JSON.stringify(body)}),
+  createExpert: (body: ExpertCreate) =>
+    request<Expert>('/experts', {method: 'POST', body: JSON.stringify(body)}),
+  updateExpert: (expertId: string, body: ExpertUpdate) =>
+    request<Expert>('/experts/' + expertId, {method: 'PATCH', body: JSON.stringify(body)}),
+  archiveExpert: (expertId: string) =>
+    request<Expert>('/experts/' + expertId + '/archive', {method: 'POST'}),
+  unarchiveExpert: (expertId: string) =>
+    request<Expert>('/experts/' + expertId + '/unarchive', {method: 'POST'}),
+  createExpertConversation: (expertId: string, title: string) =>
+    request<Conversation>('/experts/' + expertId + '/conversations', {
+      method: 'POST',
+      body: JSON.stringify({title}),
+    }),
+  listConversations: (query: {
+    workspaceId?: string;
+    expertOwnerId?: string;
+    archived?: boolean;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (query.workspaceId) params.set('workspace_id', query.workspaceId);
+    if (query.expertOwnerId) params.set('expert_owner_id', query.expertOwnerId);
+    if (query.archived) params.set('archived', 'true');
+    const queryString = params.toString();
+    return request<Conversation[]>('/conversations' + (queryString ? '?' + queryString : ''));
+  },
   createProvider: (body: {
     id?: string;
     name: string;

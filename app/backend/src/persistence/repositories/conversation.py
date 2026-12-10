@@ -57,7 +57,8 @@ class ConversationRepository:
             .outerjoin(ExpertRecord, ExpertRecord.id == ConversationRecord.expert_owner_id)
             .where(
                 (ConversationRecord.workspace_id.is_not(None) & WorkspaceRecord.archived_at.is_(None))
-                | (ConversationRecord.expert_owner_id.is_not(None) & ExpertRecord.archived_at.is_(None))
+                # Expert 归档后其直属会话仍保留在历史列表中；只限制新建会话与执行。
+                | ConversationRecord.expert_owner_id.is_not(None)
             )
         )
         query = query.where(

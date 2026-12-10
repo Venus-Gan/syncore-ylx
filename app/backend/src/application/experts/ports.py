@@ -12,10 +12,25 @@ class ExpertReader(Protocol):
 
 
 class ExpertWriter(Protocol):
+    def create(
+        self,
+        *,
+        name: str,
+        description: str | None,
+        prompt: str,
+        provider_id: str | None,
+        model: str,
+        thinking: bool | None,
+        reasoning_level: str | None,
+        source_workspace_id: str | None,
+    ) -> ExpertView: ...
+
     def update(
         self,
         expert_id: str,
         name: str | None,
+        description: str | None,
+        description_set: bool,
         prompt: str | None,
         provider_id: str | None,
         model: str | None,
@@ -25,6 +40,10 @@ class ExpertWriter(Protocol):
         reasoning_level: str | None,
         reasoning_level_set: bool,
     ) -> ExpertView: ...
+
+    def archive(self, expert_id: str) -> ExpertView: ...
+
+    def unarchive(self, expert_id: str) -> ExpertView: ...
 
 
 class ExpertRuntime(Protocol):

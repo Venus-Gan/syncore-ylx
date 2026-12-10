@@ -82,7 +82,8 @@ export type paths = {
         /** Experts */
         readonly get: operations["experts_api_workbench_experts_get"];
         readonly put?: never;
-        readonly post?: never;
+        /** Create Expert */
+        readonly post: operations["create_expert_api_workbench_experts_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -105,6 +106,57 @@ export type paths = {
         readonly head?: never;
         /** Update Expert */
         readonly patch: operations["update_expert_api_workbench_experts__expert_id__patch"];
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/experts/{expert_id}/archive": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Archive Expert */
+        readonly post: operations["archive_expert_api_workbench_experts__expert_id__archive_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/experts/{expert_id}/unarchive": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Unarchive Expert */
+        readonly post: operations["unarchive_expert_api_workbench_experts__expert_id__unarchive_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/experts/{expert_id}/conversations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Create Expert Conversation */
+        readonly post: operations["create_expert_conversation_api_workbench_experts__expert_id__conversations_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
         readonly trace?: never;
     };
     readonly "/api/workbench/conversations": {
@@ -996,6 +1048,33 @@ export type components = {
             /** Warning */
             readonly warning?: string | null;
         };
+        /** ExpertConversationCreate */
+        readonly ExpertConversationCreate: {
+            /**
+             * Title
+             * @default 新的会话
+             */
+            readonly title: string;
+        };
+        /** ExpertCreate */
+        readonly ExpertCreate: {
+            /** Name */
+            readonly name: string;
+            /** Description */
+            readonly description?: string | null;
+            /** Prompt */
+            readonly prompt: string;
+            /** Provider Id */
+            readonly provider_id?: string | null;
+            /** Model */
+            readonly model?: string | null;
+            /** Thinking */
+            readonly thinking?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+            /** Source Workspace Id */
+            readonly source_workspace_id?: string | null;
+        };
         /** ExpertDTO */
         readonly ExpertDTO: {
             /** Id */
@@ -1034,6 +1113,8 @@ export type components = {
         readonly ExpertUpdate: {
             /** Name */
             readonly name?: string | null;
+            /** Description */
+            readonly description?: string | null;
             /** Prompt */
             readonly prompt?: string | null;
             /** Provider Id */
@@ -1555,6 +1636,39 @@ export interface operations {
             };
         };
     };
+    readonly create_expert_api_workbench_experts_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ExpertCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly expert_api_workbench_experts__expert_id__get: {
         readonly parameters: {
             readonly query?: never;
@@ -1608,6 +1722,103 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly archive_expert_api_workbench_experts__expert_id__archive_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly unarchive_expert_api_workbench_experts__expert_id__unarchive_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ExpertDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly create_expert_conversation_api_workbench_experts__expert_id__conversations_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ExpertConversationCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationDTO"];
                 };
             };
             /** @description Validation Error */

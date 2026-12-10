@@ -21,7 +21,13 @@ class ConversationReader(Protocol):
 
 
 class ConversationWriter(Protocol):
-    def create(self, workspace_id: str | None, title: str) -> ConversationView: ...
+    def create(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationView: ...
 
     def rename(self, conversation_id: str, title: str) -> ConversationView: ...
 

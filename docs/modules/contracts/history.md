@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — Expert CRUD 与直属 Conversation 契约
+
+- **类型**：新增 HTTP 契约 / 生成物 / 数据迁移
+- **变更内容**：新增 `POST /api/workbench/experts`（ExpertCreate）、`POST /experts/{id}/archive|unarchive`、`POST /experts/{id}/conversations`（ExpertConversationCreate）；ExpertUpdate 增加可空 description；列表继续只返回用户 Expert。OpenAPI 与 TypeScript 已重新生成。
+- **兼容性**：新增路径与字段向后兼容；Expert 名称不唯一，以 ID 标识；default WRC 不进入 Expert API；归档 Expert 的历史 Conversation 继续可读。
+- **迁移与回滚**：Alembic head 升到 0019，增加 Expert/Conversation 约束与索引；0018 contract 仍不可降级，0019 为普通功能迁移。回滚需整体回退代码、生成物和 0019。
+- **验证**：OpenAPI 快照/Typescript 生成、contracts 测试、后端 Host 边界、前端 Vitest 与 Expert CRUD Playwright。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 出口清理确认无契约差异
 
 - **类型**：数据库 contract 迁移 / 契约一致性

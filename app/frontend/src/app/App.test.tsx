@@ -327,6 +327,16 @@ describe('App', () => {
     expect(localStorage.getItem('syncore-theme')).toBe('light');
   });
 
+  it('opens the Expert management entry from settings', async () => {
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: '设置'}));
+    fireEvent.click(await screen.findByRole('button', {name: '专家'}));
+    expect(await screen.findByText(/用户专家拥有独立 Home 与记忆/)).toBeInTheDocument();
+    expect(screen.getByText(/还没有用户 Expert/)).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/settings/experts');
+  });
+
   it('saves ordinary Workspace runtime config from the settings entry', async () => {
     const updated = {
       ...runtimeConfig,

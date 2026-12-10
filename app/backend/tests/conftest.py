@@ -9,7 +9,7 @@ from config import Settings
 from contract_gate import apply_contract_upgrade, initialize_empty_contract
 from local_security import TOKEN_HEADER
 from main import create_app as raw_create_app
-from migration_revisions import CONTRACT_REVISION
+from migration_revisions import CONTRACT_REVISION, is_at_or_after
 
 LOCAL_BASE_URL = "http://127.0.0.1:8000"
 LOCAL_CLIENT = ("127.0.0.1", 50000)
@@ -62,8 +62,9 @@ def prepare_contract_database(settings: Settings) -> None:
     settings.ensure_data_dir()
     from migrations_runner import current_migration_revision
 
-    if current_migration_revision(settings.resolved_database_url) == CONTRACT_REVISION:
+    if is_at_or_after(current_migration_revision(settings.resolved_database_url), CONTRACT_REVISION):
         # 测试可通过 apply_contract_upgrade_for_test 先构造带数据的 0018；不重复初始化。
+        # 普通启动已把 0018 升到 0019 时同样视为已准备，避免测试重复初始化。
         return
     initialize_empty_contract(settings.resolved_database_url, settings.data_dir)
 

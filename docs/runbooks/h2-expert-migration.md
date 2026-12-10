@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单和 09 受控出口已覆盖默认停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除与 post-09 恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口与 0019 Expert CRUD/直属 Conversation 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019 功能迁移与 post-09 恢复
 > 对应版本或提交：`fix/h2-code-review`（集成基线 `feat/agent-workbench-h2-expert-migration@b10a189`）
 
 ## 1. 目的与边界
@@ -278,9 +278,9 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 09 是不可逆出口，但普通 Host 启动不再自动越过闸门：
 
-- 默认启动只把数据库升级到 `0017_h2_rewrite_history_ownership`。无论是否存在旧 Profile/映射/WRC legacy 数据（包括全新空库），普通启动都停在 0017 并输出人工 contract 指引；不应用 0018，不复制运行数据，不删除旧 Home。空库没有特殊自动豁免，测试夹具若直接准备 0018 必须在测试代码中显式调用受控入口。
+- 当前库为 0017 或更早时，默认启动只升级到 `0017_h2_rewrite_history_ownership`。无论是否存在旧 Profile/映射/WRC legacy 数据（包括全新空库），普通启动都停在 0017 并输出人工 contract 指引；不应用 0018，不复制运行数据，不删除旧 Home。空库没有特殊自动豁免，测试夹具若直接准备 0018 必须在测试代码中显式调用受控入口。
 - 0018 只能由显式 `scripts/h2_contract_apply.py` 命令应用。0018 成功但旧 Home 清理未完成时，普通启动同样失败；再次执行同一命令才会重试清理，不自动重跑 DDL。
-- 反向验证：删除 `--prepare` 后的运行数据复制不再依赖启动自动执行；直接执行 `alembic upgrade head` 会被 env.py 拒绝，因此除 contract 命令外没有应用 0018 的 Alembic 路径。
+- 反向验证：删除 `--prepare` 后的运行数据复制不再依赖启动自动执行；直接执行 `alembic upgrade head` 仍会被 env.py 拒绝。0018 只能经 contract 命令应用；一旦数据库已在 0018，普通启动可继续应用 0019+ 功能迁移，但这条路径不能反向跳过 0018。
 
 ### 12.1 全新空库的显式初始化
 
@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0019）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -408,7 +408,7 @@ E4 验收报告：
 
 - 0018 是 contract 迁移，`downgrade` 明确失败；不要尝试降级或手工重建旧表。
 - 证据失败、DDL 失败或清理失败都保留当前数据库与旧 Home。恢复到 H2 前身份只能使用原始 E0 v2；恢复到 0017 contract 前结构使用 pre-contract 快照，两者按第 5/6 节恢复到全新目录，再启动当前 Host。
-- 当前状态：受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过；真实生产根已于 2026-12-10 迁移到 0018，包含 3 Workspace、4 Conversation、1 Message、1 failed Run、3 WRC，无用户 Expert/Artifact；旧表/旧列/旧映射/旧 Home 已删除，post-09 备份恢复通过。
+- 当前状态：受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过；真实生产根已于 2026-12-10 迁移到 0018，随后由普通启动升级到 0019，包含 3 Workspace、4 Conversation、1 Message、1 failed Run、3 WRC，无用户 Expert/Artifact；旧表/旧列/旧映射/旧 Home 已删除，post-09 备份恢复通过。
 - 删除成功后才可在验收记录中标记 H2 出口完成；旧备份仍需按保留策略保存。
 
 验证入口：
@@ -417,3 +417,42 @@ E4 验收报告：
 - `test_h2_ticket09_acceptance.py`：直接调用 `h2_contract_apply.py --prepare` 成功；普通空库和旧库启动都停在 0017 且不删旧 Home；`SYNCore_H2_PRECONTRACT_ACCEPTANCE=1` 只在 0017 恢复副本上开放 API 读取，不应用 0018；缺证据/无效 manifest/P0 报告在 DDL 前失败；快照后新增 Message 或删除映射行触发 `h2_contract_current_db_changed`，恢复稳定旧表后才通过；有效证据才升级并清理；cleanup pending 无闸门不重试、清理失败可重试且不重跑 DDL；Workspace 与 Expert 历史数据可读、`/profiles` 404、post-09 备份/临时恢复与旧 Home 失败门禁。
 - `tests/e2e/precontract.spec.ts`：先生成 0017 pre-contract 快照，再用 `restore_backup` 恢复到独立目录，复制并重定位 Agent Home/Workspace，把副本 DB 的 WRC/Expert Home 指到副本内；在副本上启动真实 uvicorn 与生产构建，浏览器读取 Workspace/Expert 历史并实际请求 `/experts`；测试前后断言生产数据根、生产 Host DB、生产 Workspace 与 Agent Home 内容 hash 完全不变，生产 revision 仍为 0017。
 - `test_backup.py`：0017 E0 备份与 post-09 必需表、manifest 所有权摘要、缺表、外键与恢复一致性。
+
+
+## 13. 0019 功能迁移、Expert CRUD 与直属 Conversation
+
+> 适用版本：0018 已应用之后的普通功能演进。0019 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+
+### 13.1 启动策略
+
+- 当前库 revision 为 0017 或更早：普通启动只升到 0017 并停止，仍要求显式 contract。空库同样停在闸门，不能通过普通启动直接初始化 0018。
+- 当前库 revision 为 0018 或 0019：普通启动先把后续功能迁移应用到 `FUNCTIONAL_HEAD`（当前 `0019_h2_expert_crud`），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
+- 直接 `alembic upgrade head` 仍会被 env.py 的 0018 contract 检查拦截；只有受控 contract 命令或“当前 revision 已 >=0018”的启动路径可以越过 0018。
+- 0019 是普通功能迁移，失败时整批回滚且 revision 不前进；升级前仍建议保留 0018 备份，尤其是大量 Expert/Conversation 数据。
+
+### 13.2 0019 结构变化
+
+- `experts` 以表重建增加 `kind IN ('builtin','custom')` 检查，以及 `source_workspace_id` / `working_root` 必须同时存在或同时为空的检查。
+- Expert 名称选择不唯一，调用方以 ID 标识；新增名称、归档和来源 Workspace 索引。
+- `conversations` 新增 `(expert_owner_id, updated_at DESC)` 部分索引，只覆盖未归档的 Expert 直属会话，用于专家历史列表。
+- 0019 不删除 Expert Home、Conversation 或历史 Run；归档只是状态变化。
+
+### 13.3 API 行为
+
+- `POST /api/workbench/experts` 只创建 `kind=custom` 用户 Expert。来源 Workspace 可取显式 `source_workspace_id`，缺省为当前活跃 Workspace；`working_root` 由来源 Workspace 的 `root_path` 派生，客户端不能直接写入。创建成功后建立 `<data_dir>/experts/<expert-id>`（0700）并登记迁移 journal；Home 创建失败会补偿删除数据库行。
+- `GET/POST /api/workbench/experts` 与 `GET/PATCH /experts/{id}` 读取/更新用户 Expert；default Workspace runtime config 不出现在 Expert API。
+- `PATCH` 中 name/description 不改变 `runtime_revision`；prompt/provider/model/thinking/reasoning 的实际变化才递增。活动 Run 只阻止执行配置 material change；名称/描述可更新。
+- `POST /experts/{id}/archive` 在存在活动 Run 时返回 `expert_busy`；归档后不能创建新直属会话或发起新 Run，但历史 Conversation 与 Snapshot 仍可读。`unarchive` 恢复后重新允许新建/执行。
+- `POST /experts/{id}/conversations` 创建 `workspace_id=NULL`、`expert_owner_id=expert_id` 的直属 Conversation；`GET /conversations?expert_owner_id=...` 只按 Expert 过滤，Workspace 与 Expert 过滤参数不能同时提供。
+- 专家直属 Conversation 复用现有 Run 路径：发送消息、取消、HITL、Artifact 与恢复均由 Run 的 Expert RuntimeIdentity 与 `experts/<id>` Home 解析；不同 Expert 的 Home 与 memory namespace 隔离。
+
+### 13.4 验证入口
+
+- `app/backend/tests/test_h2_f01_migrations.py`：0018 库正常升级到 0019、0017 闸门保持、0018 后 `run_migrations(..., "head")` 可继续、0019 约束与直属会话索引。
+- `app/backend/tests/test_h2_f01_expert_crud.py`：创建/Home/来源工作根、名称重复、Provider 绑定、展示字段与 revision、活动 Run、归档历史、直属多会话过滤、Run/HITL/Artifact/取消与隔离。
+- `app/frontend/src/app/ExpertSettings.test.tsx`、`app/frontend/src/app/App.test.tsx`、`app/frontend/tests/e2e/expert-crud.spec.ts`：设置页 Expert 管理、直属会话入口与浏览器清理。
+- `test_h2_ticket09_acceptance.py` 与全量后端测试：验证普通启动在 0018 后继续到功能 head，同时 0017 仍停闸门。
+
+### 13.5 边界
+
+本票只完成 Expert CRUD 与专家直属多 Conversation。WorkspaceExpert、ConversationParticipant、RunComposition/RunAttempt、MemoryCommit、专家互调与 Workspace 内单专家执行均未实现，不能据 0019 或最小设置页宣称这些能力完成。

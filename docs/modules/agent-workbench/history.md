@@ -16,7 +16,7 @@
   - 设置页新增最小 Expert 管理（列表、创建、编辑、归档/恢复、新建/打开直属会话）；OpenAPI 与 TypeScript 同步。
 - **影响模块**：`app/backend/src/experts.py` 对应的 `persistence/expert_service.py`、experts/application routes、store/repository、run admission、migrations_runner/main、0019；`app/frontend/src` 的 ExpertSettings/SettingsPage/App/client/styles 与 E2E；OpenAPI/TS 生成物；H2 spec、overview、Runbook 与 changelog。
 - **兼容性**：0019 是普通功能迁移，不改写 0018 已删除结构；0018 仍不可降级。Expert 名称不唯一是有意策略；归档不删除 Home 或历史数据。已有 0018 库启动会自动升级到 0019，0017 旧库不会自动跨过闸门。
-- **验证**：新增 4 项迁移/启动回归与 8 项 Host/异步回归，覆盖生产型 0018 数据升级、0017 闸门、约束/索引、创建/Home/来源根、名称重复、Provider 绑定、revision、活动 Run、归档历史、直属多会话、Run/HITL/Artifact/取消与 Home/memory 隔离。后端全量、Ruff、前端 tsc/129 项 Vitest/build、Expert CRUD + 全量 Playwright、OpenAPI/TS、契约、边界、内部架构与文档检查见最终记录。
+- **验证**：新增 4 项迁移/启动回归与 9 项 Host/异步/权限回归，覆盖生产型 0018 数据升级、0017 闸门、约束/索引、创建/Home/来源根、名称重复、Provider 绑定、revision、活动 Run、归档历史、直属多会话、Run/HITL/Artifact/取消与 Home/memory 隔离。后端全量、Ruff、前端 tsc/129 项 Vitest/build、Expert CRUD + 全量 Playwright、OpenAPI/TS、契约、边界、内部架构与文档检查见最终记录。
 - **未验证项**：WorkspaceExpert、参与者、RunComposition/RunAttempt、MemoryCommit 未实现；真实外部模型与 Windows/macOS 未在本票验证。
 - **关联链接**：[0019 迁移](../../../app/backend/migrations/versions/0019_h2_expert_crud.py)、[F01 后端测试](../../../app/backend/tests/test_h2_f01_expert_crud.py)、[F01 迁移测试](../../../app/backend/tests/test_h2_f01_migrations.py)、[Expert 设置](../../../app/frontend/src/app/ExpertSettings.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 

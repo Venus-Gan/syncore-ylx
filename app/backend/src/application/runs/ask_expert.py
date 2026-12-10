@@ -419,6 +419,7 @@ class AskExpertService:
             agent_home=execution.runtime_home,
             runtime_revision=execution.runtime_revision,
             a2ui_enabled=False,
+            memory_namespace=context.memory_namespace,
         )
         request = await self.runtime.prepare_request(expert)
         return replace(

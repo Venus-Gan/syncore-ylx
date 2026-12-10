@@ -135,6 +135,7 @@ class ProviderModelAssembly:
             raise TypeError("已持久化的 RuntimeRequest 不能重新推导 Provider 配置")
         workspace = str(Path(expert.workspace).resolve())
         agent_home = str(Path(expert.agent_home).resolve())
+        memory_namespace = str(getattr(expert, "memory_namespace", "") or runtime_memory_namespace(str(expert.id)))
         sandbox_policy_digest = policy_hash(workspace_sandbox_policy(workspace))
         configs, fingerprints, provider_id, model = self.provider_configs(expert)
         a2ui_enabled = bool(getattr(expert, "a2ui_enabled", True))
@@ -155,7 +156,7 @@ class ProviderModelAssembly:
                 "system_files_path": ".octop",
                 "backend": {"type": "runtime_workspace_filesystem", "root_dir": workspace, "virtual_mode": True},
                 "system_prompt": system_prompt,
-                "memory_namespace": runtime_memory_namespace(str(expert.id)),
+                "memory_namespace": memory_namespace,
                 "selected_provider": fingerprints.get(provider_id or configs[0].id),
                 "security": security_snapshot(),
                 "policy_hash": sandbox_policy_digest,
@@ -179,6 +180,7 @@ class ProviderModelAssembly:
             config_hash=digest,
             a2ui_enabled=a2ui_enabled,
             reasoning_level=reasoning_level,
+            memory_namespace=memory_namespace,
             allow_ask_expert=allow_ask_expert,
         )
         return request, configs, fingerprints

@@ -26,6 +26,7 @@ class EffectiveExpert:
     agent_home: str
     runtime_revision: int
     a2ui_enabled: bool
+    memory_namespace: str
 
     @property
     def id(self) -> str:
@@ -52,4 +53,5 @@ def effective_expert(expert, conversation) -> EffectiveExpert:
         agent_home=expert.agent_home,
         runtime_revision=expert.runtime_revision,
         a2ui_enabled=bool(expert.a2ui_enabled),
+        memory_namespace=expert.memory_namespace,
     )

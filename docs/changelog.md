@@ -5,7 +5,7 @@
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 
 - 新增 0026：以 SQLite 表重建方式把 `runs.scope_kind` CHECK 放宽到 `workspace_expert`，保留唯一约束、活动 Run 索引与外键；降级前拒绝含 WorkspaceExpert Run 历史的库。FUNCTIONAL_HEAD 升到 0026，备份必需表不变。
-- Workspace Conversation 的 `next_composition.primary_workspace_expert_id` 现在由下一 Run 真正消费：准入创建 Attempt 时解析实例 `runtime_home`、固定 `expert_revision`、config_overrides 后的 prompt/provider/model/thinking/reasoning，并与普通 Workspace 共用 memory namespace；Expert 直属 memory 不进入执行上下文。
+- Workspace Conversation 的 `next_composition.primary_workspace_expert_id` 现在由下一 Run 真正消费：准入创建 Attempt 时解析实例 `runtime_home`、固定 `expert_revision`、config_overrides 后的 prompt/provider/model/thinking/reasoning，并与普通 Workspace 共用 memory namespace；prepared request、ExecutionSnapshot 与实际执行使用同一 namespace/config_hash，Expert 直属 memory 不进入执行上下文。
 - ExecutionSnapshot 固化 `scope_kind=workspace_expert`、实例 scope/runtime ID、Workspace 根、配置与包含 scope/policy/model/prompt/revision 的 config_hash。活动 Run 修改组合返回 409；实例/Expert/Workspace 归档与跨 Workspace 拒绝；历史 Run/Attempt/Snapshot 与 Conversation 所有权不变。取消、HITL 恢复与重试沿用原 Snapshot 的 WorkspaceExpert 执行身份。
 - 前端主执行者切换保留活跃参与者，运行轨迹展示历史 Attempt 的 scope/runtime/model；ask_expert 仍只从 Workspace 主 Agent 路径挂载，WorkspaceExpert 主执行者不派生专家、不生成侧栏 Conversation。OpenAPI/TS 无字段变化。
 - 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。

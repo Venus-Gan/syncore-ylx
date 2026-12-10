@@ -614,7 +614,7 @@ E4 验收报告：
 ### 18.2 切换与执行语义
 
 - `PATCH /conversations/{id}/next-composition` 仍要求无活动 Run；主执行者必须已加入参与者、实例与 Conversation 同 Workspace、实例与所属 Expert/Workspace 未归档。活动 Run 返回 409 `conversation_busy`。
-- 下一次 `POST /conversations/{id}/runs` 创建 Attempt 时解析 `primary_workspace_expert_id`：RuntimeIdentity 使用实例 ID、实例 `runtime_home`、固定 `expert_revision`，以及 `config_overrides` 覆盖后的 prompt/provider/model/thinking/reasoning；Workspace 文件/网络/预算策略不变。
+- 下一次 `POST /conversations/{id}/runs` 创建 Attempt 时解析 `primary_workspace_expert_id`：RuntimeIdentity 使用实例 ID、实例 `runtime_home`、固定 `expert_revision`，以及 `config_overrides` 覆盖后的 prompt/provider/model/thinking/reasoning；Workspace 文件/网络/预算策略不变。准入 `prepare_request` 与 Snapshot 使用同一 Workspace 共享 memory namespace，prepared/config_hash 与 Attempt Snapshot 一致；ask_expert 子请求在 prepare 前注入父 Run namespace。
 - ExecutionSnapshot 的 `scope_kind=workspace_expert`、`scope_id/runtime_id` 为实例 ID；`working_root` 为 Workspace 根，`memory_namespace` 与普通 Workspace runtime 相同，不读取 Expert 直属 memory。`config_hash` 指纹包含 scope、policy、模型、提示词与 runtime_revision。
 - 执行循环只消费 Snapshot；`allow_ask_expert` 仅对 `scope_kind='workspace'` 的主 Agent 为真，WorkspaceExpert 主执行者不能继续派生专家。不创建侧栏 Conversation。
 - Conversation 所有权仍是 Workspace；历史 Run/Attempt/Snapshot 不因后续切换变化。重试/恢复沿用原 Snapshot 的 WorkspaceExpert 身份，普通 HITL/取消仍结算当前 Attempt。

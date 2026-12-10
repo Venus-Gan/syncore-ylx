@@ -205,6 +205,9 @@ def test_workspace_expert_becomes_the_next_attempt_executor_with_shared_workspac
         assert prepared.system_prompt == "实例覆盖提示词"
         assert prepared.model == "override-model"
         assert prepared.agent_home == instance["runtime_home"]
+        assert prepared.resolved_memory_namespace == plain_memory
+        assert prepared.config_hash == expert_snapshot.config_hash
+        assert prepared.allow_ask_expert is False
         assert execution.system_prompt == "实例覆盖提示词"
         assert execution.model == "override-model"
         assert execution.agent_home == instance["runtime_home"]
@@ -276,11 +279,23 @@ def test_switch_is_rejected_while_run_is_active_and_for_archived_expert(settings
         assert _composition(client, conversation["id"], instance["id"], [instance["id"]]).status_code == 200
         store = app.state.store
 
-        run, _ = store.create_run(conversation["id"], operation_id("f06-active"), "hold")
+        active = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={
+                "message": "请求审批并写入报告",
+                "operation_id": operation_id(f"f06-active-{uuid.uuid4().hex[:8]}"),
+            },
+        )
+        assert active.status_code == 202, active.text
+        active_run = active.json()["run"]["id"]
+        _events(client, active_run, {"approval.required", *TERMINAL_EVENTS})
+        assert store.get_run(active_run).status == "waiting_for_approval"
         blocked = _composition(client, conversation["id"], instance["id"], [instance["id"]])
         assert blocked.status_code == 409
         assert blocked.json()["error"]["code"] == "conversation_busy"
-        store.transition(run.id, "pending", "cancelled")
+        cancelled = client.post(f"/api/workbench/runs/{active_run}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
 
         archived = client.post(f"/api/workbench/experts/{expert['id']}/archive")
         assert archived.status_code == 200, archived.text
@@ -472,3 +487,97 @@ def test_legacy_workspace_snapshot_label_does_not_change_retry_memory_namespace(
         cloned = _snapshot_for_attempt(store, run_id, 2)
         assert cloned.memory_namespace == "workspace:legacy-label"
         assert runtime.execution_requests[-1].resolved_memory_namespace == runtime_memory_namespace(cloned.runtime_id)
+
+
+def test_0025_database_with_history_upgrades_to_0026_and_preserves_rows(tmp_path):
+    data_dir = tmp_path / "agent"
+    data_dir.mkdir()
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    initialize_empty_contract(database_url, data_dir)
+    run_migrations(database_url, REVISION_0025)
+    assert current_migration_revision(database_url) == REVISION_0025
+
+    now = "2026-12-10T00:00:00+00:00"
+    with sqlite3.connect(database) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            "INSERT INTO workspaces (id, name, root_path, kind, last_opened_at, created_at, updated_at) "
+            "VALUES ('workspace-old', '旧库', ?, 'user', ?, ?, ?)",
+            ((tmp_path / "old-workspace").as_posix(), now, now, now),
+        )
+        connection.execute(
+            "INSERT INTO conversations (id, workspace_id, expert_owner_id, title, title_source, "
+            "created_at, updated_at) VALUES ('conversation-old', 'workspace-old', NULL, '旧会话', 'manual', ?, ?)",
+            (now, now),
+        )
+        connection.execute(
+            "INSERT INTO runs (id, conversation_id, operation_id, status, seq, error, workspace_id, "
+            "runtime_id, scope_kind, scope_id, provider_id, model, thinking, reasoning_level, a2ui_enabled, "
+            "runtime_revision, config_hash, created_at, updated_at) "
+            "VALUES ('run-old', 'conversation-old', 'operation-old', 'succeeded', 2, NULL, 'workspace-old', "
+            "'runtime-old', 'workspace', 'workspace-old', NULL, 'history-model', NULL, NULL, 1, 3, "
+            "'history-config', ?, ?)",
+            (now, now),
+        )
+        connection.execute(
+            "INSERT INTO execution_snapshots (id, run_id, scope_kind, scope_id, workspace_id, runtime_id, "
+            "provider_id, model, thinking, reasoning_level, runtime_revision, config_hash, policy_hash, policy, "
+            "resolved_capabilities, working_root, runtime_home, memory_namespace, a2ui_enabled, created_at) "
+            "VALUES ('snapshot-old', 'run-old', 'workspace', 'workspace-old', 'workspace-old', 'runtime-old', "
+            "NULL, 'history-model', NULL, NULL, 3, 'history-config', ?, '{}', '{}', ?, ?, 'syncore_history', "
+            "1, ?)",
+            ("a" * 64, (tmp_path / "old-workspace").as_posix(), (tmp_path / "old-runtime").as_posix(), now),
+        )
+        connection.execute(
+            "INSERT INTO run_attempts (id, run_id, execution_snapshot_id, attempt_no, parent_attempt_id, status, "
+            "error, usage, unknown_side_effects, created_at, started_at, ended_at, updated_at) "
+            "VALUES ('attempt-old', 'run-old', 'snapshot-old', 1, NULL, 'succeeded', NULL, NULL, 0, ?, ?, ?, ?)",
+            (now, now, now, now),
+        )
+        connection.commit()
+
+    run_migrations(database_url, "head")
+    assert current_migration_revision(database_url) == REVISION_0026
+    with sqlite3.connect(database) as connection:
+        connection.row_factory = sqlite3.Row
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        run = connection.execute("SELECT * FROM runs WHERE id = 'run-old'").fetchone()
+        snapshot = connection.execute("SELECT * FROM execution_snapshots WHERE id = 'snapshot-old'").fetchone()
+        attempt = connection.execute("SELECT * FROM run_attempts WHERE id = 'attempt-old'").fetchone()
+        indexes = {row[1] for row in connection.execute("PRAGMA index_list('runs')")}
+        assert (run["scope_kind"], run["scope_id"], run["model"], run["config_hash"]) == (
+            "workspace",
+            "workspace-old",
+            "history-model",
+            "history-config",
+        )
+        assert (snapshot["scope_kind"], snapshot["memory_namespace"], snapshot["model"]) == (
+            "workspace",
+            "syncore_history",
+            "history-model",
+        )
+        assert (attempt["attempt_no"], attempt["status"], attempt["execution_snapshot_id"]) == (
+            1,
+            "succeeded",
+            "snapshot-old",
+        )
+        assert {
+            "ix_runs_conversation_id",
+            "ix_runs_provider_id",
+            "ix_runs_scope",
+            "ix_runs_status",
+            "uq_active_run_per_conversation",
+        } <= indexes
+
+    downgrade_migrations(database_url, REVISION_0025)
+    assert current_migration_revision(database_url) == REVISION_0025
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM runs WHERE id = 'run-old'").fetchone()[0] == 1
+        assert (
+            connection.execute("SELECT COUNT(*) FROM execution_snapshots WHERE id = 'snapshot-old'").fetchone()[0] == 1
+        )
+        assert connection.execute("SELECT COUNT(*) FROM run_attempts WHERE id = 'attempt-old'").fetchone()[0] == 1
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    run_migrations(database_url, "head")
+    assert current_migration_revision(database_url) == REVISION_0026

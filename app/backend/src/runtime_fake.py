@@ -7,7 +7,7 @@ from pathlib import Path
 from a2ui_projector import table_message
 from approval_actions import resume_decision_value
 from config import Settings
-from runtime_request import RuntimeRequest, config_hash
+from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
 
 
 def _fake_request(expert) -> RuntimeRequest:
@@ -16,6 +16,7 @@ def _fake_request(expert) -> RuntimeRequest:
     workspace = str(Path(expert.workspace).resolve())
     agent_home = str(Path(expert.agent_home).resolve())
     runtime_id = str(expert.id)
+    memory_namespace = str(getattr(expert, "memory_namespace", "") or runtime_memory_namespace(runtime_id))
     digest = config_hash(
         {
             "runtime_id": runtime_id,
@@ -26,6 +27,7 @@ def _fake_request(expert) -> RuntimeRequest:
             "agent_home": agent_home,
             "prompt": getattr(expert, "prompt", ""),
             "reasoning_level": getattr(expert, "reasoning_level", None),
+            "memory_namespace": memory_namespace,
         }
     )
     return RuntimeRequest(
@@ -41,6 +43,7 @@ def _fake_request(expert) -> RuntimeRequest:
         config_hash=digest,
         a2ui_enabled=bool(getattr(expert, "a2ui_enabled", True)),
         reasoning_level=getattr(expert, "reasoning_level", None),
+        memory_namespace=memory_namespace,
     )
 
 

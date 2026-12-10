@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0028 功能演进、F06 WorkspaceExpert 主执行者切换、F09 请求级 RunComposition 与 post-09 恢复
+> 最后验证：2026-12-10，H2 功能层完成；真实生产根已从 0018 升级到 0028（3 Workspace/4 Conversation/1 Run/1 Message，0 Expert/0 Artifact），正常 Host/API 冒烟通过；受控 E4、0018→0028 冷迁移、旧 0022/0024 补表、单 head、备份/恢复和 11 条 H2 Playwright 已覆盖；真实外部 Provider、Windows/macOS 未验证
 > 对应版本或提交：`feat/h2-f06-main-switch`（F06 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界
@@ -531,7 +531,7 @@ E4 验收报告：
 ### 15.4 验证入口
 
 - `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、并发幂等回读、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、Workspace 永久删除清理 owner 记忆后的备份/恢复、runtime/checkpoint 排除。
-- `app/backend/tests/test_h2_f07_migrations.py`：0018→0025、唯一 head 0025、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
+- `app/backend/tests/test_h2_f07_migrations.py`：0018→0025 merge、继续推进到当前 head 0028、0021→0022→0025 与 0021→0024→0025、旧 0024 补 participants/next_composition、ORM/迁移索引一致、约束、软删除复制目标与 merge 降级再升级。
 - `app/backend/tests/test_backup.py`：0022/0024/0025 分支感知必需表、缺表拒绝、owner 统计与恢复后来源链。
 - `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
 

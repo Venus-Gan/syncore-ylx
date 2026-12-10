@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；F10/0028 冻结完整 Snapshot prompt、补齐 WorkspaceExpert 活动 Run 更新/归档守卫与 Expert 永久删除；F08 已完成前端最终整合与 H2 Playwright 验收矩阵（11 条，auto fixture 统一断言无 `/profiles`/console error），并验证 0018 空库与真实生产副本升级 0028、单 head、旧 0022/0024 补表、备份与恢复；团队编排仍按后续阶段实施
+> 状态：accepted；H2 功能层完成。0018 contract、0019 Expert CRUD/直属多 Conversation、0020 WorkspaceExpert、0021 RunAttempt/Snapshot/Invocation、0022 参与者/next_composition、0024 MemoryCommit、F05 ask_expert、F06 主执行者切换、F09 请求级 RunComposition、F10 Snapshot prompt 冻结/生命周期加固、F08 前端与 11 条验收均已完成；真实生产根已从 0018 升级到 0028，正常 Host/API 冒烟通过。团队编排不属于 H2；真实外部 Provider、Windows/macOS 未验证。
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成

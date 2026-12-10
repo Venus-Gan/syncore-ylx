@@ -4,7 +4,7 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：draft  
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过，真实生产根已迁移到 0018 并由普通启动升级到 0021；H2 0016/0017、04 运行数据复制、06 备份白名单、09 受控契约删除、0019 Expert CRUD、0020 WorkspaceExpert 与 0021 RunAttempt 功能迁移已覆盖升级/回滚、证据闸门、真实模型 Run 与临时恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过，真实生产根已从 0018 升级到 0028；H2 0016/0017、0018 contract、0019–0028 功能迁移、旧 0022/0024 补表、单 head、备份/恢复与正常 Host/API 冒烟已覆盖；真实外部 Provider、Windows/macOS 未验证
 > 对应版本或提交：`feat/h2-ticket-06`
 
 ## 1. 当前可用范围

@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2 功能完成，生产根升级到 0028
+
+- F01–F10 完成：Expert CRUD/直属会话、WorkspaceExpert、参与者/next_composition、RunAttempt/Snapshot/Invocation、ask_expert、主执行者切换、MemoryCommit、请求级 RunComposition、Snapshot prompt 冻结与 Expert 生命周期加固。
+- 真实生产根从 0018 升级到 `0028_h2_snapshot_prompt`；正常 Host/API 冒烟通过，3 Workspace/4 Conversation/1 Run/1 Message 保留，integrity ok、外键 0。升级前整根备份、升级后整根备份与带 checkpoint 的 DB 基线均已保留。
+- 最终独立总审 PASS（P0/P1=0）；后端 493、前端 145、Playwright 42+1、契约 28、CLI 86，0018→0028 冷迁移/旧 0022/0024 补表/备份恢复与 11 条 H2 E2E 通过。真实外部 Provider、Windows/macOS 未验证；团队编排不属于 H2。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F10 最终 P1 加固
 
 - 新增 0028：`execution_snapshots.system_prompt/prompt_hash` 冻结准入解析出的完整 prompt；默认 RunDTO/ExecutionSnapshotDTO 只返回 `prompt_hash`，完整 prompt 留 DB 供执行与审计；历史 Snapshot 覆盖 Workspace/WorkspaceExpert/Expert 三 scope 一次性回填，A2UI 开启行追加升级时当前 snippet，无法生成则迁移失败；HITL/retry 与 Runtime Adapter 只读 Snapshot，空 prompt 以 `execution_snapshot_prompt_missing` 失败关闭。0028 同时放宽 Expert 来源/工作根 CHECK，允许 Workspace 删除后保留独立 Expert 的 `working_root`。FUNCTIONAL_HEAD 升到 0028，唯一 head 为单链。

@@ -2,6 +2,16 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2 功能完成，生产根升级到 0028
+
+- **类型**：功能完成 / 生产迁移 / 最终验收
+- **状态或版本**：生产根从 0018 升级到 `0028_h2_snapshot_prompt`；F01–F10 完成；H2 功能层收口
+- **背景与原因**：迁移完成后仍有 Expert CRUD/直属会话、WorkspaceExpert、参与者/next_composition、RunAttempt/Snapshot/Invocation、ask_expert、主执行者切换、MemoryCommit、RunComposition 和最终前端验收未完成。
+- **变更内容**：按 F01–F10 完成功能层；0028 冻结 Snapshot prompt/hash、覆盖 WorkspaceExpert 活动 Run 更新/归档守卫、Expert DELETE 与 Workspace 来源解耦；F08 完成 11 条隔离数据根 Playwright；生产根先整根备份，再 0018→0028，正常 Host/API 冒烟通过，随后创建升级后整根备份与带 checkpoint 的 DB 基线。
+- **验证**：最终独立总审 PASS，P0/P1=0；后端 493、前端 145、Playwright 42+1、契约 28、CLI 86；0018 空库/真实生产只读副本→0028、旧 0022/0024 补表、单 head、备份/恢复、正常 Host/API 冒烟和 H2 11 条均通过；生产 DB integrity ok、外键 0，3 Workspace/4 Conversation/1 Run/1 Message 保留，Snapshot prompt 35405/hash 64。
+- **未验证/边界**：真实外部 Provider、Windows/macOS 未验证；团队编排不属于 H2；当前备份基线只保证 Host DB 与显式 checkpoint，整根备份另行保留。
+- **关联链接**：[H2 Runbook](../../runbooks/h2-expert-migration.md)、[H2 Spec](../../specs/local-harness/h2-expert-scopes.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
+
 ## 2026-12-10 — H2-F10 最终 P1 加固
 
 - **类型**：数据库迁移 / 执行快照 / 并发守卫 / 资源删除 / API 契约 / 前端 / 测试 / 文档

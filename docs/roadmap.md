@@ -1,6 +1,6 @@
 # 本地 Harness 总体路线
 
-> 当前阶段：**H2 专家双作用域（命名/身份迁移已实现，09 受控出口路径已通过受控 0015 数据集 + 真实 Provider E4，真实生产根已于 2026-12-10 迁移到 0018；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础已由 0021 实现，ConversationParticipant 与 next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆闭环已由 0024 实现并由 0025 与参与者分支合并，WorkspaceExpert 直接主执行者切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现，F10/0028 冻结完整 Snapshot prompt 并加固 Expert 生命周期；F08 已完成前端最终整合与 11 条 H2 Playwright 验收，F10 验证 0018 空库/真实生产副本升级 0028；团队编排仍在实施）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
+> 当前阶段：**H2 专家双作用域已完成（F01–F10 全部落地，生产根已从 0018 升级到 0028；11 条 H2 Playwright、0018→0028 冷迁移、旧 0022/0024 补表、备份/恢复和正常 Host/API 冒烟通过；团队编排不属于 H2，真实外部 Provider 与 Windows/macOS 未验证）。下一阶段待定。** 整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
 > 目标模块见[本地 Harness 架构](architecture/local-harness.md)，模块与 spec 闭环规则见[模块设计规范](architecture/module-design.md)，阶段目标见[正式 spec](specs/local-harness/README.md)，完整能力与现状见[能力地图](architecture/local-harness-capabilities.md)，专家执行组合见[ADR-0028](adr/0028-workspace-run-composition-and-memory.md)，能力依赖见[ADR-0029](adr/0029-local-capability-dependency-resolution.md)。
 
 ## 路线原则

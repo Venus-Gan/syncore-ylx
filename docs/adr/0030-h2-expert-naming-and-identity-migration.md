@@ -2,7 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
-> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018（3 Workspace/4 Conversation/1 Message/1 failed Run/0 Expert/0 Artifact）；0019 已实现 Expert CRUD 与专家直属多 Conversation，0018 后正常启动可继续到功能 head
+> 实施状态：命名/身份迁移、0018 contract 与 0019–0028 功能迁移已实现；真实生产数据根已于 2026-12-10 从 0018 升级到 0028（3 Workspace/4 Conversation/1 Run/1 Message/0 Expert/0 Artifact），正常 Host/API 冒烟通过。H2 功能层完成；团队编排不属于 H2，真实外部 Provider、Windows/macOS 未验证。
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无

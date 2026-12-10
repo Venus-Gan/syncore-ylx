@@ -658,3 +658,5 @@ E4 验收报告：
 - `app/backend/tests/test_h2_f09_run_composition.py`：领域 hash/严格校验、普通 Workspace、参与者 roster、F06 专家切换、ask_expert 父 Run、草稿变更不影响旧 Run、legacy 回填、0026↔0027 升降级、已归档 Expert 的幂等重放、损坏组合失败关闭与 retry/cancel 组合不变。
 - F04/F06/F07 迁移 head 断言、`test_workbench.py` 事件顺序与 `test_g3a_event_persistence.py` 序号回归已同步计入 `run.composition_selected`。
 - `app/frontend/src/features/conversation/RunTrace.test.tsx`：组合摘要；OpenAPI/TS、contracts、全量后端、Ruff、前端 tsc/Vitest/build、迁移/备份、边界、内部架构与文档检查。
+- `app/frontend/tests/e2e/h2-acceptance.spec.ts`：11 条隔离数据根 H2 验收，auto fixture 对每条断言无 `/profiles` 与 console/page error；覆盖组合冻结、Snapshot participants、活动 Run 409、config_overrides/显式 sync、多 Workspace 实例各自执行并以 Snapshot `runtime_home/memory_namespace` 和真实 checkpoint SQLite 行验证隔离、归档后 Run/Attempt/Snapshot 回读、实例删除清理、MemoryCommit API/DB owner 隔离、390px 与记忆深链刷新。
+- `SYNCORE_FAKE_CHECKPOINTS=1` 只在 E2E 启动脚本设置，Fake Runtime 据此在实例/Expert 的真实 runtime Home 写 `.octop/checkpoints.sqlite` 行；生产运行不设置，也不改变产品 API 或迁移数据。

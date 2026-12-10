@@ -10,6 +10,13 @@
 - 同 operation_id 重放先于组合解析并返回原 Run，即使执行者随后归档；retry/cancel 不改变 Run 与既有 Attempt 的组合。新增 F09 回归覆盖归档重放、损坏组合与 retry/cancel 不变性。
 - 详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)、[执行模型](specs/local-harness/execution-model.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
 
+## 2026-12-10 — H2-F08 前端最终整合与验收矩阵（审查修订）
+
+- 合入 F09/0027 后，H2 前端最终整合与验收扩为 11 条隔离数据根 Playwright；`browserErrors`/`profileRequests` 改为自动 fixture，每条都实际断言无 console/page error、无 `/profiles`。
+- 补真实证据：直属/多 Workspace 的 checkpoint SQLite 行、Snapshot runtime_home/memory_namespace、组合 hash 冻结、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例删除清理、390px 与记忆深链。
+- Fake Runtime 仅在 E2E 环境写 checkpoint，并补齐 config_hash 字段；不改变产品 API 或生产 runtime。文档不再宣称“7 条统一断言”，F04 的 RunComposition 项明确由 F09/0027 完成。
+- 验证：后端 480、契约 28、CLI 86、前端 144 与 Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库/真实副本升级 0027、备份恢复通过。真实外部 Provider、Windows/macOS 与团队编排未验证。
+
 ## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
 
 - 新增 0026：以 SQLite 表重建方式把 `runs.scope_kind` CHECK 放宽到 `workspace_expert`，保留唯一约束、活动 Run 索引与外键；降级前拒绝含 WorkspaceExpert Run 历史的库。FUNCTIONAL_HEAD 升到 0026，备份必需表不变。

@@ -1,6 +1,6 @@
 # 本地 Harness 总体路线
 
-> 当前阶段：**H2 专家双作用域（命名/身份迁移已实现，09 受控出口路径已通过受控 0015 数据集 + 真实 Provider E4，真实生产根已于 2026-12-10 迁移到 0018；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础已由 0021 实现，ConversationParticipant 与 next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆闭环已由 0024 实现并由 0025 与参与者分支合并，WorkspaceExpert 直接主执行者切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；团队编排仍在实施）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
+> 当前阶段：**H2 专家双作用域（命名/身份迁移已实现，09 受控出口路径已通过受控 0015 数据集 + 真实 Provider E4，真实生产根已于 2026-12-10 迁移到 0018；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础已由 0021 实现，ConversationParticipant 与 next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆闭环已由 0024 实现并由 0025 与参与者分支合并，WorkspaceExpert 直接主执行者切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；F08 已完成前端最终整合与 11 条 H2 Playwright 验收，并验证 0018 空库/真实生产副本升级 0027；团队编排仍在实施）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
 > 目标模块见[本地 Harness 架构](architecture/local-harness.md)，模块与 spec 闭环规则见[模块设计规范](architecture/module-design.md)，阶段目标见[正式 spec](specs/local-harness/README.md)，完整能力与现状见[能力地图](architecture/local-harness-capabilities.md)，专家执行组合见[ADR-0028](adr/0028-workspace-run-composition-and-memory.md)，能力依赖见[ADR-0029](adr/0029-local-capability-dependency-resolution.md)。
 
 ## 路线原则
@@ -15,7 +15,7 @@
 ## H0 当前基线
 
 - 产品根为 app/，包含 frontend、backend、scripts；没有旧 apps/web 双写。
-- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0027），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/Snapshot/Invocation 基础、ConversationParticipant/next_composition 草稿、WorkspaceExpert 直接主执行者切换与 MemoryCommit 已由 0019/0020/0021/0022/0024/F06 实现，0026 放宽 Run scope 并保留 0025 合并链，F09/0027 冻结请求级 RunComposition 与 Snapshot 参与者投影；ADR-0028 的团队编排仍待实施。octop-harness 是唯一 Agent 内核。
+- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0027），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/Snapshot/Invocation 基础、ConversationParticipant/next_composition 草稿、WorkspaceExpert 直接主执行者切换与 MemoryCommit 已由 0019/0020/0021/0022/0024/F06 实现，0026 放宽 Run scope 并保留 0025 合并链，F09/0027 冻结请求级 RunComposition 与 Snapshot 参与者投影；F08 完成设置页/检查器最终整合与 11 条隔离数据根浏览器验收，覆盖组合冻结、多 Workspace checkpoint、config sync、删除清理、活动 Run 409 与 390px；ADR-0028 的团队编排仍待实施。octop-harness 是唯一 Agent 内核。
 - Runtime 隔离、执行快照、EventJournal/SSE reset、真实 HITL/tool/usage/Artifact、取消删除和本地 API 安全已落地。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；三种协议、Reasoning adapter、真实用量和真实文件工具审批已验证。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 交付根边界和默认关闭的 Langfuse 已落地。

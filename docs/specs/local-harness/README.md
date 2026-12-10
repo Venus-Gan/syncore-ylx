@@ -16,9 +16,9 @@
 
 | 阶段 | 文档 | 目标内容 | 当前实现 |
 | --- | --- | --- | --- |
-| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | RunAttempt/Snapshot/Invocation 基础已由 0021、next_composition 已由 0022、WorkspaceExpert 下一 Attempt 主执行者切换已由 F06/0026 实现；RunComposition/SetupRequest 未实现 |
+| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | RunAttempt/Snapshot/Invocation 基础已由 0021、next_composition 已由 0022、WorkspaceExpert 下一 Attempt 主执行者切换已由 F06/0026、请求级 RunComposition 与 Snapshot 参与者投影已由 F09/0027 实现；SetupRequest 未实现 |
 | H1 | [模块治理](h1-module-governance.md) | 分层、调用方 ports、facade 迁移、目录与 AST | 已实现（PR #4） |
-| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 进行中；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、0019/0020 功能迁移、0021 RunAttempt/Snapshot/Invocation、F03 参与者、F05 ask_expert、0024 MemoryCommit、0025 双父 merge、F06 WorkspaceExpert 主执行者切换（0026）与 F09 请求级 RunComposition（0027）已实现；团队编排未完成 |
+| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 进行中；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、0019/0020 功能迁移、0021 RunAttempt/Snapshot/Invocation、F03 参与者、F05 ask_expert、0024 MemoryCommit、0025 双父 merge、F06 WorkspaceExpert 主执行者切换（0026）、F09 请求级 RunComposition（0027）与 F08 前端/最终验收已实现；F08 的 11 条 H2 Playwright 用例使用 auto fixture 统一断言无 `/profiles`/console error，并覆盖组合冻结、活动 Run 409、config sync、多 Workspace checkpoint、删除清理与 390px；0018 空库/真实副本升级 0027 已通过；团队编排未完成 |
 | H3 | [执行沙箱](h3-execution-sandbox.md) | Execution、Output、bubblewrap、进程与编码验证 | 未开始 |
 | H4 | [运行可靠性](h4-run-reliability.md) | Attempt 恢复、副作用、Steering、预算与真实 Eval | 未开始 |
 | H5 | [Web/Browser/内容](h5-web-browser-knowledge.md) | Search/Fetch、Browser、附件、Office 与知识 | 未开始 |

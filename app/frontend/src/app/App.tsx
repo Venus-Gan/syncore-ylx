@@ -55,9 +55,11 @@ function parseRoute(): Route {
       ? 'appearance'
       : hash.includes('experts')
         ? 'experts'
-        : hash.includes('runtime')
-          ? 'runtime'
-          : 'providers';
+        : hash.includes('memory')
+          ? 'memory'
+          : hash.includes('runtime')
+            ? 'runtime'
+            : 'providers';
     return {view: 'settings', section};
   }
   return {view: 'workbench'};

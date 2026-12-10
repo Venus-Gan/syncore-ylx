@@ -2,6 +2,24 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F05 受控 ask_expert 子调用
+
+- **类型**：功能 / API / 契约 / 前端展示 / 测试 / 文档
+- **状态或版本**：不新增迁移，`FUNCTIONAL_HEAD` 保持 0021；Workspace 主 Agent 的受控 `ask_expert` 可用。WorkspaceExpert 直接担任下一 Attempt 主执行者、参与者/RunComposition 与 MemoryCommit 仍未实现。
+- **背景与原因**：WorkspaceExpert 已有独立 runtime Home 与 Workspace 共享记忆，但主 Agent 没有受控子调用入口。不能直接打开 Octop 自动 subagent，否则会绕过 Workspace 边界、产生侧栏会话或把子执行者错误提升为主执行者。
+- **变更内容**：
+  - 新增 application `AskExpertService`：只接受 Workspace 主 Agent 的显式 Host 上下文；校验实例活跃、属于当前 Workspace、Expert/Workspace 未归档、runtime Home 可用；同实例调用串行化。未登记 ID、跨 Workspace、归档与嵌套调用均有稳定错误码。
+  - 新增 runtime `ask_expert(workspace_expert_id, task)` 工具：模型参数只有目标 ID 和任务文本；run/attempt/conversation/workspace/memory 上下文只从 LangGraph `ToolRuntime.configurable` 注入。仅 Workspace 主请求挂载，子调用请求明确不挂载，不能继续派生。
+  - 子调用创建 `AgentInvocation`，使用实例 `runtime_home`、`workspace_expert_id` 作为独立 runtime identity、独立 `invocation_thread_id` 和父 Run 的 Workspace memory namespace；不创建 Conversation，不写私有长期 memory。
+  - 事件写入父 Run 调用树：`invocation.started/completed/failed/cancelled/timed_out` 及子工具事件；顶层携带父 `run_id/attempt_id`，payload 携带 `invocation_id/parent_invocation_id/workspace_expert_id`。子文本只作为 tool result 返回主 Agent，不污染父 Run 消息 delta。
+  - 取消父 Run 时取消子工具并结算 Invocation；超时落 `timed_out`；子工具已接受但结果丢失落 `interrupted`，父 Run 同步 `interrupted` + `unknown_side_effects`，禁止自动重放。
+  - `GET /runs/{id}/trace` 增加 `invocations` 调用事实列表（含 parent/thread/status/usage/error）；前端 RunTrace 渲染最小专家调用树。结构化日志增加 `run_id/attempt_id/invocation_id/conversation_id` 关联字段，日志契约与 OpenAPI/TS 同步。
+- **影响模块**：application/runs/ask_expert、runtime/octop/ask_expert、AgentFactory/StreamProjector、Run loop/coordinator/store/Attempt repository、Run trace API/DTO、frontend RunTrace/styles、logging contract、OpenAPI/TS、H2 spec/runbook/overview/changelog。
+- **兼容性**：复用 0021 的 `agent_invocations` 表，无 DDL 变化；`RunTraceDTO` 只新增默认空列表，旧客户端可忽略。ask_expert 默认只在 Workspace scope 注入，Expert 直属与子调用不可用；不改 Workspace/Sandbox policy，不接受模型传入的权限或记忆参数。
+- **验证**：新增 7 项 F05 回归，覆盖成功回传、Invocation 关联与独立 thread、Workspace memory 继承、无侧栏会话、嵌套/未登记/跨 Workspace/归档拒绝、真实 Octop 工具仅工作区挂载、父 Run 取消整树结算、超时、未知副作用与 trace/日志关联；前端 RunTrace 3 项 Vitest 与 tsc 通过。后端全量 441 项与静态检查通过，详见总览最终记录。
+- **未验证项**：WorkspaceExpert 直接担任主执行者、参与者/RunComposition、MemoryCommit、专家互调与多级 Invocation 树未实现；真实外部模型下的 ask_expert 工具调用未在本票重跑。
+- **关联链接**：[F05 后端测试](../../../app/backend/tests/test_h2_f05_ask_expert.py)、[AskExpertService](../../../app/backend/src/application/runs/ask_expert.py)、[Octop 工具](../../../app/backend/src/runtime/octop/ask_expert.py)、[H2 Spec](../../specs/local-harness/h2-expert-scopes.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 
 - **类型**：功能 / 数据库迁移 / 状态机 / API / 契约 / 前端展示 / 测试 / 文档

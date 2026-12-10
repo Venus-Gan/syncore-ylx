@@ -17,6 +17,7 @@ from application.views import (
     ProviderPresetView,
     ProviderView,
     RunAttemptView,
+    RunInvocationView,
     RunTraceStepView,
     RunTraceView,
     RunView,
@@ -338,5 +339,22 @@ def run_trace_view(payload: dict[str, Any]) -> RunTraceView:
                 detail=item.get("detail"),
             )
             for item in payload.get("steps") or []
+        ],
+        invocations=[
+            RunInvocationView(
+                id=str(item["id"]),
+                run_id=str(item["run_id"]),
+                attempt_id=str(item["attempt_id"]),
+                parent_invocation_id=item.get("parent_invocation_id"),
+                workspace_expert_id=item.get("workspace_expert_id"),
+                invocation_thread_id=str(item["invocation_thread_id"]),
+                status=str(item["status"]),
+                usage=item.get("usage"),
+                error=item.get("error"),
+                created_at=str(item["created_at"]),
+                started_at=item.get("started_at"),
+                ended_at=item.get("ended_at"),
+            )
+            for item in payload.get("invocations") or []
         ],
     )

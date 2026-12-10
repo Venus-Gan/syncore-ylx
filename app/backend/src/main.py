@@ -137,7 +137,12 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         adapter = runtime or create_runtime(settings, providers, observability)
         app.state.store = store
         app.state.observability = observability
-        app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
+        app.state.coordinator = RunCoordinator(
+            store,
+            adapter,
+            settings.event_buffer_size,
+            ask_expert_timeout_seconds=settings.ask_expert_timeout_seconds,
+        )
         app.state.services = build_services(
             store=store,
             workspaces=app.state.workspaces,

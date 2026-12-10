@@ -51,6 +51,9 @@ class OctopRuntime:
     def _manager(self, value) -> None:
         self._agents.manager = value
 
+    def bind_ask_expert_backend(self, backend) -> None:
+        self._agents.bind_ask_expert_backend(backend)
+
     @property
     def _locks(self):
         return self._agents.locks

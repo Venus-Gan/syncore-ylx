@@ -46,6 +46,10 @@ class FakeRuntime:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.pending: dict[str, str] = {}
+        self.ask_expert_backend = None
+
+    def bind_ask_expert_backend(self, backend) -> None:
+        self.ask_expert_backend = backend
 
     async def prepare_request(self, expert) -> RuntimeRequest:
         return _fake_request(expert)

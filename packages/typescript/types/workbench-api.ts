@@ -1548,6 +1548,35 @@ export type components = {
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
         };
+        /** RunInvocationDTO */
+        readonly RunInvocationDTO: {
+            /** Id */
+            readonly id: string;
+            /** Run Id */
+            readonly run_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Parent Invocation Id */
+            readonly parent_invocation_id: string | null;
+            /** Workspace Expert Id */
+            readonly workspace_expert_id: string | null;
+            /** Invocation Thread Id */
+            readonly invocation_thread_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "succeeded" | "failed" | "cancelled" | "timed_out" | "interrupted";
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
+            /** Error */
+            readonly error: string | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Started At */
+            readonly started_at: string | null;
+            /** Ended At */
+            readonly ended_at: string | null;
+        };
         /** RunTraceDTO */
         readonly RunTraceDTO: {
             /** Run Id */
@@ -1564,6 +1593,8 @@ export type components = {
             readonly ended_at?: string | null;
             /** Steps */
             readonly steps?: readonly components["schemas"]["RunTraceStepDTO"][];
+            /** Invocations */
+            readonly invocations?: readonly components["schemas"]["RunInvocationDTO"][];
         };
         /** RunTraceStepDTO */
         readonly RunTraceStepDTO: {

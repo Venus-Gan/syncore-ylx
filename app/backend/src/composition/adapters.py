@@ -595,7 +595,13 @@ class RunTraceAdapter:
 
     def trace(self, run_id: str) -> RunTraceView:
         run = self.store.get_run(run_id)
-        return run_trace_view(build_run_trace(run, list(self.store.durable_events(run_id, 0))))
+        return run_trace_view(
+            build_run_trace(
+                run,
+                list(self.store.durable_events(run_id, 0)),
+                self.store.invocations_for_run(run_id),
+            )
+        )
 
 
 class ArtifactAdapter:

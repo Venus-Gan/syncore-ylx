@@ -1000,6 +1000,15 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:foc
 details[open].run-trace { display: flex; flex-direction: column; }
 details[open].run-trace.is-live > summary { order: 2; }
 details[open].run-trace.is-live .run-trace-steps { order: 1; }
+.run-trace-invocations { border-top: 1px solid var(--line); padding: 8px; }
+.run-trace-invocations h4 { display: flex; justify-content: space-between; margin: 0 0 5px; color: var(--text-soft); font-size: 10px; font-weight: 600; }
+.run-trace-invocations h4 span { color: var(--text-faint); font-weight: 400; }
+.run-trace-invocations ol { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.run-trace-invocation { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 5px; border-radius: 6px; color: var(--text-soft); font-size: 10px; line-height: 1.4; }
+.run-trace-invocation.is-running { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.run-trace-invocation.is-failed, .run-trace-invocation.is-interrupted, .run-trace-invocation.is-timed_out { color: var(--danger); }
+.run-trace-invocation-title { flex: none; color: var(--text); }
+.run-trace-invocation-status { flex: none; color: var(--text-faint); font-size: 9px; }
 .run-trace-steps { display: grid; gap: 1px; max-height: 190px; overflow-y: auto; margin: 0; padding: 6px 8px 7px; list-style: none; }
 .run-trace-step { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 5px; border-radius: 6px; color: var(--text-soft); font-size: 10px; line-height: 1.4; }
 .run-trace-step.is-running { background: color-mix(in srgb, var(--accent) 5%, transparent); }

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from pydantic import TypeAdapter
 
 from application.runs.admission import RunAdmission
+from application.runs.ask_expert import AskExpertService
 from application.runs.journal import (
     DURABLE_EXCLUSIONS,
     SUBSCRIBER_CLOSED,
@@ -43,6 +44,7 @@ class RunCoordinator:
         buffer_size: int = 2048,
         heartbeat_seconds: float = 15.0,
         cancel_timeout_seconds: float = 1.0,
+        ask_expert_timeout_seconds: float = 300.0,
     ):
         self.store = store
         self.runtime = runtime
@@ -53,12 +55,22 @@ class RunCoordinator:
             heartbeat_seconds=heartbeat_seconds,
             snapshot_provider=self.public_snapshot,
         )
+        self.ask_expert = AskExpertService(
+            store,
+            runtime,
+            self.journal.emit,
+            timeout_seconds=ask_expert_timeout_seconds,
+        )
+        binder = getattr(runtime, "bind_ask_expert_backend", None)
+        if callable(binder):
+            binder(self.ask_expert)
         self.loop = ExecutionLoop(
             store,
             runtime,
             self.journal,
             normalize_hitl_event=normalize_hitl_event,
             cancel_timeout_seconds=cancel_timeout_seconds,
+            ask_expert=self.ask_expert,
         )
 
     # 以下属性只暴露既有测试/调用方使用的观察面，写入方仍是唯一所有者。

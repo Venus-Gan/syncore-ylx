@@ -2,6 +2,15 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — ask_expert 调用树与关联日志契约
+
+- **类型**：HTTP DTO / 日志 Schema / 生成物
+- **变更内容**：`RunTraceDTO` 新增 `invocations`，元素为 `RunInvocationDTO`（id、run_id、attempt_id、parent_invocation_id、workspace_expert_id、invocation_thread_id、status、usage、error 与时间）；状态包含 `pending/running/succeeded/failed/cancelled/timed_out/interrupted`。结构化日志 Envelope 增加 `run_id`、`attempt_id`、`invocation_id`、`conversation_id` 可选关联字段。OpenAPI 与 TypeScript 已重新生成。
+- **兼容性**：`invocations` 默认空列表，旧客户端可忽略；日志字段均为可选，不改变既有必填字段。没有新增数据库迁移，`agent_invocations` 沿用 0021。
+- **迁移与回滚**：`FUNCTIONAL_HEAD` 保持 0021；回滚只需回退代码与生成物，无 DDL 回退。
+- **验证**：OpenAPI/TS 生成、contracts 测试、F05 后端/API 回归、前端 tsc/Vitest。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[日志 Schema](../../../packages/contracts/logging/log-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
+
 ## 2026-12-10 — Run/Attempt 两层与 attempt_id 契约
 
 - **类型**：HTTP DTO / SSE Schema / 生成物 / 数据库迁移

@@ -95,3 +95,43 @@ describe('RunTrace Attempt 展示', () => {
     expect(screen.getByText(/第 2 次执行/)).toBeInTheDocument();
   });
 });
+
+describe('RunTrace 专家调用树', () => {
+  it('展示 WorkspaceExpert 调用状态与错误', () => {
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1',
+          status: 'interrupted',
+          usage: null,
+          started_at: NOW,
+          ended_at: NOW,
+          steps: [],
+          invocations: [{
+            id: 'invocation-1',
+            run_id: 'run-1',
+            attempt_id: 'attempt-2',
+            parent_invocation_id: null,
+            workspace_expert_id: 'workspace-expert-1234',
+            invocation_thread_id: 'thread-1',
+            status: 'interrupted',
+            usage: null,
+            error: 'ask_expert_unknown_side_effects',
+            created_at: NOW,
+            started_at: NOW,
+            ended_at: NOW,
+          }],
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/专家调用树/)).toBeInTheDocument();
+    expect(screen.getByText(/WorkspaceExpert workspac/)).toBeInTheDocument();
+    expect(screen.getByText(/ask_expert_unknown_side_effects/)).toBeInTheDocument();
+  });
+});

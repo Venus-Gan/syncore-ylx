@@ -18,6 +18,7 @@ export type ExecutionSnapshot = components['schemas']['ExecutionSnapshotDTO'];
 export type RunStatus = Run['status'];
 export type RunTrace = components['schemas']['RunTraceDTO'];
 export type RunTraceStep = components['schemas']['RunTraceStepDTO'];
+export type RunInvocation = components['schemas']['RunInvocationDTO'];
 export type Message = components['schemas']['MessageDTO'];
 export type A2uiRecord = components['schemas']['A2UIDTO'];
 export type Artifact = components['schemas']['ArtifactDTO'];

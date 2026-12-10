@@ -25,7 +25,7 @@ from db_models import (
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
-from domain.conversation_composition import composition_primary_id
+from domain.conversation_composition import composition_participant_ids, composition_primary_id
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -37,6 +37,11 @@ from domain.execution import (
 from domain.ownership import WorkspaceExpertExecution
 from domain.policy import policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
+from domain.run_composition import (
+    CompositionParticipant,
+    RunComposition,
+    validate_composition_participants,
+)
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
@@ -120,6 +125,12 @@ class WorkbenchStore:
             columns = {item["name"] for item in inspect(connection).get_columns("conversations")}
             if "next_composition" not in columns:
                 connection.exec_driver_sql("ALTER TABLE conversations ADD COLUMN next_composition JSON")
+            # 0027 的组合投影不映射为 ORM 列，兼容 0017/0018 只读 schema；测试用
+            # create_all 仍需提供真实列，避免 Run 创建丢失组合事实。
+            for table in ("runs", "execution_snapshots"):
+                columns = {item["name"] for item in inspect(connection).get_columns(table)}
+                if "composition_json" not in columns:
+                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN composition_json JSON")
 
     @staticmethod
     def _ensure_private_dir(path: Path) -> Path:
@@ -363,6 +374,64 @@ class WorkbenchStore:
         """Conversation 所有权身份；不受下一轮主执行者切换影响。"""
         with self.sessions() as session:
             return self._conversation_owner_identity(session, conversation)
+
+    def resolve_run_composition(
+        self,
+        conversation: ConversationRecord,
+    ) -> tuple[RunComposition, RuntimeIdentity]:
+        """在单一读取窗口内把草稿与参与者 roster 冻结为请求级组合。"""
+
+        with self.sessions() as session:
+            current = self._conversations.get(session, conversation.id)
+            self._conversations.attach_participants(session, [current])
+            draft = getattr(current, "_next_composition", None)
+            participant_ids = composition_participant_ids(draft)
+            primary_id = composition_primary_id(draft)
+            if current.expert_owner_id is not None or current.workspace_id is None:
+                identity = self._conversation_owner_identity(session, current)
+            elif primary_id is not None:
+                identity = resolve_runtime_identity(
+                    session,
+                    primary_id,
+                    scope_kind="workspace_expert",
+                    scope_id=primary_id,
+                    workspace_id=current.workspace_id,
+                )
+            else:
+                identity = self._conversation_owner_identity(session, current)
+            roster: list[CompositionParticipant] = []
+            for participant in getattr(current, "_participants", []):
+                roster.append(
+                    CompositionParticipant(
+                        workspace_expert_id=participant.workspace_expert_id,
+                        workspace_id=str(participant._workspace_id),
+                        instance_archived=participant._workspace_expert_archived_at is not None,
+                        expert_archived=participant._expert_archived_at is not None,
+                    )
+                )
+            composition = RunComposition.create(
+                primary_kind=identity.scope_kind,
+                primary_id=identity.scope_id,
+                participant_workspace_expert_ids=participant_ids,
+                requested_revision=max(1, int(identity.runtime_revision or 1)),
+                created_at=iso_now(),
+            )
+            try:
+                validate_composition_participants(
+                    composition,
+                    workspace_id=str(identity.workspace_id),
+                    roster=roster,
+                )
+            except ValueError as exc:
+                message = str(exc)
+                if "没有加入" in message or "不属于同一" in message:
+                    raise ConflictError("next_composition_invalid", message) from exc
+                if "实例已归档" in message:
+                    raise ConflictError("workspace_expert_archived", message) from exc
+                if "Expert 已归档" in message:
+                    raise ConflictError("expert_archived", message) from exc
+                raise
+            return composition, identity
 
     def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
         """按 Conversation 所有权与下一轮草稿选择当前请求级运行身份。"""
@@ -615,9 +684,13 @@ class WorkbenchStore:
         operation_id: str,
         message: str,
         runtime_request=None,
+        *,
+        composition: RunComposition | None = None,
+        identity: RuntimeIdentity | None = None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
-        identity = self.runtime_identity_for_conversation(conversation)
+        if composition is None or identity is None:
+            composition, identity = self.resolve_run_composition(conversation)
         if conversation.expert_owner_id is not None:
             if identity.scope_kind != "expert" or identity.scope_id != conversation.expert_owner_id:
                 raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
@@ -651,6 +724,7 @@ class WorkbenchStore:
         )
         snapshot["scope_kind"] = identity.scope_kind
         snapshot["scope_id"] = identity.scope_id
+        composition_payload = composition.to_dict()
         policy = workspace_sandbox_policy(identity.workspace)
         attempt_snapshot = {
             **snapshot,
@@ -660,8 +734,10 @@ class WorkbenchStore:
             "working_root": identity.workspace,
             "runtime_home": identity.agent_home,
             "memory_namespace": identity.memory_namespace,
+            "composition_json": composition_payload,
         }
         run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
+        run_snapshot["composition_json"] = composition_payload
         try:
             with self.sessions.begin() as session:
                 existing = self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -674,7 +750,20 @@ class WorkbenchStore:
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
                 run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
-                self._attempts.create_initial(session, run, attempt_snapshot)
+                attempt = self._attempts.create_initial(session, run, attempt_snapshot)
+                self._events.append(
+                    session,
+                    run.id,
+                    "run.composition_selected",
+                    {
+                        "run_id": run.id,
+                        "attempt_id": attempt.id,
+                        "composition_hash": composition.hash,
+                        "composition": composition_payload,
+                    },
+                    attempt_id=attempt.id,
+                )
+                session.refresh(run)
                 self._conversations.add_message(session, conversation_id, run.id, "user", message)
                 self._conversations.touch_for_new_run(session, conversation_id, message)
                 return run, False

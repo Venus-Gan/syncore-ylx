@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | Provider、Reasoning、Conversation/Run、HITL、SSE、Artifact | Host 已验证 | runtime/application/api | H0 |
 | 存量模块治理与公共策略 | 有局部 seam，内部依赖未治理 | 全部 | H1 |
-| 普通 Workspace、专家直属、WorkspaceExpert | 三类作用域、WorkspaceExpert 直接主执行者切换与 ask_expert 已实现；完整 RunComposition/团队未实现 | domain/application/runtime/persistence | H2 |
+| 普通 Workspace、专家直属、WorkspaceExpert | 三类作用域、请求级 RunComposition、WorkspaceExpert 直接主执行者切换与 ask_expert 已实现；团队编排未实现 | domain/application/runtime/persistence | H2 |
 | 文件执行、Shell、沙箱、Diff、测试验证 | Shell 当前禁用，OS jail=false | execution/runtime | H3 |
 | 恢复、副作用、Steering、预算、真实 Eval、完整备份 | 仅部分基础存在 | application/observability/evaluation | H4 |
 | Web Search | Octop 支持多 Provider，当前 web_search_tools=False | integration | H5 |

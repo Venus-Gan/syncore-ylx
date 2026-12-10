@@ -4261,6 +4261,16 @@
             "type": "boolean",
             "title": "A2Ui Enabled"
           },
+          "composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -5759,6 +5769,53 @@
         ],
         "title": "RunAttemptDTO"
       },
+      "RunCompositionDTO": {
+        "properties": {
+          "primary_kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "workspace_expert",
+              "expert"
+            ],
+            "title": "Primary Kind"
+          },
+          "primary_id": {
+            "type": "string",
+            "title": "Primary Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Participant Workspace Expert Ids"
+          },
+          "requested_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Requested Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "primary_kind",
+          "primary_id",
+          "requested_revision",
+          "created_at",
+          "hash"
+        ],
+        "title": "RunCompositionDTO"
+      },
       "RunCreate": {
         "properties": {
           "message": {
@@ -5880,6 +5937,16 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "active_attempt_id": {
             "anyOf": [

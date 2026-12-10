@@ -31,6 +31,18 @@ function currentAttempt(attempts: readonly RunAttempt[], activeAttemptId?: strin
   return active ?? attempts[attempts.length - 1];
 }
 
+function compositionLabel(composition: Run['composition'], attempt: RunAttempt | undefined): string {
+  if (!composition) return '';
+  const participants = (composition.participant_workspace_expert_ids ?? []).length;
+  const primary = composition.primary_kind === 'workspace_expert'
+    ? 'WorkspaceExpert ' + composition.primary_id
+    : composition.primary_kind === 'expert'
+      ? 'Expert ' + composition.primary_id
+      : 'Workspace 主 Agent';
+  const hash = attempt?.snapshot?.composition?.hash ?? composition.hash;
+  return '请求组合 · ' + primary + ' · ' + participants + ' 位参与者 · ' + hash.slice(0, 8);
+}
+
 function attemptLabel(attempt: RunAttempt | undefined): string {
   return attempt ? '第 ' + attempt.attempt_no + ' 次执行' : '';
 }
@@ -178,6 +190,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
   const invocations = historical?.invocations ?? [];
   const attempt = currentAttempt(run.attempts ?? [], run.active_attempt_id);
   const executor = executorLabel(attempt);
+  const composition = compositionLabel(run.composition, attempt);
   if (steps.length === 0 && invocations.length === 0 && !terminal) return null;
   const lastTool = [...steps].reverse().find(step => step.kind === 'tool' && step.status === 'running');
   const current = approval
@@ -265,6 +278,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         <details className="run-trace is-settled">
           <summary>{summary}</summary>
           {executor && <p className="run-trace-executor">执行者 · {executor}</p>}
+          {composition && <p className="run-trace-composition">{composition}</p>}
           {stepList}
           {invocationList}
         </details>
@@ -287,6 +301,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         </div>
       </summary>
       {executor && <p className="run-trace-executor">执行者 · {executor}</p>}
+      {composition && <p className="run-trace-composition">{composition}</p>}
       {stepList}
       {invocationList}
     </details>

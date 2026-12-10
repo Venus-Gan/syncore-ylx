@@ -1381,6 +1381,7 @@ export type components = {
             readonly memory_namespace: string;
             /** A2Ui Enabled */
             readonly a2ui_enabled: boolean;
+            readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Created At */
             readonly created_at: string;
         };
@@ -1844,6 +1845,24 @@ export type components = {
             readonly updated_at: string;
             readonly snapshot?: components["schemas"]["ExecutionSnapshotDTO"] | null;
         };
+        /** RunCompositionDTO */
+        readonly RunCompositionDTO: {
+            /**
+             * Primary Kind
+             * @enum {string}
+             */
+            readonly primary_kind: "workspace" | "workspace_expert" | "expert";
+            /** Primary Id */
+            readonly primary_id: string;
+            /** Participant Workspace Expert Ids */
+            readonly participant_workspace_expert_ids?: readonly string[];
+            /** Requested Revision */
+            readonly requested_revision: number;
+            /** Created At */
+            readonly created_at: string;
+            /** Hash */
+            readonly hash: string;
+        };
         /** RunCreate */
         readonly RunCreate: {
             /** Message */
@@ -1886,6 +1905,7 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+            readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
             /** Attempts */

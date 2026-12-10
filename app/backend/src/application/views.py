@@ -234,6 +234,16 @@ class SecretStoreStatusView:
 
 
 @dataclass(frozen=True)
+class RunCompositionView:
+    primary_kind: str
+    primary_id: str
+    participant_workspace_expert_ids: list[str]
+    requested_revision: int
+    created_at: str
+    hash: str
+
+
+@dataclass(frozen=True)
 class ExecutionSnapshotView:
     id: str
     scope_kind: str
@@ -252,6 +262,7 @@ class ExecutionSnapshotView:
     runtime_home: str
     memory_namespace: str
     a2ui_enabled: bool
+    composition: RunCompositionView | None
     created_at: str
 
 
@@ -289,6 +300,7 @@ class RunView:
     usage: dict[str, Any] | None
     created_at: str
     updated_at: str
+    composition: RunCompositionView | None = None
     active_attempt_id: str | None = None
     attempts: list[RunAttemptView] = field(default_factory=list)
 

@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+    inspect,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, object_session, relationship
 
 from domain.execution import DEFAULT_RUN_STATUS
 
@@ -19,6 +32,31 @@ def iso_now() -> str:
 
 class Base(DeclarativeBase):
     pass
+
+
+def _loaded_composition(record, table: str) -> dict | None:
+    """只在 0027 列存在时按需读取；旧 schema 不因 ORM 查询失败。"""
+
+    if "_composition_json" in record.__dict__:
+        return record.__dict__["_composition_json"]
+    session = object_session(record)
+    if session is None:
+        return None
+    columns = {item["name"] for item in inspect(session.connection()).get_columns(table)}
+    if "composition_json" not in columns:
+        record._composition_json = None
+        return None
+    raw = session.execute(
+        text(f"SELECT composition_json FROM {table} WHERE id = :id"),
+        {"id": record.id},
+    ).scalar()
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            raw = None
+    record._composition_json = raw if isinstance(raw, dict) else None
+    return record._composition_json
 
 
 class WorkspaceRecord(Base):
@@ -316,6 +354,11 @@ class RunRecord(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
+    @property
+    def composition_json(self) -> dict | None:
+        """0027 组合列按需读取，不进入旧 schema 的 ORM 查询。"""
+        return _loaded_composition(self, "runs")
+
 
 class ExecutionSnapshotRecord(Base):
     """一次 Attempt 的不可变执行事实；模型与策略只在这里保存。"""
@@ -342,6 +385,10 @@ class ExecutionSnapshotRecord(Base):
     memory_namespace: Mapped[str] = mapped_column(String(160), default="", server_default="")
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+    @property
+    def composition_json(self) -> dict | None:
+        return _loaded_composition(self, "execution_snapshots")
 
 
 class RunAttemptRecord(Base):
@@ -610,3 +657,15 @@ class RunEventRecord(Base):
     type: Mapped[str] = mapped_column(String(80))
     payload: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
+@event.listens_for(RunRecord, "load")
+def _load_run_composition(target, context) -> None:
+    del context
+    _loaded_composition(target, "runs")
+
+
+@event.listens_for(ExecutionSnapshotRecord, "load")
+def _load_snapshot_composition(target, context) -> None:
+    del context
+    _loaded_composition(target, "execution_snapshots")

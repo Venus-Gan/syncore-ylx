@@ -17,6 +17,8 @@ class AdmissionStore(Protocol):
 
     def runtime_identity_for_conversation(self, conversation: Any) -> Any: ...
 
+    def resolve_run_composition(self, conversation: Any) -> Any: ...
+
     def require_workspace_expert_execution(self, workspace_expert_id: str, *, workspace_id: str) -> Any: ...
 
     def get_workspace(self, workspace_id: str) -> Any: ...
@@ -65,7 +67,7 @@ class RunAdmission:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
             # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
             # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
-            identity = self.store.runtime_identity_for_conversation(current)
+            composition, identity = self.store.resolve_run_composition(current)
             if identity.scope_kind == "expert":
                 expert_record = self.store.get_expert(identity.scope_id)
                 if expert_record.archived_at is not None:
@@ -87,4 +89,6 @@ class RunAdmission:
                 operation_id,
                 message,
                 runtime_request=runtime_request,
+                composition=composition,
+                identity=identity,
             )

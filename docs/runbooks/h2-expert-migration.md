@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0026 功能演进、F06 WorkspaceExpert 主执行者切换与 post-09 恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0027 功能演进、F06 WorkspaceExpert 主执行者切换、F09 请求级 RunComposition 与 post-09 恢复
 > 对应版本或提交：`feat/h2-f06-main-switch`（F06 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界
@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0026）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0027）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -504,7 +504,7 @@ E4 验收报告：
 
 ## 15. 0024 MemoryCommit 与长期记忆写入
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后当前 head 为 0026（§18）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
+> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后为 0026（§18），F09 后当前 head 为 0027（§19）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
 
 ### 15.1 启动与迁移
 
@@ -602,7 +602,7 @@ E4 验收报告：
 
 ## 18. 0026 WorkspaceExpert 主执行者切换
 
-> 适用版本：0025 已应用之后的普通功能演进。0026 从 0025 升级，不改写 0018 contract 或 0017 闸门；完整 RunComposition/团队编排仍未实现。
+> 适用版本：0025 已应用之后的普通功能演进。0026 从 0025 升级，不改写 0018 contract 或 0017 闸门；团队编排仍未实现。
 
 ### 18.1 启动与迁移
 
@@ -625,3 +625,34 @@ E4 验收报告：
 - `app/backend/tests/test_h2_f06_workspace_expert_main_switch.py`：普通 Workspace 无参与者运行、切换后的 Fake Runtime scope/runtime_home/prompt/model、config_overrides、共享 memory 与 Expert 直属隔离、历史 Snapshot 不变、活动 Run 409、归档/跨 Workspace 实例拒绝、取消/恢复/重试，以及 0026 升级/降级保护。
 - `app/frontend/src/features/conversation/composition.test.ts` 与 `RunTrace.test.tsx`：主执行者切换保留参与者、历史执行者摘要。
 - 全量后端、Ruff、前端 tsc/Vitest/build、OpenAPI/TS、contracts、备份/迁移、边界、内部架构与文档检查。
+
+## 19. 0027 请求级 RunComposition
+
+> 适用版本：0026 已应用之后的普通功能演进。0027 从 0026 升级，不改写 0018 contract 或 0017 闸门；团队编排仍未实现。
+
+### 19.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
+- 0027 为 `runs` 与 `execution_snapshots` 增加可空 `composition_json JSON`。迁移按每个历史 Run 已持久化的 `scope_kind/scope_id/workspace_id/runtime_revision/created_at` 生成 legacy composition：主执行者为原 scope、参与者为空，hash 由固定字段重新计算；同一 Run 的所有历史 Snapshot 写同一组合。迁移不读取 Conversation 当前草稿。
+- 组合列刻意不作为 ORM 常规列：仓储按目标 schema 是否含该列读取/写入，保证 0017/0018 只读路径不会出现 `no such column`。测试用 `create_all` 会显式补列。
+- 降级 0027 删除两列并丢失请求级组合，重新升级只回填 legacy 形状，不伪造参与者；需要保留组合审计时先备份并整体回退代码/生成物，不能只降级 revision。
+
+### 19.2 冻结与读取语义
+
+- Run 准入在运行身份临界区内同时读取 `Conversation.next_composition` 与 `conversation_participants`，生成 `primary_kind/primary_id/participant_workspace_expert_ids/requested_revision/created_at/hash`。参与者必须已加入当前 Conversation、属于同一 Workspace，且实例与 Expert 未归档；WorkspaceExpert 主执行者仍校验实例 runtime Home。
+- 无专家主执行者时 primary_kind=`workspace`、primary_id 为 Workspace ID；专家直接主执行时为 `workspace_expert`，primary_id 为实例 ID。Expert 直属 Conversation 为 `expert`，参与者为空。`requested_revision` 取冻结执行身份的 runtime_revision/expert_revision。
+- 创建 Run 与首个 Attempt 后写 `run.composition_selected` 持久事件，payload 含 run_id、attempt_id、composition_hash 与完整组合；Run seq 与事件序号在同一事务内推进。
+- `RunDTO`、`ExecutionSnapshotDTO` 和 Conversation Snapshot 的 runs 返回 `composition`；后续修改 next_composition 只影响新 Run，历史 Run/Snapshot 与事件不变。旧 Run 无组合列值或读取旧 schema 时按 scope 回退 legacy 投影。
+- 前端 RunTrace 展示冻结主执行者、参与者数量与组合 hash 前缀；它展示 Run/Snapshot 事实，不把当前草稿回填历史。
+
+### 19.3 失败与回滚
+
+- 参与者不在当前 Conversation、跨 Workspace、实例或 Expert 归档时创建 Run 失败关闭，不产生 Run、Attempt 或组合事件。
+- Run 创建、Attempt/Snapshot、组合事件与用户消息在同一事务内；失败整批回滚，不留下孤立 Attempt 或已消费序号。
+- 代码回滚时保留 0027 列仍可读；降级 0027 会删除组合列，历史 Run 只能重新按 legacy 形状回填，不能恢复当时参与者。
+
+### 19.4 验证入口
+
+- `app/backend/tests/test_h2_f09_run_composition.py`：领域 hash/严格校验、普通 Workspace、参与者 roster、F06 专家切换、ask_expert 父 Run、草稿变更不影响旧 Run、legacy 回填、0026↔0027 升降级与单 head。
+- F04/F06/F07 迁移 head 断言、`test_workbench.py` 事件顺序与 `test_g3a_event_persistence.py` 序号回归已同步计入 `run.composition_selected`。
+- `app/frontend/src/features/conversation/RunTrace.test.tsx`：组合摘要；OpenAPI/TS、contracts、全量后端、Ruff、前端 tsc/Vitest/build、迁移/备份、边界、内部架构与文档检查。

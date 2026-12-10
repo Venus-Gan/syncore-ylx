@@ -173,3 +173,28 @@ describe('RunTrace 专家调用树', () => {
     expect(screen.getByText(/ask_expert_unknown_side_effects/)).toBeInTheDocument();
   });
 });
+
+describe('RunTrace 请求级组合', () => {
+  it('展示冻结的主执行者、参与者数量与组合 hash 前缀', () => {
+    render(
+      <RunTrace
+        run={run({
+          composition: {
+            primary_kind: 'workspace_expert',
+            primary_id: 'workspace-expert-1234',
+            participant_workspace_expert_ids: ['workspace-expert-1234', 'workspace-expert-5678'],
+            requested_revision: 3,
+            created_at: NOW,
+            hash: 'c'.repeat(64),
+          },
+        })}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/请求组合 · WorkspaceExpert workspace-expert-1234 · 2 位参与者 · cccccccc/)).toBeInTheDocument();
+  });
+});

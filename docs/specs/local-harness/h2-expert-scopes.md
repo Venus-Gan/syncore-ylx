@@ -1,7 +1,7 @@
 # H2 Spec：专家双作用域与迁移
 
 > 阶段：H2
-> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，完整 RunComposition 对象与团队编排仍按后续阶段实施
+> 状态：accepted；H2 命名/身份迁移、0017 pre-contract 验收模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018；Expert CRUD 与专家直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 0021 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆写入/审查/撤销已由 0024 实现；WorkspaceExpert 作为下一 Run 主执行者的直接切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件已由 F09/0027 实现；团队编排仍按后续阶段实施
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 迁移与命名决策：[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md)
 > 前置：H1 的 domain、RuntimeScope、ports、facade 与内部依赖门禁完成
@@ -226,7 +226,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-A：专家直属与 Workspace 配置
 
-> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；本切片不含 WorkspaceExpert，生命周期见 E-B；RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 F04 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 F03/0022 实现，MemoryCommit 长期记忆闭环已由 F07/0024 实现。WorkspaceExpert 直接主执行者切换由 E-C/F06 实现，完整 RunComposition 仍待后续切片。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
+> 实现状态（2026-12-10）：Expert 创建/读取/更新/归档/恢复与专家直属多 Conversation 已实现；本切片不含 WorkspaceExpert，生命周期见 E-B；RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联已由 F04 实现，ConversationParticipant 与 Conversation.next_composition 草稿已由 F03/0022 实现，MemoryCommit 长期记忆闭环已由 F07/0024 实现。WorkspaceExpert 直接主执行者切换由 E-C/F06 实现，请求级 RunComposition、Snapshot 参与者投影与切换事件由 F09/0027 实现；团队编排仍待后续切片。正文其余条目仍是目标行为，不能据已实现切片宣称整个 E-A 完成。
 
 - Expert 创建、读取、更新、归档；活动 Run 阻止 material change。
 - 普通 Workspace 的 default 配置通过 `GET/PATCH /api/workbench/workspaces/{workspace_id}/runtime-config` 读写，Expert API 不暴露该记录。
@@ -236,7 +236,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-B：WorkspaceExpert 生命周期
 
-> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系与加入 Conversation 已由 F03/0022 实现；归档实例不能加入新 Conversation，只能保留历史摘要；执行切换尚未实现。
+> 实现状态（2026-12-10）：实例加入、列表/读取、配置覆盖、显式 revision 同步、归档与删除已由 0020 实现；参与者关系与加入 Conversation 已由 F03/0022 实现；归档实例不能加入新 Conversation，只能保留历史摘要；主执行者切换与请求级 RunComposition 已由 F06/F09 实现。
 
 - Workspace 添加 Expert，固定当前 revision，创建独立 runtime_home/checkpoint namespace，不创建私有长期 memory namespace。
 - 更新实例配置和显式同步最新 Expert 版本，活动 Run 阻止变更。
@@ -245,7 +245,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-C：单专家参与执行
 
-> 实现状态（2026-12-10）：Workspace Conversation 的参与者添加/移除、活动 Run 冲突与 next_composition 草稿已由 0022 实现；受控 `ask_expert` 子调用、AgentInvocation 调用事实、取消整树结算与最小调用树展示已实现；WorkspaceExpert 直接担任下一 Attempt 主执行者已由 F06/0026 实现，下一 Run 固化实例、runtime_home、expert_revision、config_overrides 与 Workspace 共享 memory，活动 Run/归档/跨 Workspace 拒绝。完整 RunComposition 对象、切换事件与团队编排尚未实现，不能据已实现部分宣称 E-C 完成。
+> 实现状态（2026-12-10）：Workspace Conversation 的参与者添加/移除、活动 Run 冲突与 next_composition 草稿已由 0022 实现；受控 `ask_expert` 子调用、AgentInvocation 调用事实、取消整树结算与最小调用树展示已实现；WorkspaceExpert 直接担任下一 Attempt 主执行者已由 F06/0026 实现，下一 Run 固化实例、runtime_home、expert_revision、config_overrides 与 Workspace 共享 memory，活动 Run/归档/跨 Workspace 拒绝。请求级 RunComposition、参与者投影与切换事件已由 F09/0027 实现；团队编排尚未实现，不能据已实现部分宣称 E-C 完整完成。
 
 - Workspace Conversation 添加/移除参与者或通过 RunComposition 切换下一主执行者，普通对话无参与者仍可运行。
 - 主 Agent 通过 ask_expert 调用已登记实例，返回结果继续主 Run；直接切换则由该实例担任下一 Attempt 主执行者。
@@ -254,7 +254,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-D：查询与前端投影
 
-> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要；专家直属仍返回 owner 摘要，全局待处理/搜索未改。
+> 实现状态（2026-12-10）：Workspace Conversation API 与 Snapshot 已返回 participants/next_composition 摘要，检查器「计划」页提供参与者选择器与主执行者草稿；运行轨迹展示历史 Attempt 的 scope/model 执行者摘要与请求级组合；专家直属仍返回 owner 摘要，全局待处理/搜索未改。
 
 - Workspace 侧栏只查询 workspace_id；专家侧栏只查询 expert_owner_id。
 - Workspace Conversation 返回 participants 摘要，专家直属返回 owner 摘要。

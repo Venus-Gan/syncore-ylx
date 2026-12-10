@@ -121,6 +121,11 @@ def test_snapshot_freezes_full_prompt_and_hitl_resume_ignores_live_expert(settin
         assert snapshot.system_prompt == first_prompt
         assert snapshot.prompt_hash == hashlib.sha256(first_prompt.encode("utf-8")).hexdigest()
         assert snapshot.prompt_hash
+        # 完整 prompt 只留在 DB 供执行/审计，默认 Run API 不返回约 35k 的内部提示词。
+        run_payload = client.get(f"/api/workbench/runs/{run_id}").json()
+        snapshot_payload = run_payload["attempts"][0]["snapshot"]
+        assert "system_prompt" not in snapshot_payload
+        assert snapshot_payload["prompt_hash"] == snapshot.prompt_hash
         original_snapshot_id = snapshot.id
         original_attempt_id = attempt.id
         original_hash = snapshot.prompt_hash

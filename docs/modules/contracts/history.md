@@ -5,10 +5,10 @@
 ## 2026-12-10 — Snapshot prompt 冻结与 Expert 删除契约
 
 - **类型**：HTTP DTO / 路由 / 生成物 / 数据库迁移
-- **变更内容**：`ExecutionSnapshotDTO` 增加 `system_prompt` 与 `prompt_hash`；新增 `DELETE /api/workbench/experts/{expert_id}?confirm=true`（204）。未确认返回 422 `expert_delete_confirmation_required`，未归档/活动 Run/WorkspaceExpert 引用返回 409 `expert_not_archived`/`expert_busy`/`expert_in_use`。
-- **兼容性**：Snapshot 新字段为必填但由 0028 回填，旧客户端可忽略；空 `system_prompt` 不再回退 live Expert，执行以 `execution_snapshot_prompt_missing` 失败关闭。`prompt_hash` 在执行前重新计算校验，不一致以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。删除是新增方法，原 PATCH/archive/unarchive 语义保持。Expert DTO 不新增来源字段，Workspace 删除后仍按既有 `working_root` 执行。
+- **变更内容**：`ExecutionSnapshotDTO` 增加 `prompt_hash`，默认不再返回完整 `system_prompt`（DB 仍保留供执行/审计）；新增 `DELETE /api/workbench/experts/{expert_id}?confirm=true`（204）。未确认返回 422 `expert_delete_confirmation_required`，未归档/活动 Run/WorkspaceExpert 引用返回 409 `expert_not_archived`/`expert_busy`/`expert_in_use`。
+- **兼容性**：`prompt_hash` 为新增只读字段；`system_prompt` 不属于默认 DTO，客户端不应依赖完整提示词响应，完整值仅用于数据库审计。空 `system_prompt` 不再回退 live Expert，执行以 `execution_snapshot_prompt_missing` 失败关闭。`prompt_hash` 在执行前重新计算校验，不一致以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。删除是新增方法，原 PATCH/archive/unarchive 语义保持。Expert DTO 不新增来源字段，Workspace 删除后仍按既有 `working_root` 执行。
 - **迁移与回滚**：0028 为 `execution_snapshots` 增加 prompt 列，覆盖 Workspace/WorkspaceExpert/Expert 三 scope 一次性回填；A2UI 开启行追加升级时当前 snippet，无法生成则迁移失败。同时放宽 Expert 来源/工作根 CHECK 以支持 Workspace 删除后的独立定义。降级会删除 prompt 列并恢复旧 CHECK；存在独立 Expert 时拒绝降级。
-- **验证**：OpenAPI/TS 重新生成，F10 后端/迁移/删除/并发回归、F01/F04/F07/F09 head 断言、契约与前端 ExpertSettings/client 测试。
+- **验证**：OpenAPI/TS 重新生成并确认 `ExecutionSnapshotDTO` 不含 `system_prompt`、仍含 `prompt_hash`；F10 后端/迁移/删除/并发回归、F01/F04/F07/F09 head 断言、契约与前端 ExpertSettings/client 测试。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
 ## 2026-12-10 — RunComposition 与 Snapshot 组合投影契约

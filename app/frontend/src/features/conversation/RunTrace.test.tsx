@@ -110,7 +110,6 @@ describe('RunTrace 执行者快照', () => {
       reasoning_level: null,
       runtime_revision: 3,
       config_hash: 'a'.repeat(64),
-      system_prompt: 'frozen system prompt',
       prompt_hash: 'c'.repeat(64),
       policy_hash: 'b'.repeat(64),
       resolved_capabilities: {},

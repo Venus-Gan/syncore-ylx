@@ -9,6 +9,7 @@ import type {
   WorkspaceExpert,
   WorkspaceExpertCreate,
 } from '../api/types';
+import {Dialog} from '../components/Dialog';
 
 interface ExpertSettingsProps {
   experts: readonly Expert[];
@@ -91,6 +92,7 @@ export function ExpertSettings({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [workspaceExpertId, setWorkspaceExpertId] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<WorkspaceExpert | null>(null);
 
   useEffect(() => {
     if (editing?.kind === 'edit') {
@@ -120,6 +122,10 @@ export function ExpertSettings({
   );
   const availableExperts = activeExperts.filter(
     expert => !activeWorkspaceInstances.some(instance => instance.expert_id === expert.id),
+  );
+  const expertByName = useMemo(
+    () => new Map(experts.map(expert => [expert.id, expert] as const)),
+    [experts],
   );
   const expertNames = useMemo(
     () => new Map(experts.map(expert => [expert.id, expert.name] as const)),
@@ -266,7 +272,7 @@ export function ExpertSettings({
     setMessage('');
     try {
       await onArchiveWorkspaceExpert(instance.id);
-      setMessage('实例已归档；不能加入新 Conversation，历史仍可读取。');
+      setMessage('实例已归档；历史仍可读取。');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '归档实例失败');
     } finally {
@@ -281,11 +287,19 @@ export function ExpertSettings({
     try {
       await onDeleteWorkspaceExpert(instance.id);
       setMessage('已删除实例 runtime 与执行状态；Workspace 共享记忆、文件和 Expert 保留。');
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '删除实例失败');
+      return false;
     } finally {
       setBusy('');
     }
+  };
+
+  const confirmDeleteWorkspaceInstance = async () => {
+    if (!pendingDelete) return;
+    const deleted = await deleteWorkspaceInstance(pendingDelete);
+    if (deleted) setPendingDelete(null);
   };
 
   const createConversation = async () => {
@@ -354,32 +368,40 @@ export function ExpertSettings({
           <p className="runtime-settings-empty">当前 Workspace 还没有活跃专家实例。</p>
         ) : (
           <ul className="workspace-expert-list" aria-label="活跃 WorkspaceExpert">
-            {activeWorkspaceInstances.map(instance => (
-              <li key={instance.id} className="workspace-expert-row">
-                <div>
-                  <strong>{expertNames.get(instance.expert_id) ?? instance.expert_id} · 实例</strong>
-                  <small>Expert revision {instance.expert_revision} · 运行目录独立</small>
-                </div>
-                <div className="workspace-expert-actions">
-                  <button
-                    type="button"
-                    className="dialog-button"
-                    disabled={busy === 'workspace-sync-' + instance.id}
-                    onClick={() => void syncWorkspaceInstance(instance)}
-                  >
-                    同步 revision
-                  </button>
-                  <button
-                    type="button"
-                    className="dialog-button"
-                    disabled={busy === 'workspace-archive-' + instance.id}
-                    onClick={() => void archiveWorkspaceInstance(instance)}
-                  >
-                    归档实例
-                  </button>
-                </div>
-              </li>
-            ))}
+            {activeWorkspaceInstances.map(instance => {
+              const owner = expertByName.get(instance.expert_id);
+              const ownerArchived = Boolean(owner?.archived_at);
+              return (
+                <li key={instance.id} className="workspace-expert-row">
+                  <div>
+                    <strong>{expertNames.get(instance.expert_id) ?? instance.expert_id} · 实例</strong>
+                    <small>
+                      Expert revision {instance.expert_revision} · 运行目录独立
+                      {ownerArchived ? ' · Expert 已归档，不能同步 revision' : ''}
+                    </small>
+                  </div>
+                  <div className="workspace-expert-actions">
+                    <button
+                      type="button"
+                      className="dialog-button"
+                      disabled={busy === 'workspace-sync-' + instance.id || ownerArchived}
+                      title={ownerArchived ? 'Expert 已归档，既有实例保留固定 revision' : undefined}
+                      onClick={() => void syncWorkspaceInstance(instance)}
+                    >
+                      同步 revision
+                    </button>
+                    <button
+                      type="button"
+                      className="dialog-button"
+                      disabled={busy === 'workspace-archive-' + instance.id}
+                      onClick={() => void archiveWorkspaceInstance(instance)}
+                    >
+                      归档实例
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
         {archivedWorkspaceInstances.length > 0 && (
@@ -396,7 +418,7 @@ export function ExpertSettings({
                     type="button"
                     className="dialog-button"
                     disabled={busy === 'workspace-delete-' + instance.id}
-                    onClick={() => void deleteWorkspaceInstance(instance)}
+                    onClick={() => setPendingDelete(instance)}
                   >
                     删除实例
                   </button>
@@ -645,6 +667,30 @@ export function ExpertSettings({
           )}
         </div>
       </div>
+      {pendingDelete && (
+        <Dialog
+          title="永久删除 WorkspaceExpert"
+          description="该操作不可恢复：实例的 runtime、checkpoint 与执行状态会被永久删除。"
+          busy={busy === 'workspace-delete-' + pendingDelete.id}
+          onClose={() => {
+            if (busy !== 'workspace-delete-' + pendingDelete.id) setPendingDelete(null);
+          }}
+          footer={(
+            <button
+              type="button"
+              className="dialog-button is-danger"
+              disabled={busy === 'workspace-delete-' + pendingDelete.id}
+              onClick={() => void confirmDeleteWorkspaceInstance()}
+            >
+              确认永久删除
+            </button>
+          )}
+        >
+          <p>
+            Expert 定义、Workspace 共享记忆和用户文件不会被删除；仅移除该实例的执行目录与执行状态。
+          </p>
+        </Dialog>
+      )}
     </section>
   );
 }

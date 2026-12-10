@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from domain.execution import RunStatus
 
@@ -30,13 +30,30 @@ class ContextUsageDTO(BaseModel):
     source: str = "empty"
 
 
+class WorkspaceExpertConfigOverrides(BaseModel):
+    """实例可覆盖的执行配置；未知字段在 schema 边界失败，运行时仍保留白名单。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str | None = Field(default=None, min_length=1)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # 空覆盖不把内部可选字段序列化成 null；OpenAPI 仍保留字段可空语义。
+        return {key: value for key, value in handler(self).items() if value is not None}
+
+
 class WorkspaceExpertDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     workspace_id: str
     expert_id: str
     expert_revision: int = 1
-    config_overrides: dict[str, Any] = Field(default_factory=dict)
+    config_overrides: WorkspaceExpertConfigOverrides = Field(default_factory=WorkspaceExpertConfigOverrides)
     runtime_home: str
     archived_at: str | None = None
     created_at: str
@@ -46,11 +63,11 @@ class WorkspaceExpertDTO(BaseModel):
 class WorkspaceExpertCreate(BaseModel):
     workspace_id: str = Field(min_length=1, max_length=32)
     expert_id: str = Field(min_length=1, max_length=32)
-    config_overrides: dict[str, Any] = Field(default_factory=dict)
+    config_overrides: WorkspaceExpertConfigOverrides = Field(default_factory=WorkspaceExpertConfigOverrides)
 
 
 class WorkspaceExpertUpdate(BaseModel):
-    config_overrides: dict[str, Any]
+    config_overrides: WorkspaceExpertConfigOverrides
 
 
 class ExpertDTO(BaseModel):

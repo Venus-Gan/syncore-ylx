@@ -8,7 +8,10 @@ runtime 的 participants 子目录，只保存执行状态，不创建私有长�
 from __future__ import annotations
 
 import contextlib
+import logging
+import os
 import shutil
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,8 @@ from runtime_homes import (
     ensure_private_dir_within,
     workspace_expert_runtime_home,
 )
+
+logger = logging.getLogger("syncore.workbench.workspace_experts")
 
 
 class WorkspaceExpertService:
@@ -213,19 +218,95 @@ class WorkspaceExpertService:
             return instance
 
     def delete(self, workspace_expert_id: str) -> None:
-        with self.sessions.begin() as session:
-            instance = self._instance(session, workspace_expert_id)
-            if instance.archived_at is None:
-                raise ConflictError(
-                    "workspace_expert_not_archived",
-                    "WorkspaceExpert 必须先归档，才能永久删除",
+        """先隔离 runtime，再提交数据库删除；事务失败时把隔离目录恢复原位。"""
+
+        home: Path | None = None
+        quarantine: Path | None = None
+        try:
+            with self.sessions.begin() as session:
+                instance = self._instance(session, workspace_expert_id)
+                if instance.archived_at is None:
+                    raise ConflictError(
+                        "workspace_expert_not_archived",
+                        "WorkspaceExpert 必须先归档，才能永久删除",
+                    )
+                self._require_workspace_idle(session, instance.workspace_id)
+                home = workspace_expert_runtime_home(
+                    self.data_dir,
+                    instance.workspace_id,
+                    workspace_expert_id,
                 )
-            self._require_workspace_idle(session, instance.workspace_id)
-            workspace_id = instance.workspace_id
-            # ConversationParticipant 尚未建表；0021 建表后此 seam 会自动清理参与关系。
-            self._delete_participations(session, workspace_expert_id)
-            self._remove_runtime_home(workspace_id, workspace_expert_id)
-            session.delete(instance)
+                # ConversationParticipant 尚未建表；F03 建表后此 seam 会自动清理参与关系。
+                self._delete_participations(session, workspace_expert_id)
+                quarantine = self._quarantine_runtime_home(home, workspace_expert_id)
+                self._delete_row(session, instance)
+        except Exception:
+            if quarantine is not None and home is not None:
+                self._restore_quarantine(quarantine, home)
+            raise
+        if quarantine is not None:
+            self._remove_quarantine(quarantine)
+
+    @staticmethod
+    def _delete_row(session, instance: WorkspaceExpertRecord) -> None:
+        session.delete(instance)
+
+    def _quarantine_runtime_home(self, home: Path, workspace_expert_id: str) -> Path | None:
+        if home.is_symlink():
+            raise WorkbenchError(
+                "workspace_expert_runtime_invalid",
+                "WorkspaceExpert runtime 目录不能是符号链接",
+                500,
+            )
+        if not home.exists():
+            return None
+        try:
+            ensure_private_dir_within(home, self.data_dir, create=False)
+            quarantine = home.with_name(f".deleting-{workspace_expert_id}-{uuid.uuid4().hex}")
+            os.replace(home, quarantine)
+            return quarantine
+        except (OSError, RuntimeHomeError) as exc:
+            raise WorkbenchError(
+                "workspace_expert_runtime_quarantine_failed",
+                "WorkspaceExpert runtime 目录隔离失败，未执行删除",
+                500,
+            ) from exc
+
+    def _restore_quarantine(self, quarantine: Path, home: Path) -> None:
+        if not quarantine.exists():
+            return
+        try:
+            if home.exists():
+                raise OSError("runtime Home 已被其他路径占用")
+            os.replace(quarantine, home)
+        except OSError as exc:
+            raise WorkbenchError(
+                "workspace_expert_runtime_restore_failed",
+                "WorkspaceExpert 删除失败且 runtime 目录未能恢复",
+                500,
+            ) from exc
+
+    def _remove_quarantine(self, quarantine: Path) -> None:
+        if not quarantine.exists():
+            return
+        try:
+            ensure_private_dir_within(quarantine, self.data_dir, create=False)
+            shutil.rmtree(quarantine)
+            with contextlib.suppress(OSError):
+                quarantine.parent.rmdir()
+        except (OSError, RuntimeHomeError) as exc:
+            # 数据库删除已提交，隔离目录保留但不再参与运行；记录可重试清理路径。
+            logger.warning(
+                "workspace expert runtime quarantine retained",
+                extra={
+                    "event": "workspace_expert.runtime_quarantine_retained",
+                    "context": {
+                        "workspace_expert_id": quarantine.name,
+                        "path": str(quarantine),
+                    },
+                },
+            )
+            logger.debug("workspace expert runtime cleanup failed", exc_info=exc)
 
     @staticmethod
     def _delete_participations(session, workspace_expert_id: str) -> None:

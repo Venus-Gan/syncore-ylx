@@ -11,6 +11,15 @@
 - **验证**：OpenAPI 快照/Typescript 重新生成、contracts 测试、F04 后端/API 回归、前端 tsc/Vitest/build。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[事件 Schema](../../../packages/contracts/workbench/run-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
 
+## 2026-12-10 — WorkspaceExpert 生命周期契约
+
+- **类型**：新增 HTTP 契约 / 生成物 / 数据迁移
+- **变更内容**：新增 `GET/POST /api/workbench/workspace-experts`、`GET/PATCH/DELETE /workspace-experts/{id}`、sync 与 archive；新增 `WorkspaceExpertDTO`、`WorkspaceExpertCreate`、`WorkspaceExpertUpdate`。`config_overrides` 改为 typed `WorkspaceExpertConfigOverrides`（prompt/model/provider_id/thinking/reasoning_level 均可选，additionalProperties=false），不再暴露任意字典。schema 校验失败与运行时白名单共用稳定错误码 `workspace_expert_config_invalid`。
+- **兼容性**：新增路径与 DTO；实例的 archived_at 仅作为参与关系 seam，归档后拒绝加入新 Conversation 由 F03 实现。OpenAPI/TypeScript 已重新生成。
+- **迁移与回滚**：Alembic head 升到 0020，新增 workspace_experts 与活跃部分唯一索引；0018 contract 仍不可降级。回滚需整体回退代码、生成物和 0020。
+- **验证**：OpenAPI/TS 生成、contracts 断言、F02 生命周期/删除恢复测试、前端确认框/归档 Expert 状态测试与 Playwright 通过。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — Expert CRUD 与直属 Conversation 契约
 
 - **类型**：新增 HTTP 契约 / 生成物 / 数据迁移

@@ -4917,6 +4917,74 @@
         ],
         "title": "WorkspaceDTO"
       },
+      "WorkspaceExpertConfigOverrides": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkspaceExpertConfigOverrides",
+        "description": "实例可覆盖的执行配置；未知字段在 schema 边界失败，运行时仍保留白名单。"
+      },
       "WorkspaceExpertCreate": {
         "properties": {
           "workspace_id": {
@@ -4932,9 +5000,7 @@
             "title": "Expert Id"
           },
           "config_overrides": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Config Overrides"
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
           }
         },
         "type": "object",
@@ -4964,9 +5030,7 @@
             "default": 1
           },
           "config_overrides": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Config Overrides"
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
           },
           "runtime_home": {
             "type": "string",
@@ -5006,9 +5070,7 @@
       "WorkspaceExpertUpdate": {
         "properties": {
           "config_overrides": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Config Overrides"
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
           }
         },
         "type": "object",

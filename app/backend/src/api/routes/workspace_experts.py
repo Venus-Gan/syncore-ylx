@@ -26,7 +26,7 @@ def create_workspace_expert(body: WorkspaceExpertCreate, request: Request):
     return services(request).workspace_expert_commands.create(
         workspace_id=body.workspace_id,
         expert_id=body.expert_id,
-        config_overrides=body.config_overrides,
+        config_overrides=body.config_overrides.model_dump(exclude_unset=True),
     )
 
 
@@ -49,7 +49,7 @@ def update_workspace_expert(
 ):
     return services(request).workspace_expert_commands.update_config(
         workspace_expert_id,
-        body.config_overrides,
+        body.config_overrides.model_dump(exclude_unset=True),
     )
 
 

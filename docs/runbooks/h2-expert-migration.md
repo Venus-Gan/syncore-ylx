@@ -3,8 +3,8 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口与 0019 Expert CRUD/直属 Conversation 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019 功能迁移与 post-09 恢复
-> 对应版本或提交：`fix/h2-code-review`（集成基线 `feat/agent-workbench-h2-expert-migration@b10a189`）
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation 与 0020 WorkspaceExpert 生命周期已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019/0020 功能迁移与 post-09 恢复
+> 对应版本或提交：`feat/h2-f02-workspace-experts`（F02 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界
 
@@ -455,7 +455,7 @@ E4 验收报告：
 
 ### 13.5 边界
 
-F01 本票只完成 Expert CRUD 与专家直属多 Conversation；WorkspaceExpert 由 F02 接续，RunAttempt 由 F04 接续。ConversationParticipant、RunComposition、MemoryCommit、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019 或最小设置页宣称这些能力完成。
+本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础。ConversationParticipant、RunComposition、MemoryCommit、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019/0020/0021 或最小设置页宣称这些能力完成。
 
 ### 13.6 F02 WorkspaceExpert 生命周期
 
@@ -463,8 +463,9 @@ F01 本票只完成 Expert CRUD 与专家直属多 Conversation；WorkspaceExper
 - `GET /api/workbench/workspace-experts?workspace_id=...` 默认返回活跃实例，`archived=true` 返回已归档历史；详情、配置更新、`sync`、`archive`、`DELETE` 均使用实例 ID。
 - 创建实例固定当前 `expert_revision`，建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`；Expert 更新不会自动同步，只有 `POST .../sync` 才提升 revision。
 - 实例所属 Workspace 存在活动 Run 时，配置更新、同步、归档与删除返回 `workspace_expert_busy`；归档实例仍有详情可读，但退出活跃列表。
-- 删除要求先归档；只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
-- `config_overrides` 当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；未知字段或放宽 Workspace 策略的字段返回 `workspace_expert_config_invalid`。
+- 删除要求先归档，前端必须二次确认并提示 runtime/checkpoint 不可恢复；后端先把 runtime 重命名到隔离目录，DB 删除提交后才清理，事务失败会恢复原目录。只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
+- `config_overrides` 是 typed `WorkspaceExpertConfigOverrides`，当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；schema 未知字段和运行时白名单共用 `workspace_expert_config_invalid`。
+- 归档实例只设置 `archived_at` seam 并退出活跃列表；F02 不实现参与关系，归档后禁止加入新 Conversation 由 F03 承接。
 - 验证入口：`app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py`、`app/frontend/src/app/ExpertSettings.test.tsx`、`app/frontend/tests/e2e/expert-crud.spec.ts`（WorkspaceExpert 用例）。
 
 ## 14. 0021 RunAttempt、ExecutionSnapshot 与 AgentInvocation

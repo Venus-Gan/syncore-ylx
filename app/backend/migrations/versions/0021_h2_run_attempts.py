@@ -56,9 +56,7 @@ def _create_tables(bind) -> None:
         ")"
     )
     bind.exec_driver_sql("CREATE INDEX ix_execution_snapshots_run_id ON execution_snapshots (run_id)")
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_execution_snapshots_workspace_id ON execution_snapshots (workspace_id)"
-    )
+    bind.exec_driver_sql("CREATE INDEX ix_execution_snapshots_workspace_id ON execution_snapshots (workspace_id)")
     bind.exec_driver_sql(
         "CREATE TABLE run_attempts ("
         "id VARCHAR(32) NOT NULL PRIMARY KEY, "
@@ -79,12 +77,8 @@ def _create_tables(bind) -> None:
         ")"
     )
     bind.exec_driver_sql("CREATE INDEX ix_run_attempts_run_id ON run_attempts (run_id)")
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_run_attempts_execution_snapshot_id ON run_attempts (execution_snapshot_id)"
-    )
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_run_attempts_parent_attempt_id ON run_attempts (parent_attempt_id)"
-    )
+    bind.exec_driver_sql("CREATE INDEX ix_run_attempts_execution_snapshot_id ON run_attempts (execution_snapshot_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_run_attempts_parent_attempt_id ON run_attempts (parent_attempt_id)")
     bind.exec_driver_sql("CREATE INDEX ix_run_attempts_status ON run_attempts (status)")
     bind.exec_driver_sql(
         "CREATE UNIQUE INDEX uq_active_attempt_per_run ON run_attempts (run_id) "
@@ -108,9 +102,7 @@ def _create_tables(bind) -> None:
         ")"
     )
     bind.exec_driver_sql("CREATE INDEX ix_agent_invocations_run_id ON agent_invocations (run_id)")
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_agent_invocations_attempt_id ON agent_invocations (attempt_id)"
-    )
+    bind.exec_driver_sql("CREATE INDEX ix_agent_invocations_attempt_id ON agent_invocations (attempt_id)")
     bind.exec_driver_sql(
         "CREATE INDEX ix_agent_invocations_parent_invocation_id ON agent_invocations (parent_invocation_id)"
     )
@@ -118,12 +110,8 @@ def _create_tables(bind) -> None:
         "CREATE INDEX ix_agent_invocations_workspace_expert_id ON agent_invocations (workspace_expert_id)"
     )
     bind.exec_driver_sql("CREATE INDEX ix_agent_invocations_status ON agent_invocations (status)")
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_agent_invocations_run_attempt ON agent_invocations (run_id, attempt_id)"
-    )
-    bind.exec_driver_sql(
-        "CREATE INDEX ix_agent_invocations_thread ON agent_invocations (invocation_thread_id)"
-    )
+    bind.exec_driver_sql("CREATE INDEX ix_agent_invocations_run_attempt ON agent_invocations (run_id, attempt_id)")
+    bind.exec_driver_sql("CREATE INDEX ix_agent_invocations_thread ON agent_invocations (invocation_thread_id)")
 
 
 def _backfill(bind) -> None:

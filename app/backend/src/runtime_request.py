@@ -26,6 +26,14 @@ class RuntimeRequest:
     run_context: dict[str, str] | None = None
     # H2 持久 RunAttempt 前的显式关联入口；不得用 run_id 冒充公开 attempt_id。
     attempt_id: str | None = None
+    # Workspace 共享长期记忆命名空间；为空时按 runtime_id 派生兼容命名空间。
+    memory_namespace: str | None = None
+    # 只有 Workspace 主 Agent 的 Run 可以挂载受控 ask_expert。
+    allow_ask_expert: bool = False
+
+    @property
+    def resolved_memory_namespace(self) -> str:
+        return self.memory_namespace or runtime_memory_namespace(self.runtime_id)
 
     @property
     def event_attempt_id(self) -> str | None:
@@ -72,6 +80,7 @@ class RuntimeRequest:
             config_hash=run.config_hash or "",
             a2ui_enabled=bool(run.a2ui_enabled),
             reasoning_level=getattr(run, "reasoning_level", None),
+            allow_ask_expert=getattr(expert, "kind", None) == "workspace",
             run_context={
                 "operation_id": str(run.operation_id),
                 "run_id": str(run.id),

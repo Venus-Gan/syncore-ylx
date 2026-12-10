@@ -316,9 +316,8 @@ def test_0021_to_0022_adds_participants_and_cascades_cleanup(tmp_path: Path):
         )
         connection.commit()
 
-    run_migrations(database_url, "head")
+    run_migrations(database_url, REVISION_0022)
     assert current_migration_revision(database_url) == REVISION_0022
-    assert FUNCTIONAL_HEAD == REVISION_0022
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

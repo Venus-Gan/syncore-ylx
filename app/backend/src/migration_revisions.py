@@ -13,6 +13,7 @@ REVISION_0019 = "0019_h2_expert_crud"
 REVISION_0020 = "0020_h2_workspace_experts"
 REVISION_0021 = "0021_h2_run_attempts"
 REVISION_0022 = "0022_h2_conversation_participants"
+REVISION_0024 = "0024_h2_memory_commits"
 
 ORDERED_REVISIONS = (
     REVISION_0016,
@@ -22,11 +23,12 @@ ORDERED_REVISIONS = (
     REVISION_0020,
     REVISION_0021,
     REVISION_0022,
+    REVISION_0024,
 )
 PRECONTRACT_REVISION = REVISION_0017
 CONTRACT_REVISION = REVISION_0018
 # 普通启动在 0018 已应用后可以继续升级到的功能 head；新增后续迁移时同步前移。
-FUNCTIONAL_HEAD = REVISION_0022
+FUNCTIONAL_HEAD = REVISION_0024
 
 
 def revision_rank(revision: str | None) -> int:

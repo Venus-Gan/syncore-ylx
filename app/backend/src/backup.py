@@ -30,7 +30,7 @@ from typing import Any, Final
 
 from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
 from domain.execution import RUN_STATUSES
-from migration_revisions import REVISION_0021, is_at_or_after
+from migration_revisions import REVISION_0021, REVISION_0024, is_at_or_after
 
 BACKUP_FORMAT: Final = "syncore-host-db-backup"
 # v2 是 H2 迁移前基线，按旧 Profile/旧 Home 解释数据；v3 接受 0017 旧结构 E0 备份
@@ -61,6 +61,8 @@ ATTEMPT_REQUIRED_TABLES: Final = (
     "run_attempts",
     "agent_invocations",
 )
+# 0024 之后长期记忆也是 Host DB 的一部分；旧备份不要求该表。
+MEMORY_REQUIRED_TABLES: Final = ("memory_commits",)
 SECRET_FILENAMES: Final = frozenset(
     {
         ".env",
@@ -118,6 +120,15 @@ class MigrationBaselineResult:
     baseline: dict[str, Any]
     baseline_path: Path
     restore: RestoreResult
+
+
+def _required_tables_for_revision(revision: str | None) -> tuple[str, ...]:
+    required = list(REQUIRED_TABLES)
+    if is_at_or_after(revision, REVISION_0021):
+        required.extend(ATTEMPT_REQUIRED_TABLES)
+    if is_at_or_after(revision, REVISION_0024):
+        required.extend(MEMORY_REQUIRED_TABLES)
+    return tuple(required)
 
 
 def _fail(code: str, message: str) -> None:
@@ -249,9 +260,7 @@ def _schema_metadata(database: Path) -> dict[str, Any]:
         if "alembic_version" in tables:
             row = connection.execute("SELECT version_num FROM alembic_version LIMIT 1").fetchone()
             alembic_version = str(row[0]) if row and row[0] is not None else None
-        required_tables = REQUIRED_TABLES + (
-            ATTEMPT_REQUIRED_TABLES if is_at_or_after(alembic_version, REVISION_0021) else ()
-        )
+        required_tables = _required_tables_for_revision(alembic_version)
 
         counts: dict[str, int] = {}
         for table in required_tables:
@@ -297,6 +306,39 @@ def _grouped_counts(connection: sqlite3.Connection, sql: str) -> dict[str, int]:
     return {str(key): int(count or 0) for key, count in connection.execute(sql)}
 
 
+def _memory_commit_metadata(connection: sqlite3.Connection, tables: list[str]) -> dict[str, Any]:
+    if "memory_commits" not in tables:
+        return {}
+    return {
+        "total": int(connection.execute("SELECT COUNT(*) FROM memory_commits").fetchone()[0] or 0),
+        "by_owner_kind": _grouped_counts(
+            connection,
+            "SELECT owner_kind, COUNT(*) FROM memory_commits GROUP BY owner_kind ORDER BY owner_kind",
+        ),
+        "by_owner": _grouped_counts(
+            connection,
+            "SELECT owner_kind || ':' || owner_id, COUNT(*) FROM memory_commits GROUP BY 1 ORDER BY 1",
+        ),
+        "by_review_status": _grouped_counts(
+            connection,
+            "SELECT review_status, COUNT(*) FROM memory_commits GROUP BY review_status ORDER BY review_status",
+        ),
+        "pending_review": int(
+            connection.execute(
+                "SELECT COUNT(*) FROM memory_commits WHERE review_status = 'pending' "
+                "AND revoked_at IS NULL AND deleted_at IS NULL"
+            ).fetchone()[0]
+            or 0
+        ),
+        "revoked": int(
+            connection.execute("SELECT COUNT(*) FROM memory_commits WHERE revoked_at IS NOT NULL").fetchone()[0] or 0
+        ),
+        "deleted": int(
+            connection.execute("SELECT COUNT(*) FROM memory_commits WHERE deleted_at IS NOT NULL").fetchone()[0] or 0
+        ),
+    }
+
+
 def _ownership_metadata(database: Path) -> dict[str, Any]:
     """读取迁移后新表的所有权与 runtime_id 映射；不依赖旧 Profile 表。"""
     connection = _connect(database)
@@ -304,7 +346,7 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
         tables = _table_rows(connection)
         revision_row = connection.execute("SELECT version_num FROM alembic_version LIMIT 1").fetchone()
         revision = str(revision_row[0]) if revision_row and revision_row[0] is not None else None
-        required_tables = REQUIRED_TABLES + (ATTEMPT_REQUIRED_TABLES if is_at_or_after(revision, REVISION_0021) else ())
+        required_tables = _required_tables_for_revision(revision)
         missing = [table for table in required_tables if table not in tables]
         if missing:
             _fail("missing_key_tables", "基线数据库缺少关键表")
@@ -389,6 +431,35 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "SELECT COUNT(*) FROM a2ui_messages m LEFT JOIN runs r ON r.id = m.run_id WHERE r.id IS NULL"
             ),
         }
+        if "memory_commits" in tables:
+            orphan_checks.update(
+                {
+                    "memory_commits_without_owner": (
+                        "SELECT COUNT(*) FROM memory_commits mc "
+                        "LEFT JOIN experts e ON mc.owner_kind = 'expert' AND e.id = mc.owner_id "
+                        "LEFT JOIN workspaces w ON mc.owner_kind = 'workspace' AND w.id = mc.owner_id "
+                        "WHERE (mc.owner_kind = 'expert' AND e.id IS NULL) "
+                        "OR (mc.owner_kind = 'workspace' AND w.id IS NULL)"
+                    ),
+                    # 跨作用域副本保留来源 Conversation 的 owner，不能按目标 owner 重写来源。
+                    "memory_commits_with_source_owner_mismatch": (
+                        "SELECT COUNT(*) FROM memory_commits mc "
+                        "JOIN conversations c ON c.id = mc.source_conversation_id "
+                        "WHERE mc.copied_from_id IS NULL AND ("
+                        "(mc.owner_kind = 'expert' AND c.expert_owner_id IS NOT mc.owner_id) OR "
+                        "(mc.owner_kind = 'workspace' AND c.workspace_id IS NOT mc.owner_id))"
+                    ),
+                    "memory_commits_with_source_chain_mismatch": (
+                        "SELECT COUNT(*) FROM memory_commits mc "
+                        "LEFT JOIN runs r ON r.id = mc.source_run_id "
+                        "LEFT JOIN run_attempts a ON a.id = mc.source_attempt_id "
+                        "WHERE (r.id IS NOT NULL AND mc.source_conversation_id IS NOT NULL "
+                        "AND r.conversation_id != mc.source_conversation_id) "
+                        "OR (a.id IS NOT NULL AND mc.source_run_id IS NOT NULL "
+                        "AND a.run_id != mc.source_run_id)"
+                    ),
+                }
+            )
         if not has_expert_source:
             # 0017 E0 备份仍是 contract 前结构；来源 Workspace 由 0018 preflight 校验。
             orphan_checks.pop("experts_without_valid_source_workspace", None)
@@ -529,6 +600,7 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
             "a2ui_messages": {
                 "total": int(connection.execute("SELECT COUNT(*) FROM a2ui_messages").fetchone()[0] or 0),
             },
+            "memory_commits": _memory_commit_metadata(connection, tables),
             "orphans": orphans,
             "runtime_id_mapping": runtime_mapping,
         }
@@ -1232,14 +1304,23 @@ def _history_counts(database: Path) -> dict[str, int]:
     """在恢复副本上实际读取历史记录，避免只验证表存在。"""
     connection = _connect(database)
     try:
+        tables = set(_table_rows(connection))
+        readable = ["messages", "a2ui_messages", "runs", "artifacts"]
+        if "memory_commits" in tables:
+            readable.append("memory_commits")
         counts = {
             table: int(connection.execute(f"SELECT COUNT(*) FROM {_quote_identifier(table)}").fetchone()[0] or 0)
-            for table in ("messages", "a2ui_messages", "runs", "artifacts")
+            for table in readable
         }
         connection.execute("SELECT id, content FROM messages LIMIT 1").fetchall()
         connection.execute("SELECT id, status FROM runs LIMIT 1").fetchall()
         connection.execute("SELECT id, relative_path FROM artifacts LIMIT 1").fetchall()
         connection.execute("SELECT id, payload FROM a2ui_messages LIMIT 1").fetchall()
+        if "memory_commits" in tables:
+            connection.execute(
+                "SELECT id, owner_kind, owner_id, content_hash, source_conversation_id, "
+                "supersedes_id, revoked_at, deleted_at FROM memory_commits LIMIT 1"
+            ).fetchall()
         return counts
     except sqlite3.DatabaseError as exc:
         raise BackupError("recovery_failed", "恢复副本中的历史消息/Run/Artifact 不可读") from exc

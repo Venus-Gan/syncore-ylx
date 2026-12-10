@@ -11,6 +11,12 @@ import type {
   Expert,
   ExpertCreate,
   ExpertUpdate,
+  MemoryCommit,
+  MemoryCommitActor,
+  MemoryCommitCopy,
+  MemoryCommitCreate,
+  MemoryCommitReview,
+  MemoryOwnerKind,
   Provider,
   ProviderModel,
   ProviderPreset,
@@ -271,6 +277,66 @@ export const workbenchApi = {
     }),
   deleteWorkspaceExpert: (workspaceExpertId: string) =>
     request<void>('/workspace-experts/' + workspaceExpertId, {method: 'DELETE'}),
+  listMemoryCommits: (query: {
+    ownerKind: MemoryOwnerKind;
+    ownerId: string;
+    reviewStatus?: MemoryCommit['review_status'];
+    includeRevoked?: boolean;
+    includeDeleted?: boolean;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const params = new URLSearchParams({
+      owner_kind: query.ownerKind,
+      owner_id: query.ownerId,
+    });
+    if (query.reviewStatus) params.set('review_status', query.reviewStatus);
+    if (query.includeRevoked) params.set('include_revoked', 'true');
+    if (query.includeDeleted) params.set('include_deleted', 'true');
+    if (query.limit) params.set('limit', String(query.limit));
+    if (query.offset) params.set('offset', String(query.offset));
+    return request<MemoryCommit[]>('/memory-commits?' + params.toString());
+  },
+  createMemoryCommit: (body: MemoryCommitCreate) =>
+    request<MemoryCommit>('/memory-commits', {method: 'POST', body: JSON.stringify(body)}),
+  reviewMemoryCommit: (
+    commitId: string,
+    ownerKind: MemoryOwnerKind,
+    ownerId: string,
+    body: MemoryCommitReview,
+  ) => {
+    const params = new URLSearchParams({owner_kind: ownerKind, owner_id: ownerId});
+    return request<MemoryCommit>('/memory-commits/' + commitId + '/review?' + params.toString(), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+  revokeMemoryCommit: (
+    commitId: string,
+    ownerKind: MemoryOwnerKind,
+    ownerId: string,
+    body: MemoryCommitActor = {actor_kind: 'user', actor_id: 'local-user'},
+  ) => {
+    const params = new URLSearchParams({owner_kind: ownerKind, owner_id: ownerId});
+    return request<MemoryCommit>('/memory-commits/' + commitId + '/revoke?' + params.toString(), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteMemoryCommit: (commitId: string, ownerKind: MemoryOwnerKind, ownerId: string) => {
+    const params = new URLSearchParams({
+      owner_kind: ownerKind,
+      owner_id: ownerId,
+      actor_kind: 'user',
+      actor_id: 'local-user',
+    });
+    return request<void>('/memory-commits/' + commitId + '?' + params.toString(), {method: 'DELETE'});
+  },
+  copyMemoryCommit: (commitId: string, body: MemoryCommitCopy) =>
+    request<MemoryCommit>('/memory-commits/' + commitId + '/copy', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   listConversations: (query: {
     workspaceId?: string;
     expertOwnerId?: string;

@@ -15,9 +15,45 @@
   - 实例归档保留参与关系供历史读取，但从所有草稿中移除；实例删除移除参与关系；Conversation 与 Workspace 删除清理参与者。
 - **影响模块**：0022 迁移、ConversationParticipant ORM、Conversation repository/service、application conversation ports/use cases/views、HTTP schemas/routes、composition records/adapters、WorkspaceExpert 归档/删除清理、OpenAPI/TS、InspectorPanel/ConversationComposition/App/client/styles。
 - **兼容性**：0022 为增量功能迁移，不改写 0018/0019/0020/0021 结构；旧 Conversation 的 next_composition 为 NULL、participants 为空，普通 Workspace 仍可执行。参与者不是 Conversation 所有者，归档/删除不删除 Expert 或 Workspace 共享状态。
-- **验证**：新增 5 项 F03 迁移/API 回归，覆盖 0021→0022 升级与降级、唯一约束/外键、attach/detach 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化、快照摘要、实例归档/删除与 Conversation/Workspace 清理；后端 439 项、Ruff check/format、前端 tsc/137 项 Vitest/build、Playwright 31 passed/1 skipped（含组合选择器真实浏览器流程）、OpenAPI/TS、contracts 27 项、迁移、边界、内部架构与文档检查通过。
+- **验证**：新增 5 项 F03 迁移/API 回归，覆盖 0021→0022 升级与降级、唯一约束/外键、attach/detach 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化、快照摘要、实例归档/删除与 Conversation/Workspace 清理；后端 439 项、Ruff check/format、前端 tsc/137 项 Vitest/build、Playwright 31 passed/1 skipped（含组合选择器真实浏览器流程）、OpenAPI/TS、contracts 27 项、迁移、边界、内部架构与文档检查通过；合并集成分支 7b17343 后，F03/F05/F07 联合验证为后端 455 项、前端 139 项 Vitest、contracts 28 项与同一组检查通过。
 - **未验证项**：ask_expert 子调用、直接切换主执行者、RunComposition、MemoryCommit、真实外部模型与平台矩阵未在本票验证。
 - **关联链接**：[0022 迁移](../../../app/backend/migrations/versions/0022_h2_conversation_participants.py)、[F03 后端测试](../../../app/backend/tests/test_h2_f03_participants_composition.py)、[组合组件](../../../app/frontend/src/features/conversation/ConversationComposition.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F07 MemoryCommit 与长期记忆写入
+
+- **类型**：功能 / 数据库迁移 / application 用例 / API / 契约 / 前端 / 测试 / 文档
+- **状态或版本**：新增 `0024_h2_memory_commits`；FUNCTIONAL_HEAD 升到 0024。Expert/Workspace 长期记忆可显式提交、审查、撤销与软删除；参与者与 RunComposition 未实现。
+- **背景与原因**：此前长期记忆只有目标设计，Host 没有可审计的显式提交事实。需要把 owner、来源 Conversation/Run/Attempt、actor、内容 hash、revision、审查与撤销收束到 application 边界，并明确 WorkspaceExpert/checkpoint 不能写入长期记忆。
+- **变更内容**：
+  - 新增 `memory_commits`：owner_kind 仅 `expert`/`workspace`，来源链、actor、SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间；约束拒绝 WorkspaceExpert 与非法 actor/review 状态。
+  - 新增 `application/memory_commits` 用例与窄 ports；持久化校验 owner 存在、来源 Conversation 归属、Run/Attempt 链一致、同 owner supersedes、幂等键重放内容一致，并由应用计算内容 hash。
+  - 新增 `/api/workbench/memory-commits` 列表/创建/读取/审查/撤销/复制/删除；读取与变更都要求显式 owner 参数，跨作用域读取返回 404。跨作用域复制只能从已审查通过且未撤销/删除的源提交创建新的待审副本。
+  - 删除为软删除，保留内容 hash 与来源链；撤销记录 actor/时间。备份必需表在 revision≥0024 时包含 `memory_commits`，所有权摘要按 owner 统计审查/撤销/删除状态，恢复保留 owner 与来源链。
+  - 设置页新增“长期记忆”入口，支持按当前 Workspace/Expert 列出、提交、通过/拒绝、撤销与删除；OpenAPI/TypeScript 同步。
+- **影响模块**：0024 迁移、db_models、application/memory_commits、persistence/memory_commit_service、composition、API/schemas、backup、OpenAPI/TS、SettingsPage/MemorySettings/styles、H2 spec/runbook/roadmap/changelog。
+- **兼容性**：0021 结构未修改；0024 从 0021 直接升级，序号 0022/0023 预留给并行切片，Alembic 保持单 head。历史备份不要求该表；0018 后普通启动继续升级到 0024，0017 及更早仍停在 contract 闸门。检查点/runtime 不自动产生提交。
+- **验证**：新增 9 项 F07 API/迁移/备份/runtime 排除回归；F07 后端测试、备份记忆回归、OpenAPI/TS 生成、前端 tsc 与 MemorySettings Vitest 通过。详见总览验证段。
+- **未验证项**：参与者、RunComposition 与记忆注入运行时上下文尚未实现；真实外部模型与 Windows/macOS 未在本票重跑。
+- **关联链接**：[0024 迁移](../../../app/backend/migrations/versions/0024_h2_memory_commits.py)、[F07 API 测试](../../../app/backend/tests/test_h2_f07_memory_commits.py)、[F07 迁移测试](../../../app/backend/tests/test_h2_f07_migrations.py)、[H2 spec](../../specs/local-harness/h2-expert-scopes.md)。
+
+## 2026-12-10 — H2-F05 受控 ask_expert 子调用
+
+- **类型**：功能 / API / 契约 / 前端展示 / 测试 / 文档
+- **状态或版本**：不新增迁移；F05 复用 0021 `agent_invocations`，集成分支功能 head 为 0024。Workspace 主 Agent 的受控 `ask_expert` 可用；WorkspaceExpert 直接担任下一 Attempt 主执行者、参与者/RunComposition 仍未实现。
+- **背景与原因**：WorkspaceExpert 已有独立 runtime Home 与 Workspace 共享记忆，但主 Agent 没有受控子调用入口。不能直接打开 Octop 自动 subagent，否则会绕过 Workspace 边界、产生侧栏会话或把子执行者错误提升为主执行者。
+- **变更内容**：
+  - 新增 application `AskExpertService`：只接受 Workspace 主 Agent 的显式 Host 上下文；校验实例活跃、属于当前 Workspace、Expert/Workspace 未归档、runtime Home 可用；同实例调用串行化。未登记 ID、跨 Workspace、归档与嵌套调用均有稳定错误码。
+  - 新增 runtime `ask_expert(workspace_expert_id, task)` 工具：模型参数只有目标 ID 和任务文本；run/attempt/conversation/workspace/memory 上下文只从 LangGraph `ToolRuntime.configurable` 注入。仅 Workspace 主请求挂载，子调用请求明确不挂载，不能继续派生。
+  - 子调用创建 `AgentInvocation`，使用实例 `runtime_home`、`workspace_expert_id` 作为独立 runtime identity、独立 `invocation_thread_id` 和父 Run 的 Workspace memory namespace；不创建 Conversation，不写私有长期 memory。
+  - 事件写入父 Run 调用树：`invocation.started/completed/failed/cancelled/timed_out` 及子工具事件；顶层携带父 `run_id/attempt_id`，payload 携带 `invocation_id/parent_invocation_id/workspace_expert_id`。子文本只作为 tool result 返回主 Agent，不污染父 Run 消息 delta。
+  - 取消父 Run 时取消子工具并结算 Invocation；超时落 `timed_out`；子工具已接受但结果丢失落 `interrupted`，父 Run 同步 `interrupted` + `unknown_side_effects`，禁止自动重放。
+  - `GET /runs/{id}/trace` 增加 `invocations` 调用事实列表（含 parent/thread/status/usage/error）；前端 RunTrace 渲染最小专家调用树。结构化日志增加 `run_id/attempt_id/invocation_id/conversation_id` 关联字段，日志契约与 OpenAPI/TS 同步。
+- **影响模块**：application/runs/ask_expert、runtime/octop/ask_expert、AgentFactory/StreamProjector、Run loop/coordinator/store/Attempt repository、Run trace API/DTO、frontend RunTrace/styles、logging contract、OpenAPI/TS、H2 spec/runbook/overview/changelog。
+- **兼容性**：复用 0021 的 `agent_invocations` 表，无 DDL 变化；`RunTraceDTO` 只新增默认空列表，旧客户端可忽略。ask_expert 默认只在 Workspace scope 注入，Expert 直属与子调用不可用；不改 Workspace/Sandbox policy，不接受模型传入的权限或记忆参数。
+- **验证**：新增 7 项 F05 回归，覆盖成功回传、Invocation 关联与独立 thread、Workspace memory 继承、无侧栏会话、嵌套/未登记/跨 Workspace/归档拒绝、真实 Octop 工具仅工作区挂载、父 Run 取消整树结算、超时、未知副作用与 trace/日志关联；前端 RunTrace 3 项 Vitest 与 tsc 通过。F05 分支后端全量 441 项；合并 F07 后集成全量 450 项、前端 136 项 Vitest/build、契约 28 项通过。
+- **未验证项**：WorkspaceExpert 直接担任主执行者、参与者/RunComposition、专家互调与多级 Invocation 树未实现；真实外部模型下的 ask_expert 工具调用未在本票重跑。
+- **关联链接**：[F05 后端测试](../../../app/backend/tests/test_h2_f05_ask_expert.py)、[AskExpertService](../../../app/backend/src/application/runs/ask_expert.py)、[Octop 工具](../../../app/backend/src/runtime/octop/ask_expert.py)、[H2 Spec](../../specs/local-harness/h2-expert-scopes.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 

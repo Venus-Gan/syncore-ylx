@@ -52,6 +52,36 @@ class WorkspaceExpertView:
 
 
 @dataclass(frozen=True)
+class MemoryCommitView:
+    id: str
+    owner_kind: str
+    owner_id: str
+    source_conversation_id: str | None
+    source_run_id: str | None
+    source_attempt_id: str | None
+    actor_kind: str
+    actor_id: str
+    content: str
+    content_hash: str
+    revision: int
+    review_status: str
+    created_at: str
+    supersedes_id: str | None
+    copied_from_id: str | None
+    reviewed_at: str | None
+    reviewed_by_kind: str | None
+    reviewed_by_id: str | None
+    revoked: bool
+    revoked_at: str | None
+    revoked_by_kind: str | None
+    revoked_by_id: str | None
+    deleted: bool
+    deleted_at: str | None
+    deleted_by_kind: str | None
+    deleted_by_id: str | None
+
+
+@dataclass(frozen=True)
 class ConversationOwnerView:
     """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
 
@@ -282,6 +312,22 @@ class RunTraceStepView:
 
 
 @dataclass(frozen=True)
+class RunInvocationView:
+    id: str
+    run_id: str
+    attempt_id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
+    invocation_thread_id: str
+    status: str
+    usage: dict[str, Any] | None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True)
 class RunTraceView:
     run_id: str
     status: str
@@ -289,6 +335,7 @@ class RunTraceView:
     started_at: str
     ended_at: str | None
     steps: list[RunTraceStepView]
+    invocations: list[RunInvocationView] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

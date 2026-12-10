@@ -287,3 +287,44 @@ class AttemptRepository:
         session.add(record)
         session.flush()
         return record
+
+    def invocation(self, session: Session, invocation_id: str) -> AgentInvocationRecord | None:
+        return session.get(AgentInvocationRecord, invocation_id)
+
+    def invocations_for_run(self, session: Session, run_id: str) -> list[AgentInvocationRecord]:
+        return list(
+            session.scalars(
+                select(AgentInvocationRecord)
+                .where(AgentInvocationRecord.run_id == run_id)
+                .order_by(AgentInvocationRecord.created_at, AgentInvocationRecord.id)
+            )
+        )
+
+    def update_invocation(
+        self,
+        session: Session,
+        invocation_id: str,
+        *,
+        status: str | None = None,
+        usage: dict | None = None,
+        error: str | None = None,
+        started: bool = False,
+        ended: bool = False,
+    ) -> AgentInvocationRecord:
+        record = self.invocation(session, invocation_id)
+        if record is None:
+            raise LookupError(f"AgentInvocation 不存在: {invocation_id}")
+        now = iso_now()
+        if status is not None:
+            record.status = status
+        if usage is not None:
+            record.usage = dict(usage)
+        if error is not None:
+            record.error = error
+        if started and record.started_at is None:
+            record.started_at = now
+        if ended and record.ended_at is None:
+            record.ended_at = now
+        record.updated_at = now
+        session.flush()
+        return record

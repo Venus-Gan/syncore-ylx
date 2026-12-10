@@ -28,6 +28,8 @@ class ExecutionLoopStore(Protocol):
 
     def execution_context_for_run(self, run_id: str) -> dict: ...
 
+    def current_attempt_id(self, run_id: str) -> str | None: ...
+
     def get_runtime_identity(
         self,
         runtime_id: str,
@@ -108,12 +110,14 @@ class ExecutionLoop:
         journal: EventJournal,
         normalize_hitl_event: HitlNormalizer,
         cancel_timeout_seconds: float = 1.0,
+        ask_expert: Any | None = None,
     ):
         self.store = store
         self.runtime = runtime
         self.journal = journal
         self.normalize_hitl_event = normalize_hitl_event
         self.cancel_timeout_seconds = cancel_timeout_seconds
+        self.ask_expert = ask_expert
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
@@ -322,6 +326,18 @@ class ExecutionLoop:
                     {"status": "interrupted", "reason": "unknown_tool_result"},
                 )
                 return
+            if self._has_unknown_invocation(run.id):
+                await self._settle_terminal(
+                    run,
+                    "interrupted",
+                    "子调用工具结果未知，运行标为 interrupted",
+                    {
+                        "status": "interrupted",
+                        "reason": "unknown_invocation_side_effects",
+                        "unknown_side_effects": True,
+                    },
+                )
+                return
             if self.drafts.get(run.id):
                 saved = self.store.complete_message(run, self.drafts[run.id])
                 await self.journal.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
@@ -338,6 +354,17 @@ class ExecutionLoop:
             current = self.store.get_run(run.id)
             if current.status == "cancelling":
                 await self._settle_cancel(run, "cancel_race")
+            elif self._has_unknown_invocation(run.id):
+                await self._settle_terminal(
+                    run,
+                    "interrupted",
+                    "子调用工具结果未知，运行标为 interrupted",
+                    {
+                        "status": "interrupted",
+                        "reason": "unknown_invocation_side_effects",
+                        "unknown_side_effects": True,
+                    },
+                )
             else:
                 await self._settle_terminal(run, "failed", message, {"status": "failed", "message": message})
             logger.error(
@@ -371,8 +398,17 @@ class ExecutionLoop:
         await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
         return True
 
+    def _has_unknown_invocation(self, run_id: str) -> bool:
+        checker = getattr(self.ask_expert, "has_unknown_side_effects", None)
+        if not callable(checker):
+            return False
+        attempt_id = self.store.current_attempt_id(run_id)
+        return bool(checker(run_id, attempt_id))
+
     async def _settle_cancel(self, run, reason: str, target: str | None = None) -> bool:
         resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
+        if self._has_unknown_invocation(run.id):
+            resolved = "interrupted"
         error = "工具已接受但结果未知，不能确认副作用是否完成" if resolved == "interrupted" else None
         payload = {"status": resolved, "reason": reason}
         if resolved == "interrupted":

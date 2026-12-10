@@ -143,6 +143,7 @@ class ProviderModelAssembly:
             system_prompt += "\n" + a2ui_prompt_snippet
         revision = max(1, int(getattr(expert, "runtime_revision", 1) or 1))
         reasoning_level = self.resolve_reasoning_level(expert)
+        allow_ask_expert = getattr(expert, "kind", None) == "workspace"
         digest = config_hash(
             {
                 "runtime_id": str(expert.id),
@@ -160,6 +161,7 @@ class ProviderModelAssembly:
                 "a2ui_enabled": a2ui_enabled,
                 "reasoning_level": reasoning_level,
                 "runtime_revision": revision,
+                "allow_ask_expert": allow_ask_expert,
             }
         )
         request = RuntimeRequest(
@@ -175,5 +177,6 @@ class ProviderModelAssembly:
             config_hash=digest,
             a2ui_enabled=a2ui_enabled,
             reasoning_level=reasoning_level,
+            allow_ask_expert=allow_ask_expert,
         )
         return request, configs, fingerprints

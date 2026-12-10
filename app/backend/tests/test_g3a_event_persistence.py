@@ -69,12 +69,12 @@ def test_event_seq_rolls_back_with_failed_payload(tmp_path):
     with pytest.raises(StatementError):
         store.append_event(run.id, "tool.started", {"bad": object()})
     assert store.get_run(run.id).seq == before
-    assert list(store.durable_events(run.id, 0)) == []
+    assert [event.type for event in store.durable_events(run.id, 0)] == ["run.composition_selected"]
 
     seq, conversation_id, operation_id = store.append_event(run.id, "tool.started", {"ok": True})
     assert seq == before + 1
     assert (conversation_id, operation_id) == (run.conversation_id, run.operation_id)
-    assert [event.seq for event in store.durable_events(run.id, 0)] == [seq]
+    assert [event.seq for event in store.durable_events(run.id, 0)] == [before, seq]
 
 
 def test_concurrent_event_writers_get_contiguous_sequences(tmp_path):
@@ -90,10 +90,10 @@ def test_concurrent_event_writers_get_contiguous_sequences(tmp_path):
     with ThreadPoolExecutor(max_workers=8) as pool:
         sequences = list(pool.map(write, range(8)))
 
-    assert sorted(sequences) == list(range(1, 9))
+    assert sorted(sequences) == list(range(2, 10))
     events = list(store.durable_events(run.id, 0))
-    assert [event.seq for event in events] == list(range(1, 9))
-    assert store.get_run(run.id).seq == 8
+    assert [event.seq for event in events] == list(range(1, 10))
+    assert store.get_run(run.id).seq == 9
 
 
 def test_failed_migration_rolls_back_version_and_rerun_succeeds(tmp_path):
@@ -245,18 +245,20 @@ async def test_delta_gap_sends_reset_snapshot_and_continues_live(tmp_path):
         await coordinator.emit(run, "message.delta", {"text": str(index)})
 
     generator = coordinator.events(run.id, 0)
+    selected = await asyncio.wait_for(anext(generator), timeout=1)
+    assert selected["type"] == "run.composition_selected"
     reset = await asyncio.wait_for(anext(generator), timeout=1)
     assert reset["type"] == "run.reset"
-    assert reset["seq"] == 5
+    assert reset["seq"] == 6
     assert reset["payload"]["reason"] == "delta_gap"
-    assert reset["payload"]["latest_seq"] == 5
+    assert reset["payload"]["latest_seq"] == 6
     assert reset["payload"]["snapshot"]["conversation"]["id"] == conversation.id
     assert reset["payload"]["snapshot"]["runs"][0]["id"] == run.id
-    assert reset["payload"]["snapshot"]["last_seq"] == 5
+    assert reset["payload"]["snapshot"]["last_seq"] == 6
 
     await coordinator.emit(run, "message.delta", {"text": "5"})
     follow = await asyncio.wait_for(anext(generator), timeout=1)
-    assert follow["seq"] == 6
+    assert follow["seq"] == 7
     assert follow["type"] == "message.delta"
     await generator.aclose()
     await coordinator.close()
@@ -267,6 +269,8 @@ async def test_heartbeat_keeps_connection_alive_and_cleans_up(tmp_path):
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "heartbeat-12345678", "wait")
     generator = coordinator.events(run.id, 0)
+    selected = await asyncio.wait_for(anext(generator), timeout=1)
+    assert selected["type"] == "run.composition_selected"
     heartbeat = await asyncio.wait_for(anext(generator), timeout=1)
     assert heartbeat == {"type": "heartbeat"}
     assert coordinator.subscribers[run.id]
@@ -290,8 +294,8 @@ async def test_100k_deltas_keep_buffer_bounded_and_sequence_contiguous(tmp_path)
 
     buffered = list(coordinator.buffers[run.id])
     assert len(buffered) == 256
-    assert [event["seq"] for event in buffered] == list(range(100_000 - 255, 100_001))
-    assert store.get_run(run.id).seq == 100_000
+    assert [event["seq"] for event in buffered] == list(range(100_001 - 255, 100_002))
+    assert store.get_run(run.id).seq == 100_001
     assert slow_queue not in coordinator.subscribers[run.id]
     print(f"100k deltas elapsed={elapsed:.3f}s")
     await coordinator.close()

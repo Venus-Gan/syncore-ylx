@@ -12,7 +12,7 @@ from config import Settings
 from contract_gate import initialize_empty_contract
 from db_models import ExecutionSnapshotRecord, RunAttemptRecord
 from errors import WorkbenchError
-from migration_revisions import FUNCTIONAL_HEAD, REVISION_0025, REVISION_0026
+from migration_revisions import FUNCTIONAL_HEAD, REVISION_0025
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 from runtime_fake import FakeRuntime
 from runtime_request import runtime_memory_namespace
@@ -390,7 +390,7 @@ def test_0026_allows_workspace_expert_run_and_guards_downgrade(tmp_path):
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0026
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
 
     now = "2026-12-10T00:00:00+00:00"
     with sqlite3.connect(database) as connection:
@@ -431,7 +431,7 @@ def test_0026_allows_workspace_expert_run_and_guards_downgrade(tmp_path):
             (now, now),
         )
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0026
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
 
 
 def test_cross_workspace_and_archived_instances_are_ineligible_as_main_executor(settings):
@@ -538,7 +538,7 @@ def test_0025_database_with_history_upgrades_to_0026_and_preserves_rows(tmp_path
         connection.commit()
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0026
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
     with sqlite3.connect(database) as connection:
         connection.row_factory = sqlite3.Row
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -580,4 +580,4 @@ def test_0025_database_with_history_upgrades_to_0026_and_preserves_rows(tmp_path
         assert connection.execute("SELECT COUNT(*) FROM run_attempts WHERE id = 'attempt-old'").fetchone()[0] == 1
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0026
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD

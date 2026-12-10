@@ -14,6 +14,7 @@ export type SyncoreWorkbenchRunEvent = {
   seq: number;
   type:
     | "run.started"
+    | "run.composition_selected"
     | "run.completed"
     | "run.failed"
     | "run.cancelled"

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import desc, inspect, select, update
+from sqlalchemy import bindparam, desc, inspect, select, text, update
 from sqlalchemy.orm import Session, undefer
 
 from db_models import (
@@ -46,15 +47,19 @@ class RunRepository:
         run = session.get(RunRecord, run_id)
         if run is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        self.attach_compositions(session, [run])
         return run
 
     def find_by_operation(self, session: Session, conversation_id: str, operation_id: str) -> RunRecord | None:
-        return session.scalar(
+        run = session.scalar(
             select(RunRecord).where(
                 RunRecord.conversation_id == conversation_id,
                 RunRecord.operation_id == operation_id,
             )
         )
+        if run is not None:
+            self.attach_compositions(session, [run])
+        return run
 
     def active_for_conversation(self, session: Session, conversation_id: str) -> RunRecord | None:
         return session.scalar(
@@ -72,15 +77,58 @@ class RunRepository:
         snapshot: dict,
         status: str = DEFAULT_RUN_STATUS,
     ) -> RunRecord:
+        values = dict(snapshot)
+        composition_json = values.pop("composition_json", None)
         run = RunRecord(
             conversation_id=conversation_id,
             operation_id=operation_id,
             status=status,
-            **snapshot,
+            **values,
         )
         session.add(run)
         session.flush()
+        run._composition_json = composition_json
+        if composition_json is not None and self.has_composition_column(session, "runs"):
+            session.execute(
+                text("UPDATE runs SET composition_json = :value WHERE id = :run_id"),
+                {
+                    "value": json.dumps(composition_json, ensure_ascii=False, sort_keys=True),
+                    "run_id": run.id,
+                },
+            )
         return run
+
+    @staticmethod
+    def has_composition_column(session: Session, table: str) -> bool:
+        return "composition_json" in {item["name"] for item in inspect(session.connection()).get_columns(table)}
+
+    def attach_compositions(self, session: Session, runs: Iterable[RunRecord]) -> list[RunRecord]:
+        items = list(runs)
+        if not items or not self.has_composition_column(session, "runs"):
+            for run in items:
+                if not hasattr(run, "_composition_json"):
+                    run._composition_json = None
+            return items
+        rows = session.execute(
+            text("SELECT id, composition_json FROM runs WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": [run.id for run in items]},
+        ).all()
+        values = {run_id: self._decode_composition(value) for run_id, value in rows}
+        for run in items:
+            run._composition_json = values.get(run.id)
+        return items
+
+    @staticmethod
+    def _decode_composition(value) -> dict | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                # 非 NULL 的损坏值保留为非空哨兵，交给投影失败关闭而不是回退 legacy。
+                return {}
+        return value if isinstance(value, dict) else {}
 
     def has_active_for_workspace(self, session: Session, workspace_id: str) -> bool:
         run = session.scalar(

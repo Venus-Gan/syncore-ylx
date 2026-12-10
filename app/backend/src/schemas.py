@@ -419,6 +419,16 @@ class UsageDTO(BaseModel):
     calls: int = 0
 
 
+class RunCompositionDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    primary_kind: Literal["workspace", "workspace_expert", "expert"]
+    primary_id: str
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list)
+    requested_revision: int = Field(ge=1)
+    created_at: str
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ExecutionSnapshotDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -438,6 +448,7 @@ class ExecutionSnapshotDTO(BaseModel):
     runtime_home: str
     memory_namespace: str
     a2ui_enabled: bool
+    composition: RunCompositionDTO | None = None
     created_at: str
 
 
@@ -483,6 +494,7 @@ class RunDTO(BaseModel):
     usage: UsageDTO | None = None
     created_at: str
     updated_at: str
+    composition: RunCompositionDTO | None = None
     active_attempt_id: str | None = None
     attempts: list[RunAttemptDTO] = Field(default_factory=list)
 

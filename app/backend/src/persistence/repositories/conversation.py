@@ -80,6 +80,8 @@ class ConversationRepository:
             participant._expert_id = expert.id
             participant._expert_name = expert.name
             participant._workspace_expert_archived_at = instance.archived_at
+            participant._workspace_id = instance.workspace_id
+            participant._expert_archived_at = expert.archived_at
             grouped.setdefault(participant.conversation_id, []).append(participant)
         return grouped
 

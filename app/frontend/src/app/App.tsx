@@ -234,6 +234,12 @@ export function App() {
     await loadExperts();
   };
 
+  const deleteExpert = async (expertId: string) => {
+    await workbenchApi.deleteExpert(expertId);
+    await loadExperts();
+    await reloadBootstrap();
+  };
+
   const createWorkspaceExpert = async (body: WorkspaceExpertCreate) => {
     await workbenchApi.createWorkspaceExpert(body);
     await loadWorkspaceExperts(body.workspace_id);
@@ -1004,6 +1010,7 @@ export function App() {
             onUpdateExpert={updateExpert}
             onArchiveExpert={archiveExpert}
             onUnarchiveExpert={unarchiveExpert}
+            onDeleteExpert={deleteExpert}
             onCreateWorkspaceExpert={createWorkspaceExpert}
             onSyncWorkspaceExpert={syncWorkspaceExpert}
             onArchiveWorkspaceExpert={archiveWorkspaceExpert}

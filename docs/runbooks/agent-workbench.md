@@ -112,7 +112,7 @@ mise exec -- python scripts/check_docs.py
 
 `ylx test` 已包含交付根与后端内部 AST 检查；单独运行内部检查用于定位 layer、hard deny、重复 port 或 legacy baseline 漂移。CI 在有 PR base / push before 时追加 `--baseline-base-ref`，禁止通过新增 source+target 或增加计数扩大基线；同 target rekey 仍按新增拒绝。
 
-当前已验证（2026-12-10，Linux）：后端全量 480 项、公共契约 28 项、CLI 86 项、Web 144 项 Vitest 通过；Ruff check/format、TypeScript、Vite 构建、OpenAPI/TS 零漂移、文档/UI/交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）检查通过。Playwright 全量 42 passed / 1 skipped（按设计跳过视觉快照采集），其中 H2 验收 11 条使用 auto fixture 统一断言无 `/profiles` 请求、浏览器 console/page error=0，覆盖普通 Workspace、Expert 直属多会话真实 checkpoint、参与/主执行者切换与组合冻结、多 Workspace 各自执行及 Snapshot/memory/checkpoint 隔离、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例永久删除清理与 390px/记忆深链。迁移方面：0018 空库升级到 0027、真实生产库副本从 0018 升级到 0027、单 head、旧 0022/0024 补表矩阵、post-09 备份与临时恢复均通过（副本 integrity ok、外键 0）。真实外部 Provider、Windows/macOS 与团队编排未在本轮重跑或实现。
+当前已验证（2026-12-10，Linux）：后端全量 493 项（与 Playwright 串行隔离执行）、公共契约 28 项、CLI 86 项、Web 145 项 Vitest 通过；Ruff check/format、TypeScript、Vite 构建、OpenAPI/TS 零漂移、文档/UI/交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）检查通过。Playwright 全量 42 passed / 1 skipped（按设计跳过视觉快照采集），其中 H2 验收 11 条使用 auto fixture 统一断言无 `/profiles` 请求、浏览器 console/page error=0，覆盖普通 Workspace、Expert 直属多会话真实 checkpoint、参与/主执行者切换与组合冻结、多 Workspace 各自执行及 Snapshot/memory/checkpoint 隔离、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例永久删除清理与 390px/记忆深链。迁移方面：0018 空库升级到 0028、真实生产库只读副本从 0018 升级到 0028（integrity ok、外键 0、Snapshot prompt 已回填）、单 head 0028、旧 0022/0024 补表矩阵、0028 备份与临时恢复均通过。真实外部 Provider、Windows/macOS 与团队编排未在本轮重跑或实现。
 
 浏览器 E2E 首次需要安装 Chromium：
 

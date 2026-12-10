@@ -75,7 +75,12 @@ class RuntimeAdapter(Protocol):
 
     async def prepare_request(self, expert: RuntimeExpertView) -> RuntimeRequest: ...
 
-    def request_from_run(self, run: RuntimeRunView, expert: RuntimeExpertView) -> RuntimeRequest: ...
+    def request_from_run(
+        self,
+        run: RuntimeRunView,
+        expert: RuntimeExpertView,
+        system_prompt: str | None = None,
+    ) -> RuntimeRequest: ...
 
     async def stream(
         self,

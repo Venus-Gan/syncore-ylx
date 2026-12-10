@@ -101,7 +101,11 @@ export type paths = {
         readonly get: operations["expert_api_workbench_experts__expert_id__get"];
         readonly put?: never;
         readonly post?: never;
-        readonly delete?: never;
+        /**
+         * Delete Expert
+         * @description 永久删除必须已归档、显式确认且无活动 Run/WorkspaceExpert 引用。
+         */
+        readonly delete: operations["delete_expert_api_workbench_experts__expert_id__delete"];
         readonly options?: never;
         readonly head?: never;
         /** Update Expert */
@@ -1367,6 +1371,10 @@ export type components = {
             readonly runtime_revision: number;
             /** Config Hash */
             readonly config_hash: string;
+            /** System Prompt */
+            readonly system_prompt: string;
+            /** Prompt Hash */
+            readonly prompt_hash: string;
             /** Policy Hash */
             readonly policy_hash: string;
             /** Resolved Capabilities */
@@ -2343,6 +2351,37 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["ExpertDTO"];
                 };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_expert_api_workbench_experts__expert_id__delete: {
+        readonly parameters: {
+            readonly query?: {
+                readonly confirm?: boolean;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             readonly 422: {

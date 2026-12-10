@@ -9,6 +9,7 @@ from a2ui_projector import A2UIStreamProjector
 from application.runs.ports import RuntimeAdapter
 from config import Settings
 from domain.policy import security_snapshot
+from errors import WorkbenchError
 from providers import ProviderService
 from runtime.octop.agent_factory import AgentFactory, _RuntimeEntry
 from runtime.octop.checkpoints import CheckpointStore
@@ -100,10 +101,18 @@ class OctopRuntime:
             await self._ensure_agent(request, providers, fingerprints)
         return request
 
-    def request_from_run(self, run, expert) -> RuntimeRequest:
-        system_prompt = expert.prompt
-        if bool(run.a2ui_enabled):
-            system_prompt += "\n" + self.projector.prompt_snippet
+    def request_from_run(self, run, expert, system_prompt: str | None = None) -> RuntimeRequest:
+        # 执行循环始终传 Snapshot prompt；None 仅为直接调用适配器的兼容入口。
+        if system_prompt is None:
+            system_prompt = expert.prompt
+            if bool(run.a2ui_enabled):
+                system_prompt += "\n" + self.projector.prompt_snippet
+        elif not system_prompt:
+            raise WorkbenchError(
+                "execution_snapshot_prompt_missing",
+                "ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert",
+                500,
+            )
         return RuntimeRequest.from_run(run, expert, system_prompt)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):

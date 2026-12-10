@@ -69,9 +69,18 @@ class FakeRuntime:
     async def prepare_request(self, expert) -> RuntimeRequest:
         return _fake_request(expert)
 
-    def request_from_run(self, run, expert) -> RuntimeRequest:
-        base = _fake_request(expert)
-        return RuntimeRequest.from_run(run, expert, base.system_prompt)
+    def request_from_run(self, run, expert, system_prompt: str | None = None) -> RuntimeRequest:
+        if system_prompt is None:
+            # 兼容直接调用适配器的旧测试；执行循环始终显式传 Snapshot 值。
+            base = _fake_request(expert)
+            system_prompt = base.system_prompt
+        elif not system_prompt:
+            raise WorkbenchError(
+                "execution_snapshot_prompt_missing",
+                "ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert",
+                500,
+            )
+        return RuntimeRequest.from_run(run, expert, system_prompt)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         self._write_fake_checkpoint(expert, conversation_id, run_id)

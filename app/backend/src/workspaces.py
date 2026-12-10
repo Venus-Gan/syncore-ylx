@@ -5,7 +5,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, update
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
@@ -267,16 +267,13 @@ class WorkspaceService:
             if workspace.archived_at is None:
                 raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
             tables = set(inspect(session.connection()).get_table_names())
-            source_expert = session.scalar(
-                select(ExpertRecord.id).where(ExpertRecord.source_workspace_id == workspace_id).limit(1)
+            # Expert 是独立资源：删除来源 Workspace 只解除来源指针，保留定义、
+            # working_root、Home 与历史。不能让来源引用阻塞 Workspace 生命周期。
+            session.execute(
+                update(ExpertRecord)
+                .where(ExpertRecord.source_workspace_id == workspace_id)
+                .values(source_workspace_id=None, updated_at=iso_now())
             )
-            if source_expert is not None:
-                # Expert 一旦从该 Workspace 迁移出来就是独立资源；当前删除守卫保留，
-                # 直接读取 experts.source_workspace_id，不再依赖旧映射表。
-                raise ConflictError(
-                    "workspace_has_experts",
-                    "该工作区仍是用户 Expert 的来源归属，暂不能永久删除",
-                )
             conversation_ids = list(
                 session.scalars(select(ConversationRecord.id).where(ConversationRecord.workspace_id == workspace_id))
             )

@@ -118,6 +118,10 @@ class RunCoordinator:
         """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
         return self.admission.locked_runtimes(runtime_ids)
 
+    def locked_conversations(self, conversation_ids):
+        """组合草稿更新与 Run 准入共用会话临界区。"""
+        return self.admission.locked_conversations(conversation_ids)
+
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         """在同一运行身份锁内生成配置快照并持久化 Run。"""
         return await self.admission.admit_run(conversation_id, operation_id, message)

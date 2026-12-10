@@ -2,6 +2,14 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F10 最终 P1 加固
+
+- 新增 0028：`execution_snapshots.system_prompt/prompt_hash` 冻结准入解析出的完整 prompt；历史 Snapshot 覆盖 Workspace/WorkspaceExpert/Expert 三 scope 一次性回填，A2UI 开启行追加升级时当前 snippet，无法生成则迁移失败；HITL/retry 与 Runtime Adapter 只读 Snapshot，空 prompt 以 `execution_snapshot_prompt_missing` 失败关闭。0028 同时放宽 Expert 来源/工作根 CHECK，允许 Workspace 删除后保留独立 Expert 的 `working_root`。FUNCTIONAL_HEAD 升到 0028，唯一 head 为单链。
+- `has_active_for_expert` 覆盖直属 Conversation 与 workspace_expert Attempt/Snapshot，Expert PATCH/archive 在锁内返回 409；WorkspaceExpert 准入同时持有实例与所属 Expert 锁。来源 Workspace 已删除的独立 Expert 使用 `working_root` 构建 sandbox/Snapshot；`update_next_composition`、`attach_participant`、`detach_participant` 与准入共用 Conversation 锁，覆盖准入等待期间 Workspace→WorkspaceExpert 切换。`prompt_hash` 在执行前校验，不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
+- 新增 `DELETE /api/workbench/experts/{id}?confirm=true`：已归档、显式确认、无活动 Run 且无 WorkspaceExpert 引用；清理直属会话/Run/Attempt/Snapshot/Home 等，保留 Workspace、共享记忆与用户文件。Workspace 永久删除不再因 Expert 来源阻断。OpenAPI/TS、前端删除确认、favicon 与 F04 后续文档同步。
+- 验证：后端全量 493、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。后端全量与 Playwright 串行执行；此前并行时一次 `expert_runtime_init_failed` 未在串行矩阵复现，保留为环境并发风险。真实外部 Provider、Windows/macOS 与团队编排未在本轮验证。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)、[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F09 请求级 RunComposition 与 Snapshot 参与者投影
 
 - 新增 0027：`runs.composition_json` 与 `execution_snapshots.composition_json` 固化请求级组合；0021–0026 历史 Run 回填 legacy composition（scope_kind/scope_id、空参与者、原 runtime_revision），不读取当前草稿。FUNCTIONAL_HEAD 升到 0027，唯一 head 仍为单链。

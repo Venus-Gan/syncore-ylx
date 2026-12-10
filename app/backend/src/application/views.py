@@ -256,6 +256,8 @@ class ExecutionSnapshotView:
     reasoning_level: str | None
     runtime_revision: int
     config_hash: str
+    system_prompt: str
+    prompt_hash: str
     policy_hash: str
     resolved_capabilities: dict[str, Any]
     working_root: str

@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0027 功能演进、F06 WorkspaceExpert 主执行者切换、F09 请求级 RunComposition 与 post-09 恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0028 功能演进、F06 WorkspaceExpert 主执行者切换、F09 请求级 RunComposition 与 post-09 恢复
 > 对应版本或提交：`feat/h2-f06-main-switch`（F06 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界
@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0027）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0028）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -504,11 +504,11 @@ E4 验收报告：
 
 ## 15. 0024 MemoryCommit 与长期记忆写入
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后为 0026（§18），F09 后当前 head 为 0027（§19）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
+> 适用版本：0021 已应用之后的普通功能演进。0022 与 0024 均从 0021 分叉；0025_h2_participants_merge 以双父合并，该切片完成时唯一 head 为 0025；F06 后为 0026（§18），F09 后为 0027（§19），F10 后当前 head 为 0028（§20）。旧 0024 库升级到 0025 时由 Alembic 补跑 0022，不存在 0023 迁移。
 
 ### 15.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
 - 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。0024 的 down_revision 保持 0021，0025 再与 0022 合并。
 - 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
 - 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
@@ -572,7 +572,7 @@ E4 验收报告：
 
 ### 17.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0022 与 0024 均从 0021 分叉，0025 合并两条分支，0026 再放宽 Run scope。0017 及更早仍停在 contract 闸门。
 - 0022 为 `conversations` 增加可空 `next_composition JSON`，创建 `conversation_participants` 表、`(conversation_id, workspace_expert_id)` 唯一索引与两个外键级联索引。迁移不回填历史参与者或草稿。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0021 备份。降级只移除 0022 结构并保留历史 Conversation/Run 数据。
 
@@ -606,7 +606,7 @@ E4 验收报告：
 
 ### 18.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
 - 0026 以 SQLite 表重建方式把 `runs.scope_kind` 的 CHECK 从 `workspace/expert` 放宽为包含 `workspace_expert`；列、`uq_run_operation`、活动 Run 部分唯一索引与外键保持，迁移末尾校验 `foreign_key_check`。
 - `execution_snapshots.scope_kind` 自 0021 起无该 CHECK，无需重建；Run 与 Snapshot 共用同一 scope_kind。备份必需表不变，因为 0026 不新增表。
 - 降级 0026 前先统计 `runs.scope_kind='workspace_expert'`；存在此类历史时拒绝并提示人工审查，只有计数为 0 才恢复旧 CHECK。失败整批回滚，revision 不前进。
@@ -632,7 +632,7 @@ E4 验收报告：
 
 ### 19.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0027_h2_run_composition`；0017 及更早仍停在 contract 闸门。
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
 - 0027 为 `runs` 与 `execution_snapshots` 增加可空 `composition_json JSON`。迁移按每个历史 Run 已持久化的 `scope_kind/scope_id/workspace_id/runtime_revision/created_at` 生成 legacy composition：主执行者为原 scope、参与者为空，hash 由固定字段重新计算；同一 Run 的所有历史 Snapshot 写同一组合。迁移不读取 Conversation 当前草稿。
 - 组合列刻意不作为 ORM 常规列：仓储按目标 schema 是否含该列读取/写入，保证 0017/0018 只读路径不会出现 `no such column`。测试用 `create_all` 会显式补列。
 - 降级 0027 删除两列并丢失请求级组合，重新升级只回填 legacy 形状，不伪造参与者；需要保留组合审计时先备份并整体回退代码/生成物，不能只降级 revision。
@@ -660,3 +660,33 @@ E4 验收报告：
 - `app/frontend/src/features/conversation/RunTrace.test.tsx`：组合摘要；OpenAPI/TS、contracts、全量后端、Ruff、前端 tsc/Vitest/build、迁移/备份、边界、内部架构与文档检查。
 - `app/frontend/tests/e2e/h2-acceptance.spec.ts`：11 条隔离数据根 H2 验收，auto fixture 对每条断言无 `/profiles` 与 console/page error；覆盖组合冻结、Snapshot participants、活动 Run 409、config_overrides/显式 sync、多 Workspace 实例各自执行并以 Snapshot `runtime_home/memory_namespace` 和真实 checkpoint SQLite 行验证隔离、归档后 Run/Attempt/Snapshot 回读、实例删除清理、MemoryCommit API/DB owner 隔离、390px 与记忆深链刷新。
 - `SYNCORE_FAKE_CHECKPOINTS=1` 只在 E2E 启动脚本设置，Fake Runtime 据此在实例/Expert 的真实 runtime Home 写 `.octop/checkpoints.sqlite` 行；生产运行不设置，也不改变产品 API 或迁移数据。
+
+## 20. 0028 Snapshot prompt 冻结与 Expert 生命周期加固
+
+> 适用版本：0027 已应用之后的普通功能演进。0028 从 0027 升级，不改写 0018 contract 或 0017 闸门。
+
+### 20.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
+- 0028 为 `execution_snapshots` 增加非空 `system_prompt` 与 `prompt_hash`。新 Run 准入解析完整 prompt（含 A2UI 后缀）后一次写入；HITL 恢复、retry 与 Runtime Adapter 只读 Snapshot。
+- 历史 Snapshot 无法还原当时完整 prompt；升级时覆盖 Workspace/WorkspaceExpert/Expert 三类 scope，从当前 WRC/Expert/WorkspaceExpert override 做一次显式回填并计算 hash。A2UI 开启的历史行追加升级时当前 A2UI snippet；历史逐字后缀不可恢复是明确降级策略，当前 snippet 无法生成时迁移失败关闭，不静默省略。该回填是迁移时兼容动作，不是运行时读取 live Expert。
+- 0028 同时放宽 `experts` 的来源/工作根成对约束：允许来源 Workspace 永久删除后 `source_workspace_id=NULL` 且保留 `working_root`。Expert 定义、Home 与历史 Run 不随 Workspace 删除。降级前如存在这类独立 Expert 会拒绝，需先人工确认来源语义。
+- 降级 0028 删除 `system_prompt/prompt_hash` 并恢复旧约束；需要保留 prompt 审计或独立 Expert 时先备份并整体回退代码/生成物。
+
+### 20.2 冻结、并发与删除语义
+
+- WorkspaceExpert Run 的 Snapshot `scope_kind=workspace_expert`；`has_active_for_expert` 经 `run_attempts → execution_snapshots → workspace_experts.expert_id` 命中当前 Expert，覆盖 `pending/running/waiting_for_approval`。
+- Expert PATCH/archive 与 WorkspaceExpert 准入同时持有 Expert 定义锁；准入还持有实例锁，避免“检查无活动 Run→写 Snapshot”窗口内 prompt 漂移。Snapshot prompt 为空时 loop 将 Run 结算 failed，RuntimeRequest/Fake/Octop 返回 `execution_snapshot_prompt_missing`，不得回退 live Expert。
+- `update_next_composition`、`attach_participant`、`detach_participant` 与准入共用 Conversation 串行锁；准入在锁内重新解析当前组合后再获取目标身份锁，覆盖等待期间 Workspace→WorkspaceExpert 切换。
+- 执行前重新计算 Snapshot prompt 的 SHA-256 并与 `prompt_hash` 比较；不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
+- 独立 Expert 的来源 Workspace 已删除时，准入跳过空 `workspace_id` 的 Workspace 查询，使用保留的 `working_root` 构建 sandbox/Snapshot。
+- `DELETE /api/workbench/experts/{id}?confirm=true` 要求 Expert 已归档、无活动 Run、无任何 WorkspaceExpert 引用；否则返回 `expert_not_archived`、`expert_busy`、`expert_in_use`。缺 confirm 返回 `expert_delete_confirmation_required`。
+- 删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home；保留 Workspace、WorkspaceExpert 共享记忆、其他用户文件与复制出的记忆。Home 先隔离再提交数据库，事务失败会恢复。
+- Workspace 永久删除不再因 `experts.source_workspace_id` 阻断；同一事务解除来源指针，保留 Expert 定义、`working_root` 与 Home。
+
+### 20.3 验证入口
+
+- `app/backend/tests/test_h2_f10_final_hardening.py`：完整 prompt/hash 冻结与 hash 不符失败、HITL 恢复忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、删来源后 Expert 直属 Run、workspace_expert 活动 Run 409、attach/组合更新与准入串行化竞态、Expert 删除确认/归档/引用/清理、Workspace 删除解除来源与单 head。
+- F01/F04/F07/F09/ticket09 迁移与 Workspace 守卫断言已同步到 0028；前端 `ExpertSettings.test.tsx` 覆盖删除确认，OpenAPI/TS 已重新生成。
+- 全量结果：后端 493、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
+- 并发矩阵：后端全量与 Playwright 串行执行，二者分别通过；此前并行时出现一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险，不以重试/跳过掩盖。

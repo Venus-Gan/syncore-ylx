@@ -36,6 +36,7 @@ interface SettingsPageProps {
   onUpdateExpert: (expertId: string, body: ExpertUpdate) => Promise<void>;
   onArchiveExpert: (expertId: string) => Promise<void>;
   onUnarchiveExpert: (expertId: string) => Promise<void>;
+  onDeleteExpert: (expertId: string) => Promise<void>;
   onCreateWorkspaceExpert: (body: WorkspaceExpertCreate) => Promise<void>;
   onSyncWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
   onArchiveWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
@@ -101,6 +102,7 @@ export function SettingsPage({
   onUpdateExpert,
   onArchiveExpert,
   onUnarchiveExpert,
+  onDeleteExpert,
   onCreateWorkspaceExpert,
   onSyncWorkspaceExpert,
   onArchiveWorkspaceExpert,
@@ -173,6 +175,7 @@ export function SettingsPage({
             onUpdate={onUpdateExpert}
             onArchive={onArchiveExpert}
             onUnarchive={onUnarchiveExpert}
+            onDelete={onDeleteExpert}
             onCreateWorkspaceExpert={onCreateWorkspaceExpert}
             onSyncWorkspaceExpert={onSyncWorkspaceExpert}
             onArchiveWorkspaceExpert={onArchiveWorkspaceExpert}

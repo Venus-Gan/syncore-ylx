@@ -1,7 +1,7 @@
 # 本地执行模型：RunComposition、Run、RunAttempt 与 ExecutionSnapshot
 
 > 文档性质：跨阶段执行契约  
-> 状态：accepted；RunAttempt、ExecutionSnapshot、AgentInvocation 基础与执行事实关联已由 0021 实现，Conversation.next_composition 可编辑草稿已由 0022 实现；WorkspaceExpert 作为下一 Run/Attempt 主执行者的执行切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与 `run.composition_selected` 事件已由 F09/0027 实现；SetupRequest、依赖解析与完整恢复/预算语义仍未实施
+> 状态：accepted；RunAttempt、ExecutionSnapshot、AgentInvocation 基础与执行事实关联已由 0021 实现，Conversation.next_composition 可编辑草稿已由 0022 实现；WorkspaceExpert 作为下一 Run/Attempt 主执行者的执行切换已由 F06/0026 实现，请求级 RunComposition、Snapshot 参与者投影与 `run.composition_selected` 事件已由 F09/0027 实现，完整 system prompt/prompt_hash 冻结已由 F10/0028 实现；SetupRequest、依赖解析与完整恢复/预算语义仍未实施
 > 适用范围：H1–H8、Web、Headless、自动化、事件与观测  
 > 上级决策：[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)
 
@@ -12,7 +12,7 @@
 | Conversation.next_composition | 可编辑草稿 | 下一次用户意图希望使用的主执行者、参与者或团队；只在无活动 Run 时修改 |
 | RunComposition | 请求级组合 | 某次 Run 请求的执行者、实例 revision、预算与授权意图 |
 | Run | 有生命周期的用户意图 | 用户输入、composition、Attempts、SetupRequests、整体预算与汇总状态 |
-| ExecutionSnapshot | 不可变 | 完全解析后的 scope、模型、策略、能力、runtime_revision、依赖代次和 config_hash |
+| ExecutionSnapshot | 不可变 | 完全解析后的 scope、模型、策略、能力、runtime_revision、依赖代次、config_hash 与完整 system prompt/prompt_hash |
 | RunAttempt | 有生命周期的具体执行 | 引用唯一 ExecutionSnapshot，承载一次实际模型/工具执行及其事实 |
 
 RunComposition 表达“准备这样执行”，ExecutionSnapshot 表达“这次 Attempt 实际按什么执行”。RunAttempt 不同时携带另一份可冲突的 policy、capability 或 scope 副本。

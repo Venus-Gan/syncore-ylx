@@ -572,7 +572,7 @@ def test_legacy_home_cleanup_fails_closed_for_abnormal_or_missing_paths(tmp_path
     assert not (data_root / CLEANUP_MANIFEST).exists()
 
 
-def test_workspace_delete_guard_reads_expert_source_without_mapping(tmp_path):
+def test_workspace_delete_detaches_expert_source_without_mapping(tmp_path):
     data_dir, workspace_root = _seed_pre_h2(tmp_path)
     database = data_dir / "workbench.db"
     _apply_with_evidence(tmp_path, data_dir)
@@ -587,10 +587,12 @@ def test_workspace_delete_guard_reads_expert_source_without_mapping(tmp_path):
         assert client.post(f"/api/workbench/workspaces/{second_id}/activate").status_code == 200
         assert client.post("/api/workbench/workspaces/workspace-1/archive").status_code == 200
         deleted = client.delete("/api/workbench/workspaces/workspace-1")
-        assert deleted.status_code == 409
-        assert deleted.json()["error"]["code"] == "workspace_has_experts"
+        assert deleted.status_code == 204, deleted.text
     with sqlite3.connect(database) as connection:
         tables = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        experts = connection.execute("SELECT source_workspace_id, working_root FROM experts ORDER BY id").fetchall()
+    assert experts
+    assert all(source is None and root == str(workspace_root.resolve()) for source, root in experts)
     assert "legacy_profile_expert_map" not in tables
 
 

@@ -174,11 +174,23 @@ class ExecutionLoop:
             if snapshot.scope_kind == "workspace_expert"
             else runtime_memory_namespace(snapshot.runtime_id)
         )
+        if not snapshot.system_prompt:
+            message = "execution_snapshot_prompt_missing: ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert"
+            try:
+                await self._settle_terminal(
+                    run,
+                    "failed",
+                    message,
+                    {"status": "failed", "message": message},
+                )
+            finally:
+                self.tasks.pop(run.id, None)
+            return
         runtime_request = replace(
             self.runtime.request_from_run(
                 runtime_view,
                 expert,
-                system_prompt=snapshot.system_prompt or None,
+                system_prompt=snapshot.system_prompt,
             ),
             attempt_id=attempt.id,
             memory_namespace=memory_namespace,

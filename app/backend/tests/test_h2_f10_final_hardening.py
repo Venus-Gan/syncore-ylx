@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import sqlite3
 import uuid
@@ -146,6 +147,94 @@ def test_snapshot_freezes_full_prompt_and_hitl_resume_ignores_live_expert(settin
         assert resumed_snapshot.system_prompt == first_prompt
         assert runtime.execution_requests[-1].system_prompt == first_prompt
         assert store.get_run(run_id).status == "succeeded"
+
+
+def test_empty_snapshot_prompt_fails_closed(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        conversation = client.post(
+            "/api/workbench/conversations",
+            json={"title": "空 prompt", "workspace_id": bootstrap["current_workspace_id"]},
+        ).json()
+        store = app.state.store
+        run, _ = store.create_run(
+            conversation["id"],
+            operation_id("f10-empty-prompt"),
+            "short",
+        )
+        attempt = _attempt_rows(store, run.id)[0]
+        snapshot = _snapshot(store, attempt.execution_snapshot_id)
+        assert snapshot is not None
+        with store.sessions.begin() as session:
+            record = session.get(ExecutionSnapshotRecord, snapshot.id)
+            record.system_prompt = ""
+            record.prompt_hash = ""
+
+        assert client.portal is not None
+        client.portal.call(app.state.coordinator.start_run, run.id, "short")
+        _events(client, run.id, TERMINAL_EVENTS)
+        failed = store.get_run(run.id)
+        assert failed.status == "failed"
+        assert "execution_snapshot_prompt_missing" in (failed.error or "")
+
+
+def test_runtime_fake_and_request_reject_empty_snapshot_prompt(settings):
+    from runtime_fake import FakeRuntime
+    from runtime_request import RuntimeRequest
+
+    with pytest.raises(WorkbenchError) as fake_error:
+        FakeRuntime(settings).request_from_run(object(), object(), system_prompt="")
+    assert fake_error.value.code == "execution_snapshot_prompt_missing"
+
+    with pytest.raises(WorkbenchError) as request_error:
+        RuntimeRequest.from_run(object(), object(), "")
+    assert request_error.value.code == "execution_snapshot_prompt_missing"
+
+
+def test_admission_waits_for_composition_switch_and_uses_target_identity(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        workspace_id = bootstrap["current_workspace_id"]
+        expert = _create_expert(client, prompt="race expert")
+        instance = _add_instance(client, workspace_id, expert["id"])
+        conversation = _create_workspace_conversation(client, workspace_id)
+        _attach(client, conversation["id"], instance["id"])
+
+        admission = app.state.coordinator.admission
+
+        async def scenario():
+            conversation_lock = admission.conversation_locks[conversation["id"]]
+            await conversation_lock.acquire()
+            task = asyncio.create_task(
+                admission.admit_run(
+                    conversation["id"],
+                    operation_id("f10-race"),
+                    "short",
+                )
+            )
+            await asyncio.sleep(0.05)
+            assert not task.done()
+            # 模拟正在持锁的 next_composition 更新先提交；准入必须等锁后重新解析。
+            app.state.conversations.update_next_composition(
+                conversation["id"],
+                {
+                    "primary_workspace_expert_id": instance["id"],
+                    "participant_workspace_expert_ids": [instance["id"]],
+                },
+            )
+            conversation_lock.release()
+            return await asyncio.wait_for(task, timeout=5)
+
+        run, replay = asyncio.run(scenario())
+        assert replay is False
+        assert run.scope_kind == "workspace_expert"
+        assert run.scope_id == instance["id"]
+        attempt = _attempt_rows(app.state.store, run.id)[0]
+        snapshot = _snapshot(app.state.store, attempt.execution_snapshot_id)
+        assert snapshot.working_root == app.state.store.get_workspace(workspace_id).root_path
+        app.state.store.transition(run.id, "pending", "cancelled")
 
 
 def test_workspace_expert_active_run_blocks_patch_and_archive(settings):
@@ -323,18 +412,43 @@ def test_workspace_delete_detaches_expert_source_without_deleting_expert(setting
         assert expert_home.is_dir()
         assert user_file.read_text(encoding="utf-8") == "keep"
 
+        # 来源 Workspace 已删除：Expert 直属 Conversation 仍可用 working_root 执行。
+        conversation = client.post(
+            f"/api/workbench/experts/{expert['id']}/conversations",
+            json={"title": "删来源后直属会话"},
+        )
+        assert conversation.status_code == 200, conversation.text
+        conversation = conversation.json()
+        response = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={"message": "short", "operation_id": operation_id("f10-detached-expert-run")},
+        )
+        assert response.status_code == 202, response.text
+        detached_run = response.json()["run"]["id"]
+        _events(client, detached_run, TERMINAL_EVENTS)
+        detached_snapshot = _snapshot(
+            app.state.store,
+            _attempt_rows(app.state.store, detached_run)[0].execution_snapshot_id,
+        )
+        assert app.state.store.get_run(detached_run).status == "succeeded"
+        assert detached_snapshot.working_root == str(source_root)
+        assert detached_snapshot.workspace_id == ""
+
 
 NOW = "2026-12-10T00:00:00+00:00"
 
 
 def test_0028_backfills_legacy_snapshot_prompt_and_single_head(tmp_path):
+    from a2ui_projector import A2UIStreamProjector
+
     data_dir = tmp_path / "agent"
     data_dir.mkdir()
     database = data_dir / "workbench.db"
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, REVISION_0027)
-    prompt = "legacy expert prompt"
+    base_prompt = "legacy expert prompt"
+    prompt = base_prompt + "\n" + A2UIStreamProjector().prompt_snippet
 
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -353,7 +467,7 @@ def test_0028_backfills_legacy_snapshot_prompt_and_single_head(tmp_path):
             "INSERT INTO experts "
             "(id, kind, name, prompt, model, agent_home, source_workspace_id, working_root, created_at, updated_at) "
             "VALUES ('expert-legacy', 'custom', '旧专家', ?, 'model', ?, 'ws-legacy', ?, ?, ?)",
-            (prompt, str(data_dir / "experts" / "expert-legacy"), str(tmp_path / "workspace"), NOW, NOW),
+            (base_prompt, str(data_dir / "experts" / "expert-legacy"), str(tmp_path / "workspace"), NOW, NOW),
         )
         connection.execute(
             "INSERT INTO conversations "
@@ -395,6 +509,105 @@ def test_0028_backfills_legacy_snapshot_prompt_and_single_head(tmp_path):
         assert row[0] == prompt
         assert row[1] == hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_0028_backfills_all_three_scopes_with_current_a2ui_suffix(tmp_path):
+    from a2ui_projector import A2UIStreamProjector
+
+    data_dir = tmp_path / "agent"
+    data_dir.mkdir()
+    database = data_dir / "workbench.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    initialize_empty_contract(database_url, data_dir)
+    run_migrations(database_url, REVISION_0027)
+    workspace_root = str((tmp_path / "workspace").resolve())
+    suffix = "\n" + A2UIStreamProjector().prompt_snippet
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            "INSERT INTO workspaces (id, name, root_path, kind, last_opened_at, created_at, updated_at) "
+            "VALUES ('ws-three', '三作用域', ?, 'user', ?, ?, ?)",
+            (workspace_root, NOW, NOW, NOW),
+        )
+        connection.execute(
+            "INSERT INTO workspace_runtime_configs "
+            "(id, workspace_id, runtime_id, name, model, prompt, runtime_home, created_at, updated_at) "
+            "VALUES ('wrc-three', 'ws-three', 'runtime-three', '默认 Agent', 'model', 'workspace base', ?, ?, ?)",
+            (str(data_dir / "workspaces" / "ws-three" / "runtime"), NOW, NOW),
+        )
+        connection.execute(
+            "INSERT INTO experts "
+            "(id, kind, name, prompt, model, agent_home, source_workspace_id, working_root, created_at, updated_at) "
+            "VALUES ('expert-three', 'custom', '三作用域专家', 'expert base', 'model', ?, 'ws-three', ?, ?, ?)",
+            (str(data_dir / "experts" / "expert-three"), workspace_root, NOW, NOW),
+        )
+        connection.execute(
+            "INSERT INTO workspace_experts "
+            "(id, workspace_id, expert_id, expert_revision, config_overrides, runtime_home, created_at, updated_at) "
+            "VALUES ('we-three', 'ws-three', 'expert-three', 1, ?, ?, ?, ?)",
+            (
+                '{"prompt": "instance base"}',
+                str(data_dir / "workspaces" / "ws-three" / "runtime" / "participants" / "we-three"),
+                NOW,
+                NOW,
+            ),
+        )
+        conversations = [
+            ("conv-ws", "ws-three", None),
+            ("conv-we", "ws-three", None),
+            ("conv-ex", None, "expert-three"),
+        ]
+        for conversation_id, workspace_id, expert_owner_id in conversations:
+            connection.execute(
+                "INSERT INTO conversations "
+                "(id, workspace_id, expert_owner_id, title, title_source, created_at, updated_at) "
+                "VALUES (?, ?, ?, '回填', 'manual', ?, ?)",
+                (conversation_id, workspace_id, expert_owner_id, NOW, NOW),
+            )
+        runs = [
+            ("run-ws", "conv-ws", "workspace", "ws-three"),
+            ("run-we", "conv-we", "workspace_expert", "we-three"),
+            ("run-ex", "conv-ex", "expert", "expert-three"),
+        ]
+        for run_id, conversation_id, scope_kind, scope_id in runs:
+            connection.execute(
+                "INSERT INTO runs "
+                "(id, conversation_id, operation_id, status, seq, workspace_id, runtime_id, scope_kind, scope_id, "
+                "model, runtime_revision, config_hash, a2ui_enabled, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'succeeded', 0, 'ws-three', ?, ?, ?, 'model', 1, 'hash', 1, ?, ?)",
+                (run_id, conversation_id, "op-" + run_id, scope_id, scope_kind, scope_id, NOW, NOW),
+            )
+        snapshots = [
+            ("snap-ws", "run-ws", "workspace", "ws-three"),
+            ("snap-we", "run-we", "workspace_expert", "we-three"),
+            ("snap-ex", "run-ex", "expert", "expert-three"),
+        ]
+        for snapshot_id, run_id, scope_kind, scope_id in snapshots:
+            connection.execute(
+                "INSERT INTO execution_snapshots "
+                "(id, run_id, scope_kind, scope_id, workspace_id, runtime_id, model, config_hash, "
+                "a2ui_enabled, created_at) "
+                "VALUES (?, ?, ?, ?, 'ws-three', ?, 'model', 'hash', 1, ?)",
+                (snapshot_id, run_id, scope_kind, scope_id, scope_id, NOW),
+            )
+        connection.commit()
+
+    run_migrations(database_url, "head")
+    expected = {
+        "snap-ws": "workspace base" + suffix,
+        "snap-we": "instance base" + suffix,
+        "snap-ex": "expert base" + suffix,
+    }
+    with sqlite3.connect(database) as connection:
+        rows = {
+            row[0]: (row[1], row[2])
+            for row in connection.execute("SELECT id, system_prompt, prompt_hash FROM execution_snapshots ORDER BY id")
+        }
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    for snapshot_id, prompt in expected.items():
+        assert rows[snapshot_id][0] == prompt
+        assert rows[snapshot_id][1] == hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
 def test_workspace_expert_admission_holds_owner_expert_lock(settings, monkeypatch):

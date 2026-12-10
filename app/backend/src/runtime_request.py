@@ -5,6 +5,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from errors import WorkbenchError
+
 
 @dataclass(frozen=True)
 class RuntimeRequest:
@@ -66,7 +68,13 @@ class RuntimeRequest:
 
     @classmethod
     def from_run(cls, run, expert, system_prompt: str) -> RuntimeRequest:
-        """用 Run 中持久化的选择重建执行快照；路径与 prompt 只作受控辅助信息。"""
+        """用 Run 中持久化的选择重建执行快照；prompt 必须来自 Snapshot。"""
+        if not system_prompt:
+            raise WorkbenchError(
+                "execution_snapshot_prompt_missing",
+                "ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert",
+                500,
+            )
         return cls(
             runtime_id=run.runtime_id or expert.id,
             workspace_id=run.workspace_id or expert.workspace_id,

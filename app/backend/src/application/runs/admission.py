@@ -45,6 +45,7 @@ class RunAdmission:
         self.store = store
         self.runtime = runtime
         self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.conversation_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     @asynccontextmanager
     async def locked_runtimes(self, runtime_ids):
@@ -58,8 +59,24 @@ class RunAdmission:
             for lock in reversed(ordered):
                 lock.release()
 
+    @asynccontextmanager
+    async def locked_conversations(self, conversation_ids):
+        """组合草稿更新与准入共用会话临界区，避免等待窗口内身份切换。"""
+        ordered = [self.conversation_locks[conversation_id] for conversation_id in sorted(set(conversation_ids))]
+        for lock in ordered:
+            await lock.acquire()
+        try:
+            yield
+        finally:
+            for lock in reversed(ordered):
+                lock.release()
+
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        """在同一运行身份锁内生成配置快照并持久化 Run。"""
+        """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
+        async with self.locked_conversations({conversation_id}):
+            return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         conversation = self.store.get_conversation(conversation_id)
         initial_identity = self.store.runtime_identity_for_conversation(conversation)
         initial_expert = effective_expert(initial_identity, conversation)
@@ -90,9 +107,12 @@ class RunAdmission:
                     workspace_id=identity.workspace_id,
                 )
             expert = effective_expert(identity, current)
-            workspace = self.store.get_workspace(identity.workspace_id)
-            if workspace.archived_at is not None:
-                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+            # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
+            # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。
+            if identity.workspace_id:
+                workspace = self.store.get_workspace(identity.workspace_id)
+                if workspace.archived_at is not None:
+                    raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
             runtime_request = await self.runtime.prepare_request(expert)

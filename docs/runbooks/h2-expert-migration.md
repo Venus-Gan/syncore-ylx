@@ -669,20 +669,22 @@ E4 验收报告：
 
 - revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`；0017 及更早仍停在 contract 闸门。
 - 0028 为 `execution_snapshots` 增加非空 `system_prompt` 与 `prompt_hash`。新 Run 准入解析完整 prompt（含 A2UI 后缀）后一次写入；HITL 恢复、retry 与 Runtime Adapter 只读 Snapshot。
-- 历史 Snapshot 无法还原当时完整 prompt；升级时按 Run 已持久化的 scope 从当前 WRC/Expert/WorkspaceExpert override 做一次显式回填并计算 hash。该回填是迁移时兼容动作，不是运行时读取 live Expert。
+- 历史 Snapshot 无法还原当时完整 prompt；升级时覆盖 Workspace/WorkspaceExpert/Expert 三类 scope，从当前 WRC/Expert/WorkspaceExpert override 做一次显式回填并计算 hash。A2UI 开启的历史行追加升级时当前 A2UI snippet；历史逐字后缀不可恢复是明确降级策略，当前 snippet 无法生成时迁移失败关闭，不静默省略。该回填是迁移时兼容动作，不是运行时读取 live Expert。
 - 0028 同时放宽 `experts` 的来源/工作根成对约束：允许来源 Workspace 永久删除后 `source_workspace_id=NULL` 且保留 `working_root`。Expert 定义、Home 与历史 Run 不随 Workspace 删除。降级前如存在这类独立 Expert 会拒绝，需先人工确认来源语义。
 - 降级 0028 删除 `system_prompt/prompt_hash` 并恢复旧约束；需要保留 prompt 审计或独立 Expert 时先备份并整体回退代码/生成物。
 
 ### 20.2 冻结、并发与删除语义
 
 - WorkspaceExpert Run 的 Snapshot `scope_kind=workspace_expert`；`has_active_for_expert` 经 `run_attempts → execution_snapshots → workspace_experts.expert_id` 命中当前 Expert，覆盖 `pending/running/waiting_for_approval`。
-- Expert PATCH/archive 与 WorkspaceExpert 准入同时持有 Expert 定义锁；准入还持有实例锁，避免“检查无活动 Run→写 Snapshot”窗口内 prompt 漂移。
+- Expert PATCH/archive 与 WorkspaceExpert 准入同时持有 Expert 定义锁；准入还持有实例锁，避免“检查无活动 Run→写 Snapshot”窗口内 prompt 漂移。Snapshot prompt 为空时 loop 将 Run 结算 failed，RuntimeRequest/Fake/Octop 返回 `execution_snapshot_prompt_missing`，不得回退 live Expert。
+- `update_next_composition` 与准入共用 Conversation 串行锁；准入在锁内重新解析当前组合后再获取目标身份锁，覆盖等待期间 Workspace→WorkspaceExpert 切换。
+- 独立 Expert 的来源 Workspace 已删除时，准入跳过空 `workspace_id` 的 Workspace 查询，使用保留的 `working_root` 构建 sandbox/Snapshot。
 - `DELETE /api/workbench/experts/{id}?confirm=true` 要求 Expert 已归档、无活动 Run、无任何 WorkspaceExpert 引用；否则返回 `expert_not_archived`、`expert_busy`、`expert_in_use`。缺 confirm 返回 `expert_delete_confirmation_required`。
 - 删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home；保留 Workspace、WorkspaceExpert 共享记忆、其他用户文件与复制出的记忆。Home 先隔离再提交数据库，事务失败会恢复。
 - Workspace 永久删除不再因 `experts.source_workspace_id` 阻断；同一事务解除来源指针，保留 Expert 定义、`working_root` 与 Home。
 
 ### 20.3 验证入口
 
-- `app/backend/tests/test_h2_f10_final_hardening.py`：完整 prompt/hash 冻结、HITL 恢复忽略 live Expert、workspace_expert 活动 Run 409、准入锁覆盖所属 Expert、Expert 删除确认/归档/引用/清理、Workspace 删除解除来源、0027→0028 历史回填与单 head。
+- `app/backend/tests/test_h2_f10_final_hardening.py`：完整 prompt/hash 冻结、HITL 恢复忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、删来源后 Expert 直属 Run、workspace_expert 活动 Run 409、准入锁与组合切换竞态、Expert 删除确认/归档/引用/清理、Workspace 删除解除来源与单 head。
 - F01/F04/F07/F09/ticket09 迁移与 Workspace 守卫断言已同步到 0028；前端 `ExpertSettings.test.tsx` 覆盖删除确认，OpenAPI/TS 已重新生成。
-- 全量结果：后端 487、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
+- 全量结果：后端 491、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。

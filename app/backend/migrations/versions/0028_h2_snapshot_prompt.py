@@ -5,8 +5,10 @@
 （含 A2UI 后缀）后一次性写入，HITL/retry 只读 Snapshot。
 
 历史 Snapshot 无法还原当时完整 prompt；升级时按 Run 已经持久化的 scope 从当前
-WRC/Expert/WorkspaceExpert override 做一次显式回填，并写入对应 hash。这是迁移时
-的一次性兼容动作，不是运行时读取 live Expert；0028 之后的执行不再重建 prompt。
+WRC/Expert/WorkspaceExpert override 做一次显式回填，并写入对应 hash。A2UI 开启的
+历史 Snapshot 追加升级时当前 A2UI prompt snippet；历史逐字后缀不可恢复，这是明确
+的降级策略；若运行环境无法生成当前 snippet，迁移失败关闭而不是静默省略。该回填
+是迁移时一次性兼容动作，不是运行时读取 live Expert；0028 之后的执行不再重建 prompt。
 """
 
 from __future__ import annotations
@@ -29,6 +31,24 @@ def _begin(bind) -> None:
     except sa.exc.OperationalError as exc:
         if "within a transaction" not in str(exc):
             raise
+
+
+_A2UI_SUFFIX: str | None = None
+
+
+def _current_a2ui_suffix() -> str:
+    global _A2UI_SUFFIX
+    if _A2UI_SUFFIX is not None:
+        return _A2UI_SUFFIX
+    try:
+        from a2ui_projector import A2UIStreamProjector
+
+        _A2UI_SUFFIX = A2UIStreamProjector().prompt_snippet
+    except Exception as exc:  # noqa: BLE001 - 迁移必须显式失败，不能静默降级 prompt。
+        raise RuntimeError(
+            "0028_a2ui_prompt_unavailable: 无法生成当前 A2UI prompt snippet，拒绝省略历史 Snapshot 的 A2UI 契约"
+        ) from exc
+    return _A2UI_SUFFIX
 
 
 def _prompt_for_snapshot(bind, row) -> str | None:
@@ -127,12 +147,20 @@ def upgrade() -> None:
     bind.exec_driver_sql("ALTER TABLE execution_snapshots ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")
     bind.exec_driver_sql("ALTER TABLE execution_snapshots ADD COLUMN prompt_hash VARCHAR(64) NOT NULL DEFAULT ''")
     rows = bind.execute(
-        sa.text("SELECT id, scope_kind, scope_id, workspace_id FROM execution_snapshots ORDER BY created_at, id")
+        sa.text(
+            "SELECT id, scope_kind, scope_id, workspace_id, a2ui_enabled "
+            "FROM execution_snapshots ORDER BY created_at, id"
+        )
     ).mappings()
+    suffix: str | None = None
     for row in list(rows):
         prompt = _prompt_for_snapshot(bind, row)
         if not prompt:
             continue
+        if bool(row["a2ui_enabled"]):
+            if suffix is None:
+                suffix = _current_a2ui_suffix()
+            prompt += "\n" + suffix
         digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         bind.execute(
             sa.text(

@@ -155,7 +155,7 @@ class ConversationCommands:
     def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
         self.writer.detach_participant(conversation_id, workspace_expert_id)
 
-    def update_next_composition(
+    async def update_next_composition(
         self,
         conversation_id: str,
         primary_workspace_expert_id: str | None,
@@ -168,7 +168,8 @@ class ConversationCommands:
             )
         except ValueError as exc:
             raise WorkbenchError("next_composition_invalid", str(exc), 422) from exc
-        return self.writer.update_next_composition(conversation_id, next_composition)
+        async with self.locks.locked_conversations({conversation_id}):
+            return self.writer.update_next_composition(conversation_id, next_composition)
 
     async def delete(self, conversation_id: str) -> None:
         expert = self.experts.effective_expert(conversation_id)

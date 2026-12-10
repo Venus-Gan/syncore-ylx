@@ -8,15 +8,17 @@
 - **状态或版本**：新增 `0028_h2_snapshot_prompt`；FUNCTIONAL_HEAD 升到 0028，唯一 head 为 0028。F04 的 RunComposition 项此前由 F09 完成，本票补齐其 Snapshot prompt 冻结后续项。
 - **背景与原因**：最终总审发现 ExecutionSnapshot 未冻结 prompt，HITL 恢复会从 live Expert 重组；workspace_expert Run 未进入 Expert 活动 Run 守卫；Expert 缺少永久 DELETE，Workspace 永久删除被 `experts.source_workspace_id` 死锁。
 - **变更内容**：
-  - 0028 为 `execution_snapshots` 增加非空 `system_prompt` 与 `prompt_hash`。准入把 Runtime 实际使用的完整 prompt（含 A2UI 后缀）写入 Snapshot；loop 与 Runtime Adapter 的 request_from_run 只消费 Snapshot prompt，HITL/retry 不再读取 live Expert。
-  - 历史 Snapshot 在升级时按已持久化 scope 从当前 WRC/Expert/WorkspaceExpert override 一次性回填并计算 hash；这是迁移兼容动作，不是运行时回退。retry 复制上一 Snapshot 的 prompt/hash。
+  - 0028 为 `execution_snapshots` 增加非空 `system_prompt` 与 `prompt_hash`。准入把 Runtime 实际使用的完整 prompt（含 A2UI 后缀）写入 Snapshot；loop 与 Runtime Adapter 的 request_from_run 只消费 Snapshot prompt，HITL/retry 不再读取 live Expert。Snapshot prompt 为空时 loop 将 Run 结算为 failed，RuntimeRequest/Fake/Octop 稳定返回 `execution_snapshot_prompt_missing`，不回退 live Expert。
+  - 历史 Snapshot 在升级时覆盖 Workspace/WorkspaceExpert/Expert 三类 scope，从当前 WRC/Expert/WorkspaceExpert override 一次性回填；A2UI 开启的行追加升级时当前 A2UI snippet，历史逐字后缀不可恢复作为明确降级策略，无法生成 snippet 时迁移失败关闭。retry 复制上一 Snapshot 的 prompt/hash。
+  - 独立 Expert 的来源 Workspace 已删除时，准入不再按空 `workspace_id` 查询 Workspace，而是用保留的 `working_root` 构建 sandbox/Snapshot；回归覆盖“删来源 Workspace→创建直属会话→POST Run 202→Snapshot.working_root 保留”。
   - `has_active_for_expert` 同时覆盖直属 Conversation 与 `run_attempts → execution_snapshots(scope_kind=workspace_expert) → workspace_experts.expert_id`；PATCH/archive 在 Expert 锁内 409 `expert_busy`。WorkspaceExpert 准入同时持有实例与所属 Expert 锁，关闭“检查无活动 Run→写 Snapshot”窗口。
+  - `update_next_composition` 与 Run 准入统一使用 Conversation 串行锁；准入在会话锁内重新解析当前组合，再按目标身份获取实例/Expert 锁，覆盖“准入等待期间 Workspace→WorkspaceExpert 切换”，不再只用初始 Workspace 锁创建 WorkspaceExpert Run。
   - 新增 `DELETE /api/workbench/experts/{id}?confirm=true`：必须已归档、无活动 Run、无 WorkspaceExpert 引用；稳定错误码为 `expert_delete_confirmation_required`、`expert_not_archived`、`expert_busy`、`expert_in_use`。删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home，保留 Workspace、WorkspaceExpert 共享记忆与用户文件；Home 先隔离，事务失败恢复。
   - Workspace 永久删除不再被 `experts.source_workspace_id` 阻断；同一事务解除来源指针，保留 Expert 定义、`working_root` 与 Home。0028 同步放宽 Expert 来源/工作根 CHECK，并在降级前拒绝存在独立 Expert 的库。
   - 前端已归档 Expert 增加“永久删除”确认对话框；OpenAPI/TypeScript 重新生成；favicon 用最小 `data:` link 消除 404。
 - **影响模块**：0028 迁移、migration_revisions、db_models、AttemptRepository、RunRepository、Store、ExpertService/ExpertCommands/路由/适配器、RunAdmission/ExecutionLoop/Runtime Adapter、WorkspaceService、schemas/views/records、F10 后端回归、F01/F04/F07/F09/ticket09 迁移断言、前端 ExpertSettings/App/SettingsPage/client、OpenAPI/TS、H2 文档。
-- **兼容性**：0028 前的 Snapshot 由迁移一次性回填，旧 Run 仍可读/恢复；0028 后的执行不读 live Expert。删除是新增方法；Workspace 删除语义从 409 改为 204 并解除来源，属于本次明确修复。降级删除 prompt 列并恢复旧 Expert 约束；独立 Expert 存在时需人工确认。
-- **验证**：F10 专项 7 项覆盖 prompt/hash 冻结、HITL 忽略 live Expert、workspace_expert 活动 Run 409、准入锁、Expert 删除确认/引用/清理、Workspace 删除解耦、0027→0028 回填与单 head。后端全量 487、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped 通过；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
+- **兼容性**：0028 前的 Snapshot 由迁移一次性回填，旧 Run 仍可读/恢复；0028 后的执行不读 live Expert，空 prompt 不再回退。删除是新增方法；Workspace 删除语义从 409 改为 204 并解除来源，属于本次明确修复。降级删除 prompt 列并恢复旧 Expert 约束；独立 Expert 存在时需人工确认。
+- **验证**：F10 专项 11 项覆盖 prompt/hash 冻结、HITL 忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、workspace_expert 活动 Run 409、准入锁、准入等待期间组合切换、删来源后 Expert 直属 Run、Expert 删除确认/引用/清理、Workspace 删除解耦与单 head。后端全量 491、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped 通过；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
 - **未验证项**：团队编排、真实外部模型与 Windows/macOS 不在本票范围。
 - **关联链接**：[0028 迁移](../../../app/backend/migrations/versions/0028_h2_snapshot_prompt.py)、[F10 后端测试](../../../app/backend/tests/test_h2_f10_final_hardening.py)、[Expert 路由](../../../app/backend/src/api/routes/experts.py)、[ExpertSettings](../../../app/frontend/src/app/ExpertSettings.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 

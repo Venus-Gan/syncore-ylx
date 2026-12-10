@@ -75,12 +75,12 @@ def detach_conversation_participant(conversation_id: str, workspace_expert_id: s
     "/workbench/conversations/{conversation_id}/next-composition",
     response_model=ConversationDTO,
 )
-def update_conversation_next_composition(
+async def update_conversation_next_composition(
     conversation_id: str,
     body: ConversationNextCompositionUpdate,
     request: Request,
 ):
-    return services(request).conversation_commands.update_next_composition(
+    return await services(request).conversation_commands.update_next_composition(
         conversation_id,
         body.primary_workspace_expert_id,
         body.participant_workspace_expert_ids,

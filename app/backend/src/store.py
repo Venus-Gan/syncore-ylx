@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
+    AgentInvocationRecord,
     ApprovalRecord,
     ArtifactRecord,
     Base,
@@ -19,6 +20,7 @@ from db_models import (
     RunAttemptRecord,
     RunEventRecord,
     RunRecord,
+    WorkspaceExpertRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
@@ -31,6 +33,7 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
+from domain.ownership import WorkspaceExpertExecution
 from domain.policy import policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
 from errors import ConflictError, ValidationError, WorkbenchError
@@ -411,6 +414,61 @@ class WorkbenchStore:
                 status=status,
                 usage=usage,
                 error=error,
+            )
+
+    def update_invocation(
+        self,
+        invocation_id: str,
+        *,
+        status: str | None = None,
+        usage: dict | None = None,
+        error: str | None = None,
+        started: bool = False,
+        ended: bool = False,
+    ):
+        with self.sessions.begin() as session:
+            return self._attempts.update_invocation(
+                session,
+                invocation_id,
+                status=status,
+                usage=usage,
+                error=error,
+                started=started,
+                ended=ended,
+            )
+
+    def invocations_for_run(self, run_id: str) -> list[AgentInvocationRecord]:
+        with self.sessions() as session:
+            self._runs.get(session, run_id)
+            return self._attempts.invocations_for_run(session, run_id)
+
+    def workspace_expert_execution(self, workspace_expert_id: str) -> WorkspaceExpertExecution | None:
+        """读取实例执行视图；不存在时返回 None，归档状态交给应用层判定。"""
+        with self.sessions() as session:
+            instance = session.get(WorkspaceExpertRecord, workspace_expert_id)
+            if instance is None:
+                return None
+            expert = session.get(ExpertRecord, instance.expert_id)
+            workspace = session.get(WorkspaceRecord, instance.workspace_id)
+            if expert is None or workspace is None:
+                return None
+            overrides = dict(instance.config_overrides or {})
+            return WorkspaceExpertExecution(
+                workspace_expert_id=instance.id,
+                workspace_id=instance.workspace_id,
+                expert_id=instance.expert_id,
+                runtime_home=instance.runtime_home,
+                workspace_root=workspace.root_path,
+                prompt=str(overrides.get("prompt", expert.prompt)),
+                model=str(overrides.get("model", expert.model)),
+                provider_id=overrides.get("provider_id", expert.provider_id),
+                thinking=overrides.get("thinking", expert.thinking),
+                reasoning_level=overrides.get("reasoning_level", expert.reasoning_level),
+                runtime_revision=max(1, int(instance.expert_revision or 1)),
+                a2ui_enabled=False,
+                workspace_expert_archived=instance.archived_at is not None,
+                expert_archived=expert.archived_at is not None,
+                workspace_archived=workspace.archived_at is not None,
             )
 
     def retry_run(self, run_id: str) -> tuple[RunRecord, str]:

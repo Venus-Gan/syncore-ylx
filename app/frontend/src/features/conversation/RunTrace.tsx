@@ -1,5 +1,5 @@
 import {Check, ChevronDown, Circle, LoaderCircle, TriangleAlert} from 'lucide-react';
-import type {ApprovalPayload, Run, RunAttempt, RunEvent, RunTrace as HistoricalTrace, RunTraceStep} from '../../api/types';
+import type {ApprovalPayload, Run, RunAttempt, RunEvent, RunInvocation, RunTrace as HistoricalTrace, RunTraceStep} from '../../api/types';
 
 interface RunTraceProps {
   run: Run | null;
@@ -119,13 +119,52 @@ function stepIcon(status: RunTraceStep['status']) {
   return <Check size={13} aria-hidden="true" />;
 }
 
+function invocationIcon(status: RunInvocation['status']) {
+  if (status === 'running' || status === 'pending') {
+    return <LoaderCircle className="spin" size={13} aria-hidden="true" />;
+  }
+  if (status === 'failed' || status === 'interrupted' || status === 'timed_out') {
+    return <TriangleAlert size={13} aria-hidden="true" />;
+  }
+  if (status === 'cancelled') return <Circle size={10} aria-hidden="true" />;
+  return <Check size={13} aria-hidden="true" />;
+}
+
+function invocationRows(invocations: readonly RunInvocation[]): {invocation: RunInvocation; depth: number}[] {
+  const byId = new Map(invocations.map(invocation => [invocation.id, invocation]));
+  const children = new Map<string, RunInvocation[]>();
+  const roots: RunInvocation[] = [];
+  for (const invocation of invocations) {
+    const parent = invocation.parent_invocation_id;
+    if (parent && parent !== invocation.id && byId.has(parent)) {
+      const siblings = children.get(parent) ?? [];
+      siblings.push(invocation);
+      children.set(parent, siblings);
+    } else {
+      roots.push(invocation);
+    }
+  }
+  const rows: {invocation: RunInvocation; depth: number}[] = [];
+  const visited = new Set<string>();
+  const visit = (invocation: RunInvocation, depth: number) => {
+    if (visited.has(invocation.id)) return;
+    visited.add(invocation.id);
+    rows.push({invocation, depth});
+    for (const child of children.get(invocation.id) ?? []) visit(child, depth + 1);
+  };
+  for (const root of roots) visit(root, 0);
+  for (const invocation of invocations) visit(invocation, 0);
+  return rows;
+}
+
 /** 运行中状态贴底；终态/开始答复后汇总到顶部，过程默认折叠。 */
 export function RunTrace({run, events, reasoning, draft, approval, historical, onOpenSettings}: RunTraceProps) {
   if (!run) return null;
   const terminal = terminalStatuses.has(run.status);
   const answering = !terminal && Boolean(draft.trim());
   const steps: RunTraceStep[] = historical?.steps ? [...historical.steps] : liveSteps(events, reasoning);
-  if (steps.length === 0 && !terminal) return null;
+  const invocations = historical?.invocations ?? [];
+  if (steps.length === 0 && invocations.length === 0 && !terminal) return null;
   const lastTool = [...steps].reverse().find(step => step.kind === 'tool' && step.status === 'running');
   const current = approval
     ? '等待确认'
@@ -156,6 +195,32 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       <ChevronDown size={12} aria-hidden="true" />
     </div>
   );
+  const invocationRowsList = invocationRows(invocations);
+  const invocationList = invocationRowsList.length ? (
+    <section className="run-trace-invocations" aria-label="专家调用树">
+      <h4>
+        专家调用树 <span>{invocationRowsList.length} 个调用</span>
+      </h4>
+      <ol>
+        {invocationRowsList.map(({invocation, depth}) => (
+          <li
+            key={invocation.id}
+            className={'run-trace-invocation is-' + invocation.status}
+            style={{paddingLeft: 8 + depth * 14 + 'px'}}
+          >
+            <span className="run-trace-step-icon">{invocationIcon(invocation.status)}</span>
+            <span className="run-trace-invocation-title">
+              {invocation.workspace_expert_id
+                ? 'WorkspaceExpert ' + invocation.workspace_expert_id.slice(0, 8)
+                : '主调用'}
+            </span>
+            <span className="run-trace-invocation-status">{statusCopy[invocation.status] || invocation.status}</span>
+            {invocation.error && <span className="run-trace-step-detail">{invocation.error}</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  ) : null;
   const stepList = (
     <ol className="run-trace-steps" aria-label="运行步骤">
       {steps.map(step => (
@@ -186,6 +251,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         <details className="run-trace is-settled">
           <summary>{summary}</summary>
           {stepList}
+          {invocationList}
         </details>
         {errorNotice}
       </>
@@ -206,6 +272,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         </div>
       </summary>
       {stepList}
+      {invocationList}
     </details>
   );
 }

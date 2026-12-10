@@ -245,6 +245,8 @@ content_hash / revision / review_status / created_at / supersedes_id?
 
 ### E-C：单专家参与执行
 
+> 实现状态（2026-12-10）：受控 `ask_expert` 子调用、AgentInvocation 调用事实、取消整树结算与最小调用树展示已实现；WorkspaceExpert 直接担任下一 Attempt 主执行者、参与者/RunComposition 与 MemoryCommit 尚未实现。本切片不新增迁移，复用 0021 的 `agent_invocations`。
+
 - Workspace Conversation 添加/移除参与者或通过 RunComposition 切换下一主执行者，普通对话无参与者仍可运行。
 - 主 Agent 通过 ask_expert 调用已登记实例，返回结果继续主 Run；直接切换则由该实例担任下一 Attempt 主执行者。
 - 子调用事件包含 run_id、invocation_id、parent_invocation_id、workspace_expert_id，不生成侧栏 Conversation。

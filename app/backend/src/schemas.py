@@ -470,6 +470,22 @@ class RunTraceStepDTO(BaseModel):
     detail: str | None = None
 
 
+class RunInvocationDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    run_id: str
+    attempt_id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
+    invocation_thread_id: str
+    status: Literal["pending", "running", "succeeded", "failed", "cancelled", "timed_out", "interrupted"]
+    usage: UsageDTO | None = None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
 class RunTraceDTO(BaseModel):
     run_id: str
     status: RunStatus
@@ -477,6 +493,7 @@ class RunTraceDTO(BaseModel):
     started_at: str
     ended_at: str | None = None
     steps: list[RunTraceStepDTO] = Field(default_factory=list)
+    invocations: list[RunInvocationDTO] = Field(default_factory=list)
 
 
 class MessageDTO(BaseModel):

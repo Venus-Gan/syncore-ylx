@@ -298,6 +298,22 @@ class RunTraceStepView:
 
 
 @dataclass(frozen=True)
+class RunInvocationView:
+    id: str
+    run_id: str
+    attempt_id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
+    invocation_thread_id: str
+    status: str
+    usage: dict[str, Any] | None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True)
 class RunTraceView:
     run_id: str
     status: str
@@ -305,6 +321,7 @@ class RunTraceView:
     started_at: str
     ended_at: str | None
     steps: list[RunTraceStepView]
+    invocations: list[RunInvocationView] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

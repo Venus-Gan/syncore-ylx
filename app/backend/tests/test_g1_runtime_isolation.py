@@ -721,7 +721,10 @@ async def test_execution_uses_persisted_snapshot_after_current_selection_changes
         assert len(RecordingManager.instances[0].created) == 1
         chat_request = RecordingManager.instances[0].requests[0][1]
         assert chat_request.model == f"{provider['id']}/model-a"
-        assert chat_request.configurable is None
+        host_ask_expert = chat_request.configurable["host_ask_expert"]
+        assert host_ask_expert["run_id"] == run.id
+        assert host_ask_expert["workspace_id"] == bootstrap["current_workspace_id"]
+        assert host_ask_expert["main_agent"] is True
         after = app.state.store.get_run(run.id)
         assert persisted_snapshot(after) == persisted_snapshot(before)
 
@@ -818,7 +821,10 @@ async def test_environment_provider_snapshot_executes_without_repository_record(
         assert config.providers[0].api_key == "placeholder-env-key"
         chat_request = manager.requests[0][1]
         assert chat_request.model is None
-        assert chat_request.configurable is None
+        host_ask_expert = chat_request.configurable["host_ask_expert"]
+        assert host_ask_expert["run_id"] == run.id
+        assert host_ask_expert["workspace_id"] == expert.workspace_id
+        assert host_ask_expert["main_agent"] is True
         after = store.get_run(run.id)
         assert persisted_snapshot(after) == persisted_snapshot(before)
     finally:

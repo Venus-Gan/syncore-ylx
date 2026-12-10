@@ -1,9 +1,40 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from runtime_request import RuntimeRequest
+
+
+@dataclass(frozen=True, slots=True)
+class AskExpertContext:
+    """Host 在单次主 Agent 调用中显式传递的受控上下文。
+
+    这些字段只由 Run 执行循环从持久化 Attempt 与 Workspace 所有权派生；工具参数
+    本身不接受 scope、policy 或 memory 字段，避免模型自行提升权限。
+    """
+
+    run_id: str
+    attempt_id: str
+    conversation_id: str
+    workspace_id: str
+    operation_id: str
+    memory_namespace: str
+    scope_kind: str
+    main_agent: bool
+
+
+class AskExpertBackend(Protocol):
+    """runtime 工具调用的窄应用 port；实现负责校验、Invocation 与子执行。"""
+
+    async def invoke(
+        self,
+        *,
+        context: AskExpertContext,
+        workspace_expert_id: str,
+        task: str,
+    ) -> str: ...
 
 
 class RuntimeExpertView(Protocol):

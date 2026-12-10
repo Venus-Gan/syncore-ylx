@@ -11,6 +11,16 @@
 - **验证**：OpenAPI/TS 生成、contracts 28 项、F07 API/迁移/备份回归、前端 tsc/Vitest/build 与 Playwright。
 - **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[工作台历史](../agent-workbench/history.md)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
 
+## 2026-12-10 — ask_expert 调用树与关联日志契约
+
+- **类型**：HTTP DTO / 日志 Schema / 生成物
+- **变更内容**：`RunTraceDTO` 新增 `invocations`，元素为 `RunInvocationDTO`（id、run_id、attempt_id、parent_invocation_id、workspace_expert_id、invocation_thread_id、status、usage、error 与时间）；状态包含 `pending/running/succeeded/failed/cancelled/timed_out/interrupted`。结构化日志 Envelope 增加 `run_id`、`attempt_id`、`invocation_id`、`conversation_id` 可选关联字段。OpenAPI 与 TypeScript 已重新生成。
+- **兼容性**：`invocations` 默认空列表，旧客户端可忽略；日志字段均为可选，不改变既有必填字段。没有新增数据库迁移，`agent_invocations` 沿用 0021。
+- **迁移与回滚**：不新增 Alembic revision；集成分支功能 head 为 0024，代码回滚只需回退本切片与生成物。
+- **验证**：OpenAPI/TS 生成、contracts 测试、F05 后端/API 回归、前端 tsc/Vitest。
+- **关联链接**：[OpenAPI 快照](../../../packages/contracts/openapi/workbench-openapi.json)、[日志 Schema](../../../packages/contracts/logging/log-event.schema.json)、[工作台历史](../agent-workbench/history.md)。
+
+
 ## 2026-12-10 — Run/Attempt 两层与 attempt_id 契约
 
 - **类型**：HTTP DTO / SSE Schema / 生成物 / 数据库迁移

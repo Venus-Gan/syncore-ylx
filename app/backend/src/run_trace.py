@@ -5,8 +5,12 @@ from typing import Any
 from domain.execution import TERMINAL_STATUSES as TERMINAL_RUN_STATUSES
 
 
-def build_run_trace(run, events: list[Any]) -> dict[str, Any]:
-    """把持久化 RunEvent 归一为稳定的步骤列表；不包含 delta/reasoning。"""
+def build_run_trace(run, events: list[Any], invocations: list[Any] | None = None) -> dict[str, Any]:
+    """把持久化 RunEvent 归一为稳定的步骤列表；不包含 delta/reasoning。
+
+    Invocation 单独投影为调用事实列表，保留 parent 关系，避免把子调用伪装成
+    父 Run 的普通工具步骤。
+    """
     steps: list[dict[str, Any]] = []
     tools: dict[str, dict[str, Any]] = {}
     active = run.status not in TERMINAL_RUN_STATUSES
@@ -76,4 +80,21 @@ def build_run_trace(run, events: list[Any]) -> dict[str, Any]:
         "started_at": run.created_at,
         "ended_at": run.updated_at if run.status in TERMINAL_RUN_STATUSES else None,
         "steps": steps,
+        "invocations": [
+            {
+                "id": invocation.id,
+                "run_id": invocation.run_id,
+                "attempt_id": invocation.attempt_id,
+                "parent_invocation_id": invocation.parent_invocation_id,
+                "workspace_expert_id": invocation.workspace_expert_id,
+                "invocation_thread_id": invocation.invocation_thread_id,
+                "status": invocation.status,
+                "usage": invocation.usage,
+                "error": invocation.error,
+                "created_at": invocation.created_at,
+                "started_at": invocation.started_at,
+                "ended_at": invocation.ended_at,
+            }
+            for invocation in (invocations or [])
+        ],
     }

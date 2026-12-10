@@ -26,6 +26,8 @@ _request_id: ContextVar[str | None] = ContextVar("syncore_request_id", default=N
 _operation_id: ContextVar[str | None] = ContextVar("syncore_operation_id", default=None)
 _trace_id: ContextVar[str | None] = ContextVar("syncore_trace_id", default=None)
 _run_id: ContextVar[str | None] = ContextVar("syncore_run_id", default=None)
+_attempt_id: ContextVar[str | None] = ContextVar("syncore_attempt_id", default=None)
+_invocation_id: ContextVar[str | None] = ContextVar("syncore_invocation_id", default=None)
 _conversation_id: ContextVar[str | None] = ContextVar("syncore_conversation_id", default=None)
 _SENSITIVE = re.compile(r"(?i)(password|token|secret|credential|api[_-]?key|authorization|cookie)")
 
@@ -76,6 +78,8 @@ class JsonFormatter(logging.Formatter):
             ("operation_id", _operation_id),
             ("trace_id", _trace_id),
             ("run_id", _run_id),
+            ("attempt_id", _attempt_id),
+            ("invocation_id", _invocation_id),
             ("conversation_id", _conversation_id),
         ):
             value = getattr(record, field, None) or variable.get()
@@ -143,6 +147,8 @@ def log_context(
     operation_id: str | None = None,
     trace_id: str | None = None,
     run_id: str | None = None,
+    attempt_id: str | None = None,
+    invocation_id: str | None = None,
     conversation_id: str | None = None,
 ) -> Iterator[None]:
     tokens = [
@@ -150,6 +156,8 @@ def log_context(
         (_operation_id, operation_id),
         (_trace_id, trace_id),
         (_run_id, run_id),
+        (_attempt_id, attempt_id),
+        (_invocation_id, invocation_id),
         (_conversation_id, conversation_id),
     ]
     installed = [(variable, variable.set(value)) for variable, value in tokens if value is not None]

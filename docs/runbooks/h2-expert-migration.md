@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation 与 0020 WorkspaceExpert 生命周期已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019/0020 功能迁移与 post-09 恢复
+> 最后验证：2026-12-10，受控 0015 数据集 + 真实 Provider Host/浏览器 E4 通过，真实生产根已迁移到 0018；0016 expand、0017 历史身份重写、04 运行数据复制、06 迁移后备份白名单、09 受控出口、0019 Expert CRUD/直属 Conversation、0020 WorkspaceExpert 生命周期、0021 RunAttempt/AgentInvocation 与 F05 ask_expert 已覆盖停机闸门、pre-contract 启动、证据校验、真实模型 Run、Artifact/checkpoint/memory、恢复副本、0018 删除、0019–0021 功能演进与 post-09 恢复
 > 对应版本或提交：`feat/h2-f02-workspace-experts`（F02 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界
@@ -455,7 +455,7 @@ E4 验收报告：
 
 ### 13.5 边界
 
-本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit。ConversationParticipant、RunComposition、记忆自动注入运行时、专家互调与 Workspace 内单专家执行仍未实现，不能据 0019/0020/0021/0024 或最小设置页宣称这些能力完成。
+本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit，F05 已在第 16 节补齐受控 ask_expert 子调用。WorkspaceExpert 直接担任下一 Attempt 主执行者、ConversationParticipant、RunComposition、记忆自动注入运行时、专家互调与多级调用树仍未实现，不能据 0019/0020/0021/0024/F05 或最小设置页宣称这些能力完成。
 
 ### 13.6 F02 WorkspaceExpert 生命周期
 
@@ -533,3 +533,33 @@ E4 验收报告：
 - `app/backend/tests/test_h2_f07_migrations.py`：0018→0024、约束、软删除复制目标与降级重升级。
 - `app/backend/tests/test_backup.py`：revision≥0024 必需表、owner 统计与恢复后来源链。
 - `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
+
+## 16. 0021 上的受控 ask_expert 子调用
+
+> 适用版本：0021 已应用；集成分支功能 head 为 0024。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+
+### 16.1 前置条件
+
+- 父 Run 必须是普通 Workspace Conversation 的主 Agent，且处于活动状态；专家直属 Run 不挂载 `ask_expert`。
+- 目标 WorkspaceExpert 必须未归档、属于父 Run 的 Workspace，其 Expert 与 Workspace 也必须未归档；实例 runtime Home 必须存在。
+- 父 Run 的 Workspace 不应在调用期间更新、同步、归档或删除该实例；Workspace 活动 Run 会被既有 F02 约束阻止这些变更。
+
+### 16.2 运行语义
+
+- 主 Agent 只能传入 `workspace_expert_id` 与 `task`；run/attempt/conversation/workspace/memory 上下文由 Host 注入，模型不能指定或覆盖。
+- 子调用创建一条 `agent_invocations`，使用实例 runtime Home、实例 ID 作为独立 runtime identity、独立 `invocation_thread_id`，并继承父 Run 的 Workspace memory namespace。
+- 不创建 Conversation、不写私有长期 memory，不把子文本当作父 Run 的消息 delta；最终文本只作为 `ask_expert` tool result 返回主 Agent。
+- 事件写入父 Run：`invocation.started/completed/failed/cancelled/timed_out` 与子工具事件；顶层是父 Run 的 `run_id/attempt_id`，payload 带 `invocation_id/parent_invocation_id/workspace_expert_id`。
+- 父 Run 取消会取消子流并结算 Invocation；子工具已接受但结果丢失时 Invocation 落 `interrupted`，父 Run 同步 `interrupted` 且 `unknown_side_effects=True`，retry 被阻止。
+
+### 16.3 失败与回滚
+
+- 未登记 ID、跨 Workspace、归档实例/Expert/Workspace、非主 Agent 或子调用继续派生均失败关闭，不创建 Invocation 或子 Conversation。
+- 子调用超时落 `timed_out`，父 Run 可继续；若超时前已有未完成子工具，则按未知副作用处理。
+- 无需数据回滚；代码回滚时保留 `agent_invocations` 历史行仍可读，不能自动重放未知副作用。
+
+### 16.4 验证入口
+
+- `app/backend/tests/test_h2_f05_ask_expert.py`：成功回传、Invocation 关联/独立 thread/共享 memory、无侧栏会话、权限与归档拒绝、工具上下文、父 Run 取消、超时、未知副作用、trace/日志关联。
+- `app/frontend/src/features/conversation/RunTrace.test.tsx`：调用树状态与错误展示。
+- OpenAPI/TS 生成、contracts、全量后端、Ruff、前端 tsc/Vitest/build 与文档/架构检查。

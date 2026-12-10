@@ -5595,6 +5595,123 @@
         ],
         "title": "RunDTO"
       },
+      "RunInvocationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "attempt_id": {
+            "type": "string",
+            "title": "Attempt Id"
+          },
+          "parent_invocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Invocation Id"
+          },
+          "workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Expert Id"
+          },
+          "invocation_thread_id": {
+            "type": "string",
+            "title": "Invocation Thread Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "timed_out",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "attempt_id",
+          "parent_invocation_id",
+          "workspace_expert_id",
+          "invocation_thread_id",
+          "status",
+          "error",
+          "created_at",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "RunInvocationDTO"
+      },
       "RunTraceDTO": {
         "properties": {
           "run_id": {
@@ -5646,6 +5763,13 @@
             },
             "type": "array",
             "title": "Steps"
+          },
+          "invocations": {
+            "items": {
+              "$ref": "#/components/schemas/RunInvocationDTO"
+            },
+            "type": "array",
+            "title": "Invocations"
           }
         },
         "type": "object",

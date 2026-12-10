@@ -2,6 +2,23 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F03 ConversationParticipant 与 next_composition
+
+- **类型**：功能 / 数据库迁移 / API / 契约 / 前端展示 / 测试 / 文档
+- **状态或版本**：新增 `0022_h2_conversation_participants`；FUNCTIONAL_HEAD 升到 0022。参与者关系与下一轮组合草稿可用；ask_expert、直接切换主执行者、RunComposition 与 MemoryCommit 未实现。
+- **背景与原因**：Workspace 已有 Expert 实例，但 Conversation 无法登记参与关系，也不能在无活动 Run 时声明下一轮主执行者/参与者；直接在 Run 时读取当前配置会缺少历史与冲突边界。
+- **变更内容**：
+  - 新增 `conversation_participants`：id、conversation/workspace_expert 外键、固定 role、created_at；`(conversation_id, workspace_expert_id)` 唯一，索引与 ON DELETE CASCADE；`conversations.next_composition` 增加可空 JSON。
+  - next_composition 规范化为 `primary_workspace_expert_id` 与去重有序的 `participant_workspace_expert_ids`；主执行者必须属于参与者，空草稿存 NULL。读取时丢弃未知键与失效 ID，写入时严格校验。
+  - 新增参与者查询/attach/detach 与 next-composition PATCH API；校验 Workspace Conversation、同 Workspace、实例未归档、Conversation 未归档，活动 Run 返回 `conversation_busy`。重复 attach/detach 幂等。
+  - ConversationDTO 与 Snapshot 返回 participants 摘要（实例、Expert 名、归档状态）与 next_composition；检查器「计划」页提供摘要、主执行者选择与参与者勾选器。
+  - 实例归档保留参与关系供历史读取，但从所有草稿中移除；实例删除移除参与关系；Conversation 与 Workspace 删除清理参与者。
+- **影响模块**：0022 迁移、ConversationParticipant ORM、Conversation repository/service、application conversation ports/use cases/views、HTTP schemas/routes、composition records/adapters、WorkspaceExpert 归档/删除清理、OpenAPI/TS、InspectorPanel/ConversationComposition/App/client/styles。
+- **兼容性**：0022 为增量功能迁移，不改写 0018/0019/0020/0021 结构；旧 Conversation 的 next_composition 为 NULL、participants 为空，普通 Workspace 仍可执行。参与者不是 Conversation 所有者，归档/删除不删除 Expert 或 Workspace 共享状态。
+- **验证**：新增 5 项 F03 迁移/API 回归，覆盖 0021→0022 升级与降级、唯一约束/外键、attach/detach 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化、快照摘要、实例归档/删除与 Conversation/Workspace 清理；后端 439 项、Ruff check/format、前端 tsc/137 项 Vitest/build、Playwright 31 passed/1 skipped（含组合选择器真实浏览器流程）、OpenAPI/TS、contracts 27 项、迁移、边界、内部架构与文档检查通过。
+- **未验证项**：ask_expert 子调用、直接切换主执行者、RunComposition、MemoryCommit、真实外部模型与平台矩阵未在本票验证。
+- **关联链接**：[0022 迁移](../../../app/backend/migrations/versions/0022_h2_conversation_participants.py)、[F03 后端测试](../../../app/backend/tests/test_h2_f03_participants_composition.py)、[组合组件](../../../app/frontend/src/features/conversation/ConversationComposition.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 
 - **类型**：功能 / 数据库迁移 / 状态机 / API / 契约 / 前端展示 / 测试 / 文档

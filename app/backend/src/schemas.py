@@ -150,6 +150,32 @@ class ConversationOwnerDTO(BaseModel):
     runtime_revision: int
 
 
+class ConversationParticipantDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    conversation_id: str
+    workspace_expert_id: str
+    role: Literal["participant"]
+    created_at: str
+    expert_id: str
+    expert_name: str
+    workspace_expert_archived_at: str | None = None
+
+
+class ConversationNextCompositionDTO(BaseModel):
+    primary_workspace_expert_id: str | None = None
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list)
+
+
+class ConversationParticipantCreate(BaseModel):
+    workspace_expert_id: str = Field(min_length=1, max_length=32)
+
+
+class ConversationNextCompositionUpdate(BaseModel):
+    primary_workspace_expert_id: str | None = Field(default=None, min_length=1, max_length=32)
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
 class ConversationDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -161,6 +187,8 @@ class ConversationDTO(BaseModel):
     model: str | None = None
     thinking: bool | None = None
     reasoning_level: str | None = None
+    participants: list[ConversationParticipantDTO] = Field(default_factory=list)
+    next_composition: ConversationNextCompositionDTO | None = None
     active_run_status: RunStatus | None = Field(
         default=None,
         description="当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。",

@@ -1379,7 +1379,8 @@ describe('App', () => {
     expect(within(files).getAllByText('产物')).toHaveLength(1);
 
     fireEvent.click(within(tablist).getByRole('tab', {name: /计划/}));
-    expect(within(screen.getByRole('tabpanel')).getByText(/后端快照里没有计划数据/)).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).getByText('下一轮组合')).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).getByText('Workspace 主 Agent')).toBeInTheDocument();
 
     fireEvent.keyDown(tablist, {key: 'ArrowRight'});
     expect(within(tablist).getByRole('tab', {name: /产物/})).toHaveAttribute('aria-selected', 'true');

@@ -8,6 +8,7 @@ runtime 的 participants 子目录，只保存执行状态，不创建私有长�
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import shutil
@@ -20,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
+    ConversationParticipantRecord,
     ConversationRecord,
     ExpertRecord,
     RunRecord,
@@ -28,6 +30,7 @@ from db_models import (
     iso_now,
     new_id,
 )
+from domain.conversation_composition import filter_composition
 from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, WorkbenchError
 from runtime_homes import (
@@ -215,6 +218,7 @@ class WorkspaceExpertService:
             now = iso_now()
             instance.archived_at = now
             instance.updated_at = now
+            self._clear_instance_compositions(session, workspace_expert_id)
             return instance
 
     def delete(self, workspace_expert_id: str) -> None:
@@ -236,7 +240,7 @@ class WorkspaceExpertService:
                     instance.workspace_id,
                     workspace_expert_id,
                 )
-                # ConversationParticipant 尚未建表；F03 建表后此 seam 会自动清理参与关系。
+                self._clear_instance_compositions(session, workspace_expert_id)
                 self._delete_participations(session, workspace_expert_id)
                 quarantine = self._quarantine_runtime_home(home, workspace_expert_id)
                 self._delete_row(session, instance)
@@ -307,6 +311,56 @@ class WorkspaceExpertService:
                 },
             )
             logger.debug("workspace expert runtime cleanup failed", exc_info=exc)
+
+    @staticmethod
+    def _clear_instance_compositions(session, workspace_expert_id: str) -> None:
+        """实例归档/删除后从所有下一轮草稿中移除，不删除历史参与关系。"""
+
+        tables = set(inspect(session.connection()).get_table_names())
+        if "conversation_participants" not in tables:
+            return
+        columns = {item["name"] for item in inspect(session.connection()).get_columns("conversations")}
+        if "next_composition" not in columns:
+            return
+        conversation_ids = list(
+            session.scalars(
+                select(ConversationParticipantRecord.conversation_id).where(
+                    ConversationParticipantRecord.workspace_expert_id == workspace_expert_id
+                )
+            )
+        )
+        if not conversation_ids:
+            return
+        for conversation in session.scalars(
+            select(ConversationRecord).where(ConversationRecord.id.in_(conversation_ids))
+        ):
+            allowed = set(
+                session.scalars(
+                    select(ConversationParticipantRecord.workspace_expert_id).where(
+                        ConversationParticipantRecord.conversation_id == conversation.id
+                    )
+                )
+            )
+            allowed.discard(workspace_expert_id)
+            raw = session.execute(
+                text("SELECT next_composition FROM conversations WHERE id = :id"),
+                {"id": conversation.id},
+            ).scalar()
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except json.JSONDecodeError:
+                    raw = None
+            updated = filter_composition(raw, allowed)
+            if updated != raw:
+                session.execute(
+                    text("UPDATE conversations SET next_composition = :value WHERE id = :id"),
+                    {
+                        "id": conversation.id,
+                        "value": json.dumps(updated) if updated is not None else None,
+                    },
+                )
+                conversation.updated_at = iso_now()
 
     @staticmethod
     def _delete_participations(session, workspace_expert_id: str) -> None:

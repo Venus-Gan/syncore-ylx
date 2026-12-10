@@ -204,6 +204,33 @@ class WorkspaceExpertRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class ConversationParticipantRecord(Base):
+    """Workspace Conversation 与 WorkspaceExpert 的参与关系；不表达所有权。"""
+
+    __tablename__ = "conversation_participants"
+    __table_args__ = (
+        Index(
+            "uq_conversation_participants_pair",
+            "conversation_id",
+            "workspace_expert_id",
+            unique=True,
+        ),
+        CheckConstraint("role = 'participant'", name="ck_conversation_participants_role"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_expert_id: Mapped[str] = mapped_column(
+        ForeignKey("workspace_experts.id", ondelete="CASCADE"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(24), default="participant")
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
 class ConversationRecord(Base):
     __tablename__ = "conversations"
     __table_args__ = (

@@ -1,4 +1,6 @@
 import type {
+  ConversationParticipant,
+  ConversationNextCompositionUpdate,
   Archive,
   Bootstrap,
   Conversation,
@@ -163,6 +165,25 @@ export const workbenchApi = {
     body: {provider_id: string; model: string; thinking: boolean | null; reasoning_level?: string | null},
   ) =>
     request<Conversation>('/conversations/' + conversationId + '/model', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  conversationParticipants: (conversationId: string) =>
+    request<ConversationParticipant[]>('/conversations/' + conversationId + '/participants'),
+  attachConversationParticipant: (conversationId: string, workspaceExpertId: string) =>
+    request<ConversationParticipant>('/conversations/' + conversationId + '/participants', {
+      method: 'POST',
+      body: JSON.stringify({workspace_expert_id: workspaceExpertId}),
+    }),
+  detachConversationParticipant: (conversationId: string, workspaceExpertId: string) =>
+    request<void>('/conversations/' + conversationId + '/participants/' + workspaceExpertId, {
+      method: 'DELETE',
+    }),
+  updateConversationNextComposition: (
+    conversationId: string,
+    body: ConversationNextCompositionUpdate,
+  ) =>
+    request<Conversation>('/conversations/' + conversationId + '/next-composition', {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),

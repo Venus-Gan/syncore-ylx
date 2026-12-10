@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F03 ConversationParticipant 与 next_composition
+
+- 新增 0022：`conversation_participants` 以 `(conversation_id, workspace_expert_id)` 唯一，外键级联；`conversations.next_composition` 保存可编辑、规范化的下一轮主执行者/参与者草稿。FUNCTIONAL_HEAD 升到 0022。
+- Workspace Conversation 支持参与者查询、幂等 attach/detach 与 next_composition 编辑；实例必须属于同一 Workspace 且未归档，Conversation 必须活跃且无活动 Run。草稿不改变 Conversation 所有权，历史 Run/Attempt 不变。
+- 实例归档保留参与者历史摘要但清空指向它的草稿；实例删除移除参与关系；Conversation/Workspace 删除清理参与者。ConversationDTO/Snapshot 返回 participants 与 next_composition，检查器「计划」页提供参与者选择器与组合摘要。OpenAPI/TypeScript 同步。
+- ask_expert、直接切换主执行者、RunComposition 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 
 - 新增 0021：`execution_snapshots`、`run_attempts`、`agent_invocations`，并为 RunEvent/Approval/Artifact 增加 attempt_id 与历史回填；每个 Attempt 唯一引用不可变 Snapshot，一个 Run 只有一个活动 Attempt。

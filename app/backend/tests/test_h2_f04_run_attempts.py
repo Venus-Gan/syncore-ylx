@@ -18,7 +18,7 @@ from db_models import (
     RunAttemptRecord,
     RunEventRecord,
 )
-from migration_revisions import FUNCTIONAL_HEAD, REVISION_0020, REVISION_0021
+from migration_revisions import FUNCTIONAL_HEAD, REVISION_0020
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 from runtime_adapter import FakeRuntime
 from store import WorkbenchStore
@@ -201,7 +201,7 @@ def test_agent_invocation_foundation_persists_attempt_tree_links(tmp_path):
         assert {row.attempt_id for row in rows} == {attempt.id}
 
 
-def test_0020_to_0021_backfills_historical_runs_and_association_columns(tmp_path):
+def test_0020_to_functional_head_backfills_historical_runs_and_association_columns(tmp_path):
     data_dir = tmp_path / "agent"
     data_dir.mkdir()
     database = data_dir / "workbench.db"
@@ -257,8 +257,7 @@ def test_0020_to_0021_backfills_historical_runs_and_association_columns(tmp_path
         connection.commit()
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0021
-    assert FUNCTIONAL_HEAD == REVISION_0021
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
     with sqlite3.connect(database) as connection:
         connection.row_factory = sqlite3.Row
         attempt = connection.execute("SELECT * FROM run_attempts WHERE run_id = 'run-f04'").fetchone()
@@ -291,7 +290,7 @@ def test_0020_to_0021_backfills_historical_runs_and_association_columns(tmp_path
         assert {"execution_snapshots", "run_attempts", "agent_invocations"}.isdisjoint(tables)
         assert "attempt_id" not in {row[1] for row in connection.execute("PRAGMA table_info(approvals)")}
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0021
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM run_attempts").fetchone()[0] == 1
 

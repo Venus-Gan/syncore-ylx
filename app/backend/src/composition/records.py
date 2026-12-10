@@ -9,6 +9,7 @@ from application.views import (
     ApprovalView,
     ArtifactView,
     ConversationOwnerView,
+    ConversationParticipantView,
     ConversationView,
     ExecutionSnapshotView,
     ExpertView,
@@ -25,6 +26,7 @@ from application.views import (
     WorkspaceRuntimeConfigView,
     WorkspaceView,
 )
+from domain.conversation_composition import stored_next_composition
 
 
 def workspace_view(record: Any) -> WorkspaceView:
@@ -106,6 +108,19 @@ def conversation_owner_view(raw: Any) -> ConversationOwnerView:
     )
 
 
+def conversation_participant_view(record: Any) -> ConversationParticipantView:
+    return ConversationParticipantView(
+        id=record.id,
+        conversation_id=record.conversation_id,
+        workspace_expert_id=record.workspace_expert_id,
+        role=record.role,
+        created_at=record.created_at,
+        expert_id=record._expert_id,
+        expert_name=record._expert_name,
+        workspace_expert_archived_at=record._workspace_expert_archived_at,
+    )
+
+
 def conversation_view(record: Any) -> ConversationView:
     return ConversationView(
         id=record.id,
@@ -123,6 +138,8 @@ def conversation_view(record: Any) -> ConversationView:
         archived_at=record.archived_at,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        participants=[conversation_participant_view(item) for item in getattr(record, "_participants", [])],
+        next_composition=stored_next_composition(getattr(record, "_next_composition", None)),
     )
 
 

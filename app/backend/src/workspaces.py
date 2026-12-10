@@ -5,13 +5,14 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
     ApprovalRecord,
     ArtifactRecord,
+    ConversationParticipantRecord,
     ConversationRecord,
     ExpertRecord,
     MessageRecord,
@@ -306,6 +307,11 @@ class WorkspaceService:
                         synchronize_session=False
                     )
                     session.query(RunRecord).filter(RunRecord.id.in_(run_ids)).delete(synchronize_session=False)
+                tables = set(inspect(session.connection()).get_table_names())
+                if "conversation_participants" in tables:
+                    session.query(ConversationParticipantRecord).filter(
+                        ConversationParticipantRecord.conversation_id.in_(conversation_ids)
+                    ).delete(synchronize_session=False)
                 session.query(ConversationRecord).filter(ConversationRecord.id.in_(conversation_ids)).delete(
                     synchronize_session=False
                 )

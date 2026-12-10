@@ -9,6 +9,9 @@ from schemas import (
     ConversationCreate,
     ConversationDTO,
     ConversationModelUpdate,
+    ConversationNextCompositionUpdate,
+    ConversationParticipantCreate,
+    ConversationParticipantDTO,
     ConversationSnapshot,
     ConversationUpdate,
     RunCreate,
@@ -34,6 +37,54 @@ def conversations(
 @lifecycle_router.post("/workbench/conversations/{conversation_id}/archive", response_model=ConversationDTO)
 async def archive_conversation(conversation_id: str, request: Request):
     return await services(request).conversation_commands.archive(conversation_id)
+
+
+@lifecycle_router.get(
+    "/workbench/conversations/{conversation_id}/participants",
+    response_model=list[ConversationParticipantDTO],
+)
+def conversation_participants(conversation_id: str, request: Request):
+    return services(request).conversations.participants(conversation_id)
+
+
+@lifecycle_router.post(
+    "/workbench/conversations/{conversation_id}/participants",
+    response_model=ConversationParticipantDTO,
+)
+def attach_conversation_participant(
+    conversation_id: str,
+    body: ConversationParticipantCreate,
+    request: Request,
+):
+    return services(request).conversation_commands.attach_participant(
+        conversation_id,
+        body.workspace_expert_id,
+    )
+
+
+@lifecycle_router.delete(
+    "/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}",
+    status_code=204,
+)
+def detach_conversation_participant(conversation_id: str, workspace_expert_id: str, request: Request):
+    services(request).conversation_commands.detach_participant(conversation_id, workspace_expert_id)
+    return Response(status_code=204)
+
+
+@lifecycle_router.patch(
+    "/workbench/conversations/{conversation_id}/next-composition",
+    response_model=ConversationDTO,
+)
+def update_conversation_next_composition(
+    conversation_id: str,
+    body: ConversationNextCompositionUpdate,
+    request: Request,
+):
+    return services(request).conversation_commands.update_next_composition(
+        conversation_id,
+        body.primary_workspace_expert_id,
+        body.participant_workspace_expert_ids,
+    )
 
 
 @lifecycle_router.post("/workbench/conversations/{conversation_id}/unarchive", response_model=ConversationDTO)

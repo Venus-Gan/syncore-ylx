@@ -90,6 +90,18 @@ class RuntimeHomeSummary:
 
 
 @dataclass(frozen=True)
+class ConversationParticipantView:
+    id: str
+    conversation_id: str
+    workspace_expert_id: str
+    role: str
+    created_at: str
+    expert_id: str
+    expert_name: str
+    workspace_expert_archived_at: str | None
+
+
+@dataclass(frozen=True)
 class ConversationView:
     id: str
     workspace_id: str | None
@@ -106,6 +118,8 @@ class ConversationView:
     archived_at: str | None
     created_at: str
     updated_at: str
+    participants: list[ConversationParticipantView] = field(default_factory=list)
+    next_composition: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

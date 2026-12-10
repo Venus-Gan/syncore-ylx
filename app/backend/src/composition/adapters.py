@@ -10,6 +10,7 @@ from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
 from application.views import (
     ArtifactDownload,
+    ConversationParticipantView,
     ConversationView,
     ExpertView,
     HomeFailure,
@@ -30,6 +31,7 @@ from application.views import (
 )
 from artifacts import resolve_artifact_path
 from composition.records import (
+    conversation_participant_view,
     conversation_view,
     expert_view,
     provider_model_view,
@@ -278,6 +280,28 @@ class ConversationStoreAdapter:
                 reasoning_level_set,
             )
         )
+
+    def participants(self, conversation_id: str) -> list[ConversationParticipantView]:
+        return [conversation_participant_view(item) for item in self.conversations.participants(conversation_id)]
+
+    def attach_participant(
+        self,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantView:
+        return conversation_participant_view(
+            self.conversations.attach_participant(conversation_id, workspace_expert_id)
+        )
+
+    def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
+        self.conversations.detach_participant(conversation_id, workspace_expert_id)
+
+    def update_next_composition(
+        self,
+        conversation_id: str,
+        next_composition: dict | None,
+    ) -> ConversationView:
+        return self._project(self.conversations.update_next_composition(conversation_id, next_composition))
 
     def ensure_deletable(self, conversation_id: str) -> None:
         self.conversations.ensure_deletable(conversation_id)

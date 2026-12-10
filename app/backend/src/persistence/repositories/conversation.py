@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from sqlalchemy import desc, select, update
+import json
+
+from sqlalchemy import bindparam, desc, inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from db_models import (
     A2UIMessageRecord,
+    ConversationParticipantRecord,
     ConversationRecord,
     ExpertRecord,
     MessageRecord,
+    WorkspaceExpertRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
@@ -42,6 +46,104 @@ class ConversationRepository:
         session.add(conversation)
         session.flush()
         return conversation
+
+    def participants_for_conversations(
+        self,
+        session: Session,
+        conversation_ids: list[str],
+    ) -> dict[str, list[ConversationParticipantRecord]]:
+        """批量读取参与关系，并附加实例与 Expert 摘要供读模型使用。"""
+
+        grouped: dict[str, list[ConversationParticipantRecord]] = {
+            conversation_id: [] for conversation_id in conversation_ids
+        }
+        if not conversation_ids:
+            return grouped
+        rows = session.execute(
+            select(
+                ConversationParticipantRecord,
+                WorkspaceExpertRecord,
+                ExpertRecord,
+            )
+            .join(
+                WorkspaceExpertRecord,
+                WorkspaceExpertRecord.id == ConversationParticipantRecord.workspace_expert_id,
+            )
+            .join(ExpertRecord, ExpertRecord.id == WorkspaceExpertRecord.expert_id)
+            .where(ConversationParticipantRecord.conversation_id.in_(conversation_ids))
+            .order_by(
+                ConversationParticipantRecord.created_at,
+                ConversationParticipantRecord.id,
+            )
+        ).all()
+        for participant, instance, expert in rows:
+            participant._expert_id = expert.id
+            participant._expert_name = expert.name
+            participant._workspace_expert_archived_at = instance.archived_at
+            grouped.setdefault(participant.conversation_id, []).append(participant)
+        return grouped
+
+    @staticmethod
+    def _decode_composition(value) -> dict | None:
+        if value is None:
+            return value
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return None
+        return value if isinstance(value, dict) else None
+
+    def attach_participants(self, session: Session, conversations: list[ConversationRecord]) -> None:
+        if not conversations:
+            return
+        tables = set(inspect(session.connection()).get_table_names())
+        grouped = (
+            self.participants_for_conversations(session, [item.id for item in conversations])
+            if "conversation_participants" in tables
+            else {item.id: [] for item in conversations}
+        )
+        columns = {item["name"] for item in inspect(session.connection()).get_columns("conversations")}
+        compositions: dict[str, dict | None] = {item.id: None for item in conversations}
+        if "next_composition" in columns:
+            ids = [item.id for item in conversations]
+            rows = session.execute(
+                text("SELECT id, next_composition FROM conversations WHERE id IN :ids").bindparams(
+                    bindparam("ids", expanding=True)
+                ),
+                {"ids": ids},
+            ).all()
+            for conversation_id, raw in rows:
+                compositions[conversation_id] = self._decode_composition(raw)
+        for conversation in conversations:
+            conversation._participants = grouped.get(conversation.id, [])
+            conversation._next_composition = compositions.get(conversation.id)
+
+    def participants(self, session: Session, conversation_id: str) -> list[ConversationParticipantRecord]:
+        return self.participants_for_conversations(session, [conversation_id]).get(conversation_id, [])
+
+    def participant(self, session: Session, conversation_id: str, workspace_expert_id: str):
+        rows = self.participants_for_conversations(session, [conversation_id]).get(conversation_id, [])
+        return next((item for item in rows if item.workspace_expert_id == workspace_expert_id), None)
+
+    def add_participant(
+        self,
+        session: Session,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantRecord:
+        participant = ConversationParticipantRecord(
+            conversation_id=conversation_id,
+            workspace_expert_id=workspace_expert_id,
+            role="participant",
+            created_at=iso_now(),
+        )
+        session.add(participant)
+        session.flush()
+        return participant
+
+    def delete_participant(self, session: Session, participant: ConversationParticipantRecord) -> None:
+        session.delete(participant)
 
     def list_for_owner(
         self,

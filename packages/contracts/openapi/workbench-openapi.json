@@ -1237,6 +1237,186 @@
         }
       }
     },
+    "/api/workbench/conversations/{conversation_id}/participants": {
+      "get": {
+        "summary": "Conversation Participants",
+        "operationId": "conversation_participants_api_workbench_conversations__conversation_id__participants_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationParticipantDTO"
+                  },
+                  "title": "Response Conversation Participants Api Workbench Conversations  Conversation Id  Participants Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach Conversation Participant",
+        "operationId": "attach_conversation_participant_api_workbench_conversations__conversation_id__participants_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationParticipantCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationParticipantDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}": {
+      "delete": {
+        "summary": "Detach Conversation Participant",
+        "operationId": "detach_conversation_participant_api_workbench_conversations__conversation_id__participants__workspace_expert_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/next-composition": {
+      "patch": {
+        "summary": "Update Conversation Next Composition",
+        "operationId": "update_conversation_next_composition_api_workbench_conversations__conversation_id__next_composition_patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationNextCompositionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/conversations/{conversation_id}/unarchive": {
       "post": {
         "summary": "Unarchive Conversation",
@@ -2865,6 +3045,23 @@
             ],
             "title": "Reasoning Level"
           },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationParticipantDTO"
+            },
+            "type": "array",
+            "title": "Participants"
+          },
+          "next_composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationNextCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "active_run_status": {
             "anyOf": [
               {
@@ -3011,6 +3208,57 @@
         "type": "object",
         "title": "ConversationModelUpdate"
       },
+      "ConversationNextCompositionDTO": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionDTO"
+      },
+      "ConversationNextCompositionUpdate": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionUpdate"
+      },
       "ConversationOwnerDTO": {
         "properties": {
           "kind": {
@@ -3116,6 +3364,76 @@
           "runtime_revision"
         ],
         "title": "ConversationOwnerDTO"
+      },
+      "ConversationParticipantCreate": {
+        "properties": {
+          "workspace_expert_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workspace Expert Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_expert_id"
+        ],
+        "title": "ConversationParticipantCreate"
+      },
+      "ConversationParticipantDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "workspace_expert_id": {
+            "type": "string",
+            "title": "Workspace Expert Id"
+          },
+          "role": {
+            "type": "string",
+            "const": "participant",
+            "title": "Role"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expert_id": {
+            "type": "string",
+            "title": "Expert Id"
+          },
+          "expert_name": {
+            "type": "string",
+            "title": "Expert Name"
+          },
+          "workspace_expert_archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Expert Archived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "workspace_expert_id",
+          "role",
+          "created_at",
+          "expert_id",
+          "expert_name"
+        ],
+        "title": "ConversationParticipantDTO"
       },
       "ConversationSnapshot": {
         "properties": {

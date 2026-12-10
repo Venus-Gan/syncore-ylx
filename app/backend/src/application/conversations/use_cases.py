@@ -145,15 +145,17 @@ class ConversationCommands:
                 reasoning_level_set,
             )
 
-    def attach_participant(
+    async def attach_participant(
         self,
         conversation_id: str,
         workspace_expert_id: str,
     ) -> ConversationParticipantView:
-        return self.writer.attach_participant(conversation_id, workspace_expert_id)
+        async with self.locks.locked_conversations({conversation_id}):
+            return self.writer.attach_participant(conversation_id, workspace_expert_id)
 
-    def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
-        self.writer.detach_participant(conversation_id, workspace_expert_id)
+    async def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
+        async with self.locks.locked_conversations({conversation_id}):
+            self.writer.detach_participant(conversation_id, workspace_expert_id)
 
     async def update_next_composition(
         self,

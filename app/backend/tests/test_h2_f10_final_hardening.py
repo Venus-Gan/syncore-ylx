@@ -237,6 +237,87 @@ def test_admission_waits_for_composition_switch_and_uses_target_identity(setting
         app.state.store.transition(run.id, "pending", "cancelled")
 
 
+def test_snapshot_prompt_hash_mismatch_fails_closed(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        conversation = client.post(
+            "/api/workbench/conversations",
+            json={"title": "hash 不符", "workspace_id": bootstrap["current_workspace_id"]},
+        ).json()
+        store = app.state.store
+        run, _ = store.create_run(conversation["id"], operation_id("f10-hash-mismatch"), "short")
+        attempt = _attempt_rows(store, run.id)[0]
+        snapshot = _snapshot(store, attempt.execution_snapshot_id)
+        with store.sessions.begin() as session:
+            record = session.get(ExecutionSnapshotRecord, snapshot.id)
+            record.prompt_hash = "0" * 64
+
+        assert client.portal is not None
+        client.portal.call(app.state.coordinator.start_run, run.id, "short")
+        _events(client, run.id, TERMINAL_EVENTS)
+        failed = store.get_run(run.id)
+        assert failed.status == "failed"
+        assert "execution_snapshot_prompt_hash_mismatch" in (failed.error or "")
+
+
+def test_attach_waits_for_admission_conversation_lock_and_keeps_workspace_run(settings, monkeypatch):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        bootstrap = client.get("/api/workbench/bootstrap").json()
+        workspace_id = bootstrap["current_workspace_id"]
+        expert = _create_expert(client, prompt="attach race expert")
+        instance = _add_instance(client, workspace_id, expert["id"])
+        conversation = _create_workspace_conversation(client, workspace_id)
+        admission = app.state.coordinator.admission
+        original = admission.locked_runtimes
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        @asynccontextmanager
+        async def paused(runtime_ids):
+            async with original(runtime_ids):
+                entered.set()
+                await release.wait()
+                yield
+
+        monkeypatch.setattr(admission, "locked_runtimes", paused)
+
+        async def scenario():
+            admit_task = asyncio.create_task(
+                admission.admit_run(
+                    conversation["id"],
+                    operation_id("f10-attach-race"),
+                    "short",
+                )
+            )
+            await asyncio.wait_for(entered.wait(), timeout=5)
+            attach_task = asyncio.create_task(
+                app.state.services.conversation_commands.attach_participant(
+                    conversation["id"],
+                    instance["id"],
+                )
+            )
+            await asyncio.sleep(0.05)
+            # attach 必须等准入释放会话锁，不能在组合解析窗口内改写身份。
+            assert not attach_task.done()
+            release.set()
+            run, replay = await asyncio.wait_for(admit_task, timeout=5)
+            try:
+                await asyncio.wait_for(attach_task, timeout=5)
+                attach_error = None
+            except WorkbenchError as exc:
+                attach_error = exc.code
+            return run, replay, attach_error
+
+        run, replay, attach_error = asyncio.run(scenario())
+        assert replay is False
+        assert run.scope_kind == "workspace"
+        # 准入创建 Run 后 attach 才拿到会话锁；活动 Run 使其按既有语义 409。
+        assert attach_error == "conversation_busy"
+        app.state.store.transition(run.id, "pending", "cancelled")
+
+
 def test_workspace_expert_active_run_blocks_patch_and_archive(settings):
     runtime = CapturingFakeRuntime(settings)
     app = create_test_app(settings, runtime=runtime)

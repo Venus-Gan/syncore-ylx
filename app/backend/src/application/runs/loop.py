@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import re
 import time
@@ -130,6 +131,19 @@ class ExecutionLoop:
         task = asyncio.create_task(self._execute(run_id, message, resume_decision))
         self.tasks[run_id] = task
 
+    async def _fail_snapshot(self, run, code: str, detail: str) -> None:
+        """Snapshot 事实不完整或 hash 不符时结算 failed，禁止回退 live 配置。"""
+        message = f"{code}: {detail}"
+        try:
+            await self._settle_terminal(
+                run,
+                "failed",
+                message,
+                {"status": "failed", "message": message},
+            )
+        finally:
+            self.tasks.pop(run.id, None)
+
     async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
         context = self.store.execution_context_for_run(run_id)
         run = context["run"]
@@ -175,16 +189,19 @@ class ExecutionLoop:
             else runtime_memory_namespace(snapshot.runtime_id)
         )
         if not snapshot.system_prompt:
-            message = "execution_snapshot_prompt_missing: ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert"
-            try:
-                await self._settle_terminal(
-                    run,
-                    "failed",
-                    message,
-                    {"status": "failed", "message": message},
-                )
-            finally:
-                self.tasks.pop(run.id, None)
+            await self._fail_snapshot(
+                run,
+                "execution_snapshot_prompt_missing",
+                "ExecutionSnapshot 缺少冻结 prompt，拒绝回退 live Expert",
+            )
+            return
+        actual_prompt_hash = hashlib.sha256(snapshot.system_prompt.encode("utf-8")).hexdigest()
+        if snapshot.prompt_hash != actual_prompt_hash:
+            await self._fail_snapshot(
+                run,
+                "execution_snapshot_prompt_hash_mismatch",
+                "ExecutionSnapshot prompt 与冻结 hash 不一致",
+            )
             return
         runtime_request = replace(
             self.runtime.request_from_run(

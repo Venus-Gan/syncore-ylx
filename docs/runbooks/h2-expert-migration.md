@@ -677,7 +677,8 @@ E4 验收报告：
 
 - WorkspaceExpert Run 的 Snapshot `scope_kind=workspace_expert`；`has_active_for_expert` 经 `run_attempts → execution_snapshots → workspace_experts.expert_id` 命中当前 Expert，覆盖 `pending/running/waiting_for_approval`。
 - Expert PATCH/archive 与 WorkspaceExpert 准入同时持有 Expert 定义锁；准入还持有实例锁，避免“检查无活动 Run→写 Snapshot”窗口内 prompt 漂移。Snapshot prompt 为空时 loop 将 Run 结算 failed，RuntimeRequest/Fake/Octop 返回 `execution_snapshot_prompt_missing`，不得回退 live Expert。
-- `update_next_composition` 与准入共用 Conversation 串行锁；准入在锁内重新解析当前组合后再获取目标身份锁，覆盖等待期间 Workspace→WorkspaceExpert 切换。
+- `update_next_composition`、`attach_participant`、`detach_participant` 与准入共用 Conversation 串行锁；准入在锁内重新解析当前组合后再获取目标身份锁，覆盖等待期间 Workspace→WorkspaceExpert 切换。
+- 执行前重新计算 Snapshot prompt 的 SHA-256 并与 `prompt_hash` 比较；不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
 - 独立 Expert 的来源 Workspace 已删除时，准入跳过空 `workspace_id` 的 Workspace 查询，使用保留的 `working_root` 构建 sandbox/Snapshot。
 - `DELETE /api/workbench/experts/{id}?confirm=true` 要求 Expert 已归档、无活动 Run、无任何 WorkspaceExpert 引用；否则返回 `expert_not_archived`、`expert_busy`、`expert_in_use`。缺 confirm 返回 `expert_delete_confirmation_required`。
 - 删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home；保留 Workspace、WorkspaceExpert 共享记忆、其他用户文件与复制出的记忆。Home 先隔离再提交数据库，事务失败会恢复。
@@ -685,6 +686,7 @@ E4 验收报告：
 
 ### 20.3 验证入口
 
-- `app/backend/tests/test_h2_f10_final_hardening.py`：完整 prompt/hash 冻结、HITL 恢复忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、删来源后 Expert 直属 Run、workspace_expert 活动 Run 409、准入锁与组合切换竞态、Expert 删除确认/归档/引用/清理、Workspace 删除解除来源与单 head。
+- `app/backend/tests/test_h2_f10_final_hardening.py`：完整 prompt/hash 冻结与 hash 不符失败、HITL 恢复忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、删来源后 Expert 直属 Run、workspace_expert 活动 Run 409、attach/组合更新与准入串行化竞态、Expert 删除确认/归档/引用/清理、Workspace 删除解除来源与单 head。
 - F01/F04/F07/F09/ticket09 迁移与 Workspace 守卫断言已同步到 0028；前端 `ExpertSettings.test.tsx` 覆盖删除确认，OpenAPI/TS 已重新生成。
-- 全量结果：后端 491、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
+- 全量结果：后端 493、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
+- 并发矩阵：后端全量与 Playwright 串行执行，二者分别通过；此前并行时出现一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险，不以重试/跳过掩盖。

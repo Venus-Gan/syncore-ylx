@@ -32,7 +32,9 @@ def fixture_events(event_type: str, scenario: str = "model_tool_custom_usage") -
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'g2b.db').as_posix()}", tmp_path / "agent")
-    run_contract_migrations(store.engine.url.render_as_string(hide_password=False))
+    url = store.engine.url.render_as_string(hide_password=False)
+    run_contract_migrations(url)
+    run_migrations(url, "head")
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
 

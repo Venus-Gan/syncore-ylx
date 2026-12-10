@@ -17,6 +17,8 @@ class RunAdmission(Protocol):
 class RunControl(Protocol):
     async def cancel(self, run_id: str) -> None: ...
 
+    async def retry(self, run_id: str) -> None: ...
+
     async def approve(
         self,
         run_id: str,

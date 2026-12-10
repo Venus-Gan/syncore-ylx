@@ -28,6 +28,12 @@
       "type": "string",
       "minLength": 8
     },
+    "attempt_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "seq": {
       "type": "integer",
       "minimum": 1

@@ -10,6 +10,7 @@ export type SyncoreWorkbenchRunEvent = {
   run_id: string;
   conversation_id: string;
   operation_id: string;
+  attempt_id?: string | null;
   seq: number;
   type:
     | "run.started"

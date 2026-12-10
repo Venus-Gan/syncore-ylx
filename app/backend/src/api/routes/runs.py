@@ -32,6 +32,13 @@ async def cancel(run_id: str, request: Request):
     return use_cases.runs.get(run_id)
 
 
+@router.post("/workbench/runs/{run_id}/retry", response_model=RunDTO, status_code=202)
+async def retry(run_id: str, request: Request):
+    use_cases = services(request)
+    await use_cases.run_commands.retry(run_id)
+    return use_cases.runs.get(run_id)
+
+
 @router.post("/workbench/runs/{run_id}/approval", response_model=RunDTO)
 async def approval(run_id: str, body: ApprovalRequest, request: Request):
     use_cases = services(request)

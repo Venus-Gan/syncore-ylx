@@ -10,11 +10,13 @@ from application.views import (
     ArtifactView,
     ConversationOwnerView,
     ConversationView,
+    ExecutionSnapshotView,
     ExpertView,
     MessageView,
     ProviderModelView,
     ProviderPresetView,
     ProviderView,
+    RunAttemptView,
     RunTraceStepView,
     RunTraceView,
     RunView,
@@ -109,6 +111,50 @@ def conversation_view(record: Any) -> ConversationView:
     )
 
 
+def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
+    if record is None:
+        return None
+    return ExecutionSnapshotView(
+        id=record.id,
+        scope_kind=record.scope_kind,
+        scope_id=record.scope_id,
+        workspace_id=record.workspace_id,
+        runtime_id=record.runtime_id,
+        provider_id=record.provider_id,
+        model=record.model,
+        thinking=record.thinking,
+        reasoning_level=record.reasoning_level,
+        runtime_revision=record.runtime_revision,
+        config_hash=record.config_hash,
+        policy_hash=record.policy_hash,
+        resolved_capabilities=dict(record.resolved_capabilities or {}),
+        working_root=record.working_root,
+        runtime_home=record.runtime_home,
+        memory_namespace=record.memory_namespace,
+        a2ui_enabled=bool(record.a2ui_enabled),
+        created_at=record.created_at,
+    )
+
+
+def run_attempt_view(record: Any) -> RunAttemptView:
+    return RunAttemptView(
+        id=record.id,
+        run_id=record.run_id,
+        execution_snapshot_id=record.execution_snapshot_id,
+        attempt_no=record.attempt_no,
+        parent_attempt_id=record.parent_attempt_id,
+        status=record.status,
+        error=record.error,
+        usage=record.usage,
+        unknown_side_effects=bool(record.unknown_side_effects),
+        created_at=record.created_at,
+        started_at=record.started_at,
+        ended_at=record.ended_at,
+        updated_at=record.updated_at,
+        snapshot=snapshot_facts_view(getattr(record, "_snapshot", None)),
+    )
+
+
 def run_view(record: Any) -> RunView:
     return RunView(
         id=record.id,
@@ -122,6 +168,8 @@ def run_view(record: Any) -> RunView:
         usage=record.usage,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        active_attempt_id=getattr(record, "_active_attempt_id", None),
+        attempts=[run_attempt_view(item) for item in getattr(record, "_attempts", [])],
     )
 
 
@@ -154,6 +202,7 @@ def artifact_view(record: Any) -> ArtifactView:
         workspace_id=record.workspace_id,
         expert_owner_id=record.expert_owner_id,
         run_id=record.run_id,
+        attempt_id=record.__dict__.get("attempt_id"),
         name=record.name,
         root_kind=record.root_kind,
         relative_path=record.relative_path,
@@ -169,6 +218,7 @@ def approval_view(payload: dict[str, Any] | None) -> ApprovalView | None:
         return None
     return ApprovalView(
         approval_id=str(payload.get("approval_id") or ""),
+        attempt_id=payload.get("attempt_id"),
         title=str(payload.get("title") or ""),
         description=str(payload.get("description") or ""),
         action=str(payload.get("action") or ""),

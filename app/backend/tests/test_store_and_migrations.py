@@ -12,6 +12,7 @@ def test_migrations_are_repeatable_and_active_runs_are_interrupted(tmp_path):
     database_url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
     run_contract_migrations(database_url)
     run_contract_migrations(database_url)
+    run_migrations(database_url, "head")
     store = WorkbenchStore(database_url)
     legacy_profile, conversation = store.ensure_default("deepseek-chat", tmp_path)
     with store.sessions.begin() as session:

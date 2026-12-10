@@ -51,6 +51,9 @@ class RunCommands:
     async def cancel(self, run_id: str) -> None:
         await self.control.cancel(run_id)
 
+    async def retry(self, run_id: str) -> None:
+        await self.control.retry(run_id)
+
     async def approve(
         self,
         run_id: str,

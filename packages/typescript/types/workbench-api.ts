@@ -669,6 +669,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/runs/{run_id}/retry": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Retry */
+        readonly post: operations["retry_api_workbench_runs__run_id__retry_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}/approval": {
         readonly parameters: {
             readonly query?: never;
@@ -754,6 +771,8 @@ export type components = {
         readonly ApprovalDTO: {
             /** Approval Id */
             readonly approval_id: string;
+            /** Attempt Id */
+            readonly attempt_id?: string | null;
             /** Title */
             readonly title: string;
             /** Description */
@@ -818,6 +837,8 @@ export type components = {
             readonly expert_owner_id: string | null;
             /** Run Id */
             readonly run_id: string;
+            /** Attempt Id */
+            readonly attempt_id?: string | null;
             /** Name */
             readonly name: string;
             /** Root Kind */
@@ -1047,6 +1068,50 @@ export type components = {
             readonly models: readonly components["schemas"]["ProviderModelDTO"][];
             /** Warning */
             readonly warning?: string | null;
+        };
+        /** ExecutionSnapshotDTO */
+        readonly ExecutionSnapshotDTO: {
+            /** Id */
+            readonly id: string;
+            /**
+             * Scope Kind
+             * @enum {string}
+             */
+            readonly scope_kind: "workspace" | "workspace_expert" | "expert";
+            /** Scope Id */
+            readonly scope_id: string;
+            /** Workspace Id */
+            readonly workspace_id: string | null;
+            /** Runtime Id */
+            readonly runtime_id: string;
+            /** Provider Id */
+            readonly provider_id: string | null;
+            /** Model */
+            readonly model: string;
+            /** Thinking */
+            readonly thinking: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level: string | null;
+            /** Runtime Revision */
+            readonly runtime_revision: number;
+            /** Config Hash */
+            readonly config_hash: string;
+            /** Policy Hash */
+            readonly policy_hash: string;
+            /** Resolved Capabilities */
+            readonly resolved_capabilities?: {
+                readonly [key: string]: unknown;
+            };
+            /** Working Root */
+            readonly working_root: string;
+            /** Runtime Home */
+            readonly runtime_home: string;
+            /** Memory Namespace */
+            readonly memory_namespace: string;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled: boolean;
+            /** Created At */
+            readonly created_at: string;
         };
         /** ExpertConversationCreate */
         readonly ExpertConversationCreate: {
@@ -1307,6 +1372,41 @@ export type components = {
             /** Models */
             readonly models?: readonly components["schemas"]["ProviderModelDTO"][] | null;
         };
+        /** RunAttemptDTO */
+        readonly RunAttemptDTO: {
+            /** Id */
+            readonly id: string;
+            /** Run Id */
+            readonly run_id: string;
+            /** Execution Snapshot Id */
+            readonly execution_snapshot_id: string;
+            /** Attempt No */
+            readonly attempt_no: number;
+            /** Parent Attempt Id */
+            readonly parent_attempt_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "waiting_for_approval" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Error */
+            readonly error: string | null;
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
+            /**
+             * Unknown Side Effects
+             * @default false
+             */
+            readonly unknown_side_effects: boolean;
+            /** Created At */
+            readonly created_at: string;
+            /** Started At */
+            readonly started_at: string | null;
+            /** Ended At */
+            readonly ended_at: string | null;
+            /** Updated At */
+            readonly updated_at: string;
+            readonly snapshot?: components["schemas"]["ExecutionSnapshotDTO"] | null;
+        };
         /** RunCreate */
         readonly RunCreate: {
             /** Message */
@@ -1349,6 +1449,10 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+            /** Active Attempt Id */
+            readonly active_attempt_id?: string | null;
+            /** Attempts */
+            readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
         };
         /** RunTraceDTO */
         readonly RunTraceDTO: {
@@ -2938,6 +3042,37 @@ export interface operations {
         readonly responses: {
             /** @description Successful Response */
             readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly retry_api_workbench_runs__run_id__retry_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0019）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0021）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -426,7 +426,7 @@ E4 验收报告：
 ### 13.1 启动策略
 
 - 当前库 revision 为 0017 或更早：普通启动只升到 0017 并停止，仍要求显式 contract。空库同样停在闸门，不能通过普通启动直接初始化 0018。
-- 当前库 revision 为 0018 或 0019：普通启动先把后续功能迁移应用到 `FUNCTIONAL_HEAD`（当前 `0019_h2_expert_crud`），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
+- 当前库 revision 为 0018 或更新：普通启动先把后续功能迁移应用到 `FUNCTIONAL_HEAD`（当前 `0021_h2_run_attempts`），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
 - 直接 `alembic upgrade head` 仍会被 env.py 的 0018 contract 检查拦截；只有受控 contract 命令或“当前 revision 已 >=0018”的启动路径可以越过 0018。
 - 0019 是普通功能迁移，失败时整批回滚且 revision 不前进；升级前仍建议保留 0018 备份，尤其是大量 Expert/Conversation 数据。
 
@@ -456,3 +456,34 @@ E4 验收报告：
 ### 13.5 边界
 
 本票只完成 Expert CRUD 与专家直属多 Conversation。WorkspaceExpert、ConversationParticipant、RunComposition/RunAttempt、MemoryCommit、专家互调与 Workspace 内单专家执行均未实现，不能据 0019 或最小设置页宣称这些能力完成。
+
+## 14. 0021 RunAttempt、ExecutionSnapshot 与 AgentInvocation
+
+> 适用版本：0019 已应用之后的普通功能演进。0021 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+
+### 14.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；0017 及更早仍停在 contract 闸门。
+- 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
+- 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
+- 失败整批回滚且 revision 不前进；升级前建议保留 0019/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
+
+### 14.2 运行语义
+
+- 每次实际执行先创建 RunAttempt 与唯一 ExecutionSnapshot；Snapshot 保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace。
+- 普通 HITL 在原 Attempt 内运行 ⇄ 等待审批；取消结算当前 Attempt；重启恢复、终态重试或替换执行配置创建新 Attempt 与新 Snapshot。
+- 每个 Run 最多一个活动 Attempt（部分唯一索引）。Run 展示状态由活动 Attempt/HITL 汇总，旧路由不得直接改写。
+- 未知副作用记录的 Attempt 拒绝自动重放；`POST /api/workbench/runs/{run_id}/retry` 只接受已结算且无未知副作用的 Run。
+- RunEvent seq 跨 Attempt 单调；事件、Approval、Artifact 与 AgentInvocation 都带真实 attempt_id。
+
+### 14.3 兼容性
+
+- 0017 pre-contract 只读验收仍可在旧 schema 读取历史 Run/消息/Artifact；Attempt 表缺失时快照不附加 Attempt 层，不创建 0021 表。
+- 备份必需表按 revision 条件扩展：0017/0018 基线与旧备份不要求三张新表；revision≥0021 时必须包含。
+- 旧 RunDTO 字段保留；新增 `active_attempt_id`、`attempts`、Attempt/Snapshot DTO 与 `attempt_id` 均为可空/默认字段。
+
+### 14.4 验证入口
+
+- `app/backend/tests/test_h2_f04_run_attempts.py`：状态机、准入、HITL、取消、恢复、未知副作用、Invocation 与 0019→0021 回填。
+- `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq 与 retry。
+- 全量后端、Ruff、前端 tsc/Vitest/build、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。

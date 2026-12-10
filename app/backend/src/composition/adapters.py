@@ -482,7 +482,8 @@ class RunAdmissionAdapter:
 
     async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
         run, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
-        return RunAdmissionResult(run=run_view(run), idempotent_replay=replay)
+        detailed = self.coordinator.store.get_run_with_attempts(run.id)
+        return RunAdmissionResult(run=run_view(detailed), idempotent_replay=replay)
 
     def start(self, run_id: str, message: str) -> None:
         self.coordinator.start_run(run_id, message)
@@ -494,6 +495,9 @@ class RunControlAdapter:
 
     async def cancel(self, run_id: str) -> None:
         await self.coordinator.cancel(run_id)
+
+    async def retry(self, run_id: str) -> None:
+        await self.coordinator.retry(run_id)
 
     async def approve(
         self,
@@ -518,7 +522,7 @@ class RunReaderAdapter:
         self.store = store
 
     def get(self, run_id: str) -> RunView:
-        return run_view(self.store.get_run(run_id))
+        return run_view(self.store.get_run_with_attempts(run_id))
 
 
 class RunEventStreamAdapter:

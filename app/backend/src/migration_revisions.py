@@ -10,17 +10,20 @@ REVISION_0016 = "0016_h2_expert_runtime_expand"
 REVISION_0017 = "0017_h2_rewrite_history_ownership"
 REVISION_0018 = "0018_h2_contract_cleanup"
 REVISION_0019 = "0019_h2_expert_crud"
+REVISION_0021 = "0021_h2_run_attempts"
 
 ORDERED_REVISIONS = (
     REVISION_0016,
     REVISION_0017,
     REVISION_0018,
     REVISION_0019,
+    REVISION_0021,
 )
 PRECONTRACT_REVISION = REVISION_0017
 CONTRACT_REVISION = REVISION_0018
-# 普通启动在 0018 已应用后可以继续升级到的功能 head；新增 0020+ 时同步前移。
-FUNCTIONAL_HEAD = REVISION_0019
+# 普通启动在 0018 已应用后可以继续升级到的功能 head；新增后续迁移时同步前移。
+# 0020 预留给 WorkspaceExpert/参与者切片，本票独占 0021。
+FUNCTIONAL_HEAD = REVISION_0021
 
 
 def revision_rank(revision: str | None) -> int:

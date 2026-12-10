@@ -1,7 +1,7 @@
 # 本地执行模型：RunComposition、Run、RunAttempt 与 ExecutionSnapshot
 
 > 文档性质：跨阶段执行契约  
-> 状态：accepted；未实施  
+> 状态：accepted；RunAttempt、ExecutionSnapshot、AgentInvocation 基础与执行事实关联已由 0021 实现；RunComposition、SetupRequest、依赖解析与完整恢复/预算语义仍未实施
 > 适用范围：H1–H8、Web、Headless、自动化、事件与观测  
 > 上级决策：[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)
 

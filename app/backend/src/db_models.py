@@ -254,6 +254,98 @@ class RunRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class ExecutionSnapshotRecord(Base):
+    """一次 Attempt 的不可变执行事实；模型与策略只在这里保存。"""
+
+    __tablename__ = "execution_snapshots"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    scope_kind: Mapped[str] = mapped_column(String(16))
+    scope_id: Mapped[str] = mapped_column(String(32))
+    workspace_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    runtime_id: Mapped[str] = mapped_column(String(32))
+    provider_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model: Mapped[str] = mapped_column(String(200))
+    thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    policy_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    policy: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
+    resolved_capabilities: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
+    working_root: Mapped[str] = mapped_column(Text, default="", server_default="")
+    runtime_home: Mapped[str] = mapped_column(Text, default="", server_default="")
+    memory_namespace: Mapped[str] = mapped_column(String(160), default="", server_default="")
+    a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
+class RunAttemptRecord(Base):
+    """Run 的一次实际执行；execution_snapshot_id 是唯一执行快照引用。"""
+
+    __tablename__ = "run_attempts"
+    __table_args__ = (
+        UniqueConstraint("run_id", "attempt_no", name="uq_run_attempt_number"),
+        UniqueConstraint("execution_snapshot_id", name="uq_run_attempt_snapshot"),
+        Index(
+            "uq_active_attempt_per_run",
+            "run_id",
+            unique=True,
+            sqlite_where=text("status IN ('pending', 'running', 'waiting_for_approval')"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    execution_snapshot_id: Mapped[str] = mapped_column(
+        ForeignKey("execution_snapshots.id", ondelete="RESTRICT"),
+        index=True,
+    )
+    attempt_no: Mapped[int] = mapped_column(default=1)
+    parent_attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    unknown_side_effects: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    started_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class AgentInvocationRecord(Base):
+    """Run 内的 Agent 子调用事实；首版不创建侧栏 Conversation。"""
+
+    __tablename__ = "agent_invocations"
+    __table_args__ = (
+        Index("ix_agent_invocations_run_attempt", "run_id", "attempt_id"),
+        Index("ix_agent_invocations_thread", "invocation_thread_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id", ondelete="CASCADE"), index=True)
+    parent_invocation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_invocations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    workspace_expert_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    invocation_thread_id: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    started_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
 class MessageRecord(Base):
     __tablename__ = "messages"
 
@@ -298,6 +390,12 @@ class ArtifactRecord(Base):
         index=True,
     )
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        deferred=True,
+    )
     name: Mapped[str] = mapped_column(String(200))
     root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")
     relative_path: Mapped[str] = mapped_column(Text)
@@ -324,6 +422,12 @@ class ApprovalRecord(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        deferred=True,
+    )
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
     interrupt_id: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(16), default="approval")
@@ -351,6 +455,12 @@ class RunEventRecord(Base):
 
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
     seq: Mapped[int] = mapped_column(primary_key=True)
+    attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        deferred=True,
+    )
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
     operation_id: Mapped[str] = mapped_column(String(120))
     type: Mapped[str] = mapped_column(String(80))

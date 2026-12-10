@@ -20,6 +20,8 @@ class JournalStore(Protocol):
 
     def get_run(self, run_id: str) -> Any: ...
 
+    def current_attempt_id(self, run_id: str) -> str | None: ...
+
     def append_event(
         self,
         run_id: str,
@@ -56,20 +58,23 @@ class EventJournal:
 
     async def emit(self, run, event_type: str, payload: dict) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
+        attempt_id = self.store.current_attempt_id(run.id)
         seq, conversation_id, operation_id = self.store.append_event(
             run.id,
             event_type,
             payload,
             durable=durable,
+            attempt_id=attempt_id,
         )
         event = {
             "version": "1",
             "run_id": run.id,
             "conversation_id": conversation_id,
             "operation_id": operation_id,
+            "attempt_id": attempt_id,
             "seq": seq,
             "type": event_type,
-            "payload": payload,
+            "payload": {**payload, **({"attempt_id": attempt_id} if attempt_id else {})},
         }
         # 持久事件已提交后再进入 buffer/广播；delta 只进入有界 buffer。
         self.buffers[run.id].append(event)
@@ -105,6 +110,7 @@ class EventJournal:
             "run_id": event.run_id,
             "conversation_id": event.conversation_id,
             "operation_id": event.operation_id,
+            "attempt_id": getattr(event, "__dict__", {}).get("attempt_id"),
             "seq": event.seq,
             "type": event.type,
             "payload": event.payload,

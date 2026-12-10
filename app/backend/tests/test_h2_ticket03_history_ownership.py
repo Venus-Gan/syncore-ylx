@@ -442,6 +442,11 @@ def test_artifact_repository_creates_rows_without_profile_id_on_0017(tmp_path):
     database, database_url = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
     run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    # 0021 之后 ORM 会写 attempt_id；历史仓储用例补一个可空列，保持 0017 所有权
+    # 约束与 profile 回填的测试目标不变。
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE artifacts ADD COLUMN attempt_id VARCHAR(32)")
+        connection.commit()
 
     store = WorkbenchStore(database_url)
     repository = ArtifactRepository()
@@ -488,6 +493,9 @@ def test_0017_downgrade_backfills_new_artifact_profiles_before_restoring_not_nul
     database, database_url = _database(tmp_path)
     _seed_legacy_two_workspaces(tmp_path, database, database_url)
     run_migrations(database_url, "0017_h2_rewrite_history_ownership")
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE artifacts ADD COLUMN attempt_id VARCHAR(32)")
+        connection.commit()
 
     store = WorkbenchStore(database_url)
     with store.sessions.begin() as session:

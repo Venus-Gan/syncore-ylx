@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import desc, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import desc, inspect, select, update
+from sqlalchemy.orm import Session, undefer
 
 from db_models import (
     ApprovalRecord,
@@ -319,6 +319,8 @@ class EventRepository:
         event_type: str,
         payload: dict,
         durable: bool = True,
+        *,
+        attempt_id: str | None = None,
     ) -> tuple[int, str, str]:
         row = session.execute(
             update(RunRecord)
@@ -330,24 +332,30 @@ class EventRepository:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
         if durable:
+            stored_payload = dict(payload)
+            if attempt_id is not None:
+                stored_payload["attempt_id"] = attempt_id
             session.add(
                 RunEventRecord(
                     run_id=run_id,
                     seq=seq,
+                    attempt_id=attempt_id,
                     conversation_id=conversation_id,
                     operation_id=operation_id,
                     type=event_type,
-                    payload=payload,
+                    payload=stored_payload,
                 )
             )
             session.flush()
         return seq, conversation_id, operation_id
 
     def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
-        return list(
-            session.scalars(
-                select(RunEventRecord)
-                .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
-                .order_by(RunEventRecord.seq)
-            )
+        query = (
+            select(RunEventRecord)
+            .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
+            .order_by(RunEventRecord.seq)
         )
+        columns = {column["name"] for column in inspect(session.get_bind()).get_columns("run_events")}
+        if "attempt_id" in columns:
+            query = query.options(undefer(RunEventRecord.attempt_id))
+        return list(session.scalars(query))

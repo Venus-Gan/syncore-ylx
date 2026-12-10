@@ -3,7 +3,7 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：draft
-> 最后验证：2026-12-10，H2 功能层完成；真实生产根已从 0018 升级到 0028（3 Workspace/4 Conversation/1 Run/1 Message，0 Expert/0 Artifact），正常 Host/API 冒烟通过；受控 E4、0018→0028 冷迁移、旧 0022/0024 补表、单 head、备份/恢复和 11 条 H2 Playwright 已覆盖；真实外部 Provider、Windows/macOS 未验证
+> 最后验证：2026-12-10，H2 功能层完成；真实生产根已从 0018 升级到 0028（3 Workspace/4 Conversation/1 Run/1 Message，0 Expert/0 Artifact），正常 Host/API 冒烟通过；受控 E4、0018→0028 冷迁移、旧 0022/0024 补表、单 head、备份/恢复和 11 条 H2 Playwright 已覆盖；真实外部 Provider 已于 2026-12-10 在 0028 上补跑通过（隔离数据根，Workspace/Expert 真实 Run、HITL、Artifact、checkpoint、Snapshot prompt/hash）；Windows/macOS 未验证
 > 对应版本或提交：`feat/h2-f06-main-switch`（F06 post-merge；集成 tip 见 Git 历史）
 
 ## 1. 目的与边界

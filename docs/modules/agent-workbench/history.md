@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — 真实外部 Provider 在 0028 上补跑通过
+
+- **类型**：验收 / 真实 Provider / 数据迁移 / 文档
+- **状态或版本**：当前 HEAD `2073a77`，分支 `feat/agent-workbench-h2-expert-migration`；隔离数据根经 `--initialize-empty` 初始化到 0018 后由 Host 启动升级到 `0028_h2_snapshot_prompt`
+- **背景与原因**：H2 终审报告明确真实外部 Provider 本轮未重跑，旧受控 E4 不作为本次 PASS 依据；生产根 Provider 元数据仍为 1/0，未在生产发起真实模型 Run。缺少当前版本的真实外部 Provider 证据。
+- **变更内容**：使用外部 OpenAI-compatible Provider（`https://api.codesonline.dev/v1`，模型 `deepseek-v4.1-flash`）在隔离数据根完成验收：模型发现、最小真实补全、普通 Workspace Run、Expert 直属 Run、`write_file` HITL approve、Artifact 下载与 hash 校验、checkpoint/memory、ExecutionSnapshot prompt/hash。凭据只在进程环境与 SecretStore 中使用，验收后删除；证据不提交仓库，明文密钥备份已删除。
+- **影响模块**：仅验收与文档；代码、契约、迁移、生成物未改。
+- **兼容性**：未触碰生产数据根（`~/.syncore-ylx`）与生产 Provider；隔离数据根位于 `.e2e-data/real-provider-0028`，不影响现有迁移备份。
+- **验证**：10 项检查全部 passed（provider_discovery、provider_chat、workspace_run、expert_run、artifact_integrity、ownership、snapshot_prompt、checkpoint_memory、migration、credential_cleanup）。Workspace Run 与 Expert Run 均 succeeded；两次 Run 各 1 次审批；Workspace Artifact 仅 `workspace_id`、Expert Artifact 仅 `expert_owner_id`；Workspace runtime 与 Expert Home 各 3 条 checkpoint；Snapshot `system_prompt` 非空且 `prompt_hash` 匹配。完整报告见 `.scratch/h2-expert-migration/e4-current-0028/report.md`。
+- **未验证/边界**：OpenAI Responses 与 Anthropic Messages 协议未在本轮重跑；Windows/macOS、真实外部网络/浏览器工具副作用、真实 Langfuse 未覆盖；生产根未执行真实模型 Run。
+- **关联链接**：[H2 Runbook](../../runbooks/h2-expert-migration.md)、[Agent 工作台总览](overview.md)
+
 ## 2026-12-10 — H2 功能完成，生产根升级到 0028
 
 - **类型**：功能完成 / 生产迁移 / 最终验收

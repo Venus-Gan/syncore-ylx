@@ -2,7 +2,7 @@
 
 > ID：ADR-0030
 > 状态：accepted
-> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过并完成 0018 删除与 post-09 恢复；真实生产数据根尚未迁移
+> 实施状态：命名/身份迁移、0017 pre-contract 启动模式和 0018 受控 contract 已实现；受控 0015 数据集 + 真实 Provider 的 Host/浏览器 E4 已通过，真实生产数据根已于 2026-12-10 迁移到 0018（3 Workspace/4 Conversation/1 Message/1 failed Run/0 Expert/0 Artifact）
 > 范围：agent-workbench、data、contracts
 > 日期：2026-12-09
 > Supersedes：无

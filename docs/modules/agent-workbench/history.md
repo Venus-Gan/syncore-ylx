@@ -2,6 +2,18 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2 真实生产根迁移到 0018
+
+- **类型**：生产迁移 / 验收 / 备份恢复 / 浏览器
+- **状态或版本**：生产数据根已从 0014 迁移到 `0018_h2_contract_cleanup`；旧表/旧列/旧映射/旧 Home 已删除
+- **背景与原因**：真实生产根仍停留在 0014，包含 3 Workspace、4 Conversation、3 default Profile、1 failed Run、1 Message 和 b579 Profile 的 2 条 checkpoint；受控 E4 已证明代码路径，但生产根仍需独立停写、备份和 contract。
+- **变更内容**：先完整复制生产根并校验 hash；升级到 0015 后用 01 版代码创建原始 E0 v2；升级到 0017 并 `--prepare`；在 0017 创建生产 pre-contract v3；恢复到独立目录并重定位 3 个真实 Workspace/Home；pre-contract Host 验证 4 个真实 Conversation、Message、failed Run、checkpoint、`/experts` 和 `/profiles` 404，Playwright Workspace 页面通过；生成 acceptance/recovery 并执行 0018；创建 post-09 v3 并独立恢复。
+- **影响模块**：agent-workbench 生产 SQLite、Agent Home、备份与恢复；仓库跟踪代码未改，测试数据未写入生产。
+- **兼容性**：生产已进入不可逆 0018；恢复只能使用迁移前完整备份/E0 v2 或 post-09 备份。生产无用户 Expert/Artifact，因此 Expert 数据路径由受控 E4 覆盖；生产 Provider 元数据仍为 `context_window=1/max_output_tokens=0`，未跑生产真实模型短对话。
+- **验证**：最终 revision=0018；3 Workspace、4 Conversation、1 Message、1 failed Run、0 Artifact、0 Expert、3 WRC；旧 `agent_profiles`/`legacy_profile_expert_map`/`profile_id` 列/旧 Home 删除；integrity ok、外键 0；pre-contract 与 post-09 独立恢复通过；生产根在 restore/Playwright 前后 hash 一致。
+- **未验证项**：生产无 Expert/Artifact，生产真实模型短对话因 Provider 元数据异常跳过；Windows/macOS 未迁移。
+- **关联链接**：[H2 Runbook](../../runbooks/h2-expert-migration.md)、[0017 迁移](../../../app/backend/migrations/versions/0017_h2_rewrite_history_ownership.py)、[0018 迁移](../../../app/backend/migrations/versions/0018_h2_contract_cleanup.py)
+
 ## 2026-12-10 — H2 受控真实 Provider E4 通过
 
 - **类型**：验收 / 迁移 / 真实 Provider / 浏览器 / 数据恢复

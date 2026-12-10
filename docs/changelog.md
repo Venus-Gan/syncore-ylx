@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2 真实生产根迁移到 0018
+
+- 真实生产数据根已从 0014 迁移到 `0018_h2_contract_cleanup`：先完整备份并校验 hash，创建原始 E0 v2，升级 0017、执行 `--prepare`、生成生产 pre-contract v3、在独立副本完成历史/Run/checkpoint/浏览器验收，再执行 0018 与 post-09 恢复。
+- 最终生产数据为 3 Workspace、4 Conversation、1 Message、1 failed Run、0 Artifact、0 Expert、3 WRC；旧表/旧列/旧映射/旧 Home 删除，外键 0。生产无 Expert/Artifact，Expert 路径由受控真实 E4 覆盖；生产 Provider 元数据异常，未跑生产短对话。
+- 详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2 受控真实 Provider E4 通过
 
 - 使用受控 0015 数据集 + 真实 Provider 完成 H2 E4：真实 Workspace/Expert Run、Artifact 下载、checkpoint/memory、0017 pre-contract v3 快照、独立恢复副本、Playwright 双入口、0018 contract 删除与 post-09 备份恢复全部通过。

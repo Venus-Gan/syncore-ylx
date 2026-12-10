@@ -16,6 +16,7 @@ from migration_revisions import (
     REVISION_0022,
     REVISION_0024,
     REVISION_0025,
+    REVISION_0026,
     revision_includes_memory_commits,
     revision_includes_participants,
     revision_rank,
@@ -61,7 +62,7 @@ def _migration_script() -> ScriptDirectory:
 
 def test_migration_graph_has_single_0025_merge_head_and_no_0023():
     script = _migration_script()
-    assert script.get_heads() == [REVISION_0025]
+    assert script.get_heads() == [REVISION_0026]
     assert script.get_revision(REVISION_0024).down_revision == REVISION_0021
     assert script.get_revision(REVISION_0022).down_revision == REVISION_0021
     assert script.get_revision(REVISION_0025).down_revision == (REVISION_0022, REVISION_0024)
@@ -73,6 +74,7 @@ def test_migration_graph_has_single_0025_merge_head_and_no_0023():
     assert not any(revision.startswith("0023") for revision in revisions)
     assert revision_rank(REVISION_0021) < revision_rank(REVISION_0022)
     assert revision_rank(REVISION_0022) < revision_rank(REVISION_0024) < revision_rank(REVISION_0025)
+    assert revision_rank(REVISION_0025) < revision_rank(REVISION_0026)
     assert revision_includes_participants(REVISION_0022) is True
     assert revision_includes_memory_commits(REVISION_0022) is False
     assert revision_includes_participants(REVISION_0024) is False
@@ -125,7 +127,7 @@ def test_0018_upgrades_to_0025_with_memory_commit_and_participant_constraints(tm
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0025
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0026
 
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -204,13 +206,13 @@ def test_old_0024_schema_backfills_participants_and_next_composition_at_0025(tmp
     assert "next_composition" not in conversation_columns
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0025
+    assert current_migration_revision(database_url) == REVISION_0026
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         conversation_columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
     assert {"memory_commits", "conversation_participants"} <= tables
     assert "next_composition" in conversation_columns
-    assert _migration_script().get_heads() == [REVISION_0025]
+    assert _migration_script().get_heads() == [REVISION_0026]
 
 
 def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
@@ -223,11 +225,11 @@ def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
     assert "memory_commits" not in tables
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0025
+    assert current_migration_revision(database_url) == REVISION_0026
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"memory_commits", "conversation_participants"} <= tables
-    assert _migration_script().get_heads() == [REVISION_0025]
+    assert _migration_script().get_heads() == [REVISION_0026]
 
 
 def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: Path):
@@ -242,8 +244,8 @@ def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: 
     assert versions == {REVISION_0022, REVISION_0024}
     assert {"memory_commits", "conversation_participants"} <= tables
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0025
+    assert current_migration_revision(database_url) == REVISION_0026
     with sqlite3.connect(database) as connection:
         versions = {row[0] for row in connection.execute("SELECT version_num FROM alembic_version")}
-    assert versions == {REVISION_0025}
-    assert _migration_script().get_heads() == [REVISION_0025]
+    assert versions == {REVISION_0026}
+    assert _migration_script().get_heads() == [REVISION_0026]

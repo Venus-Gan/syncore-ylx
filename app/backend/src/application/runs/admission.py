@@ -17,6 +17,8 @@ class AdmissionStore(Protocol):
 
     def runtime_identity_for_conversation(self, conversation: Any) -> Any: ...
 
+    def require_workspace_expert_execution(self, workspace_expert_id: str, *, workspace_id: str) -> Any: ...
+
     def get_workspace(self, workspace_id: str) -> Any: ...
 
     def get_expert(self, expert_id: str) -> Any: ...
@@ -68,6 +70,11 @@ class RunAdmission:
                 expert_record = self.store.get_expert(identity.scope_id)
                 if expert_record.archived_at is not None:
                     raise ConflictError("expert_archived", "所属 Expert 已归档，请先恢复后再运行")
+            elif identity.scope_kind == "workspace_expert":
+                self.store.require_workspace_expert_execution(
+                    identity.scope_id,
+                    workspace_id=identity.workspace_id,
+                )
             expert = effective_expert(identity, current)
             workspace = self.store.get_workspace(identity.workspace_id)
             if workspace.archived_at is not None:

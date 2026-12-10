@@ -17,6 +17,7 @@ from application.runs.ports import RuntimeAdapter
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import WorkbenchError
 from logging_setup import log_context
+from runtime_request import runtime_memory_namespace
 
 HitlNormalizer = Callable[[dict], dict]
 
@@ -166,9 +167,18 @@ class ExecutionLoop:
             config_hash=snapshot.config_hash,
             a2ui_enabled=bool(snapshot.a2ui_enabled),
         )
+        # WorkspaceExpert 必须显式继承 Workspace 共享 namespace；Workspace/Expert
+        # 直属保持既有稳定 runtime namespace，避免旧 Snapshot 的展示标签改变重试行为。
+        memory_namespace = (
+            snapshot.memory_namespace
+            if snapshot.scope_kind == "workspace_expert"
+            else runtime_memory_namespace(snapshot.runtime_id)
+        )
         runtime_request = replace(
             self.runtime.request_from_run(runtime_view, expert),
             attempt_id=attempt.id,
+            memory_namespace=memory_namespace,
+            allow_ask_expert=snapshot.scope_kind == "workspace",
         )
         with log_context(
             run_id=run.id,

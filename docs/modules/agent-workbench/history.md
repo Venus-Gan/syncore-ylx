@@ -2,6 +2,25 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
+
+- **类型**：功能 / 数据库迁移 / 执行身份 / API 行为 / 前端展示 / 测试 / 文档
+- **状态或版本**：新增 `0026_h2_workspace_expert_main`；FUNCTIONAL_HEAD 升到 0026。WorkspaceExpert 可直接担任下一 RunAttempt 主执行者；完整 RunComposition、切换事件与团队编排未实现。
+- **背景与原因**：0022 已保存 participants 与 next_composition 草稿，F05 已实现 Run 内 ask_expert 子调用，但下一 Run 仍总按 Conversation 所有权使用 Workspace 默认 Agent。需要把草稿真正解析为实例执行快照，同时保持 Conversation 所有权、历史 Attempt 和 Workspace 权限上限不变。
+- **变更内容**：
+  - 新增 0026：SQLite 表重建放宽 `runs.scope_kind` CHECK 到 `workspace_expert`，保留列、`uq_run_operation`、活动 Run 部分唯一索引与外键；迁移后执行 `foreign_key_check`。降级只在无 `workspace_expert` Run 时恢复旧 CHECK，否则明确拒绝。备份必需表与 0018 contract 语义不变。
+  - `RuntimeIdentity` 新增 WorkspaceExpert 解析：实例 ID 作为 runtime/scope ID，实例 `runtime_home`、Workspace 根、固定 `expert_revision`、config_overrides 后的 prompt/provider/model/thinking/reasoning，以及与普通 Workspace 相同的 memory namespace；Expert 直属仍使用独立 Expert namespace。
+  - Run 准入按 Conversation 所有权与当前 next_composition 选择执行者；WorkspaceExpert 需同 Workspace、实例/Expert/Workspace 未归档且 runtime Home 可用。活动 Run 修改组合返回 `conversation_busy`，归档 Expert 的主执行者写入返回冲突。
+  - 准入 `prepare_request` 与 ExecutionSnapshot 使用同一个 Workspace 共享 memory namespace，因此 prepared `config_hash` 与实际 Attempt Snapshot 一致；ask_expert 子请求也在 prepare 前注入父 Run namespace，避免同类重建。
+  - ExecutionSnapshot 固化 `scope_kind/scope_id/runtime_id/working_root/runtime_home/memory_namespace/policy/model/revision/config_hash`；执行循环只消费 Snapshot，并仅对 `scope_kind=workspace` 的主 Agent 挂载 `ask_expert`。Run 的 config_hash 指纹加入 scope。
+  - Conversation Snapshot 的 owner 仍按 Conversation 所有权投影，不因执行者切换变成 WorkspaceExpert；历史 Run/Attempt/Snapshot 完全保留。取消、HITL 恢复、重试继续使用原 Snapshot 的执行身份。
+  - 前端切换 primary 时不再清空活跃参与者；RunTrace 过程详情展示历史 Attempt 的 scope/runtime/model。OpenAPI/TS 无新增 DTO 或字段。
+- **影响模块**：0026 迁移、migration_revisions、domain/ownership、persistence/runtime_identity、application/runs/expert/admission/loop、runtime_fake/octop provider fingerprint、store/conversations、H2 与迁移测试、App/ConversationComposition/RunTrace/styles。
+- **兼容性**：0018–0025 历史结构与会话数据不改写；普通 Workspace 与 Expert 直属路径保持原有所有权和 memory namespace。已有 next_composition 仅在主执行者非空时改变后续 Run 的执行者，历史执行事实不变；没有 WorkspaceExpert 历史的库可降级 0026。
+- **验证**：新增 8 项 F06 后端回归（含 prepared namespace/config_hash、0025→0026 历史数据升级、API 活动 Run 冲突、旧 Snapshot memory 兼容与降级保护）与 3 项前端相关 Vitest；后端全量 471 项、前端 143 项、contracts 28 项、Playwright 31 passed/1 skipped、Ruff/OpenAPI 零漂移与文档/边界检查通过，见总览验证段。
+- **未验证项**：完整 RunComposition 持久对象/切换事件、Run 内多专家编排、团队、真实外部模型与跨平台矩阵不在本票范围。
+- **关联链接**：[0026 迁移](../../../app/backend/migrations/versions/0026_h2_workspace_expert_main.py)、[F06 后端测试](../../../app/backend/tests/test_h2_f06_workspace_expert_main_switch.py)、[组合保留测试](../../../app/frontend/src/features/conversation/composition.test.ts)、[RunTrace](../../../app/frontend/src/features/conversation/RunTrace.tsx)、[H2 Runbook](../../runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2 F03/F05/F07 候选集成
 
 - **类型**：集成 / 验证 / 文档

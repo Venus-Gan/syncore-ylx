@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from db_models import (
     ExpertRecord,
+    WorkspaceExpertRecord,
     WorkspaceRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
@@ -21,6 +22,7 @@ from db_models import (
 )
 from errors import WorkbenchError
 from runtime_homes import ensure_private_dir, workspace_runtime_home
+from runtime_request import runtime_memory_namespace
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class RuntimeIdentity:
     reasoning_level: str | None
     runtime_revision: int
     a2ui_enabled: bool
+    memory_namespace: str
 
     @property
     def id(self) -> str:
@@ -77,6 +80,7 @@ def _workspace_identity(
         reasoning_level=config.reasoning_level,
         runtime_revision=config.runtime_revision or 1,
         a2ui_enabled=bool(workspace.a2ui_enabled),
+        memory_namespace=runtime_memory_namespace(config.runtime_id),
     )
 
 
@@ -106,6 +110,36 @@ def _expert_identity(
         reasoning_level=expert.reasoning_level,
         runtime_revision=expert.runtime_revision or 1,
         a2ui_enabled=bool(workspace.a2ui_enabled) if workspace is not None else True,
+        memory_namespace=runtime_memory_namespace(expert.id),
+    )
+
+
+def _workspace_expert_identity(session: Session, instance: WorkspaceExpertRecord) -> RuntimeIdentity:
+    expert = session.get(ExpertRecord, instance.expert_id)
+    workspace = _workspace(session, instance.workspace_id)
+    config = session.scalar(
+        select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.workspace_id == workspace.id)
+    )
+    if expert is None or config is None:
+        raise WorkbenchError("runtime_not_found", "WorkspaceExpert 缺少可解析的运行身份", 404)
+    overrides = dict(instance.config_overrides or {})
+    return RuntimeIdentity(
+        runtime_id=instance.id,
+        scope_kind="workspace_expert",
+        scope_id=instance.id,
+        workspace_id=workspace.id,
+        workspace=workspace.root_path,
+        agent_home=instance.runtime_home,
+        name=expert.name,
+        prompt=str(overrides.get("prompt", expert.prompt)),
+        model=str(overrides.get("model", expert.model)),
+        provider_id=overrides.get("provider_id", expert.provider_id),
+        thinking=overrides.get("thinking", expert.thinking),
+        reasoning_level=overrides.get("reasoning_level", expert.reasoning_level),
+        runtime_revision=max(1, int(instance.expert_revision or 1)),
+        a2ui_enabled=bool(workspace.a2ui_enabled),
+        # 参与者只共享 Workspace runtime 的长期记忆命名空间，不派生实例私有 namespace。
+        memory_namespace=runtime_memory_namespace(config.runtime_id),
     )
 
 
@@ -127,6 +161,15 @@ def resolve_runtime_identity(
         if config is None or (scope_id is not None and config.workspace_id != scope_id):
             raise WorkbenchError("runtime_not_found", "Run 的 Workspace 运行身份不存在", 404)
         return _workspace_identity(session, config)
+    if scope_kind == "workspace_expert":
+        if scope_id is not None and scope_id != runtime_id:
+            raise WorkbenchError("runtime_not_found", "Run 的 WorkspaceExpert 作用域与运行身份不一致", 404)
+        instance = session.get(WorkspaceExpertRecord, runtime_id)
+        if instance is None:
+            raise WorkbenchError("runtime_not_found", "Run 的 WorkspaceExpert 运行身份不存在", 404)
+        if workspace_id is not None and instance.workspace_id != workspace_id:
+            raise WorkbenchError("runtime_not_found", "WorkspaceExpert 不属于 Run 的 Workspace", 404)
+        return _workspace_expert_identity(session, instance)
     if scope_kind == "expert":
         if scope_id is not None and scope_id != runtime_id:
             raise WorkbenchError("runtime_not_found", "Run 的 Expert 作用域与运行身份不一致", 404)

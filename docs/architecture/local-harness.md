@@ -18,12 +18,12 @@
 Workspace → Conversation → Run
                  │
                  ├─ Workspace 默认主 Agent（可独立工作）
-                 └─ WorkspaceExpert 0..N（以 subagent 参与）
+                 └─ WorkspaceExpert 0..N（可担任下一 Run 主执行者，也可受控子调用参与）
 ```
 
 - Workspace 决定用户文件根、默认权限与共享项目上下文。
 - WorkspaceExpert 是 Expert 在该 Workspace 内的实例，固定专家版本并允许受控覆盖。
-- 普通主 Agent、单专家和团队通过下一 Run 的 RunComposition 切换；只有无活动 Run 时可变更，历史 RunAttempt 不变。
+- 普通主 Agent、单专家和团队通过下一 Run 的 composition 切换；当前 WorkspaceExpert 直接切换已消费 Conversation.next_composition，完整 RunComposition 对象仍待实现。只有无活动 Run 时可变更，历史 RunAttempt 不变。
 - 多专家互调属于 Run 内 AgentInvocation，不产生额外侧栏 Conversation；命名团队采用 TeamDefinition → WorkspaceTeam。
 
 ### 2.2 专家直属主链

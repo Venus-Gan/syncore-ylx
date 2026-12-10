@@ -26,11 +26,23 @@ const statusCopy: Record<string, string> = {
   interrupted: '已中断',
 };
 
-function attemptLabel(attempts: readonly RunAttempt[], activeAttemptId?: string | null): string {
+function currentAttempt(attempts: readonly RunAttempt[], activeAttemptId?: string | null): RunAttempt | undefined {
   const active = attempts.find(attempt => attempt.id === activeAttemptId);
-  const attempt = active ?? attempts[attempts.length - 1];
-  if (!attempt) return '';
-  return '第 ' + attempt.attempt_no + ' 次执行';
+  return active ?? attempts[attempts.length - 1];
+}
+
+function attemptLabel(attempt: RunAttempt | undefined): string {
+  return attempt ? '第 ' + attempt.attempt_no + ' 次执行' : '';
+}
+
+function executorLabel(attempt: RunAttempt | undefined): string {
+  const snapshot = attempt?.snapshot;
+  if (!snapshot) return '';
+  if (snapshot.scope_kind === 'workspace_expert') {
+    return 'WorkspaceExpert ' + snapshot.scope_id + ' · ' + snapshot.model;
+  }
+  if (snapshot.scope_kind === 'expert') return 'Expert ' + snapshot.scope_id + ' · ' + snapshot.model;
+  return 'Workspace 主 Agent · ' + snapshot.model;
 }
 
 function durationLabel(start: string, end?: string | null): string {
@@ -164,6 +176,8 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
   const answering = !terminal && Boolean(draft.trim());
   const steps: RunTraceStep[] = historical?.steps ? [...historical.steps] : liveSteps(events, reasoning);
   const invocations = historical?.invocations ?? [];
+  const attempt = currentAttempt(run.attempts ?? [], run.active_attempt_id);
+  const executor = executorLabel(attempt);
   if (steps.length === 0 && invocations.length === 0 && !terminal) return null;
   const lastTool = [...steps].reverse().find(step => step.kind === 'tool' && step.status === 'running');
   const current = approval
@@ -173,7 +187,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       : lastTool?.title || (reasoning ? '思考中' : statusCopy[run.status] || '执行中');
   const tokenValue = run.usage?.total_tokens;
   const meta = [
-    attemptLabel(run.attempts ?? [], run.active_attempt_id),
+    attemptLabel(attempt),
     steps.length ? steps.length + ' 步' : '',
     durationLabel(run.created_at, terminal ? run.updated_at : null),
     typeof tokenValue === 'number' ? tokenValue.toLocaleString('zh-CN') + ' tokens' : '',
@@ -250,6 +264,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       <>
         <details className="run-trace is-settled">
           <summary>{summary}</summary>
+          {executor && <p className="run-trace-executor">执行者 · {executor}</p>}
           {stepList}
           {invocationList}
         </details>
@@ -271,6 +286,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
           <ChevronDown size={12} aria-hidden="true" />
         </div>
       </summary>
+      {executor && <p className="run-trace-executor">执行者 · {executor}</p>}
       {stepList}
       {invocationList}
     </details>

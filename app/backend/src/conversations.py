@@ -96,6 +96,8 @@ class ConversationService:
             participant._expert_id = expert.id
             participant._expert_name = expert.name
             participant._workspace_expert_archived_at = instance.archived_at
+            participant._workspace_id = instance.workspace_id
+            participant._expert_archived_at = expert.archived_at
             participants.append(participant)
         return participants
 
@@ -285,7 +287,13 @@ class ConversationService:
                         "next_composition_invalid",
                         "下一轮组合包含未加入 Conversation 的参与者",
                     )
-                if attached[workspace_expert_id]._workspace_expert_archived_at is not None:
+                participant = attached[workspace_expert_id]
+                if participant._workspace_id != conversation.workspace_id:
+                    raise ConflictError(
+                        "workspace_expert_workspace_mismatch",
+                        "WorkspaceExpert 与 Conversation 不属于同一 Workspace",
+                    )
+                if participant._workspace_expert_archived_at is not None:
                     raise ValidationError(
                         "next_composition_invalid",
                         "已归档的参与者不能进入下一轮组合",
@@ -295,11 +303,17 @@ class ConversationService:
                     "next_composition_invalid",
                     "主执行者必须是下一轮组合中的参与者",
                 )
-            if primary is not None and attached[primary]._workspace_expert_archived_at is not None:
-                raise ValidationError(
-                    "next_composition_invalid",
-                    "已归档的参与者不能担任下一轮主执行者",
-                )
+            if primary is not None:
+                if attached[primary]._workspace_expert_archived_at is not None:
+                    raise ValidationError(
+                        "next_composition_invalid",
+                        "已归档的参与者不能担任下一轮主执行者",
+                    )
+                if attached[primary]._expert_archived_at is not None:
+                    raise ConflictError(
+                        "expert_archived",
+                        "所属 Expert 已归档，不能担任下一轮主执行者",
+                    )
             self._write_next_composition(session, conversation_id, next_composition)
             conversation._next_composition = next_composition
             conversation.updated_at = iso_now()

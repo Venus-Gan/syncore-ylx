@@ -406,6 +406,8 @@ class AskExpertService:
             id=execution.workspace_expert_id,
             runtime_id=execution.workspace_expert_id,
             workspace_id=execution.workspace_id,
+            scope_kind="workspace_expert",
+            scope_id=execution.workspace_expert_id,
             kind="workspace_expert",
             name=execution.prompt.splitlines()[0][:120] if execution.prompt else execution.expert_id,
             model=execution.model,
@@ -417,6 +419,7 @@ class AskExpertService:
             agent_home=execution.runtime_home,
             runtime_revision=execution.runtime_revision,
             a2ui_enabled=False,
+            memory_namespace=context.memory_namespace,
         )
         request = await self.runtime.prepare_request(expert)
         return replace(

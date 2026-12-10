@@ -13,6 +13,8 @@ class EffectiveExpert:
 
     runtime_id: str
     workspace_id: str
+    scope_kind: str
+    scope_id: str
     kind: str
     name: str
     model: str
@@ -24,6 +26,7 @@ class EffectiveExpert:
     agent_home: str
     runtime_revision: int
     a2ui_enabled: bool
+    memory_namespace: str
 
     @property
     def id(self) -> str:
@@ -35,6 +38,8 @@ def effective_expert(expert, conversation) -> EffectiveExpert:
     return EffectiveExpert(
         runtime_id=expert.runtime_id,
         workspace_id=expert.workspace_id,
+        scope_kind=expert.scope_kind,
+        scope_id=expert.scope_id,
         kind=expert.scope_kind,
         name=expert.name,
         model=conversation.model or expert.model,
@@ -48,4 +53,5 @@ def effective_expert(expert, conversation) -> EffectiveExpert:
         agent_home=expert.agent_home,
         runtime_revision=expert.runtime_revision,
         a2ui_enabled=bool(expert.a2ui_enabled),
+        memory_namespace=expert.memory_namespace,
     )

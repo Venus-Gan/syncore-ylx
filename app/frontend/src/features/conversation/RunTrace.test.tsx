@@ -1,6 +1,6 @@
 import {cleanup, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import type {Run, RunAttempt} from '../../api/types';
+import type {ExecutionSnapshot, Run, RunAttempt} from '../../api/types';
 import {RunTrace} from './RunTrace';
 
 const NOW = '2026-12-10T00:00:00Z';
@@ -93,6 +93,44 @@ describe('RunTrace Attempt 展示', () => {
       />,
     );
     expect(screen.getByText(/第 2 次执行/)).toBeInTheDocument();
+  });
+});
+
+describe('RunTrace 执行者快照', () => {
+  it('展示历史 Attempt 的 WorkspaceExpert 作用域与模型', () => {
+    const snapshot: ExecutionSnapshot = {
+      id: 'snapshot-2',
+      scope_kind: 'workspace_expert',
+      scope_id: 'workspace-expert-1234',
+      workspace_id: 'workspace-1',
+      runtime_id: 'workspace-expert-1234',
+      provider_id: null,
+      model: 'override-model',
+      thinking: true,
+      reasoning_level: null,
+      runtime_revision: 3,
+      config_hash: 'a'.repeat(64),
+      policy_hash: 'b'.repeat(64),
+      resolved_capabilities: {},
+      working_root: '/tmp/workspace',
+      runtime_home: '/tmp/workspace/runtime/participants/workspace-expert-1234',
+      memory_namespace: 'syncore_shared',
+      a2ui_enabled: true,
+      created_at: NOW,
+    };
+    const attempts = [attempt(1, 'failed'), {...attempt(2, 'succeeded'), snapshot}];
+    render(
+      <RunTrace
+        run={run({attempts})}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/执行者 · WorkspaceExpert workspace-expert-1234/)).toBeInTheDocument();
+    expect(screen.getByText(/override-model/)).toBeInTheDocument();
   });
 });
 

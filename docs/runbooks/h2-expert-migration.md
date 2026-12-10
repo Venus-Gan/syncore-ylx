@@ -151,7 +151,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 
 ## 9. E2 历史所有权与 Run 运行身份（0017）
 
-0017 `h2_rewrite_history_ownership` 在 0016 的 expand 结果上完成历史身份切换，只改 Host DB 数据，不移动或复制任何文件。
+0017 `h2_rewrite_history_ownership` 在 0016 的 expand 结果上完成历史身份切换，并重建 `artifacts` 表以让迁移期旧 `profile_id` 可空；不移动或复制任何文件。
 
 前置门禁：
 
@@ -164,6 +164,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - default Run 的非空 `runtime_id` 保持不变；后续由 `workspace_runtime_configs.runtime_id` 解析配置和 `runtime_home`。仅对缺失运行快照的历史合成行，按所属 WRC 回填空值，不改已有 ID。
 - 用户 Expert Run 的 `runtime_id` 统一改写为 `experts.id`；后续由 `experts.agent_home` 解析运行 Home。
 - Store/Repository 的 Run 恢复、Context usage、取消和 Artifact 下载统一使用 `RuntimeIdentity` 解析器，不再以 `run.runtime_id` 查旧 `agent_profiles`。
+- `artifacts` 以表重建保留全部历史列和旧 `profile_id` 值，保留 `profile_id`/`run_id`/`workspace_id`/`expert_owner_id` 索引及四个外键，仅把 `profile_id` 改为可空；0017 pre-contract 阶段 `write_file` 产生的新 Artifact 只写 `workspace_id` 或 `expert_owner_id`，旧 `profile_id` 为 `NULL`。
 - 0017 当时保留旧 `agent_profiles`、旧 `agents/<profile-id>` 与旧 `legacy_profile_expert_map`，且不复制 checkpoint/memory/Artifact 文件；09 完成复制与验收后已删除。
 
 过渡期兼容与后续票：
@@ -177,11 +178,12 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 降级与重升级：
 
 - Alembic 将 0017 降级到 0016 时，Expert Run 的 runtime_id 会改回 Conversation 的旧 `profile_id`，default 不变；存在活动 Run 时降级失败关闭。
+- 0017 新写入且 `profile_id` 为 `NULL` 的 Artifact 在降级前先从 Run 所属 Conversation 回填旧 `profile_id`；无法回填时降级失败关闭。随后重建 `artifacts` 恢复 `profile_id NOT NULL`，并保留索引与外键。
 - 可重复执行升级到 0017；已有活动 Run、映射缺失或 Artifact 所有权不一致时不得通过手工改库绕过，按第 5 节停止并从 E0 备份恢复。
 
 验证入口：
 
-- `app/backend/tests/test_h2_ticket03_history_ownership.py` 覆盖 default/Expert/Multi-Workspace、Host Artifact/消息/Run 读取、缺失映射/所有权/活动 Run 回滚和 0017 降级重升。
+- `app/backend/tests/test_h2_ticket03_history_ownership.py` 覆盖 default/Expert/Multi-Workspace、Host Artifact/消息/Run 读取、缺失映射/所有权/活动 Run 回滚、0017 降级重升、0017 Artifact 表可空重建（旧 `profile_id`/索引/外键保留）、当前 `ArtifactRepository` 写入 Workspace/Expert 新 Artifact 成功且 `profile_id=NULL`，以及降级前回填新 Artifact 旧 Profile。
 - 后端全量、Ruff、交付边界与内部架构检查必须通过；真实用户数据根的文件复制与恢复演练见第 10 节边界。
 
 ## 10. E3 运行数据复制与 namespace 映射（04 受控步骤）

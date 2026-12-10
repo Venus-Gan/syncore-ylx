@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2 E4 Artifact 迁移期 Profile 可空修复
+
+- 修复真实 E4 在 0017 pre-contract 阶段 `write_file` 新 Artifact 触发 `artifacts.profile_id` NOT NULL 的 P0：0017 重建 `artifacts` 表，保留旧 `profile_id` 值与所有权列，将该列改为可空并重建索引/外键；0018 仍按契约删除该列。
+- 新增 0017 schema 与 `ArtifactRepository` Host 边界回归，覆盖 Workspace/Expert 新行 `profile_id=NULL`、0015 旧 Artifact 升级保留旧值，以及降级前回填新行旧 Profile 再恢复 NOT NULL。
+- Alembic revision 不变，不修改已发布历史迁移；已有旧 0017 `NOT NULL` schema 的数据库需从 0015/E0 重新迁移或重新生成 pre-contract 快照。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-09 — H2 出口：临时数据根 Host 边界验收与受控删除
 
 - 新增 0018 contract 迁移：Expert 落稳定 `source_workspace_id/working_root`，删除 `agent_profiles`、`legacy_profile_expert_map`、Conversation/Artifact `profile_id`、WRC legacy 列与 WorkspaceRetention 旧 profile 字段；SQLite 表重建期间关闭外键并在末尾校验，失败整批回滚，契约降级不可逆。

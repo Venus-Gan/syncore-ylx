@@ -258,7 +258,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | RuntimeScope / ExecutionSnapshot | 工作台 domain | H1 不持久化；由 RunAttempt 的不可变快照引用 | 纯值对象；workspace_expert 共享 Workspace memory namespace，policy_hash 由 scope policy 派生 | 路径、策略与关联 ID；H1 不写数据库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
-| Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；0016 增加 `workspace_id`、`expert_owner_id`，0017 起所有权继承所属 Conversation；0018 删除 `profile_id`；下载按 Run 的 WRC/Expert 身份解析 Home | 文件可能包含敏感内容；下载校验路径逃逸与符号链接；文件本体由 04 复制到新 Home |
+| Artifact 元数据 | 工作台 | 应用 SQLite | 0010 增加 `root_kind/content_hash`；0016 增加 `workspace_id`、`expert_owner_id`；0017 重建表并保留旧 `profile_id` 值，但允许新行该列为空，所有权继承所属 Conversation；0018 删除 `profile_id`；下载按 Run 的 WRC/Expert 身份解析 Home | 文件可能包含敏感内容；下载校验路径逃逸与符号链接；文件本体由 04 复制到新 Home |
 | checkpoint / graph state | octop-harness | Agent Home 的 runtime SQLite | octop 自有迁移与兼容规则 | 执行恢复；不直接作为 Web 读模型 |
 | memory | octop-harness | Agent Home | octop-memory 自有规则 | 长期记忆，按敏感数据处理 |
 | session JSONL | octop-harness | Agent Home | octop 自有格式 | 诊断/导出，不作为前端历史事实源 |
@@ -406,6 +406,8 @@ H2 ticket 03 运行身份验证（2026-12-09，Linux）：新增 4 项 Host appl
 H2 ticket 04 运行数据复制验证（2026-12-09，Linux）：新增 22 项 Host application boundary/文件系统回归，覆盖 default 与单/多 Expert、多 Workspace 的新 Home、白名单复制、Artifact 下载、旧 Home 原样保留、表级 namespace 映射与 FTS 查询、checkpoint metadata 回填、LangGraph SqliteSaver 真实解析、跨 scope 隔离、空/部分目标无 journal、复制中/复制后目标损坏、旧 Home 缺失、必要 memory/checkpoint 缺失、checkpoint_ns 旧值、memory 无 checkpoint 加独立 checkpoint 库、workspaces/journal 父级 symlink、目标内 symlink、journal 并发注册与新建 Workspace 失败补偿、重复启动幂等与 fresh Workspace 真实 checkpoint。后端全量 346 项通过；Ruff、交付边界和内部架构检查见提交验证记录。
 
 H2 ticket 09 出口验收（2026-12-09，Linux）：新增 13 项 Host application boundary/文件系统/CLI 回归，覆盖默认启动停在 0017、CLI `--prepare` 直接调用、缺证据/无效 manifest/P0 报告在 DDL 前失败、E0 后新增 Message 或删除映射触发当前库绑定失败、有效证据才升级并清理、cleanup pending 无闸门不重试、0018 表重建后注入 DDL 失败整批回滚、0015 旧库升级到 post-09、Workspace 与 Expert 历史消息/Run/Artifact、新 Home checkpoint/memory、旧 Home 安全删除、WRC 编辑、Expert 直属 Run 快照、`/profiles` 404、post-09 备份/临时恢复与缺表/坏路径/尾斜杠/symlink/缺失旧 Home 失败关闭；另将 0016/0017 迁移专项固定到 pre-contract 版本。后端全量、Ruff、前端 tsc/Vitest/build、Playwright、契约与文档检查见提交记录；真实外部模型未在本票运行，验收使用 Fake/受控 Provider。
+
+H2 E4 Artifact 可空修复验证（2026-12-10，Linux）：新增 3 项 Host 边界/迁移回归，先在旧 0017 schema 稳定复现真实 E4 的 `NOT NULL constraint failed: artifacts.profile_id`，修复后验证旧行 `profile_id`/四个索引/四个外键保留、当前 `ArtifactRepository` 的 Workspace/Expert 新行 `profile_id=NULL`、0017 降级到 0016 时回填新行旧 Profile 并恢复 NOT NULL、重新升级后保留；0017→0016→0015 降级与 0015→0017→0018 受控 contract 均通过。后端全量 404 项、contracts 26 项、Ruff check/format、文档链接、交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）通过；未重跑真实模型 E4、未操作真实用户数据根、未应用 0018。
 
 H2 ticket 06 备份白名单验证（2026-12-09，Linux）：`test_backup.py` 改为通过 WRC/新所有权夹具建立 Host，旧 Profile Home 故意不创建；18 项覆盖 manifest v3、新表必需计数、WRC/Expert runtime_id 映射、Workspace/Expert 双所有权恢复、显式 checkpoint 复制、v2 明确拒绝、缺新表、外键违规、运行 Home hash 篡改、活动 Run 与恢复后所有者一致性。后端全量 349 项、Ruff、文档、交付边界与内部架构检查通过；备份仍不包含 memory、Artifact 文件或运行 Home 文件本体。
 

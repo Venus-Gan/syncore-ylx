@@ -2,6 +2,22 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — H2 E4 P0：迁移期 Artifact Profile 可空修复
+
+- **类型**：修复 / 数据库迁移 / 持久化 / 回归测试 / 文档
+- **状态或版本**：修复 0017 pre-contract schema；Alembic revision 不变，不修改 0001–0015，不提前应用 0018
+- **背景与原因**：真实 E4 的普通 Workspace 与 Expert 两次 Run 都完成了模型调用和 `write_file` 审批，但新 Artifact 落库时触发 `NOT NULL constraint failed: artifacts.profile_id`。0016 仍保留旧 `profile_id`，0017 又未放宽该列，而当前 `ArtifactRecord`/`ArtifactRepository` 只写 `workspace_id`/`expert_owner_id`；因此任何 0017 pre-contract 阶段的新 Artifact 都必然失败，E4 无法通过。
+- **变更内容**：
+  - 0017 在历史所有权校验和 Run 身份重写后重建 `artifacts`：保留 `id/profile_id/run_id/name/relative_path/content_type/size/created_at/root_kind/content_hash/workspace_id/expert_owner_id` 与旧行 `profile_id` 值，仅将 `profile_id` 改为可空；`profile_id`、`run_id`、`workspace_id`、`expert_owner_id` 索引和四个外键全部保留。
+  - `ArtifactRepository` 不改写旧列；0017 pre-contract 阶段的新 Artifact 只写归属列，查询结果为 `profile_id=NULL`，与 0018 删除旧列的出口一致。
+  - 0017 降级到 0016 时，先用 Run 所属 Conversation 的 `profile_id` 回填 0017 新写入且为 NULL 的 Artifact；无法回填时失败关闭，否则重建表恢复 `profile_id NOT NULL` 和索引/外键。
+  - 新增 Host 边界回归，覆盖 0017 表结构、旧值保留、当前 `ArtifactRepository` 的 Workspace/Expert 写入、`profile_id=NULL`，以及降级回填与新行重升级保留。
+- **影响模块**：`app/backend/migrations/versions/0017_h2_rewrite_history_ownership.py`、`app/backend/tests/test_h2_ticket03_history_ownership.py`；0018 contract 与 Artifact 写路径行为不变；H2 overview、Runbook、changelog。
+- **兼容性**：Alembic revision 仍为 0017，0018 仍负责删除 `profile_id`；HTTP/OpenAPI/TypeScript 与前端无变化。已经标记为 0017 且仍是旧 `NOT NULL` schema 的数据库不会因代码更新自动重建，必须从 0015/E0 备份重新迁移，或重新生成 0017 pre-contract 快照后再作为 contract 证据。
+- **验证**：新增 3 项回归先在旧 0017 上稳定复现 `sqlite3.IntegrityError`，修复后通过；ticket02/03/09、Artifact、Store 相关 58 项通过。后端全量 404 项、contracts 26 项、Ruff check/format、0017→0016→0015 降级、0015→0017→0018 受控 contract、文档/链接、交付边界与内部架构（16 legacy / 0 NEW / 0 STALE）通过。
+- **未验证项**：未重跑真实模型 E4，未操作真实用户数据根，未应用 0018；真实 pre-contract 恢复与浏览器验收仍需按新的 0017 schema 重做。
+- **关联链接**：[0017 迁移](../../../app/backend/migrations/versions/0017_h2_rewrite_history_ownership.py)、[Host 边界回归](../../../app/backend/tests/test_h2_ticket03_history_ownership.py)、[H2 Runbook](../../runbooks/h2-expert-migration.md)
+
 ## 2026-12-09 — H2 code review 修复：pre-contract 验收、Run scope 与闸门收口
 
 - **类型**：修复 / 迁移 / 运行身份 / API / 前端 / 测试 / 文档

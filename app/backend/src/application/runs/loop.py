@@ -175,7 +175,11 @@ class ExecutionLoop:
             else runtime_memory_namespace(snapshot.runtime_id)
         )
         runtime_request = replace(
-            self.runtime.request_from_run(runtime_view, expert),
+            self.runtime.request_from_run(
+                runtime_view,
+                expert,
+                system_prompt=snapshot.system_prompt or None,
+            ),
             attempt_id=attempt.id,
             memory_namespace=memory_namespace,
             allow_ask_expert=snapshot.scope_kind == "workspace",

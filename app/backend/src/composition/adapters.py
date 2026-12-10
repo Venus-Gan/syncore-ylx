@@ -583,6 +583,9 @@ class ExpertStoreAdapter:
     def unarchive(self, expert_id: str) -> ExpertView:
         return expert_view(self.lifecycle.unarchive(expert_id))
 
+    def delete(self, expert_id: str, *, confirm: bool) -> None:
+        self.lifecycle.delete(expert_id, confirm=confirm)
+
 
 class ExpertRuntimeAdapter:
     def __init__(self, coordinator: Any, store: Any):

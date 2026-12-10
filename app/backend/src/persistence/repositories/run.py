@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session, undefer
 from db_models import (
     ApprovalRecord,
     ConversationRecord,
+    ExecutionSnapshotRecord,
+    RunAttemptRecord,
     RunEventRecord,
     RunRecord,
+    WorkspaceExpertRecord,
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
@@ -23,6 +26,7 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
+from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES
 from errors import ConflictError, WorkbenchError
 
 
@@ -142,15 +146,39 @@ class RunRepository:
         return run is not None
 
     def has_active_for_expert(self, session: Session, expert_id: str) -> bool:
-        run = session.scalar(
-            select(RunRecord)
+        direct = session.scalar(
+            select(RunRecord.id)
             .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
             .where(
                 ConversationRecord.expert_owner_id == expert_id,
                 RunRecord.status.in_(ACTIVE_STATUSES),
             )
+            .limit(1)
         )
-        return run is not None
+        if direct is not None:
+            return True
+        # WorkspaceExpert Run 的当前执行事实只在 Attempt/Snapshot 中；必须经实例
+        # 回指 Expert，不能只看 Conversation 的直属 owner。
+        workspace_expert = session.scalar(
+            select(RunRecord.id)
+            .join(RunAttemptRecord, RunAttemptRecord.run_id == RunRecord.id)
+            .join(
+                ExecutionSnapshotRecord,
+                ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+            )
+            .join(
+                WorkspaceExpertRecord,
+                WorkspaceExpertRecord.id == ExecutionSnapshotRecord.scope_id,
+            )
+            .where(
+                ExecutionSnapshotRecord.scope_kind == "workspace_expert",
+                WorkspaceExpertRecord.expert_id == expert_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
+            .limit(1)
+        )
+        return workspace_expert is not None
 
     def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         rows = session.execute(

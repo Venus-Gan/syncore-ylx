@@ -127,11 +127,25 @@ def test_0019_adds_expert_checks_and_direct_conversation_index(tmp_path):
                 "'/tmp/home', NULL, NULL, ?, ?)",
                 (NOW, NOW),
             )
+        connection.execute(
+            "INSERT INTO workspaces (id, name, root_path, kind, last_opened_at, created_at, updated_at) "
+            "VALUES ('workspace-1', '来源', '/tmp/workspace', 'user', ?, ?, ?)",
+            (NOW, NOW, NOW),
+        )
+        # 0028 起允许来源 Workspace 已删除的独立 Expert：来源为空但保留工作根。
+        connection.execute(
+            "INSERT INTO experts "
+            "(id, kind, name, prompt, model, agent_home, source_workspace_id, working_root, "
+            "created_at, updated_at) VALUES ('detached-root', 'custom', '独立工作根', '提示词', 'm', "
+            "'/tmp/home', NULL, '/tmp/workspace', ?, ?)",
+            (NOW, NOW),
+        )
+        # 有来源但缺工作根仍违反受控来源语义。
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
                 "INSERT INTO experts "
                 "(id, kind, name, prompt, model, agent_home, source_workspace_id, working_root, "
                 "created_at, updated_at) VALUES ('bad-root', 'custom', '缺工作根', '提示词', 'm', "
-                "'/tmp/home', NULL, '/tmp/workspace', ?, ?)",
+                "'/tmp/home', 'workspace-1', NULL, ?, ?)",
                 (NOW, NOW),
             )

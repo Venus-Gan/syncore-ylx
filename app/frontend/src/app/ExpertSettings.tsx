@@ -22,6 +22,7 @@ interface ExpertSettingsProps {
   onUpdate: (expertId: string, body: ExpertUpdate) => Promise<void>;
   onArchive: (expertId: string) => Promise<void>;
   onUnarchive: (expertId: string) => Promise<void>;
+  onDelete: (expertId: string) => Promise<void>;
   onCreateWorkspaceExpert: (body: WorkspaceExpertCreate) => Promise<void>;
   onSyncWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
   onArchiveWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
@@ -79,6 +80,7 @@ export function ExpertSettings({
   onUpdate,
   onArchive,
   onUnarchive,
+  onDelete,
   onCreateWorkspaceExpert,
   onSyncWorkspaceExpert,
   onArchiveWorkspaceExpert,
@@ -93,6 +95,7 @@ export function ExpertSettings({
   const [message, setMessage] = useState('');
   const [workspaceExpertId, setWorkspaceExpertId] = useState('');
   const [pendingDelete, setPendingDelete] = useState<WorkspaceExpert | null>(null);
+  const [pendingDeleteExpert, setPendingDeleteExpert] = useState<Expert | null>(null);
 
   useEffect(() => {
     if (editing?.kind === 'edit') {
@@ -231,6 +234,31 @@ export function ExpertSettings({
     } finally {
       setBusy('');
     }
+  };
+
+  const deleteExpert = async (expert: Expert) => {
+    setBusy('delete-expert-' + expert.id);
+    setError('');
+    setMessage('');
+    try {
+      await onDelete(expert.id);
+      setMessage('Expert 已永久删除；Workspace、WorkspaceExpert 记忆与用户文件保留。');
+      if (editing?.kind === 'edit' && editing.expert.id === expert.id) {
+        setEditing(null);
+      }
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '永久删除 Expert 失败');
+      return false;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmDeleteExpert = async () => {
+    if (!pendingDeleteExpert) return;
+    const deleted = await deleteExpert(pendingDeleteExpert);
+    if (deleted) setPendingDeleteExpert(null);
   };
 
   const addToWorkspace = async () => {
@@ -448,14 +476,24 @@ export function ExpertSettings({
               </button>
               <div className="expert-card-actions">
                 {expert.archived_at ? (
-                  <button
-                    type="button"
-                    className="dialog-button"
-                    disabled={busy === 'unarchive-' + expert.id}
-                    onClick={() => void unarchive(expert)}
-                  >
-                    恢复
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="dialog-button"
+                      disabled={busy === 'unarchive-' + expert.id}
+                      onClick={() => void unarchive(expert)}
+                    >
+                      恢复
+                    </button>
+                    <button
+                      type="button"
+                      className="dialog-button is-danger"
+                      disabled={busy === 'delete-expert-' + expert.id}
+                      onClick={() => setPendingDeleteExpert(expert)}
+                    >
+                      永久删除
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -667,6 +705,30 @@ export function ExpertSettings({
           )}
         </div>
       </div>
+      {pendingDeleteExpert && (
+        <Dialog
+          title="永久删除 Expert"
+          description="该操作不可恢复：直属会话、消息、Run、事件、产物、checkpoint 与 Expert Home 会被永久删除。"
+          busy={busy === 'delete-expert-' + pendingDeleteExpert.id}
+          onClose={() => {
+            if (busy !== 'delete-expert-' + pendingDeleteExpert.id) setPendingDeleteExpert(null);
+          }}
+          footer={(
+            <button
+              type="button"
+              className="dialog-button is-danger"
+              disabled={busy === 'delete-expert-' + pendingDeleteExpert.id}
+              onClick={() => void confirmDeleteExpert()}
+            >
+              确认永久删除
+            </button>
+          )}
+        >
+          <p>
+            Workspace、WorkspaceExpert 共享记忆与其他用户文件保留；仍被 WorkspaceExpert 引用时删除会被拒绝。
+          </p>
+        </Dialog>
+      )}
       {pendingDelete && (
         <Dialog
           title="永久删除 WorkspaceExpert"

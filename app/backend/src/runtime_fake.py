@@ -69,9 +69,9 @@ class FakeRuntime:
     async def prepare_request(self, expert) -> RuntimeRequest:
         return _fake_request(expert)
 
-    def request_from_run(self, run, expert) -> RuntimeRequest:
+    def request_from_run(self, run, expert, system_prompt: str | None = None) -> RuntimeRequest:
         base = _fake_request(expert)
-        return RuntimeRequest.from_run(run, expert, base.system_prompt)
+        return RuntimeRequest.from_run(run, expert, system_prompt or base.system_prompt)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         self._write_fake_checkpoint(expert, conversation_id, run_id)

@@ -381,6 +381,8 @@ class ExecutionSnapshotRecord(Base):
     reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    system_prompt: Mapped[str] = mapped_column(Text, default="", server_default="")
+    prompt_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     policy_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     policy: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     resolved_capabilities: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))

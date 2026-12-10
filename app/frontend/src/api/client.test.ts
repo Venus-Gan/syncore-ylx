@@ -133,6 +133,7 @@ describe('local token authorization', () => {
       if (url.endsWith('/conversations')) return jsonResponse({id: 'conversation-1', expert_owner_id: 'expert-1'});
       if (url.includes('/conversations?')) return jsonResponse([{id: 'conversation-1'}]);
       if (url.endsWith('/archive') || url.endsWith('/unarchive')) return jsonResponse({id: 'expert-1'});
+      if (url.endsWith('/experts/expert-1?confirm=true')) return new Response(null, {status: 204});
       if (url.endsWith('/experts')) {
         return jsonResponse((init?.method ?? 'GET') === 'POST' ? {id: 'expert-2'} : [{id: 'expert-1'}]);
       }
@@ -149,6 +150,7 @@ describe('local token authorization', () => {
     await expect(workbenchApi.updateExpert('expert-1', {name: '新名称'})).resolves.toEqual({id: 'expert-1'});
     await expect(workbenchApi.archiveExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
     await expect(workbenchApi.unarchiveExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.deleteExpert('expert-1')).resolves.toBeUndefined();
     await expect(workbenchApi.createExpertConversation('expert-1', '直属会话')).resolves.toEqual({
       id: 'conversation-1',
       expert_owner_id: 'expert-1',
@@ -164,6 +166,7 @@ describe('local token authorization', () => {
       '/api/workbench/experts/expert-1',
       '/api/workbench/experts/expert-1/archive',
       '/api/workbench/experts/expert-1/unarchive',
+      '/api/workbench/experts/expert-1?confirm=true',
       '/api/workbench/experts/expert-1/conversations',
       '/api/workbench/conversations?expert_owner_id=expert-1',
     ]);

@@ -100,10 +100,12 @@ class OctopRuntime:
             await self._ensure_agent(request, providers, fingerprints)
         return request
 
-    def request_from_run(self, run, expert) -> RuntimeRequest:
-        system_prompt = expert.prompt
-        if bool(run.a2ui_enabled):
-            system_prompt += "\n" + self.projector.prompt_snippet
+    def request_from_run(self, run, expert, system_prompt: str | None = None) -> RuntimeRequest:
+        # 新 Snapshot 自带完整 prompt（含 A2UI 后缀）；只有 pre-0028 空值才走兼容重建。
+        if system_prompt is None:
+            system_prompt = expert.prompt
+            if bool(run.a2ui_enabled):
+                system_prompt += "\n" + self.projector.prompt_snippet
         return RuntimeRequest.from_run(run, expert, system_prompt)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):

@@ -115,6 +115,7 @@ function renderSettings(overrides: Partial<Parameters<typeof ExpertSettings>[0]>
     onUpdate: vi.fn().mockResolvedValue(undefined),
     onArchive: vi.fn().mockResolvedValue(undefined),
     onUnarchive: vi.fn().mockResolvedValue(undefined),
+    onDelete: vi.fn().mockResolvedValue(undefined),
     onCreateWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
     onSyncWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
     onArchiveWorkspaceExpert: vi.fn().mockResolvedValue(undefined),
@@ -187,6 +188,19 @@ describe('ExpertSettings', () => {
     fireEvent.click(screen.getByText('归档专家').closest('button')!);
     expect(screen.getByText(/Expert 已归档，历史会话仍可打开/)).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '新建直属会话'})).toBeDisabled();
+  });
+
+  it('requires confirmation before permanently deleting an archived Expert', async () => {
+    const props = renderSettings();
+    const archivedCard = screen.getByText('归档专家').closest('article');
+    expect(archivedCard).not.toBeNull();
+    fireEvent.click(within(archivedCard!).getByRole('button', {name: '永久删除'}));
+    expect(props.onDelete).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', {name: '永久删除 Expert'});
+    expect(within(dialog).getByText(/Workspace、WorkspaceExpert 共享记忆与其他用户文件保留/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', {name: '确认永久删除'}));
+    await waitFor(() => expect(props.onDelete).toHaveBeenCalledWith('expert-2'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Expert 已永久删除');
   });
 
   it('adds an Expert instance to the current workspace', async () => {

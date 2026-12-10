@@ -25,6 +25,8 @@ class AdmissionStore(Protocol):
 
     def get_expert(self, expert_id: str) -> Any: ...
 
+    def expert_id_for_workspace_expert(self, workspace_expert_id: str) -> str | None: ...
+
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> Any | None: ...
 
     def create_run(
@@ -61,7 +63,14 @@ class RunAdmission:
         conversation = self.store.get_conversation(conversation_id)
         initial_identity = self.store.runtime_identity_for_conversation(conversation)
         initial_expert = effective_expert(initial_identity, conversation)
-        async with self.locked_runtimes({initial_expert.id}):
+        lock_ids = {initial_expert.id}
+        if initial_identity.scope_kind == "workspace_expert":
+            owner_id = self.store.expert_id_for_workspace_expert(initial_identity.scope_id)
+            if owner_id:
+                # Expert PATCH/archive 锁 expert_id；WorkspaceExpert 准入也必须持有
+                # 该锁，才能在“检查无活动 Run → 写入 Snapshot”窗口内阻止定义漂移。
+                lock_ids.add(owner_id)
+        async with self.locked_runtimes(lock_ids):
             current = self.store.get_conversation(conversation_id)
             if current.archived_at is not None:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")

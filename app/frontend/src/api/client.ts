@@ -247,6 +247,8 @@ export const workbenchApi = {
     request<Expert>('/experts/' + expertId + '/archive', {method: 'POST'}),
   unarchiveExpert: (expertId: string) =>
     request<Expert>('/experts/' + expertId + '/unarchive', {method: 'POST'}),
+  deleteExpert: (expertId: string) =>
+    request<void>('/experts/' + expertId + '?confirm=true', {method: 'DELETE'}),
   createExpertConversation: (expertId: string, title: string) =>
     request<Conversation>('/experts/' + expertId + '/conversations', {
       method: 'POST',

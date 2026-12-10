@@ -238,6 +238,47 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Expert",
+        "description": "永久删除必须已归档、显式确认且无活动 Run/WorkspaceExpert 引用。",
+        "operationId": "delete_expert_api_workbench_experts__expert_id__delete",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
+            }
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Confirm"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/workbench/experts/{expert_id}/archive": {
@@ -4236,6 +4277,14 @@
             "type": "string",
             "title": "Config Hash"
           },
+          "system_prompt": {
+            "type": "string",
+            "title": "System Prompt"
+          },
+          "prompt_hash": {
+            "type": "string",
+            "title": "Prompt Hash"
+          },
           "policy_hash": {
             "type": "string",
             "title": "Policy Hash"
@@ -4289,6 +4338,8 @@
           "reasoning_level",
           "runtime_revision",
           "config_hash",
+          "system_prompt",
+          "prompt_hash",
           "policy_hash",
           "working_root",
           "runtime_home",

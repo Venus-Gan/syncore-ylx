@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from api.dependencies import services
 from schemas import ConversationDTO, ExpertConversationCreate, ExpertCreate, ExpertDTO, ExpertUpdate
@@ -59,6 +59,13 @@ async def archive_expert(expert_id: str, request: Request):
 @router.post("/workbench/experts/{expert_id}/unarchive", response_model=ExpertDTO)
 async def unarchive_expert(expert_id: str, request: Request):
     return await services(request).expert_commands.unarchive(expert_id)
+
+
+@router.delete("/workbench/experts/{expert_id}", status_code=204)
+async def delete_expert(expert_id: str, request: Request, confirm: bool = False):
+    """永久删除必须已归档、显式确认且无活动 Run/WorkspaceExpert 引用。"""
+    await services(request).expert_commands.delete(expert_id, confirm=confirm)
+    return Response(status_code=204)
 
 
 @router.post("/workbench/experts/{expert_id}/conversations", response_model=ConversationDTO)

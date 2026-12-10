@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -540,6 +541,12 @@ class WorkbenchStore:
             self._runs.get(session, run_id)
             return self._attempts.invocations_for_run(session, run_id)
 
+    def expert_id_for_workspace_expert(self, workspace_expert_id: str) -> str | None:
+        """准入锁需要同时覆盖实例与 Expert 定义，避免更新/准入交错。"""
+        with self.sessions() as session:
+            instance = session.get(WorkspaceExpertRecord, workspace_expert_id)
+            return instance.expert_id if instance is not None else None
+
     def workspace_expert_execution(self, workspace_expert_id: str) -> WorkspaceExpertExecution | None:
         """读取实例执行视图；不存在时返回 None，归档状态交给应用层判定。"""
         with self.sessions() as session:
@@ -734,6 +741,9 @@ class WorkbenchStore:
         )
         snapshot["scope_kind"] = identity.scope_kind
         snapshot["scope_id"] = identity.scope_id
+        system_prompt = (runtime_request.system_prompt if runtime_request is not None else identity.prompt) or ""
+        snapshot["system_prompt"] = system_prompt
+        snapshot["prompt_hash"] = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()
         composition_payload = composition.to_dict()
         policy = workspace_sandbox_policy(identity.workspace)
         attempt_snapshot = {
@@ -810,6 +820,11 @@ class WorkbenchStore:
         runtime_ids.update(self._workspaces.detach_provider(session, provider_id))
         runtime_ids.update(self._conversations.detach_provider(session, provider_id))
         return runtime_ids
+
+    def has_active_for_expert(self, expert_id: str) -> bool:
+        """Expert 直属或 WorkspaceExpert Snapshot 中仍有活动 Attempt。"""
+        with self.sessions() as session:
+            return self._runs.has_active_for_expert(session, expert_id)
 
     def active_runtime_ids(self, runtime_ids: set[str] | None = None) -> set[str]:
         with self.sessions() as session:

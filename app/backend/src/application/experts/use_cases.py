@@ -132,3 +132,13 @@ class ExpertCommands:
     async def unarchive(self, expert_id: str) -> ExpertView:
         async with self.locks.locked_runtimes({expert_id}):
             return self.writer.unarchive(expert_id)
+
+    async def delete(self, expert_id: str, *, confirm: bool) -> None:
+        if not confirm:
+            raise WorkbenchError(
+                "expert_delete_confirmation_required",
+                "删除 Expert 需要显式 confirm=true",
+                422,
+            )
+        async with self.locks.locked_runtimes({expert_id}):
+            self.writer.delete(expert_id, confirm=True)

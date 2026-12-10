@@ -14,11 +14,12 @@
   - `has_active_for_expert` 同时覆盖直属 Conversation 与 `run_attempts → execution_snapshots(scope_kind=workspace_expert) → workspace_experts.expert_id`；PATCH/archive 在 Expert 锁内 409 `expert_busy`。WorkspaceExpert 准入同时持有实例与所属 Expert 锁，关闭“检查无活动 Run→写 Snapshot”窗口。
   - `update_next_composition`、`attach_participant`、`detach_participant` 与 Run 准入统一使用 Conversation 串行锁；准入在会话锁内重新解析当前组合，再按目标身份获取实例/Expert 锁，覆盖“准入等待期间 Workspace→WorkspaceExpert 切换”，不再只用初始 Workspace 锁创建 WorkspaceExpert Run。
   - `prompt_hash` 不仅是审计字段：执行前重新计算 Snapshot prompt 的 SHA-256，与冻结值不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
+  - RunDTO/ExecutionSnapshotDTO 默认只返回 `prompt_hash`，不再返回完整 `system_prompt`；完整 prompt 仍保存在 `execution_snapshots` 供执行与审计，避免约 35k 的内部 A2UI 提示词进入默认 API 与前端类型。
   - 新增 `DELETE /api/workbench/experts/{id}?confirm=true`：必须已归档、无活动 Run、无 WorkspaceExpert 引用；稳定错误码为 `expert_delete_confirmation_required`、`expert_not_archived`、`expert_busy`、`expert_in_use`。删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home，保留 Workspace、WorkspaceExpert 共享记忆与用户文件；Home 先隔离，事务失败恢复。
   - Workspace 永久删除不再被 `experts.source_workspace_id` 阻断；同一事务解除来源指针，保留 Expert 定义、`working_root` 与 Home。0028 同步放宽 Expert 来源/工作根 CHECK，并在降级前拒绝存在独立 Expert 的库。
   - 前端已归档 Expert 增加“永久删除”确认对话框；OpenAPI/TypeScript 重新生成；favicon 用最小 `data:` link 消除 404。
 - **影响模块**：0028 迁移、migration_revisions、db_models、AttemptRepository、RunRepository、Store、ExpertService/ExpertCommands/路由/适配器、RunAdmission/ExecutionLoop/Runtime Adapter、WorkspaceService、schemas/views/records、F10 后端回归、F01/F04/F07/F09/ticket09 迁移断言、前端 ExpertSettings/App/SettingsPage/client、OpenAPI/TS、H2 文档。
-- **兼容性**：0028 前的 Snapshot 由迁移一次性回填，旧 Run 仍可读/恢复；0028 后的执行不读 live Expert，空 prompt 不再回退。删除是新增方法；Workspace 删除语义从 409 改为 204 并解除来源，属于本次明确修复。降级删除 prompt 列并恢复旧 Expert 约束；独立 Expert 存在时需人工确认。
+- **兼容性**：0028 前的 Snapshot 由迁移一次性回填，旧 Run 仍可读/恢复；0028 后的执行不读 live Expert，空 prompt 不再回退。默认 Run/Snapshot DTO 移除 `system_prompt`，只保留 `prompt_hash`；需要完整 prompt 时走数据库审计，不通过默认 API 暴露。删除是新增方法；Workspace 删除语义从 409 改为 204 并解除来源，属于本次明确修复。降级删除 prompt 列并恢复旧 Expert 约束；独立 Expert 存在时需人工确认。
 - **验证**：F10 专项 13 项覆盖 prompt/hash 冻结与 hash 不符失败、HITL 忽略 live Expert、空 prompt 失败关闭、三 scope A2UI 回填、workspace_expert 活动 Run 409、准入锁、准入等待期间 attach/组合切换、删来源后 Expert 直属 Run、Expert 删除确认/引用/清理、Workspace 删除解耦与单 head。后端全量 493、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped 通过；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
 - **并发矩阵**：后端全量与 Playwright 改为串行执行；本轮串行后端 493 项、Playwright 42 passed/1 skipped。此前二者并行时出现一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险，不以重试或跳过掩盖。
 - **未验证项**：团队编排、真实外部模型与 Windows/macOS 不在本票范围。

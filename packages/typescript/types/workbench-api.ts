@@ -1371,8 +1371,6 @@ export type components = {
             readonly runtime_revision: number;
             /** Config Hash */
             readonly config_hash: string;
-            /** System Prompt */
-            readonly system_prompt: string;
             /** Prompt Hash */
             readonly prompt_hash: string;
             /** Policy Hash */

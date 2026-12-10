@@ -290,7 +290,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 | 契约 | OpenAPI/TS 重生成一致；前端与 API 同批切换，`/profiles` 与旧字段无残留 |
 | 安全 | Workspace 上限不可提升，私有路径、secret 和其他 scope 内容不进入 SSE/日志 |
 
-> F10 最终 P1 加固验收（2026-12-10，Linux）：新增 13 项后端回归覆盖完整 Snapshot prompt/hash 冻结与 hash 不符失败、HITL 忽略 live Expert、空 prompt 失败关闭、Workspace/WorkspaceExpert/Expert 三 scope 的当前 A2UI snippet 回填、删来源后 Expert 直属 Run 与 working_root、workspace_expert 活动 Run 409、attach/detach/组合更新与准入串行化竞态、Expert 永久删除与 Workspace 来源解耦、单 head。后端全量 493、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped 通过；0018 空库/真实生产只读副本升级 0028、备份恢复 integrity ok、外键 0。后端全量与 Playwright 串行执行；并行时一次 `expert_runtime_init_failed` 未在串行矩阵复现，保留为环境并发风险。
+> F10 最终 P1 加固验收（2026-12-10，Linux）：新增 13 项后端回归覆盖完整 Snapshot prompt/hash 冻结与 hash 不符失败、默认 Run API 仅返回 hash、HITL 忽略 live Expert、空 prompt 失败关闭、Workspace/WorkspaceExpert/Expert 三 scope 的当前 A2UI snippet 回填、删来源后 Expert 直属 Run 与 working_root、workspace_expert 活动 Run 409、attach/detach/组合更新与准入串行化竞态、Expert 永久删除与 Workspace 来源解耦、单 head。后端全量 493、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped 通过；0018 空库/真实生产只读副本升级 0028、备份恢复 integrity ok、外键 0。后端全量与 Playwright 串行执行；并行时一次 `expert_runtime_init_failed` 未在串行矩阵复现，保留为环境并发风险。
 >
 > F08 最终验收（2026-12-10，Linux）：后端全量 480 项、公共契约 28 项、CLI 86 项、前端 144 项 Vitest 与 Playwright 全量 42 passed / 1 skipped 通过；11 条 H2 Playwright 使用 auto fixture 统一断言无 `/profiles` 与 console/page error，覆盖普通 Workspace、Expert 直属多会话真实 checkpoint、参与/主执行者切换与组合冻结、多 Workspace 各自执行及 Snapshot/memory/checkpoint 隔离、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例永久删除清理、390px 与 `#/settings/memory` 深链刷新。0018 空库与真实生产库副本升级到 0027，单 head、旧 0022/0024 补表、备份与临时恢复 0 外键违规通过。真实外部 Provider、Windows/macOS 与团队编排未在本轮验证。
 

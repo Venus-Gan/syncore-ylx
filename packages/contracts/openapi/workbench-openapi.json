@@ -4277,10 +4277,6 @@
             "type": "string",
             "title": "Config Hash"
           },
-          "system_prompt": {
-            "type": "string",
-            "title": "System Prompt"
-          },
           "prompt_hash": {
             "type": "string",
             "title": "Prompt Hash"
@@ -4338,7 +4334,6 @@
           "reasoning_level",
           "runtime_revision",
           "config_hash",
-          "system_prompt",
           "prompt_hash",
           "policy_hash",
           "working_root",

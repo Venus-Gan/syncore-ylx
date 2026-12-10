@@ -426,7 +426,7 @@ E4 验收报告：
 ### 13.1 启动策略
 
 - 当前库 revision 为 0017 或更早：普通启动只升到 0017 并停止，仍要求显式 contract。空库同样停在闸门，不能通过普通启动直接初始化 0018。
-- 当前库 revision 为 0018 或更新：普通启动先把后续功能迁移应用到 `FUNCTIONAL_HEAD`（当前 `0021_h2_run_attempts`），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
+- 当前库 revision 为 0018 或更新：普通启动先把后续功能迁移应用到当前 `FUNCTIONAL_HEAD`。本切片完成时为 `0021_h2_run_attempts`；当前已推进到 `0028_h2_snapshot_prompt`（§20），再执行 bootstrap；0018 已删除的旧表不会被重新创建。
 - 直接 `alembic upgrade head` 仍会被 env.py 的 0018 contract 检查拦截；只有受控 contract 命令或“当前 revision 已 >=0018”的启动路径可以越过 0018。
 - 0019 是普通功能迁移，失败时整批回滚且 revision 不前进；升级前仍建议保留 0018 备份，尤其是大量 Expert/Conversation 数据。
 
@@ -474,7 +474,7 @@ E4 验收报告：
 
 ### 14.1 启动与迁移
 
-- 0021 引入时普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；当前功能 head 已由 0024 接续到 `0025_h2_participants_merge`，0017 及更早仍停在 contract 闸门。
+- 0021 引入时该切片普通启动应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；随后 0024 接续、0025 合并、0026/0027/0028 继续推进。当前普通启动应用 `FUNCTIONAL_HEAD=0028_h2_snapshot_prompt`（§20）。0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
@@ -537,7 +537,7 @@ E4 验收报告：
 
 ## 16. 0021 上的受控 ask_expert 子调用
 
-> 适用版本：0021 已应用；集成分支功能 head 为 0025。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+> 适用版本：0021 已应用；该切片基于 0025 集成链。当前功能 head 为 `0028_h2_snapshot_prompt`（§20）。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
 
 ### 16.1 前置条件
 
@@ -568,7 +568,7 @@ E4 验收报告：
 
 ## 17. 0022 ConversationParticipant 与 next_composition
 
-> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级，当前集成链由 0024 接续并经 0025 合并、再由 0026 接续；0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级；该切片基于 0024 接续并经 0025 合并的链路，当前功能 head 已到 `0028_h2_snapshot_prompt`（§20）。0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
 
 ### 17.1 启动与迁移
 
@@ -679,6 +679,7 @@ E4 验收报告：
 - Expert PATCH/archive 与 WorkspaceExpert 准入同时持有 Expert 定义锁；准入还持有实例锁，避免“检查无活动 Run→写 Snapshot”窗口内 prompt 漂移。Snapshot prompt 为空时 loop 将 Run 结算 failed，RuntimeRequest/Fake/Octop 返回 `execution_snapshot_prompt_missing`，不得回退 live Expert。
 - `update_next_composition`、`attach_participant`、`detach_participant` 与准入共用 Conversation 串行锁；准入在锁内重新解析当前组合后再获取目标身份锁，覆盖等待期间 Workspace→WorkspaceExpert 切换。
 - 执行前重新计算 Snapshot prompt 的 SHA-256 并与 `prompt_hash` 比较；不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
+- 完整 `system_prompt` 只保存在数据库供执行/审计；RunDTO/ExecutionSnapshotDTO 默认只返回 `prompt_hash`，避免约 35k 内部 A2UI 提示词进入默认 API。
 - 独立 Expert 的来源 Workspace 已删除时，准入跳过空 `workspace_id` 的 Workspace 查询，使用保留的 `working_root` 构建 sandbox/Snapshot。
 - `DELETE /api/workbench/experts/{id}?confirm=true` 要求 Expert 已归档、无活动 Run、无任何 WorkspaceExpert 引用；否则返回 `expert_not_archived`、`expert_busy`、`expert_in_use`。缺 confirm 返回 `expert_delete_confirmation_required`。
 - 删除清理直属 Conversation/messages/Run/RunEvent/Attempt/Snapshot/Invocation/Approval/Artifact、Expert-owned MemoryCommit 与 Expert Home；保留 Workspace、WorkspaceExpert 共享记忆、其他用户文件与复制出的记忆。Home 先隔离再提交数据库，事务失败会恢复。

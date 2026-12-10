@@ -226,7 +226,6 @@ def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
         reasoning_level=record.reasoning_level,
         runtime_revision=record.runtime_revision,
         config_hash=record.config_hash,
-        system_prompt=record.system_prompt,
         prompt_hash=record.prompt_hash,
         policy_hash=record.policy_hash,
         resolved_capabilities=dict(record.resolved_capabilities or {}),

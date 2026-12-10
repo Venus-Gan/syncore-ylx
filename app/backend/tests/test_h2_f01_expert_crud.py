@@ -109,7 +109,9 @@ def test_create_expert_uses_current_workspace_working_root_and_private_home(clie
     assert created["runtime_revision"] == 1
     assert created["description"] == "负责资料整理"
     assert created["archived_at"] is None
-    assert created["model"] == "deepseek-chat"
+    # 默认模型来自 Settings（可被本机 app/backend/.env 覆盖），测试只断言
+    # Expert 继承了该默认值，不能把某个开发环境的模型名写死。
+    assert created["model"] == client.app.state.settings.openai_model
     home = os.fspath(created["agent_home"])
     assert home.endswith("/experts/" + created["id"])
     assert stat.S_IMODE(os.stat(home).st_mode) == 0o700

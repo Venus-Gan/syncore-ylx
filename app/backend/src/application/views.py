@@ -39,6 +39,19 @@ class ExpertView:
 
 
 @dataclass(frozen=True)
+class WorkspaceExpertView:
+    id: str
+    workspace_id: str
+    expert_id: str
+    expert_revision: int
+    config_overrides: dict[str, Any]
+    runtime_home: str
+    archived_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
 class ConversationOwnerView:
     """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
 

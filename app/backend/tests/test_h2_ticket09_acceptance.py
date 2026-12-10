@@ -28,7 +28,7 @@ from legacy_contract import (
     cleanup_pending_legacy_agent_homes,
 )
 from main import create_app
-from migration_revisions import REVISION_0019
+from migration_revisions import REVISION_0020
 from migrations_runner import current_migration_revision, run_contract_migrations, run_migrations
 from runtime_request import runtime_memory_namespace
 
@@ -307,7 +307,7 @@ def test_host_upgrade_acceptance_matrix_and_post_09_backup_restore(tmp_path):
         try:
             assert "legacy_profile_expert_map" not in result.baseline["schema"]["required_table_counts"]
             assert "legacy_profile_expert_map" not in result.baseline["schema"]["tables"]
-            assert result.baseline["schema"]["alembic_version"] == REVISION_0019
+            assert result.baseline["schema"]["alembic_version"] == REVISION_0020
             assert result.restore.foreign_key_violations == 0
             with sqlite3.connect(result.restore.database_path) as connection:
                 assert connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 3
@@ -615,7 +615,7 @@ def test_normal_empty_startup_stops_at_0017_and_requires_explicit_contract(tmp_p
     initialize_empty_contract(database_url, settings.data_dir)
     with authorized_client(create_app(settings)) as client:
         assert client.get("/api/workbench/bootstrap").status_code == 200
-    assert current_migration_revision(database_url) == REVISION_0019
+    assert current_migration_revision(database_url) == REVISION_0020
 
 
 def test_precontract_startup_rejects_old_0017_missing_scope_columns(tmp_path):

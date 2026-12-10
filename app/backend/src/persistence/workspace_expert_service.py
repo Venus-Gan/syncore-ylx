@@ -1,0 +1,259 @@
+"""WorkspaceExpert 的持久化生命周期与实例 runtime Home。
+
+实例属于一个 Workspace，引用一个未归档 Expert，固定创建时的 expert_revision；
+显式同步只提升版本，Expert 更新不会自动回写实例。runtime_home 位于 Workspace
+runtime 的 participants 子目录，只保存执行状态，不创建私有长期记忆。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import desc, inspect, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+from db_models import (
+    ConversationRecord,
+    ExpertRecord,
+    RunRecord,
+    WorkspaceExpertRecord,
+    WorkspaceRecord,
+    iso_now,
+    new_id,
+)
+from domain.execution import ACTIVE_STATUSES
+from errors import ConflictError, NotFoundError, WorkbenchError
+from runtime_homes import (
+    RuntimeHomeError,
+    ensure_private_dir_within,
+    workspace_expert_runtime_home,
+)
+
+
+class WorkspaceExpertService:
+    """WorkspaceExpert 生命周期写侧；覆盖校验由应用层完成。"""
+
+    def __init__(self, sessions: sessionmaker, data_dir: Path):
+        self.sessions = sessions
+        self.data_dir = data_dir.resolve()
+
+    def _workspace(self, session, workspace_id: str) -> WorkspaceRecord:
+        workspace = session.get(WorkspaceRecord, workspace_id)
+        if workspace is None:
+            raise NotFoundError("workspace_not_found", "Workspace 不存在")
+        return workspace
+
+    def _expert(self, session, expert_id: str) -> ExpertRecord:
+        expert = session.get(ExpertRecord, expert_id)
+        if expert is None:
+            raise NotFoundError("expert_not_found", "Expert 不存在")
+        return expert
+
+    def _instance(self, session, workspace_expert_id: str) -> WorkspaceExpertRecord:
+        instance = session.get(WorkspaceExpertRecord, workspace_expert_id)
+        if instance is None:
+            raise NotFoundError("workspace_expert_not_found", "WorkspaceExpert 不存在")
+        return instance
+
+    @staticmethod
+    def _require_active_workspace(workspace: WorkspaceRecord) -> None:
+        if workspace.archived_at is not None:
+            raise ConflictError("workspace_archived", "已归档的 Workspace 不能变更专家实例")
+
+    @staticmethod
+    def _require_active_expert(expert: ExpertRecord) -> None:
+        if expert.archived_at is not None:
+            raise ConflictError("expert_archived", "已归档的 Expert 不能加入 Workspace")
+
+    @staticmethod
+    def _require_unarchived(instance: WorkspaceExpertRecord) -> None:
+        if instance.archived_at is not None:
+            raise ConflictError("workspace_expert_archived", "已归档的 WorkspaceExpert 不能再变更")
+
+    @staticmethod
+    def _require_workspace_idle(session, workspace_id: str) -> None:
+        """实例所属 Workspace 有未结算 Run 时，任何参与配置变更都必须停止。"""
+
+        active = session.scalar(
+            select(RunRecord.id)
+            .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+            .where(
+                ConversationRecord.workspace_id == workspace_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
+            .limit(1)
+        )
+        if active is not None:
+            raise ConflictError(
+                "workspace_expert_busy",
+                "该 Workspace 仍有活动 Run，不能变更专家实例",
+            )
+
+    def list(self, workspace_id: str, archived: bool = False) -> list[WorkspaceExpertRecord]:
+        with self.sessions() as session:
+            self._workspace(session, workspace_id)
+            query = select(WorkspaceExpertRecord).where(WorkspaceExpertRecord.workspace_id == workspace_id)
+            query = query.where(
+                WorkspaceExpertRecord.archived_at.is_not(None)
+                if archived
+                else WorkspaceExpertRecord.archived_at.is_(None)
+            )
+            return list(
+                session.scalars(
+                    query.order_by(
+                        desc(WorkspaceExpertRecord.updated_at),
+                        WorkspaceExpertRecord.created_at,
+                    )
+                )
+            )
+
+    def get(self, workspace_expert_id: str) -> WorkspaceExpertRecord:
+        with self.sessions() as session:
+            return self._instance(session, workspace_expert_id)
+
+    def create(
+        self,
+        *,
+        workspace_id: str,
+        expert_id: str,
+        config_overrides: dict[str, Any],
+    ) -> WorkspaceExpertRecord:
+        instance_id = new_id()
+        home = workspace_expert_runtime_home(self.data_dir, workspace_id, instance_id)
+        try:
+            with self.sessions.begin() as session:
+                workspace = self._workspace(session, workspace_id)
+                self._require_active_workspace(workspace)
+                expert = self._expert(session, expert_id)
+                self._require_active_expert(expert)
+                duplicate = session.scalar(
+                    select(WorkspaceExpertRecord.id).where(
+                        WorkspaceExpertRecord.workspace_id == workspace_id,
+                        WorkspaceExpertRecord.expert_id == expert_id,
+                        WorkspaceExpertRecord.archived_at.is_(None),
+                    )
+                )
+                if duplicate is not None:
+                    raise ConflictError(
+                        "workspace_expert_exists",
+                        "该 Expert 已在此 Workspace 中处于活跃状态",
+                    )
+                ensure_private_dir_within(home, self.data_dir, create=True)
+                now = iso_now()
+                instance = WorkspaceExpertRecord(
+                    id=instance_id,
+                    workspace_id=workspace_id,
+                    expert_id=expert_id,
+                    expert_revision=expert.runtime_revision or 1,
+                    config_overrides=dict(config_overrides),
+                    runtime_home=str(home),
+                    archived_at=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(instance)
+                session.flush()
+                record = instance
+        except IntegrityError as exc:
+            self._remove_runtime_home(workspace_id, instance_id)
+            raise ConflictError(
+                "workspace_expert_exists",
+                "该 Expert 已在此 Workspace 中处于活跃状态",
+            ) from exc
+        except Exception:
+            self._remove_runtime_home(workspace_id, instance_id)
+            raise
+        return record
+
+    def update_config(
+        self,
+        workspace_expert_id: str,
+        config_overrides: dict[str, Any],
+    ) -> WorkspaceExpertRecord:
+        with self.sessions.begin() as session:
+            instance = self._instance(session, workspace_expert_id)
+            self._require_unarchived(instance)
+            workspace = self._workspace(session, instance.workspace_id)
+            self._require_active_workspace(workspace)
+            self._require_workspace_idle(session, instance.workspace_id)
+            if instance.config_overrides == config_overrides:
+                return instance
+            instance.config_overrides = dict(config_overrides)
+            instance.updated_at = iso_now()
+            return instance
+
+    def sync(self, workspace_expert_id: str) -> WorkspaceExpertRecord:
+        with self.sessions.begin() as session:
+            instance = self._instance(session, workspace_expert_id)
+            self._require_unarchived(instance)
+            workspace = self._workspace(session, instance.workspace_id)
+            self._require_active_workspace(workspace)
+            self._require_workspace_idle(session, instance.workspace_id)
+            expert = self._expert(session, instance.expert_id)
+            self._require_active_expert(expert)
+            revision = expert.runtime_revision or 1
+            if revision > instance.expert_revision:
+                instance.expert_revision = revision
+                instance.updated_at = iso_now()
+            return instance
+
+    def archive(self, workspace_expert_id: str) -> WorkspaceExpertRecord:
+        with self.sessions.begin() as session:
+            instance = self._instance(session, workspace_expert_id)
+            if instance.archived_at is not None:
+                return instance
+            self._require_workspace_idle(session, instance.workspace_id)
+            now = iso_now()
+            instance.archived_at = now
+            instance.updated_at = now
+            return instance
+
+    def delete(self, workspace_expert_id: str) -> None:
+        with self.sessions.begin() as session:
+            instance = self._instance(session, workspace_expert_id)
+            if instance.archived_at is None:
+                raise ConflictError(
+                    "workspace_expert_not_archived",
+                    "WorkspaceExpert 必须先归档，才能永久删除",
+                )
+            self._require_workspace_idle(session, instance.workspace_id)
+            workspace_id = instance.workspace_id
+            # ConversationParticipant 尚未建表；0021 建表后此 seam 会自动清理参与关系。
+            self._delete_participations(session, workspace_expert_id)
+            self._remove_runtime_home(workspace_id, workspace_expert_id)
+            session.delete(instance)
+
+    @staticmethod
+    def _delete_participations(session, workspace_expert_id: str) -> None:
+        tables = set(inspect(session.connection()).get_table_names())
+        if "conversation_participants" in tables:
+            session.execute(
+                text("DELETE FROM conversation_participants WHERE workspace_expert_id = :workspace_expert_id"),
+                {"workspace_expert_id": workspace_expert_id},
+            )
+
+    def _remove_runtime_home(self, workspace_id: str, workspace_expert_id: str) -> None:
+        home = workspace_expert_runtime_home(self.data_dir, workspace_id, workspace_expert_id)
+        if home.is_symlink():
+            raise WorkbenchError(
+                "workspace_expert_runtime_invalid",
+                "WorkspaceExpert runtime 目录不能是符号链接",
+                500,
+            )
+        if not home.exists():
+            return
+        try:
+            ensure_private_dir_within(home, self.data_dir, create=False)
+            shutil.rmtree(home)
+            with contextlib.suppress(OSError):
+                home.parent.rmdir()
+        except (OSError, RuntimeHomeError) as exc:
+            raise WorkbenchError(
+                "workspace_expert_runtime_delete_failed",
+                "WorkspaceExpert runtime 目录清理失败",
+                500,
+            ) from exc

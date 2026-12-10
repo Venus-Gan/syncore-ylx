@@ -71,6 +71,7 @@ def test_workbench_catalog_is_closed_to_one_custom_component():
     assert catalog["$defs"]["anyFunction"] == {"not": {}}
     assert set(catalog["components"]).isdisjoint({"Script", "Html", "Iframe", "WebView"})
 
+
 def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
     schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
     assert "a2ui_enabled" in schemas["WorkspaceDTO"]["properties"]
@@ -99,3 +100,23 @@ def test_openapi_exposes_local_token_contract():
     token_schema = schema["components"]["schemas"]["LocalTokenResponse"]
     assert token_schema["required"] == ["token"]
     assert token_schema["properties"]["token"]["type"] == "string"
+
+
+def test_openapi_exposes_workspace_expert_lifecycle():
+    schema = load("openapi/workbench-openapi.json")
+    paths = schema["paths"]
+    assert "/api/workbench/workspace-experts" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}/sync" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}/archive" in paths
+    instance = schema["components"]["schemas"]["WorkspaceExpertDTO"]["properties"]
+    assert {
+        "workspace_id",
+        "expert_id",
+        "expert_revision",
+        "config_overrides",
+        "runtime_home",
+        "archived_at",
+    } <= set(instance)
+    create = schema["components"]["schemas"]["WorkspaceExpertCreate"]
+    assert {"workspace_id", "expert_id"} <= set(create["required"])

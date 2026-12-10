@@ -11,6 +11,10 @@ from application.experts.use_cases import ExpertCommands, ExpertQueries
 from application.providers.use_cases import ProviderCommands, ProviderQueries
 from application.runs.api_use_cases import RunCommands, RunQueries
 from application.workbench.use_cases import ArchiveQueries, BootstrapQueries
+from application.workspace_experts.use_cases import (
+    WorkspaceExpertCommands,
+    WorkspaceExpertQueries,
+)
 from application.workspaces.use_cases import WorkspaceCommands, WorkspaceQueries
 from composition.adapters import (
     ArtifactAdapter,
@@ -30,9 +34,11 @@ from composition.adapters import (
     RunReaderAdapter,
     RunTraceAdapter,
     WorkspaceDirectoryAdapter,
+    WorkspaceExpertStoreAdapter,
     WorkspaceStoreAdapter,
 )
 from persistence.expert_service import ExpertService
+from persistence.workspace_expert_service import WorkspaceExpertService
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,8 @@ class ApplicationServices:
     workspace_commands: WorkspaceCommands
     experts: ExpertQueries
     expert_commands: ExpertCommands
+    workspace_experts: WorkspaceExpertQueries
+    workspace_expert_commands: WorkspaceExpertCommands
     conversations: ConversationQueries
     conversation_commands: ConversationCommands
     providers: ProviderQueries
@@ -62,10 +70,16 @@ def build_services(
     coordinator: Any,
     settings: Any,
     expert_lifecycle: ExpertService | None = None,
+    workspace_expert_lifecycle: WorkspaceExpertService | None = None,
 ) -> ApplicationServices:
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
     lifecycle = expert_lifecycle or ExpertService(store.sessions, settings.data_dir, settings.openai_model)
     expert_store = ExpertStoreAdapter(store, lifecycle)
+    instance_lifecycle = workspace_expert_lifecycle or WorkspaceExpertService(
+        store.sessions,
+        settings.data_dir,
+    )
+    workspace_expert_store = WorkspaceExpertStoreAdapter(instance_lifecycle)
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
     conversation_experts = ConversationExpertsAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)
@@ -104,6 +118,8 @@ def build_services(
             coordinator,
             settings.openai_model,
         ),
+        workspace_experts=WorkspaceExpertQueries(workspace_expert_store),
+        workspace_expert_commands=WorkspaceExpertCommands(workspace_expert_store),
         conversations=ConversationQueries(conversation_store, conversation_experts, conversation_runtime),
         conversation_commands=ConversationCommands(
             conversation_store,

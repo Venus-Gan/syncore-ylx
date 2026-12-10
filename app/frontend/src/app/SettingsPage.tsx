@@ -6,6 +6,8 @@ import type {
   ExpertUpdate,
   Provider,
   Workspace,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
   WorkspaceRuntimeConfig,
   WorkspaceRuntimeConfigUpdate,
 } from '../api/types';
@@ -23,6 +25,7 @@ interface SettingsPageProps {
   runtimeConfig: WorkspaceRuntimeConfig | null;
   providers: readonly Provider[];
   experts: readonly Expert[];
+  workspaceExperts: readonly WorkspaceExpert[];
   conversations: readonly Conversation[];
   workspaces: readonly Workspace[];
   onThemeChange: (theme: 'dark' | 'light') => void;
@@ -32,6 +35,10 @@ interface SettingsPageProps {
   onUpdateExpert: (expertId: string, body: ExpertUpdate) => Promise<void>;
   onArchiveExpert: (expertId: string) => Promise<void>;
   onUnarchiveExpert: (expertId: string) => Promise<void>;
+  onCreateWorkspaceExpert: (body: WorkspaceExpertCreate) => Promise<void>;
+  onSyncWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onArchiveWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onDeleteWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
   onCreateExpertConversation: (expertId: string) => Promise<void>;
   onOpenConversation: (conversationId: string) => void;
   onBack: () => void;
@@ -53,7 +60,7 @@ const sections: Array<{
 const sectionCopy: Record<SettingsSection, {title: string; description: string}> = {
   experts: {
     title: '专家',
-    description: '创建、编辑和归档用户 Expert，并从独立 Home 发起直属会话；历史会话保持可读。',
+    description: '创建、编辑和归档用户 Expert，管理当前 Workspace 的专家实例，并从独立 Home 发起直属会话。',
   },
   runtime: {
     title: '工作区运行配置',
@@ -78,6 +85,7 @@ export function SettingsPage({
   runtimeConfig,
   providers,
   experts,
+  workspaceExperts,
   conversations,
   workspaces,
   onThemeChange,
@@ -87,6 +95,10 @@ export function SettingsPage({
   onUpdateExpert,
   onArchiveExpert,
   onUnarchiveExpert,
+  onCreateWorkspaceExpert,
+  onSyncWorkspaceExpert,
+  onArchiveWorkspaceExpert,
+  onDeleteWorkspaceExpert,
   onCreateExpertConversation,
   onOpenConversation,
   onBack,
@@ -146,6 +158,7 @@ export function SettingsPage({
         {section === 'experts' ? (
           <ExpertSettings
             experts={experts}
+            workspaceExperts={workspaceExperts}
             conversations={conversations}
             providers={providers}
             workspaces={workspaces}
@@ -154,6 +167,10 @@ export function SettingsPage({
             onUpdate={onUpdateExpert}
             onArchive={onArchiveExpert}
             onUnarchive={onUnarchiveExpert}
+            onCreateWorkspaceExpert={onCreateWorkspaceExpert}
+            onSyncWorkspaceExpert={onSyncWorkspaceExpert}
+            onArchiveWorkspaceExpert={onArchiveWorkspaceExpert}
+            onDeleteWorkspaceExpert={onDeleteWorkspaceExpert}
             onCreateConversation={onCreateExpertConversation}
             onOpenConversation={onOpenConversation}
           />

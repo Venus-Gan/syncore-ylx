@@ -367,6 +367,289 @@
         }
       }
     },
+    "/api/workbench/workspace-experts": {
+      "get": {
+        "summary": "Workspace Experts",
+        "operationId": "workspace_experts_api_workbench_workspace_experts_get",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                  },
+                  "title": "Response Workspace Experts Api Workbench Workspace Experts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Workspace Expert",
+        "operationId": "create_workspace_expert_api_workbench_workspace_experts_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceExpertCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}": {
+      "get": {
+        "summary": "Workspace Expert",
+        "operationId": "workspace_expert_api_workbench_workspace_experts__workspace_expert_id__get",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Workspace Expert",
+        "operationId": "update_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__patch",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceExpertUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Workspace Expert",
+        "operationId": "delete_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__delete",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}/sync": {
+      "post": {
+        "summary": "Sync Workspace Expert",
+        "operationId": "sync_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__sync_post",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}/archive": {
+      "post": {
+        "summary": "Archive Workspace Expert",
+        "operationId": "archive_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__archive_post",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/conversations": {
       "get": {
         "summary": "Conversations",
@@ -4298,6 +4581,106 @@
           "updated_at"
         ],
         "title": "WorkspaceDTO"
+      },
+      "WorkspaceExpertCreate": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workspace Id"
+          },
+          "expert_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Expert Id"
+          },
+          "config_overrides": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "expert_id"
+        ],
+        "title": "WorkspaceExpertCreate"
+      },
+      "WorkspaceExpertDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "title": "Workspace Id"
+          },
+          "expert_id": {
+            "type": "string",
+            "title": "Expert Id"
+          },
+          "expert_revision": {
+            "type": "integer",
+            "title": "Expert Revision",
+            "default": 1
+          },
+          "config_overrides": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Overrides"
+          },
+          "runtime_home": {
+            "type": "string",
+            "title": "Runtime Home"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "expert_id",
+          "runtime_home",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WorkspaceExpertDTO"
+      },
+      "WorkspaceExpertUpdate": {
+        "properties": {
+          "config_overrides": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config_overrides"
+        ],
+        "title": "WorkspaceExpertUpdate"
       },
       "WorkspaceRuntimeConfigDTO": {
         "properties": {

@@ -29,6 +29,8 @@ import type {
   Conversation,
   ContextUsage,
   Expert,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
   RunEvent,
   RunStatus,
   RunTrace as HistoricalTrace,
@@ -108,6 +110,7 @@ export function App() {
   const [settingsNavCollapsed, setSettingsNavCollapsed] = useState(false);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [experts, setExperts] = useState<Expert[] | null>(null);
+  const [workspaceExperts, setWorkspaceExperts] = useState<WorkspaceExpert[]>([]);
   const [input, setInput] = useState('');
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
@@ -195,6 +198,18 @@ export function App() {
     }
   };
 
+  const loadWorkspaceExperts = async (workspaceId: string) => {
+    try {
+      const [active, archived] = await Promise.all([
+        workbenchApi.listWorkspaceExperts(workspaceId),
+        workbenchApi.listWorkspaceExperts(workspaceId, true),
+      ]);
+      setWorkspaceExperts([...active, ...archived]);
+    } catch {
+      // 实例列表是独立读模型；读取失败时保留上一次结果，不伪装成空列表。
+    }
+  };
+
   const createExpert = async (body: Parameters<typeof workbenchApi.createExpert>[0]) => {
     await workbenchApi.createExpert(body);
     await loadExperts();
@@ -213,6 +228,27 @@ export function App() {
   const unarchiveExpert = async (expertId: string) => {
     await workbenchApi.unarchiveExpert(expertId);
     await loadExperts();
+  };
+
+  const createWorkspaceExpert = async (body: WorkspaceExpertCreate) => {
+    await workbenchApi.createWorkspaceExpert(body);
+    await loadWorkspaceExperts(body.workspace_id);
+  };
+
+  const syncWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = await workbenchApi.syncWorkspaceExpert(workspaceExpertId);
+    await loadWorkspaceExperts(instance.workspace_id);
+  };
+
+  const archiveWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = await workbenchApi.archiveWorkspaceExpert(workspaceExpertId);
+    await loadWorkspaceExperts(instance.workspace_id);
+  };
+
+  const deleteWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = workspaceExperts.find(item => item.id === workspaceExpertId);
+    await workbenchApi.deleteWorkspaceExpert(workspaceExpertId);
+    if (instance) await loadWorkspaceExperts(instance.workspace_id);
   };
 
   const createExpertConversation = async (expertId: string) => {
@@ -397,6 +433,12 @@ export function App() {
       subscription.current?.abort();
     };
   }, []);
+
+
+  useEffect(() => {
+    if (route.view !== 'settings' || route.section !== 'experts' || !bootstrap) return;
+    void loadWorkspaceExperts(bootstrap.current_workspace_id);
+  }, [route.view, route.view === 'settings' ? route.section : null, bootstrap?.current_workspace_id]);
 
   // 后端在首次 Run 时改写会话标题与更新时间，左栏列表必须跟随当前快照，不等刷新。
   useEffect(() => {
@@ -918,6 +960,7 @@ export function App() {
             runtimeConfig={currentRuntimeConfig}
             providers={bootstrap.providers ?? []}
             experts={experts ?? bootstrap.experts}
+            workspaceExperts={workspaceExperts}
             conversations={bootstrap.conversations}
             workspaces={bootstrap.workspaces}
             onThemeChange={setTheme}
@@ -927,6 +970,10 @@ export function App() {
             onUpdateExpert={updateExpert}
             onArchiveExpert={archiveExpert}
             onUnarchiveExpert={unarchiveExpert}
+            onCreateWorkspaceExpert={createWorkspaceExpert}
+            onSyncWorkspaceExpert={syncWorkspaceExpert}
+            onArchiveWorkspaceExpert={archiveWorkspaceExpert}
+            onDeleteWorkspaceExpert={deleteWorkspaceExpert}
             onCreateExpertConversation={createExpertConversation}
             onOpenConversation={conversationId => {
               closeSettings();

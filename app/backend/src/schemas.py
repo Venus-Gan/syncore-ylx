@@ -30,6 +30,29 @@ class ContextUsageDTO(BaseModel):
     source: str = "empty"
 
 
+class WorkspaceExpertDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    workspace_id: str
+    expert_id: str
+    expert_revision: int = 1
+    config_overrides: dict[str, Any] = Field(default_factory=dict)
+    runtime_home: str
+    archived_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceExpertCreate(BaseModel):
+    workspace_id: str = Field(min_length=1, max_length=32)
+    expert_id: str = Field(min_length=1, max_length=32)
+    config_overrides: dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkspaceExpertUpdate(BaseModel):
+    config_overrides: dict[str, Any]
+
+
 class ExpertDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str

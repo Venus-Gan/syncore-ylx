@@ -19,6 +19,7 @@ import {Topbar, type RunStatusTone} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
 import {ComposerDock} from '../features/conversation/ComposerDock';
 import {ConversationComposition} from '../features/conversation/ConversationComposition';
+import {activeCompositionParticipantIds} from '../features/conversation/composition';
 import {ConversationStream} from '../features/conversation/ConversationStream';
 import {InspectorPanel} from '../features/conversation/InspectorPanel';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
@@ -741,11 +742,7 @@ export function App() {
   const changeCompositionPrimary = async (workspaceExpertId: string | null) => {
     const conversationId = snapshot?.conversation.id;
     if (!conversationId) return;
-    const participantIds = workspaceExpertId
-      ? (snapshot?.conversation.participants ?? [])
-          .filter(item => !item.workspace_expert_archived_at)
-          .map(item => item.workspace_expert_id)
-      : [];
+    const participantIds = snapshot ? activeCompositionParticipantIds(snapshot.conversation) : [];
     await workbenchApi.updateConversationNextComposition(conversationId, {
       primary_workspace_expert_id: workspaceExpertId,
       participant_workspace_expert_ids: participantIds,

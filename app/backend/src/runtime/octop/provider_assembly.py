@@ -148,6 +148,8 @@ class ProviderModelAssembly:
             {
                 "runtime_id": str(expert.id),
                 "workspace_id": expert.workspace_id,
+                "scope_kind": str(getattr(expert, "scope_kind", "workspace")),
+                "scope_id": str(getattr(expert, "scope_id", expert.workspace_id)),
                 "workspace_dir": workspace,
                 "agent_home": agent_home,
                 "system_files_path": ".octop",

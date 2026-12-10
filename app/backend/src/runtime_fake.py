@@ -20,6 +20,8 @@ def _fake_request(expert) -> RuntimeRequest:
         {
             "runtime_id": runtime_id,
             "workspace_id": getattr(expert, "workspace_id", runtime_id),
+            "scope_kind": str(getattr(expert, "scope_kind", "workspace")),
+            "scope_id": str(getattr(expert, "scope_id", runtime_id)),
             "workspace": workspace,
             "agent_home": agent_home,
             "prompt": getattr(expert, "prompt", ""),

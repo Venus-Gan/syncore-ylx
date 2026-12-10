@@ -13,6 +13,8 @@ class EffectiveExpert:
 
     runtime_id: str
     workspace_id: str
+    scope_kind: str
+    scope_id: str
     kind: str
     name: str
     model: str
@@ -35,6 +37,8 @@ def effective_expert(expert, conversation) -> EffectiveExpert:
     return EffectiveExpert(
         runtime_id=expert.runtime_id,
         workspace_id=expert.workspace_id,
+        scope_kind=expert.scope_kind,
+        scope_id=expert.scope_id,
         kind=expert.scope_kind,
         name=expert.name,
         model=conversation.model or expert.model,

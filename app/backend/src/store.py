@@ -25,6 +25,7 @@ from db_models import (
     WorkspaceRuntimeConfigRecord,
     iso_now,
 )
+from domain.conversation_composition import composition_primary_id
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -36,7 +37,7 @@ from domain.execution import (
 from domain.ownership import WorkspaceExpertExecution
 from domain.policy import policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
-from errors import ConflictError, ValidationError, WorkbenchError
+from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
 from persistence.repositories.attempt import AttemptRepository
@@ -339,26 +340,46 @@ class WorkbenchStore:
                 workspace_id=workspace_id,
             )
 
-    def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
-        """按 Conversation 的真实所有权选择 WRC 或 Expert 运行身份。"""
-        with self.sessions() as session:
-            if conversation.expert_owner_id is not None:
-                return resolve_runtime_identity(
-                    session,
-                    conversation.expert_owner_id,
-                    scope_kind="expert",
-                    scope_id=conversation.expert_owner_id,
-                )
-            if conversation.workspace_id is None:
-                raise WorkbenchError("conversation_owner_invalid", "Conversation 没有运行身份所有者", 500)
-            config = self._workspaces.get_runtime_config(session, conversation.workspace_id)
+    def _conversation_owner_identity(self, session, conversation: ConversationRecord) -> RuntimeIdentity:
+        if conversation.expert_owner_id is not None:
             return resolve_runtime_identity(
                 session,
-                config.runtime_id,
-                scope_kind="workspace",
-                scope_id=conversation.workspace_id,
-                workspace_id=conversation.workspace_id,
+                conversation.expert_owner_id,
+                scope_kind="expert",
+                scope_id=conversation.expert_owner_id,
             )
+        if conversation.workspace_id is None:
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 没有运行身份所有者", 500)
+        config = self._workspaces.get_runtime_config(session, conversation.workspace_id)
+        return resolve_runtime_identity(
+            session,
+            config.runtime_id,
+            scope_kind="workspace",
+            scope_id=conversation.workspace_id,
+            workspace_id=conversation.workspace_id,
+        )
+
+    def conversation_owner_identity(self, conversation: ConversationRecord) -> RuntimeIdentity:
+        """Conversation 所有权身份；不受下一轮主执行者切换影响。"""
+        with self.sessions() as session:
+            return self._conversation_owner_identity(session, conversation)
+
+    def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
+        """按 Conversation 所有权与下一轮草稿选择当前请求级运行身份。"""
+        with self.sessions() as session:
+            if conversation.expert_owner_id is not None or conversation.workspace_id is None:
+                return self._conversation_owner_identity(session, conversation)
+            self._conversations.attach_participants(session, [conversation])
+            primary = composition_primary_id(getattr(conversation, "_next_composition", None))
+            if primary is not None:
+                return resolve_runtime_identity(
+                    session,
+                    primary,
+                    scope_kind="workspace_expert",
+                    scope_id=primary,
+                    workspace_id=conversation.workspace_id,
+                )
+            return self._conversation_owner_identity(session, conversation)
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
@@ -479,6 +500,32 @@ class WorkbenchStore:
                 workspace_archived=workspace.archived_at is not None,
             )
 
+    def require_workspace_expert_execution(
+        self,
+        workspace_expert_id: str,
+        *,
+        workspace_id: str,
+    ) -> WorkspaceExpertExecution:
+        """校验实例可作为下一次 Attempt 主执行者；历史解析不使用本入口。"""
+        execution = self.workspace_expert_execution(workspace_expert_id)
+        if execution is None:
+            raise NotFoundError("workspace_expert_not_found", "WorkspaceExpert 不存在")
+        if execution.workspace_id != workspace_id:
+            raise ConflictError(
+                "workspace_expert_workspace_mismatch",
+                "WorkspaceExpert 与 Conversation 不属于同一 Workspace",
+            )
+        if execution.workspace_expert_archived:
+            raise ConflictError("workspace_expert_archived", "已归档的 WorkspaceExpert 不能执行")
+        if execution.expert_archived:
+            raise ConflictError("expert_archived", "所属 Expert 已归档")
+        if execution.workspace_archived:
+            raise ConflictError("workspace_archived", "所属 Workspace 已归档")
+        home = Path(execution.runtime_home)
+        if not home.is_absolute() or home.is_symlink() or not home.is_dir():
+            raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")
+        return execution
+
     def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
         """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
         with self.sessions.begin() as session:
@@ -571,12 +618,16 @@ class WorkbenchStore:
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
         identity = self.runtime_identity_for_conversation(conversation)
-        if identity.scope_kind == "expert":
-            expected_owner_id = conversation.expert_owner_id
-        else:
-            expected_owner_id = conversation.workspace_id
-        if expected_owner_id != identity.scope_id:
+        if conversation.expert_owner_id is not None:
+            if identity.scope_kind != "expert" or identity.scope_id != conversation.expert_owner_id:
+                raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        elif identity.workspace_id != conversation.workspace_id:
             raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        if identity.scope_kind == "workspace_expert":
+            self.require_workspace_expert_execution(
+                identity.scope_id,
+                workspace_id=conversation.workspace_id or identity.workspace_id,
+            )
         snapshot = (
             dict(runtime_request.run_snapshot())
             if runtime_request is not None
@@ -608,11 +659,7 @@ class WorkbenchStore:
             "resolved_capabilities": {"a2ui_enabled": bool(snapshot.get("a2ui_enabled"))},
             "working_root": identity.workspace,
             "runtime_home": identity.agent_home,
-            "memory_namespace": (
-                f"expert:{identity.scope_id}"
-                if identity.scope_kind == "expert"
-                else f"workspace:{identity.workspace_id}"
-            ),
+            "memory_namespace": identity.memory_namespace,
         }
         run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
         try:
@@ -842,7 +889,7 @@ class WorkbenchStore:
         with self.sessions() as session:
             conversation = self._conversations.get(session, conversation_id)
             self._conversations.attach_participants(session, [conversation])
-            owner = self.runtime_identity_for_conversation(conversation)
+            owner = self._conversation_owner_identity(session, conversation)
             runs = self._attempts.attach(
                 session,
                 self._runs.list_for_conversation(session, conversation_id),

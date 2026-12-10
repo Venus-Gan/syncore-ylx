@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from conftest import apply_contract_upgrade_for_test, authorized_client, prepare_contract_database
+from conftest import POSIX_ONLY, apply_contract_upgrade_for_test, authorized_client, prepare_contract_database
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -322,6 +322,7 @@ def _table_names(database: Path) -> set[str]:
         connection.close()
 
 
+@POSIX_ONLY
 def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
@@ -439,6 +440,7 @@ def test_host_startup_copies_homes_remaps_memory_and_keeps_default_namespace(tmp
     assert all(not path.exists() for path in old_homes.values())
 
 
+@POSIX_ONLY
 def test_repeat_startup_is_idempotent_and_verifies_existing_targets(tmp_path):
     database, database_url, data_dir = _database(tmp_path)
     old_homes = _seed_legacy_two_workspaces(tmp_path, database, database_url)
@@ -794,6 +796,7 @@ def test_legacy_checkpoint_namespace_fails_closed(tmp_path):
         ).fetchone() == (wrc_home,)
 
 
+@POSIX_ONLY
 def test_bootstrap_creates_wrc_and_runtime_home_without_legacy_profile(tmp_path):
     from store import WorkbenchStore
 
@@ -826,9 +829,13 @@ def test_memory_without_checkpoints_and_separate_checkpoint_database_restarts(tm
     with sqlite3.connect(database) as connection:
         expert_two = connection.execute("SELECT id FROM experts WHERE name = '名称-legacy-expert-2'").fetchone()[0]
     old_memory = data_dir / "agents" / "legacy-expert-2" / ".octop" / "memory.sqlite"
-    with sqlite3.connect(old_memory) as connection:
-        connection.execute("DROP TABLE checkpoints")
-        connection.commit()
+    # 显式 close()：Windows 上 with 不会及时释放句柄，后续 rmtree 会 WinError 32。
+    legacy_connection = sqlite3.connect(old_memory)
+    try:
+        legacy_connection.execute("DROP TABLE checkpoints")
+        legacy_connection.commit()
+    finally:
+        legacy_connection.close()
 
     apply_contract_upgrade_for_test(database_url, data_dir)
     settings = _settings(tmp_path, data_dir)
@@ -986,6 +993,7 @@ def test_workspace_registration_failure_compensates_database_and_journal(tmp_pat
         assert set((data_dir / "workspaces").iterdir()) == before_targets
 
 
+@POSIX_ONLY
 def test_fresh_workspace_uses_new_runtime_home_and_keeps_runtime_files(tmp_path):
     data_dir = tmp_path / "app-data"
     settings = Settings(

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import stat
+import sys
 from contextlib import contextmanager
 
 import pytest
@@ -14,6 +17,16 @@ from migration_revisions import CONTRACT_REVISION, is_at_or_after
 LOCAL_BASE_URL = "http://127.0.0.1:8000"
 LOCAL_CLIENT = ("127.0.0.1", 50000)
 TOKEN_HEADER_NAME = TOKEN_HEADER.decode("ascii")
+
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX 权限位在 Windows 无对应语义")
+
+
+def assert_private_mode(path) -> None:
+    """在 POSIX 上断言 0700；Windows 没有 POSIX mode 位，跳过该断言。"""
+    if sys.platform == "win32":
+        return
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    assert mode == 0o700, f"{path} 权限为 {oct(mode)}，期望 0o700"
 
 
 def _fetch_token(client) -> str:

@@ -13,6 +13,14 @@ import json
 import sys
 from pathlib import Path
 
+# Windows 控制台/管道默认可能是 cp1252，中文错误信息会让 print 抛 UnicodeEncodeError，
+# 导致 CLI 在输出稳定 JSON 前崩溃。统一按 UTF-8 输出，失败时退回原流。
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except (AttributeError, OSError):
+    pass
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app" / "backend" / "src"))
 

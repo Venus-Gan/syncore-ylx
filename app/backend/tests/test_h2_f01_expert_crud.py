@@ -3,13 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 from contextlib import asynccontextmanager
 
 import httpx
 from conftest import (
     LOCAL_BASE_URL,
     LOCAL_CLIENT,
+    POSIX_ONLY,
+    assert_private_mode,
     authorize_async_client,
     create_test_app,
     operation_id,
@@ -100,6 +101,7 @@ def test_expert_create_and_archive_require_local_token(settings):
         assert archived.status_code == 401
 
 
+@POSIX_ONLY
 def test_create_expert_uses_current_workspace_working_root_and_private_home(client):
     data = _bootstrap(client)
     workspace_id = data["current_workspace_id"]
@@ -114,7 +116,7 @@ def test_create_expert_uses_current_workspace_working_root_and_private_home(clie
     assert created["model"] == client.app.state.settings.openai_model
     home = os.fspath(created["agent_home"])
     assert home.endswith("/experts/" + created["id"])
-    assert stat.S_IMODE(os.stat(home).st_mode) == 0o700
+    assert_private_mode(home)
 
     with client.app.state.store.sessions() as session:
         from db_models import ExpertRecord

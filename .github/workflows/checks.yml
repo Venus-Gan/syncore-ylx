@@ -50,7 +50,7 @@ jobs:
             -v "$PWD:/repo" \
             -w /repo \
             ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git . --redact --exit-code 1 --no-banner
+            git . --redact --exit-code 1 --no-banner --config .gitleaks.toml
 
   cli:
     name: ylx CLI 测试与安装 Smoke

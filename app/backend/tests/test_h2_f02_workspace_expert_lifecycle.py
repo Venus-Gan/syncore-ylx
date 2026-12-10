@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import stat
 from pathlib import Path
 
 import pytest
-from conftest import operation_id
+from conftest import POSIX_ONLY, assert_private_mode, operation_id
 
 from contract_gate import initialize_empty_contract
 from migration_revisions import FUNCTIONAL_HEAD
@@ -63,6 +62,7 @@ def _create_workspace_conversation(client, workspace_id: str) -> dict:
     return response.json()
 
 
+@POSIX_ONLY
 def test_add_workspace_expert_fixes_revision_and_creates_private_runtime_home(client):
     data = _bootstrap(client)
     workspace_id = data["current_workspace_id"]
@@ -83,7 +83,7 @@ def test_add_workspace_expert_fixes_revision_and_creates_private_runtime_home(cl
         client.app.state.settings.data_dir / "workspaces" / workspace_id / "runtime" / "participants" / instance["id"]
     )
     assert Path(instance["runtime_home"]) == expected_home.resolve()
-    assert stat.S_IMODE(os.stat(instance["runtime_home"]).st_mode) == 0o700
+    assert_private_mode(instance["runtime_home"])
 
     loaded = client.get(f"/api/workbench/workspace-experts/{instance['id']}")
     assert loaded.status_code == 200, loaded.text

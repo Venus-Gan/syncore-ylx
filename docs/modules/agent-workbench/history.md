@@ -2,6 +2,17 @@
 
 按时间倒序记录对后续维护有长期价值的变化。Git 保存代码差异，本文件补充变化原因、影响范围、兼容性与验证结论。
 
+## 2026-12-10 — CI 跨平台与密钥扫描修复
+
+- **类型**：CI / 测试 / 构建脚本
+- **状态或版本**：修复 PR #6 的首轮 CI 失败；产品代码与迁移未改
+- **背景与原因**：PR 首轮 ubuntu 全过、Windows 后端与 gitleaks 失败。Windows 8 项失败均为测试假设 POSIX 语义：5 项断言目录/文件 0700 权限位、1 项 SQLite 连接未显式关闭导致删旧 Home 触发 `WinError 32`、1 项 CLI 子进程输出中文在 cp 代码页下 `UnicodeEncodeError`；gitleaks 的 2 条命中是 `test_h2_f07_memory_commits.py` 里的假幂等键 `f07-isolation-key` 被 `generic-api-key` 误报，均非遗漏真实凭据。
+- **变更内容**：`conftest.py` 新增 `POSIX_ONLY`（win32 跳过）与 `assert_private_mode`（Windows 跳权位断言），F01/F02 与 ticket04 的 6 个权限测试改为受控跳过；ticket04 的旧 memory SQLite 改为显式 `close()`；`test_h2_ticket09_contract.py` 子进程加 `PYTHONIOENCODING=utf-8` 与 `encoding="utf-8"`，`scripts/h2_contract_apply.py` 启动时把 stdout/stderr 重配为 UTF-8 以保证稳定 JSON 输出；新增 `.gitleaks.toml` 仅豁免测试假键，并在 CI 扫描命令中显式引用。
+- **影响模块**：`app/backend/tests`、`scripts/h2_contract_apply.py`、`.github/workflows/checks.yml`、`.gitleaks.toml`；不改后端源码、契约、迁移或前端。
+- **兼容性**：POSIX 上 6 个权限测试仍完整执行（Linux 全量通过证明）；Windows 跳过的是无对应语义的 mode 断言，不降低产品约束。密钥豁免用正则限定到具体假键字面量，不放宽默认规则。
+- **验证**：`ruff check`/`format --check` 通过；F01/F02/contract 定向 32 项通过；ticket04 23 项通过；后端全量 `pytest -q` 全部通过（退出码 0）；`docker gitleaks --config .gitleaks.toml` 输出 no leaks found。
+- **关联链接**：[checks.yml](../../../.github/workflows/checks.yml)、[gitleaks 配置](../../../.gitleaks.toml)
+
 ## 2026-12-10 — 真实外部 Provider 在 0028 上补跑通过
 
 - **类型**：验收 / 真实 Provider / 数据迁移 / 文档

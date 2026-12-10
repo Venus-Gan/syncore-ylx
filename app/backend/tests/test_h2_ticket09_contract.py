@@ -250,6 +250,7 @@ def test_direct_alembic_head_is_blocked_by_env_before_0018_ddl(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     assert completed.returncode != 0
@@ -270,6 +271,7 @@ def test_contract_cli_apply_failure_is_stable_json(tmp_path):
     repo_root = Path(__file__).resolve().parents[3]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_root / "app" / "backend" / "src")
+    env["PYTHONIOENCODING"] = "utf-8"
     completed = subprocess.run(
         [
             sys.executable,
@@ -288,6 +290,7 @@ def test_contract_cli_apply_failure_is_stable_json(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     assert completed.returncode == 2
@@ -327,6 +330,7 @@ def test_empty_initialize_cli_can_create_a_brand_new_database(tmp_path):
     repo_root = Path(__file__).resolve().parents[3]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_root / "app" / "backend" / "src")
+    env["PYTHONIOENCODING"] = "utf-8"
     completed = subprocess.run(
         [
             sys.executable,
@@ -339,6 +343,7 @@ def test_empty_initialize_cli_can_create_a_brand_new_database(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     assert completed.returncode == 0, completed.stderr + completed.stdout
@@ -360,6 +365,7 @@ def test_empty_initialize_cli_can_create_a_brand_new_database(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     assert again.returncode == 0, again.stderr + again.stdout

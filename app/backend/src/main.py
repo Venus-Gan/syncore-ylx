@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -235,6 +237,24 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 },
             )
             return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/workbench/workspace-experts"):
+            for error in exc.errors():
+                location = error.get("loc", ())
+                if len(location) >= 2 and location[0] == "body" and location[1] == "config_overrides":
+                    return JSONResponse(
+                        status_code=422,
+                        content={
+                            "error": {
+                                "code": "workspace_expert_config_invalid",
+                                "message": error.get("msg", "config_overrides 无效"),
+                                "details": {},
+                            }
+                        },
+                    )
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(WorkbenchError)
     async def workbench_error(_request: Request, exc: WorkbenchError):

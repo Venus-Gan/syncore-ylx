@@ -171,6 +171,12 @@ def test_config_update_is_whitelisted_and_active_run_blocks_mutations(client):
     )
     assert invalid_key.status_code == 422
     assert invalid_key.json()["error"]["code"] == "workspace_expert_config_invalid"
+    invalid_type = client.patch(
+        f"/api/workbench/workspace-experts/{instance['id']}",
+        json={"config_overrides": {"prompt": 123}},
+    )
+    assert invalid_type.status_code == 422
+    assert invalid_type.json()["error"]["code"] == "workspace_expert_config_invalid"
 
     updated = client.patch(
         f"/api/workbench/workspace-experts/{instance['id']}",
@@ -278,6 +284,31 @@ def test_delete_requires_archive_and_only_removes_instance_owned_state(client):
     assert expert_home.is_dir()
     assert (workspace_root / "user-file.txt").read_text(encoding="utf-8") == "keep"
     assert client.get(f"/api/workbench/experts/{expert['id']}").status_code == 200
+
+
+def test_delete_transaction_failure_restores_runtime_home(client, monkeypatch):
+    from persistence.workspace_expert_service import WorkspaceExpertService
+
+    data = _bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    expert = _create_expert(client)
+    instance = _add_instance(client, workspace_id, expert["id"])
+    runtime_home = Path(instance["runtime_home"])
+    assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+
+    original_delete_row = WorkspaceExpertService._delete_row
+
+    def fail_delete_row(self, session, record):
+        raise RuntimeError("forced delete failure")
+
+    monkeypatch.setattr(WorkspaceExpertService, "_delete_row", fail_delete_row)
+    with pytest.raises(RuntimeError, match="forced delete failure"):
+        client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
+    monkeypatch.setattr(WorkspaceExpertService, "_delete_row", original_delete_row)
+
+    assert client.get(f"/api/workbench/workspace-experts/{instance['id']}").status_code == 200
+    assert runtime_home.is_dir()
+    assert not any(path.name.startswith(".deleting-") for path in runtime_home.parent.iterdir())
 
 
 def test_0018_database_upgrades_to_0020_and_enforces_active_uniqueness(tmp_path: Path):

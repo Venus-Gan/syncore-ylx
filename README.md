@@ -2,11 +2,11 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目已完成本地 Harness 的 H1 存量治理与公共内核，正在实施 H2 专家双作用域；Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation 基础、参与者草稿、WorkspaceExpert 下一 Attempt 主执行者切换、请求级 RunComposition 与 Snapshot 参与者投影、MemoryCommit 长期记忆写入/审查/撤销与受控 ask_expert 子调用已落地；F08 已完成前端最终整合与 11 条 H2 Playwright 验收，并验证 0018 空库/真实生产副本升级 0028，团队编排仍待完成。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；当前优先治理专家双作用域与安全执行闭环，云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域：Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation、参与者/next_composition、WorkspaceExpert 主执行者切换、请求级 RunComposition、MemoryCommit 与受控 ask_expert 子调用均已落地；F01–F10 完成，11 条 H2 Playwright、0018→0028 冷迁移/备份恢复和正常 Host/API 冒烟通过，真实生产根已升级到 0028。团队编排不属于 H2；真实外部 Provider、Windows/macOS 未验证。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert（历史旧表 `agent_profiles`），Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028；当前已实现 WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation 基础、参与者与 next_composition 草稿、WorkspaceExpert 下一 Attempt 主执行者切换、请求级 RunComposition 与 Snapshot 参与者投影、MemoryCommit 长期记忆闭环与 Workspace 主 Agent 的受控 ask_expert 子调用，团队编排尚未完成。
+- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028；当前已实现 WorkspaceExpert 生命周期、RunAttempt/ExecutionSnapshot/AgentInvocation、参与者与 next_composition、WorkspaceExpert 主执行者切换、请求级 RunComposition 与 Snapshot 参与者投影、MemoryCommit 长期记忆闭环与 Workspace 主 Agent 的受控 ask_expert 子调用；团队编排不属于 H2。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。

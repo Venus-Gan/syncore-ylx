@@ -19,7 +19,7 @@
 | LH-EXEC-003 关联 ID 与连续事件 | [执行模型](execution-model.md) | runtime、execution、observability、API/Headless | run_id/attempt_id/seq 与日志 Schema | SSE 重放、跨 Attempt 日志与 NDJSON |
 | LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition 与切换事件 | 普通/单专家/团队、活动冲突、历史快照 |
 | LH-EXEC-005 副作用安全恢复 | [H4](h4-run-reliability.md) | execution、application/runs | SideEffectRecord、resume/retry | 崩溃、取消、未知副作用与不重放 |
-| LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory；Expert/Workspace owners | MemoryCommit、备份与删除 | 来源、审查、撤销、隔离与 checkpoint 排除 |
+| LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory_commits；Expert/Workspace owners | 0024 memory_commits、OpenAPI、备份与软删除 | F07 API/迁移/备份回归：来源、审查、撤销、隔离与 checkpoint 排除 |
 | LH-DEP-001 不可变包与可变绑定 | [H6](h6-skills-mcp.md) | application/dependencies；Skill/MCP adapters | SkillVersion、Installation、Binding | 共享、分版本、启停与 digest |
 | LH-DEP-002 确定性依赖求解 | [H6](h6-skills-mcp.md) | DependencyResolver | dependency_generation、lock | 循环、冲突、平台、权限与原子代次 |
 | LH-DEP-003 设置与显式降级 | [H6](h6-skills-mcp.md) | SetupRequest、application/runs | SetupRequest 状态与新 Attempt | 必需/可选、拒绝、失败、取消与续跑 |

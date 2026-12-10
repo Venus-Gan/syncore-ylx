@@ -9,9 +9,11 @@ from application.views import (
     ApprovalView,
     ArtifactView,
     ConversationOwnerView,
+    ConversationParticipantView,
     ConversationView,
     ExecutionSnapshotView,
     ExpertView,
+    MemoryCommitView,
     MessageView,
     ProviderModelView,
     ProviderPresetView,
@@ -26,6 +28,7 @@ from application.views import (
     WorkspaceRuntimeConfigView,
     WorkspaceView,
 )
+from domain.conversation_composition import stored_next_composition
 
 
 def workspace_view(record: Any) -> WorkspaceView:
@@ -91,6 +94,37 @@ def workspace_expert_view(record: Any) -> WorkspaceExpertView:
     )
 
 
+def memory_commit_view(record: Any) -> MemoryCommitView:
+    return MemoryCommitView(
+        id=record.id,
+        owner_kind=record.owner_kind,
+        owner_id=record.owner_id,
+        source_conversation_id=record.source_conversation_id,
+        source_run_id=record.source_run_id,
+        source_attempt_id=record.source_attempt_id,
+        actor_kind=record.actor_kind,
+        actor_id=record.actor_id,
+        content=record.content,
+        content_hash=record.content_hash,
+        revision=record.revision,
+        review_status=record.review_status,
+        created_at=record.created_at,
+        supersedes_id=record.supersedes_id,
+        copied_from_id=record.copied_from_id,
+        reviewed_at=record.reviewed_at,
+        reviewed_by_kind=record.reviewed_by_kind,
+        reviewed_by_id=record.reviewed_by_id,
+        revoked=bool(record.revoked),
+        revoked_at=record.revoked_at,
+        revoked_by_kind=record.revoked_by_kind,
+        revoked_by_id=record.revoked_by_id,
+        deleted=bool(record.deleted),
+        deleted_at=record.deleted_at,
+        deleted_by_kind=record.deleted_by_kind,
+        deleted_by_id=record.deleted_by_id,
+    )
+
+
 def conversation_owner_view(raw: Any) -> ConversationOwnerView:
     return ConversationOwnerView(
         kind=raw["kind"],
@@ -104,6 +138,19 @@ def conversation_owner_view(raw: Any) -> ConversationOwnerView:
         thinking=raw.get("thinking"),
         reasoning_level=raw.get("reasoning_level"),
         runtime_revision=int(raw.get("runtime_revision") or 1),
+    )
+
+
+def conversation_participant_view(record: Any) -> ConversationParticipantView:
+    return ConversationParticipantView(
+        id=record.id,
+        conversation_id=record.conversation_id,
+        workspace_expert_id=record.workspace_expert_id,
+        role=record.role,
+        created_at=record.created_at,
+        expert_id=record._expert_id,
+        expert_name=record._expert_name,
+        workspace_expert_archived_at=record._workspace_expert_archived_at,
     )
 
 
@@ -124,6 +171,8 @@ def conversation_view(record: Any) -> ConversationView:
         archived_at=record.archived_at,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        participants=[conversation_participant_view(item) for item in getattr(record, "_participants", [])],
+        next_composition=stored_next_composition(getattr(record, "_next_composition", None)),
     )
 
 

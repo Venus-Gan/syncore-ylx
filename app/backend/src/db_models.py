@@ -204,6 +204,33 @@ class WorkspaceExpertRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class ConversationParticipantRecord(Base):
+    """Workspace Conversation 与 WorkspaceExpert 的参与关系；不表达所有权。"""
+
+    __tablename__ = "conversation_participants"
+    __table_args__ = (
+        Index(
+            "uq_conversation_participants_pair",
+            "conversation_id",
+            "workspace_expert_id",
+            unique=True,
+        ),
+        CheckConstraint("role = 'participant'", name="ck_conversation_participants_role"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_expert_id: Mapped[str] = mapped_column(
+        ForeignKey("workspace_experts.id", ondelete="CASCADE"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(24), default="participant")
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+
 class ConversationRecord(Base):
     __tablename__ = "conversations"
     __table_args__ = (
@@ -380,6 +407,87 @@ class AgentInvocationRecord(Base):
     started_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class MemoryCommitRecord(Base):
+    """Expert/Workspace 的显式长期记忆提交；WorkspaceExpert 不能成为 owner。"""
+
+    __tablename__ = "memory_commits"
+    __table_args__ = (
+        CheckConstraint("owner_kind IN ('expert', 'workspace')", name="ck_memory_commits_owner_kind"),
+        CheckConstraint("actor_kind IN ('user', 'runtime')", name="ck_memory_commits_actor_kind"),
+        CheckConstraint(
+            "review_status IN ('pending', 'approved', 'rejected')",
+            name="ck_memory_commits_review_status",
+        ),
+        CheckConstraint("revision >= 1", name="ck_memory_commits_revision"),
+        UniqueConstraint(
+            "owner_kind",
+            "owner_id",
+            "revision",
+            name="uq_memory_commits_owner_revision",
+        ),
+        Index(
+            "uq_memory_commits_idempotency",
+            "owner_kind",
+            "owner_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index(
+            "uq_memory_commits_copy_target",
+            "copied_from_id",
+            "owner_kind",
+            "owner_id",
+            unique=True,
+            sqlite_where=text("copied_from_id IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index("ix_memory_commits_owner_created", "owner_kind", "owner_id", "created_at"),
+        Index("ix_memory_commits_owner_review", "owner_kind", "owner_id", "review_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    owner_kind: Mapped[str] = mapped_column(String(16))
+    owner_id: Mapped[str] = mapped_column(String(32))
+    source_conversation_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    source_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    source_attempt_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    actor_kind: Mapped[str] = mapped_column(String(16))
+    actor_id: Mapped[str] = mapped_column(String(64))
+    content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    revision: Mapped[int]
+    review_status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    supersedes_id: Mapped[str | None] = mapped_column(
+        ForeignKey("memory_commits.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    copied_from_id: Mapped[str | None] = mapped_column(
+        ForeignKey("memory_commits.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reviewed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    reviewed_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reviewed_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    revoked_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    revoked_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    revoked_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    deleted_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    deleted_by_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    deleted_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    @property
+    def revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    @property
+    def deleted(self) -> bool:
+        return self.deleted_at is not None
 
 
 class MessageRecord(Base):

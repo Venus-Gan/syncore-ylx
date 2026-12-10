@@ -9,6 +9,7 @@ from api.routes import (
     artifacts,
     conversations,
     experts,
+    memory_commits,
     providers,
     runs,
     system,
@@ -22,6 +23,7 @@ router.include_router(runs.trace_router)
 router.include_router(system.router)
 router.include_router(experts.router)
 router.include_router(workspace_experts.router)
+router.include_router(memory_commits.router)
 router.include_router(conversations.list_router)
 router.include_router(workspaces.router)
 router.include_router(conversations.lifecycle_router)

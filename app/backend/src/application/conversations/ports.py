@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from application.runs.ports import RuntimeExpertView
-from application.views import ConversationView, SnapshotView
+from application.views import ConversationParticipantView, ConversationView, SnapshotView
 
 
 class ConversationReader(Protocol):
@@ -18,6 +18,8 @@ class ConversationReader(Protocol):
     def get(self, conversation_id: str) -> ConversationView: ...
 
     def snapshot(self, conversation_id: str) -> SnapshotView: ...
+
+    def participants(self, conversation_id: str) -> list[ConversationParticipantView]: ...
 
 
 class ConversationWriter(Protocol):
@@ -43,6 +45,20 @@ class ConversationWriter(Protocol):
         thinking: bool | None,
         reasoning_level: str | None,
         reasoning_level_set: bool,
+    ) -> ConversationView: ...
+
+    def attach_participant(
+        self,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantView: ...
+
+    def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None: ...
+
+    def update_next_composition(
+        self,
+        conversation_id: str,
+        next_composition: dict | None,
     ) -> ConversationView: ...
 
     def ensure_deletable(self, conversation_id: str) -> None: ...

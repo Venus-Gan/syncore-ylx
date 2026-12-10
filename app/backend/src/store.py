@@ -4,7 +4,7 @@ import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -113,6 +113,12 @@ class WorkbenchStore:
 
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
+        # next_composition 只在 Alembic 0022 中存在；测试用的 create_all 需补列，
+        # 但 ORM 不映射它，以保持 0017/0018 旧 schema 的只读兼容。
+        with self.engine.begin() as connection:
+            columns = {item["name"] for item in inspect(connection).get_columns("conversations")}
+            if "next_composition" not in columns:
+                connection.exec_driver_sql("ALTER TABLE conversations ADD COLUMN next_composition JSON")
 
     @staticmethod
     def _ensure_private_dir(path: Path) -> Path:
@@ -306,11 +312,13 @@ class WorkbenchStore:
                 expert_owner_id=expert_owner_id,
                 archived=archived,
             )
+            self._conversations.attach_participants(session, conversations)
             return self._runs.attach_conversation_statuses(session, conversations)
 
     def project_conversation(self, conversation: ConversationRecord) -> ConversationRecord:
         """为单个 Conversation 响应附加与列表一致的 Run 投影。"""
         with self.sessions() as session:
+            self._conversations.attach_participants(session, [conversation])
             return self._runs.attach_conversation_statuses(session, [conversation])[0]
 
     def get_runtime_identity(
@@ -833,6 +841,7 @@ class WorkbenchStore:
     def snapshot(self, conversation_id: str) -> dict:
         with self.sessions() as session:
             conversation = self._conversations.get(session, conversation_id)
+            self._conversations.attach_participants(session, [conversation])
             owner = self.runtime_identity_for_conversation(conversation)
             runs = self._attempts.attach(
                 session,

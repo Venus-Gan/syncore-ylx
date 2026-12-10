@@ -8,7 +8,13 @@ from application.conversations.ports import (
 )
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
-from application.views import ContextUsageView, ConversationView, SnapshotView
+from application.views import (
+    ContextUsageView,
+    ConversationParticipantView,
+    ConversationView,
+    SnapshotView,
+)
+from domain.conversation_composition import normalize_next_composition
 from errors import WorkbenchError
 
 
@@ -41,6 +47,9 @@ class ConversationQueries:
 
     def snapshot(self, conversation_id: str) -> SnapshotView:
         return self.conversations.snapshot(conversation_id)
+
+    def participants(self, conversation_id: str) -> list[ConversationParticipantView]:
+        return self.conversations.participants(conversation_id)
 
     async def context_usage(self, conversation_id: str) -> ContextUsageView:
         expert = self.experts.effective_expert(conversation_id)
@@ -135,6 +144,31 @@ class ConversationCommands:
                 next_level,
                 reasoning_level_set,
             )
+
+    def attach_participant(
+        self,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantView:
+        return self.writer.attach_participant(conversation_id, workspace_expert_id)
+
+    def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
+        self.writer.detach_participant(conversation_id, workspace_expert_id)
+
+    def update_next_composition(
+        self,
+        conversation_id: str,
+        primary_workspace_expert_id: str | None,
+        participant_workspace_expert_ids: list[str],
+    ) -> ConversationView:
+        try:
+            next_composition = normalize_next_composition(
+                primary_workspace_expert_id,
+                participant_workspace_expert_ids,
+            )
+        except ValueError as exc:
+            raise WorkbenchError("next_composition_invalid", str(exc), 422) from exc
+        return self.writer.update_next_composition(conversation_id, next_composition)
 
     async def delete(self, conversation_id: str) -> None:
         expert = self.experts.effective_expert(conversation_id)

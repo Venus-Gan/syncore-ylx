@@ -102,6 +102,36 @@ def test_openapi_exposes_local_token_contract():
     assert token_schema["properties"]["token"]["type"] == "string"
 
 
+def test_openapi_exposes_memory_commit_lifecycle():
+    schema = load("openapi/workbench-openapi.json")
+    paths = schema["paths"]
+    assert "/api/workbench/memory-commits" in paths
+    assert "/api/workbench/memory-commits/{commit_id}" in paths
+    for suffix in ("review", "revoke", "copy"):
+        assert "/api/workbench/memory-commits/{commit_id}/" + suffix in paths
+    commit = schema["components"]["schemas"]["MemoryCommitDTO"]["properties"]
+    assert {
+        "owner_kind",
+        "owner_id",
+        "source_conversation_id",
+        "source_run_id",
+        "source_attempt_id",
+        "actor_kind",
+        "actor_id",
+        "content_hash",
+        "revision",
+        "review_status",
+        "supersedes_id",
+        "revoked",
+        "deleted",
+    } <= set(commit)
+    create = schema["components"]["schemas"]["MemoryCommitCreate"]
+    assert {"owner_kind", "owner_id", "content"} <= set(create["required"])
+    assert set(create["properties"]["owner_kind"]["enum"]) == {"expert", "workspace"}
+    review = schema["components"]["schemas"]["MemoryCommitReview"]
+    assert set(review["properties"]["decision"]["enum"]) == {"approved", "rejected"}
+
+
 def test_openapi_exposes_workspace_expert_lifecycle():
     schema = load("openapi/workbench-openapi.json")
     paths = schema["paths"]

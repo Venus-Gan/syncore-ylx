@@ -340,7 +340,7 @@ PYTHONPATH=app/backend/src mise exec -- uv run --directory app/backend --no-sync
   --apply
 ```
 
-6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0021）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
+6. 重新启动 Host。若数据库在 0018，普通启动会继续应用 0019+ 功能迁移（当前结束于 0024）后再 bootstrap；0017 及更早的库仍不会跨过 contract 闸门。正常 bootstrap 只创建/读取 WRC 与 Expert；新 Workspace 不再写旧 Profile 镜像。
 
 ### 12.3 证据格式
 
@@ -455,7 +455,7 @@ E4 验收报告：
 
 ### 13.5 边界
 
-本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F05 已在第 15 节补齐受控 ask_expert 子调用。WorkspaceExpert 直接担任下一 Attempt 主执行者、ConversationParticipant、RunComposition、MemoryCommit、专家互调与多级调用树仍未实现，不能据 0019/0020/0021/F05 或最小设置页宣称这些能力完成。
+本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit，F05 已在第 16 节补齐受控 ask_expert 子调用，F03 已在第 17 节补齐 ConversationParticipant 与 next_composition 草稿。WorkspaceExpert 直接担任下一 Attempt 主执行者、RunComposition、记忆自动注入运行时、专家互调与多级调用树仍未实现，不能据 0019/0020/0021/0022/0024/F05 或最小设置页宣称这些能力完成。
 
 ### 13.6 F02 WorkspaceExpert 生命周期
 
@@ -465,7 +465,7 @@ E4 验收报告：
 - 实例所属 Workspace 存在活动 Run 时，配置更新、同步、归档与删除返回 `workspace_expert_busy`；归档实例仍有详情可读，但退出活跃列表。
 - 删除要求先归档，前端必须二次确认并提示 runtime/checkpoint 不可恢复；后端先把 runtime 重命名到隔离目录，DB 删除提交后才清理，事务失败会恢复原目录。只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
 - `config_overrides` 是 typed `WorkspaceExpertConfigOverrides`，当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；schema 未知字段和运行时白名单共用 `workspace_expert_config_invalid`。
-- 归档实例只设置 `archived_at` seam 并退出活跃列表；F02 不实现参与关系，归档后禁止加入新 Conversation 由 F03 承接。
+- 归档实例只设置 `archived_at` seam 并退出活跃列表；F02 不实现参与关系，归档后禁止加入新 Conversation 由 F03/0022 承接并已实现。
 - 验证入口：`app/backend/tests/test_h2_f02_workspace_expert_lifecycle.py`、`app/frontend/src/app/ExpertSettings.test.tsx`、`app/frontend/tests/e2e/expert-crud.spec.ts`（WorkspaceExpert 用例）。
 
 ## 14. 0021 RunAttempt、ExecutionSnapshot 与 AgentInvocation
@@ -474,7 +474,7 @@ E4 验收报告：
 
 ### 14.1 启动与迁移
 
-- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；0017 及更早仍停在 contract 闸门。
+- 0021 引入时普通启动继续应用到 `FUNCTIONAL_HEAD=0021_h2_run_attempts`；当前功能 head 已由 0024 接续到 `0024_h2_memory_commits`，0017 及更早仍停在 contract 闸门。
 - 0021 创建 `execution_snapshots`、`run_attempts`、`agent_invocations`，并为 `run_events`、`approvals`、`artifacts` 增加可空 `attempt_id` 与索引。
 - 历史 Run 回填第 1 个 Attempt 和唯一 Snapshot；历史审批、产物与事件回填到该 Attempt。旧 Run 列保留为兼容投影，不在迁移中删除。
 - 失败整批回滚且 revision 不前进；升级前建议保留 0020/0018 备份。0021 是普通功能迁移，回滚需整体回退代码、生成物与 0021。
@@ -502,17 +502,49 @@ E4 验收报告：
 - `app/backend/tests/test_h2_f04_run_api.py`：Run/Attempt 两层 API、事件 attempt_id、跨 Attempt seq、settle-unknown 与 retry。
 - 全量后端、Ruff、前端 tsc/Vitest/build、Playwright、OpenAPI/TS、契约、备份恢复与 H2 验收矩阵。
 
-## 15. 0021 上的受控 ask_expert 子调用
+## 15. 0024 MemoryCommit 与长期记忆写入
 
-> 适用版本：0021 已应用。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+> 适用版本：0021 已应用之后的普通功能演进。0024 从 0022 直接升级；0023 预留给并行切片，Alembic 仍需保持单 head。
 
-### 15.1 前置条件
+### 15.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0024_h2_memory_commits`；0017 及更早仍停在 contract 闸门。
+- 0024 创建 `memory_commits`，owner_kind 仅 `expert`/`workspace`；约束拒绝 `workspace_expert`、非法 actor/review 状态与非正 revision。
+- 表保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内唯一 revision、review_status、supersedes/copied_from、幂等键、审查/撤销/软删除 actor 与时间。来源 ID 为审计链，不对 Conversation 建级联外键，避免删除对话时丢失来源 ID。
+- 失败整批回滚且 revision 不前进；升级前保留 0021/0018 备份。降级 0021 会删除该表，只用于受控验证/回退，不恢复已删除内容。
+
+### 15.2 写入、审查与隔离
+
+- 只有 `POST /api/workbench/memory-commits`（application MemoryCommit 用例）写入；runtime/execution/checkpoint 没有写表路径，普通 Run/checkpoint 不自动产生提交。
+- 来源 Conversation 必须与 owner 同作用域；只提供 Run/Attempt 时由应用补齐 Conversation/Run；runtime actor 至少提供一个来源 ID。
+- revision 由 owner 内当前最大值递增；`supersedes_id` 必须指向同一 owner 且未撤销/删除。相同幂等键与相同内容/actor/来源重放返回原提交，不同内容返回 `memory_commit_idempotency_conflict`。
+- 列表/读取/审查/撤销/删除都必须带 `owner_kind`+`owner_id`；跨作用域读取返回 `memory_commit_not_found`。审查、撤销、删除仅允许 `actor_kind=user`。
+- 跨作用域复制使用 `POST /api/workbench/memory-commits/{id}/copy`：源必须已审查通过且未撤销/删除，目标必须不同；副本保留来源链与 `copied_from_id`，重新进入 `pending`，不做后台同步。
+- 删除是软删除；撤销/删除保留内容 hash 与来源链，默认列表隐藏，`include_revoked/include_deleted` 可审计读取。
+
+### 15.3 前端与契约
+
+- 设置页“长期记忆”按当前 Workspace 或 Expert 选择 owner，列出 revision/审查/来源链，提供显式提交、通过/拒绝、撤销与删除；不提供 checkpoint 提升按钮。
+- OpenAPI 快照与 TypeScript 由 `pnpm generate:contracts` 生成；新增 DTO 为 MemoryCommitDTO/Create/Review/Actor/Copy。
+
+### 15.4 验证入口
+
+- `app/backend/tests/test_h2_f07_memory_commits.py`：来源链、hash/revision、幂等、owner 隔离、WorkspaceExpert 拒绝、runtime 来源、审查/复制/撤销/软删除、runtime/checkpoint 排除。
+- `app/backend/tests/test_h2_f07_migrations.py`：0018→0024、约束、软删除复制目标与降级重升级。
+- `app/backend/tests/test_backup.py`：revision≥0024 必需表、owner 统计与恢复后来源链。
+- `app/frontend/src/app/MemorySettings.test.tsx`：owner 列表、提交、审查与撤销请求。
+
+## 16. 0021 上的受控 ask_expert 子调用
+
+> 适用版本：0021 已应用；集成分支功能 head 为 0024。本步骤不新增 Alembic revision，不改变 0018 contract 或 0017 闸门。
+
+### 16.1 前置条件
 
 - 父 Run 必须是普通 Workspace Conversation 的主 Agent，且处于活动状态；专家直属 Run 不挂载 `ask_expert`。
 - 目标 WorkspaceExpert 必须未归档、属于父 Run 的 Workspace，其 Expert 与 Workspace 也必须未归档；实例 runtime Home 必须存在。
 - 父 Run 的 Workspace 不应在调用期间更新、同步、归档或删除该实例；Workspace 活动 Run 会被既有 F02 约束阻止这些变更。
 
-### 15.2 运行语义
+### 16.2 运行语义
 
 - 主 Agent 只能传入 `workspace_expert_id` 与 `task`；run/attempt/conversation/workspace/memory 上下文由 Host 注入，模型不能指定或覆盖。
 - 子调用创建一条 `agent_invocations`，使用实例 runtime Home、实例 ID 作为独立 runtime identity、独立 `invocation_thread_id`，并继承父 Run 的 Workspace memory namespace。
@@ -520,14 +552,48 @@ E4 验收报告：
 - 事件写入父 Run：`invocation.started/completed/failed/cancelled/timed_out` 与子工具事件；顶层是父 Run 的 `run_id/attempt_id`，payload 带 `invocation_id/parent_invocation_id/workspace_expert_id`。
 - 父 Run 取消会取消子流并结算 Invocation；子工具已接受但结果丢失时 Invocation 落 `interrupted`，父 Run 同步 `interrupted` 且 `unknown_side_effects=True`，retry 被阻止。
 
-### 15.3 失败与回滚
+### 16.3 失败与回滚
 
 - 未登记 ID、跨 Workspace、归档实例/Expert/Workspace、非主 Agent 或子调用继续派生均失败关闭，不创建 Invocation 或子 Conversation。
 - 子调用超时落 `timed_out`，父 Run 可继续；若超时前已有未完成子工具，则按未知副作用处理。
 - 无需数据回滚；代码回滚时保留 `agent_invocations` 历史行仍可读，不能自动重放未知副作用。
 
-### 15.4 验证入口
+### 16.4 验证入口
 
 - `app/backend/tests/test_h2_f05_ask_expert.py`：成功回传、Invocation 关联/独立 thread/共享 memory、无侧栏会话、权限与归档拒绝、工具上下文、父 Run 取消、超时、未知副作用、trace/日志关联。
 - `app/frontend/src/features/conversation/RunTrace.test.tsx`：调用树状态与错误展示。
 - OpenAPI/TS 生成、contracts、全量后端、Ruff、前端 tsc/Vitest/build 与文档/架构检查。
+
+## 17. 0022 ConversationParticipant 与 next_composition
+
+> 适用版本：0021 已应用之后的普通功能演进。0022 从 0021 升级，当前集成链由 0024 接续；0022 不修改 0018 的不可逆 contract 语义，也不改变 0017 旧库的闸门。
+
+### 17.1 启动与迁移
+
+- revision 为 0018 或更新时，普通启动继续应用到 `FUNCTIONAL_HEAD=0024_h2_memory_commits`；0022 从 0021 升级，0024 从 0022 升级。0017 及更早仍停在 contract 闸门。
+- 0022 为 `conversations` 增加可空 `next_composition JSON`，创建 `conversation_participants` 表、`(conversation_id, workspace_expert_id)` 唯一索引与两个外键级联索引。迁移不回填历史参与者或草稿。
+- 失败整批回滚且 revision 不前进；升级前建议保留 0021 备份。降级只移除 0022 结构并保留历史 Conversation/Run 数据。
+
+### 17.2 API 与语义
+
+- `GET/POST /api/workbench/conversations/{id}/participants` 与 `DELETE .../participants/{workspace_expert_id}` 查询、加入、移除参与者；重复加入/移除幂等。
+- 参与者只允许 Workspace Conversation 的活跃实例：Conversation 与实例必须在同一 Workspace、实例与 Conversation 未归档；否则返回 `conversation_not_workspace`、`workspace_expert_workspace_mismatch`、`workspace_expert_archived` 或 `conversation_archived`。
+- 活动 Run（pending/running/waiting_for_approval/cancelling）阻止新增参与关系、移除和 next-composition 修改，返回 `conversation_busy`；已存在的重复 attach 是无操作。
+- `PATCH /api/workbench/conversations/{id}/next-composition` 接收 `primary_workspace_expert_id` 与 `participant_workspace_expert_ids`；只允许已加入且未归档的参与者，主执行者必须在列表中；空主执行者与空列表表示回到 Workspace 主 Agent。规范化后写入 JSON，不改变 Conversation 所有权。
+- ConversationDTO 与 Snapshot 返回 `participants` 摘要与 `next_composition`；检查器「计划」页显示组合摘要、主执行者选择与参与者勾选器。参与者变化只影响后续 Run，历史 Run/Attempt 快照不变。
+
+### 17.3 归档与删除
+
+- 实例归档保留参与关系供历史读取，但会从所有 Conversation 的 next_composition 中移除该实例并清理失效主执行者；归档实例不能再次加入。
+- 实例删除移除其参与关系；Conversation 删除与 Workspace 删除清理对应参与者。Expert、Workspace 共享记忆、用户文件和其他实例不受影响。
+- Conversation 归档保留参与者历史摘要但禁止修改；恢复后重新按活动 Run 规则允许编辑。
+
+### 17.4 验证入口
+
+- `app/backend/tests/test_h2_f03_participants_composition.py`：0021→0022 升级/降级、唯一约束/外键、参与者 API 幂等、活动 Run 冲突、Workspace/归档边界、next_composition 规范化与快照摘要、实例归档/删除和 Conversation/Workspace 清理。
+- `app/frontend/src/features/conversation/ConversationComposition.test.tsx`：组合摘要、主执行者选择、按需读取实例与活动 Run 禁用。
+- 全量后端、Ruff、前端 tsc/Vitest/build、OpenAPI/TS、契约、备份/迁移、边界、内部架构与文档检查。
+
+### 17.5 边界
+
+本票只完成 ConversationParticipant 与 next_composition 草稿，不实现 ask_expert 子调用、直接切换主执行者、RunComposition 固化、ExecutionSnapshot 参与者投影或 MemoryCommit。参与者关系和草稿不能作为 Run 已切换执行的证据。

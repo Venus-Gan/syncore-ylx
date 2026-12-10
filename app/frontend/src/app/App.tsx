@@ -18,6 +18,7 @@ import {Sidebar, type SidebarActions} from './Sidebar';
 import {Topbar, type RunStatusTone} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
 import {ComposerDock} from '../features/conversation/ComposerDock';
+import {ConversationComposition} from '../features/conversation/ConversationComposition';
 import {ConversationStream} from '../features/conversation/ConversationStream';
 import {InspectorPanel} from '../features/conversation/InspectorPanel';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
@@ -718,6 +719,40 @@ export function App() {
     }
   };
 
+
+  const refreshComposition = async (conversationId: string) => {
+    await refreshSnapshot(conversationId);
+  };
+
+  const attachCompositionParticipant = async (workspaceExpertId: string) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    await workbenchApi.attachConversationParticipant(conversationId, workspaceExpertId);
+    await refreshComposition(conversationId);
+  };
+
+  const detachCompositionParticipant = async (workspaceExpertId: string) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    await workbenchApi.detachConversationParticipant(conversationId, workspaceExpertId);
+    await refreshComposition(conversationId);
+  };
+
+  const changeCompositionPrimary = async (workspaceExpertId: string | null) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    const participantIds = workspaceExpertId
+      ? (snapshot?.conversation.participants ?? [])
+          .filter(item => !item.workspace_expert_archived_at)
+          .map(item => item.workspace_expert_id)
+      : [];
+    await workbenchApi.updateConversationNextComposition(conversationId, {
+      primary_workspace_expert_id: workspaceExpertId,
+      participant_workspace_expert_ids: participantIds,
+    });
+    await refreshComposition(conversationId);
+  };
+
   const createConversation = async (workspaceId: string) => {
     const conversation = await workbenchApi.createConversation('未命名探索', workspaceId);
     await reloadBootstrap();
@@ -1156,6 +1191,15 @@ export function App() {
           onToggleA2ui={() => void toggleWorkspaceA2UI()}
           artifactDownloadId={artifactDownloadId}
           onDownloadArtifact={artifact => void downloadArtifact(artifact)}
+          composition={snapshot ? (
+            <ConversationComposition
+              conversation={snapshot.conversation}
+              busy={Boolean(activeRun)}
+              onAttach={attachCompositionParticipant}
+              onDetach={detachCompositionParticipant}
+              onChangePrimary={changeCompositionPrimary}
+            />
+          ) : null}
         />
       </div>
         )}

@@ -230,6 +230,93 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/memory-commits": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Memory Commits */
+        readonly get: operations["memory_commits_api_workbench_memory_commits_get"];
+        readonly put?: never;
+        /** Create Memory Commit */
+        readonly post: operations["create_memory_commit_api_workbench_memory_commits_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/memory-commits/{commit_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Memory Commit */
+        readonly get: operations["memory_commit_api_workbench_memory_commits__commit_id__get"];
+        readonly put?: never;
+        readonly post?: never;
+        /** Delete Memory Commit */
+        readonly delete: operations["delete_memory_commit_api_workbench_memory_commits__commit_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/memory-commits/{commit_id}/review": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Review Memory Commit */
+        readonly post: operations["review_memory_commit_api_workbench_memory_commits__commit_id__review_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/memory-commits/{commit_id}/revoke": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Revoke Memory Commit */
+        readonly post: operations["revoke_memory_commit_api_workbench_memory_commits__commit_id__revoke_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/memory-commits/{commit_id}/copy": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Copy Memory Commit */
+        readonly post: operations["copy_memory_commit_api_workbench_memory_commits__commit_id__copy_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/conversations": {
         readonly parameters: {
             readonly query?: never;
@@ -428,6 +515,58 @@ export type paths = {
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/participants": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Participants */
+        readonly get: operations["conversation_participants_api_workbench_conversations__conversation_id__participants_get"];
+        readonly put?: never;
+        /** Attach Conversation Participant */
+        readonly post: operations["attach_conversation_participant_api_workbench_conversations__conversation_id__participants_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        /** Detach Conversation Participant */
+        readonly delete: operations["detach_conversation_participant_api_workbench_conversations__conversation_id__participants__workspace_expert_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/next-composition": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        /** Update Conversation Next Composition */
+        readonly patch: operations["update_conversation_next_composition_api_workbench_conversations__conversation_id__next_composition_patch"];
         readonly trace?: never;
     };
     readonly "/api/workbench/conversations/{conversation_id}/unarchive": {
@@ -1028,6 +1167,9 @@ export type components = {
             readonly thinking?: boolean | null;
             /** Reasoning Level */
             readonly reasoning_level?: string | null;
+            /** Participants */
+            readonly participants?: readonly components["schemas"]["ConversationParticipantDTO"][];
+            readonly next_composition?: components["schemas"]["ConversationNextCompositionDTO"] | null;
             /**
              * Active Run Status
              * @description 当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。
@@ -1061,6 +1203,20 @@ export type components = {
             /** Reasoning Level */
             readonly reasoning_level?: string | null;
         };
+        /** ConversationNextCompositionDTO */
+        readonly ConversationNextCompositionDTO: {
+            /** Primary Workspace Expert Id */
+            readonly primary_workspace_expert_id?: string | null;
+            /** Participant Workspace Expert Ids */
+            readonly participant_workspace_expert_ids?: readonly string[];
+        };
+        /** ConversationNextCompositionUpdate */
+        readonly ConversationNextCompositionUpdate: {
+            /** Primary Workspace Expert Id */
+            readonly primary_workspace_expert_id?: string | null;
+            /** Participant Workspace Expert Ids */
+            readonly participant_workspace_expert_ids?: readonly string[];
+        };
         /** ConversationOwnerDTO */
         readonly ConversationOwnerDTO: {
             /**
@@ -1091,6 +1247,33 @@ export type components = {
             readonly reasoning_level: string | null;
             /** Runtime Revision */
             readonly runtime_revision: number;
+        };
+        /** ConversationParticipantCreate */
+        readonly ConversationParticipantCreate: {
+            /** Workspace Expert Id */
+            readonly workspace_expert_id: string;
+        };
+        /** ConversationParticipantDTO */
+        readonly ConversationParticipantDTO: {
+            /** Id */
+            readonly id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Workspace Expert Id */
+            readonly workspace_expert_id: string;
+            /**
+             * Role
+             * @constant
+             */
+            readonly role: "participant";
+            /** Created At */
+            readonly created_at: string;
+            /** Expert Id */
+            readonly expert_id: string;
+            /** Expert Name */
+            readonly expert_name: string;
+            /** Workspace Expert Archived At */
+            readonly workspace_expert_archived_at?: string | null;
         };
         /** ConversationSnapshot */
         readonly ConversationSnapshot: {
@@ -1288,6 +1471,166 @@ export type components = {
         readonly LocalTokenResponse: {
             /** Token */
             readonly token: string;
+        };
+        /** MemoryCommitActor */
+        readonly MemoryCommitActor: {
+            /**
+             * Actor Kind
+             * @default user
+             * @enum {string}
+             */
+            readonly actor_kind: "user" | "runtime";
+            /**
+             * Actor Id
+             * @default local-user
+             */
+            readonly actor_id: string;
+        };
+        /** MemoryCommitCopy */
+        readonly MemoryCommitCopy: {
+            /**
+             * Source Owner Kind
+             * @enum {string}
+             */
+            readonly source_owner_kind: "expert" | "workspace";
+            /** Source Owner Id */
+            readonly source_owner_id: string;
+            /**
+             * Target Owner Kind
+             * @enum {string}
+             */
+            readonly target_owner_kind: "expert" | "workspace";
+            /** Target Owner Id */
+            readonly target_owner_id: string;
+            /**
+             * Actor Kind
+             * @default user
+             * @enum {string}
+             */
+            readonly actor_kind: "user" | "runtime";
+            /**
+             * Actor Id
+             * @default local-user
+             */
+            readonly actor_id: string;
+            /** Idempotency Key */
+            readonly idempotency_key?: string | null;
+        };
+        /** MemoryCommitCreate */
+        readonly MemoryCommitCreate: {
+            /**
+             * Owner Kind
+             * @enum {string}
+             */
+            readonly owner_kind: "expert" | "workspace";
+            /** Owner Id */
+            readonly owner_id: string;
+            /** Source Conversation Id */
+            readonly source_conversation_id?: string | null;
+            /** Source Run Id */
+            readonly source_run_id?: string | null;
+            /** Source Attempt Id */
+            readonly source_attempt_id?: string | null;
+            /**
+             * Actor Kind
+             * @default user
+             * @enum {string}
+             */
+            readonly actor_kind: "user" | "runtime";
+            /**
+             * Actor Id
+             * @default local-user
+             */
+            readonly actor_id: string;
+            /** Content */
+            readonly content: string;
+            /** Supersedes Id */
+            readonly supersedes_id?: string | null;
+            /** Idempotency Key */
+            readonly idempotency_key?: string | null;
+        };
+        /** MemoryCommitDTO */
+        readonly MemoryCommitDTO: {
+            /** Id */
+            readonly id: string;
+            /**
+             * Owner Kind
+             * @enum {string}
+             */
+            readonly owner_kind: "expert" | "workspace";
+            /** Owner Id */
+            readonly owner_id: string;
+            /** Source Conversation Id */
+            readonly source_conversation_id: string | null;
+            /** Source Run Id */
+            readonly source_run_id: string | null;
+            /** Source Attempt Id */
+            readonly source_attempt_id: string | null;
+            /**
+             * Actor Kind
+             * @enum {string}
+             */
+            readonly actor_kind: "user" | "runtime";
+            /** Actor Id */
+            readonly actor_id: string;
+            /** Content */
+            readonly content: string;
+            /** Content Hash */
+            readonly content_hash: string;
+            /** Revision */
+            readonly revision: number;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            readonly review_status: "pending" | "approved" | "rejected";
+            /** Created At */
+            readonly created_at: string;
+            /** Supersedes Id */
+            readonly supersedes_id: string | null;
+            /** Copied From Id */
+            readonly copied_from_id: string | null;
+            /** Reviewed At */
+            readonly reviewed_at: string | null;
+            /** Reviewed By Kind */
+            readonly reviewed_by_kind: string | null;
+            /** Reviewed By Id */
+            readonly reviewed_by_id: string | null;
+            /** Revoked */
+            readonly revoked: boolean;
+            /** Revoked At */
+            readonly revoked_at: string | null;
+            /** Revoked By Kind */
+            readonly revoked_by_kind: string | null;
+            /** Revoked By Id */
+            readonly revoked_by_id: string | null;
+            /** Deleted */
+            readonly deleted: boolean;
+            /** Deleted At */
+            readonly deleted_at: string | null;
+            /** Deleted By Kind */
+            readonly deleted_by_kind: string | null;
+            /** Deleted By Id */
+            readonly deleted_by_id: string | null;
+        };
+        /** MemoryCommitReview */
+        readonly MemoryCommitReview: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            readonly decision: "approved" | "rejected";
+            /**
+             * Actor Kind
+             * @default user
+             * @enum {string}
+             */
+            readonly actor_kind: "user" | "runtime";
+            /**
+             * Actor Id
+             * @default local-user
+             */
+            readonly actor_id: string;
         };
         /** MessageDTO */
         readonly MessageDTO: {
@@ -2346,6 +2689,257 @@ export interface operations {
             };
         };
     };
+    readonly memory_commits_api_workbench_memory_commits_get: {
+        readonly parameters: {
+            readonly query: {
+                readonly owner_kind: "expert" | "workspace";
+                readonly owner_id: string;
+                readonly review_status?: ("pending" | "approved" | "rejected") | null;
+                readonly include_revoked?: boolean;
+                readonly include_deleted?: boolean;
+                readonly limit?: number;
+                readonly offset?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["MemoryCommitDTO"][];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly create_memory_commit_api_workbench_memory_commits_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["MemoryCommitCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemoryCommitDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly memory_commit_api_workbench_memory_commits__commit_id__get: {
+        readonly parameters: {
+            readonly query: {
+                readonly owner_kind: "expert" | "workspace";
+                readonly owner_id: string;
+                readonly include_revoked?: boolean;
+                readonly include_deleted?: boolean;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly commit_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemoryCommitDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly delete_memory_commit_api_workbench_memory_commits__commit_id__delete: {
+        readonly parameters: {
+            readonly query: {
+                readonly owner_kind: "expert" | "workspace";
+                readonly owner_id: string;
+                readonly actor_kind?: "user" | "runtime";
+                readonly actor_id?: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly commit_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly review_memory_commit_api_workbench_memory_commits__commit_id__review_post: {
+        readonly parameters: {
+            readonly query: {
+                readonly owner_kind: "expert" | "workspace";
+                readonly owner_id: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly commit_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["MemoryCommitReview"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemoryCommitDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly revoke_memory_commit_api_workbench_memory_commits__commit_id__revoke_post: {
+        readonly parameters: {
+            readonly query: {
+                readonly owner_kind: "expert" | "workspace";
+                readonly owner_id: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly commit_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["MemoryCommitActor"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemoryCommitDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly copy_memory_commit_api_workbench_memory_commits__commit_id__copy_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly commit_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["MemoryCommitCopy"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemoryCommitDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly conversations_api_workbench_conversations_get: {
         readonly parameters: {
             readonly query?: {
@@ -2785,6 +3379,137 @@ export interface operations {
             readonly cookie?: never;
         };
         readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly conversation_participants_api_workbench_conversations__conversation_id__participants_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["ConversationParticipantDTO"][];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly attach_conversation_participant_api_workbench_conversations__conversation_id__participants_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConversationParticipantCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationParticipantDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly detach_conversation_participant_api_workbench_conversations__conversation_id__participants__workspace_expert_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+                readonly workspace_expert_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_conversation_next_composition_api_workbench_conversations__conversation_id__next_composition_patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConversationNextCompositionUpdate"];
+            };
+        };
         readonly responses: {
             /** @description Successful Response */
             readonly 200: {

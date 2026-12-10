@@ -650,6 +650,510 @@
         }
       }
     },
+    "/api/workbench/memory-commits": {
+      "get": {
+        "summary": "Memory Commits",
+        "operationId": "memory_commits_api_workbench_memory_commits_get",
+        "parameters": [
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "review_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Review Status"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Revoked"
+            }
+          },
+          {
+            "name": "include_deleted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Deleted"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryCommitDTO"
+                  },
+                  "title": "Response Memory Commits Api Workbench Memory Commits Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Memory Commit",
+        "operationId": "create_memory_commit_api_workbench_memory_commits_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}": {
+      "get": {
+        "summary": "Memory Commit",
+        "operationId": "memory_commit_api_workbench_memory_commits__commit_id__get",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Revoked"
+            }
+          },
+          {
+            "name": "include_deleted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Deleted"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Memory Commit",
+        "operationId": "delete_memory_commit_api_workbench_memory_commits__commit_id__delete",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "actor_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "runtime"
+              ],
+              "type": "string",
+              "default": "user",
+              "title": "Actor Kind"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "local-user",
+              "title": "Actor Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/review": {
+      "post": {
+        "summary": "Review Memory Commit",
+        "operationId": "review_memory_commit_api_workbench_memory_commits__commit_id__review_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/revoke": {
+      "post": {
+        "summary": "Revoke Memory Commit",
+        "operationId": "revoke_memory_commit_api_workbench_memory_commits__commit_id__revoke_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitActor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/copy": {
+      "post": {
+        "summary": "Copy Memory Commit",
+        "operationId": "copy_memory_commit_api_workbench_memory_commits__commit_id__copy_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitCopy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/conversations": {
       "get": {
         "summary": "Conversations",
@@ -1213,6 +1717,186 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/participants": {
+      "get": {
+        "summary": "Conversation Participants",
+        "operationId": "conversation_participants_api_workbench_conversations__conversation_id__participants_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationParticipantDTO"
+                  },
+                  "title": "Response Conversation Participants Api Workbench Conversations  Conversation Id  Participants Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach Conversation Participant",
+        "operationId": "attach_conversation_participant_api_workbench_conversations__conversation_id__participants_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationParticipantCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationParticipantDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}": {
+      "delete": {
+        "summary": "Detach Conversation Participant",
+        "operationId": "detach_conversation_participant_api_workbench_conversations__conversation_id__participants__workspace_expert_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/next-composition": {
+      "patch": {
+        "summary": "Update Conversation Next Composition",
+        "operationId": "update_conversation_next_composition_api_workbench_conversations__conversation_id__next_composition_patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationNextCompositionUpdate"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2865,6 +3549,23 @@
             ],
             "title": "Reasoning Level"
           },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationParticipantDTO"
+            },
+            "type": "array",
+            "title": "Participants"
+          },
+          "next_composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationNextCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "active_run_status": {
             "anyOf": [
               {
@@ -3011,6 +3712,57 @@
         "type": "object",
         "title": "ConversationModelUpdate"
       },
+      "ConversationNextCompositionDTO": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionDTO"
+      },
+      "ConversationNextCompositionUpdate": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionUpdate"
+      },
       "ConversationOwnerDTO": {
         "properties": {
           "kind": {
@@ -3116,6 +3868,76 @@
           "runtime_revision"
         ],
         "title": "ConversationOwnerDTO"
+      },
+      "ConversationParticipantCreate": {
+        "properties": {
+          "workspace_expert_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workspace Expert Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_expert_id"
+        ],
+        "title": "ConversationParticipantCreate"
+      },
+      "ConversationParticipantDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "workspace_expert_id": {
+            "type": "string",
+            "title": "Workspace Expert Id"
+          },
+          "role": {
+            "type": "string",
+            "const": "participant",
+            "title": "Role"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expert_id": {
+            "type": "string",
+            "title": "Expert Id"
+          },
+          "expert_name": {
+            "type": "string",
+            "title": "Expert Name"
+          },
+          "workspace_expert_archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Expert Archived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "workspace_expert_id",
+          "role",
+          "created_at",
+          "expert_id",
+          "expert_name"
+        ],
+        "title": "ConversationParticipantDTO"
       },
       "ConversationSnapshot": {
         "properties": {
@@ -3797,6 +4619,491 @@
           "token"
         ],
         "title": "LocalTokenResponse"
+      },
+      "MemoryCommitActor": {
+        "properties": {
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          }
+        },
+        "type": "object",
+        "title": "MemoryCommitActor"
+      },
+      "MemoryCommitCopy": {
+        "properties": {
+          "source_owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Source Owner Kind"
+          },
+          "source_owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Source Owner Id"
+          },
+          "target_owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Target Owner Kind"
+          },
+          "target_owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Target Owner Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_owner_kind",
+          "source_owner_id",
+          "target_owner_kind",
+          "target_owner_id"
+        ],
+        "title": "MemoryCommitCopy"
+      },
+      "MemoryCommitCreate": {
+        "properties": {
+          "owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Owner Kind"
+          },
+          "owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Owner Id"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Attempt Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "supersedes_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Id"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "owner_kind",
+          "owner_id",
+          "content"
+        ],
+        "title": "MemoryCommitCreate"
+      },
+      "MemoryCommitDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Owner Kind"
+          },
+          "owner_id": {
+            "type": "string",
+            "title": "Owner Id"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Attempt Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind"
+          },
+          "actor_id": {
+            "type": "string",
+            "title": "Actor Id"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Review Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "supersedes_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Id"
+          },
+          "copied_from_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copied From Id"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Kind"
+          },
+          "reviewed_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Id"
+          },
+          "revoked": {
+            "type": "boolean",
+            "title": "Revoked"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By Kind"
+          },
+          "revoked_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By Id"
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "deleted_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted By Kind"
+          },
+          "deleted_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted By Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "owner_kind",
+          "owner_id",
+          "source_conversation_id",
+          "source_run_id",
+          "source_attempt_id",
+          "actor_kind",
+          "actor_id",
+          "content",
+          "content_hash",
+          "revision",
+          "review_status",
+          "created_at",
+          "supersedes_id",
+          "copied_from_id",
+          "reviewed_at",
+          "reviewed_by_kind",
+          "reviewed_by_id",
+          "revoked",
+          "revoked_at",
+          "revoked_by_kind",
+          "revoked_by_id",
+          "deleted",
+          "deleted_at",
+          "deleted_by_kind",
+          "deleted_by_id"
+        ],
+        "title": "MemoryCommitDTO"
+      },
+      "MemoryCommitReview": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Decision"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "MemoryCommitReview"
       },
       "MessageDTO": {
         "properties": {

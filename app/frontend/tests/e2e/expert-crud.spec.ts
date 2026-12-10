@@ -48,6 +48,62 @@ test('设置页可创建 Expert 并打开新的直属会话', async ({page, requ
   }
 });
 
+test('检查器计划页可选择参与者并写入 next_composition', async ({page, request}) => {
+  const name = 'E2E 参与者专家 ' + Date.now();
+  let expertId = '';
+  let instanceId = '';
+  let conversationId = '';
+  try {
+    const created = await request.post('/api/workbench/experts', {
+      data: {name, prompt: '你是组合草稿端到端专家。'},
+    });
+    expect(created.ok()).toBeTruthy();
+    expertId = (await created.json()).id;
+
+    const bootstrap = await request.get('/api/workbench/bootstrap').then(response => response.json());
+    const workspaceId = bootstrap.current_workspace_id as string;
+    const added = await request.post('/api/workbench/workspace-experts', {
+      data: {workspace_id: workspaceId, expert_id: expertId},
+    });
+    expect(added.ok()).toBeTruthy();
+    instanceId = (await added.json()).id;
+
+    const title = 'E2E 组合会话 ' + Date.now();
+    const conversation = await request.post('/api/workbench/conversations', {
+      data: {title, workspace_id: workspaceId},
+    });
+    expect(conversation.ok()).toBeTruthy();
+    conversationId = (await conversation.json()).id;
+
+    await page.goto('/#/');
+    const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
+    await sidebar.getByText(title).click();
+    await page.getByRole('tab', {name: /计划/}).click();
+    await page.getByRole('button', {name: '调整参与者'}).click();
+    await page.getByRole('checkbox', {name: '参与者 ' + name}).check();
+
+    await expect.poll(async () => {
+      const snapshot = await request
+        .get('/api/workbench/conversations/' + conversationId + '/snapshot')
+        .then(response => response.json());
+      return snapshot.conversation.next_composition?.primary_workspace_expert_id;
+    }).toBe(instanceId);
+    await expect(page.getByRole('list', {name: '参与者摘要'})).toContainText(name);
+  } finally {
+    if (conversationId) {
+      await request.post('/api/workbench/conversations/' + conversationId + '/archive');
+      await request.delete('/api/workbench/conversations/' + conversationId);
+    }
+    if (instanceId) {
+      await request.post('/api/workbench/workspace-experts/' + instanceId + '/archive');
+      await request.delete('/api/workbench/workspace-experts/' + instanceId);
+    }
+    if (expertId) {
+      await request.post('/api/workbench/experts/' + expertId + '/archive');
+    }
+  }
+});
+
 test('设置页可添加、同步并归档 WorkspaceExpert', async ({page, request}) => {
   const name = 'E2E Workspace 专家 ' + Date.now();
   let expertId = '';

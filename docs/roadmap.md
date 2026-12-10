@@ -1,6 +1,6 @@
 # 本地 Harness 总体路线
 
-> 当前阶段：**H2 专家双作用域（命名/身份迁移已实现，09 受控出口路径已通过受控 0015 数据集 + 真实 Provider E4，真实生产根已于 2026-12-10 迁移到 0018；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础已由 0021 实现，参与者与 RunComposition 等功能切片仍在实施）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
+> 当前阶段：**H2 专家双作用域（命名/身份迁移已实现，09 受控出口路径已通过受控 0015 数据集 + 真实 Provider E4，真实生产根已于 2026-12-10 迁移到 0018；Expert CRUD 与直属多 Conversation 已由 0019 实现，WorkspaceExpert 生命周期已由 0020 实现，RunAttempt/ExecutionSnapshot/AgentInvocation 基础已由 0021 实现，ConversationParticipant 与 next_composition 草稿已由 0022 实现，MemoryCommit 长期记忆闭环已由 0024 实现；RunComposition 与执行切换仍在实施）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
 > 目标模块见[本地 Harness 架构](architecture/local-harness.md)，模块与 spec 闭环规则见[模块设计规范](architecture/module-design.md)，阶段目标见[正式 spec](specs/local-harness/README.md)，完整能力与现状见[能力地图](architecture/local-harness-capabilities.md)，专家执行组合见[ADR-0028](adr/0028-workspace-run-composition-and-memory.md)，能力依赖见[ADR-0029](adr/0029-local-capability-dependency-resolution.md)。
 
 ## 路线原则
@@ -15,7 +15,7 @@
 ## H0 当前基线
 
 - 产品根为 app/，包含 frontend、backend、scripts；没有旧 apps/web 双写。
-- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0021），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期与 RunAttempt/Snapshot/Invocation 基础已由 0019/0020/0021 实现；ADR-0028 的参与者、RunComposition 与 MemoryCommit 目标仍待实施。octop-harness 是唯一 Agent 内核。
+- 当前代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；09 提供受控 contract 删除旧 `agent_profiles`/映射（0017 及更早的默认启动仍停在闸门，0018 后正常升级到 0024），Expert 使用稳定来源 Workspace/工作根。Expert CRUD、直属多 Conversation、WorkspaceExpert 生命周期、RunAttempt/Snapshot/Invocation 基础、ConversationParticipant/next_composition 草稿与 MemoryCommit 已由 0019/0020/0021/0022/0024 实现；ADR-0028 的 RunComposition 与执行切换目标仍待实施。octop-harness 是唯一 Agent 内核。
 - Runtime 隔离、执行快照、EventJournal/SSE reset、真实 HITL/tool/usage/Artifact、取消删除和本地 API 安全已落地。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；三种协议、Reasoning adapter、真实用量和真实文件工具审批已验证。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 交付根边界和默认关闭的 Langfuse 已落地。

@@ -2,12 +2,26 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-10 — H2-F03 ConversationParticipant 与 next_composition
+
+- 新增 0022：`conversation_participants` 以 `(conversation_id, workspace_expert_id)` 唯一，外键级联；`conversations.next_composition` 保存可编辑、规范化的下一轮主执行者/参与者草稿。FUNCTIONAL_HEAD 升到 0022。
+- Workspace Conversation 支持参与者查询、幂等 attach/detach 与 next_composition 编辑；实例必须属于同一 Workspace 且未归档，Conversation 必须活跃且无活动 Run。草稿不改变 Conversation 所有权，历史 Run/Attempt 不变。
+- 实例归档保留参与者历史摘要但清空指向它的草稿；实例删除移除参与关系；Conversation/Workspace 删除清理参与者。ConversationDTO/Snapshot 返回 participants 与 next_composition，检查器「计划」页提供参与者选择器与组合摘要。OpenAPI/TypeScript 同步。
+- ask_expert、直接切换主执行者、RunComposition 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F07 MemoryCommit 与长期记忆写入
+
+- 新增 0024 `memory_commits`：owner 仅 Expert/Workspace，保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内 revision、审查状态、supersedes/copied_from、幂等键与撤销/软删除审计；WorkspaceExpert/checkpoint 不能成为 owner 或自动入库。
+- 新增 application MemoryCommit 用例与 `/api/workbench/memory-commits` 写入/读取/审查/撤销/复制/删除 API；跨作用域读取 404，复制要求源提交已审查且副本重新待审。备份/恢复按 owner 保留来源链，revision≥0024 要求 `memory_commits` 表。
+- 设置页新增最小长期记忆列表、提交、审查、撤销与删除入口；OpenAPI/TypeScript 同步，FUNCTIONAL_HEAD 升到 0024。参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 ## 2026-12-10 — H2-F05 受控 ask_expert 子调用
 
 - 新增 Workspace 主 Agent 的 `ask_expert(workspace_expert_id, task)`：只允许主 Agent 调用，校验实例活跃、同 Workspace、Expert/Workspace 未归档；实例 runtime Home、独立 invocation thread、Workspace 共享 memory，不创建侧栏 Conversation，不允许子调用继续派生。
 - 子调用写入 `AgentInvocation`，事件进入父 Run 调用树并携带 run/attempt/invocation/parent/workspace_expert 关联；父 Run 取消结算整棵树。失败、超时与子工具未知副作用分别落 `failed/timed_out/interrupted`，未知副作用使父 Run 进入 `interrupted`。
 - `RunTraceDTO` 增加 `invocations` 调用事实，前端运行轨迹展示最小专家调用树；日志 Envelope 增加 run/attempt/invocation/conversation 关联字段。OpenAPI/TypeScript 已重生成。
-- 复用 0021 的 `agent_invocations`，不新增迁移，`FUNCTIONAL_HEAD` 保持 0021。WorkspaceExpert 直接主执行者切换、参与者/RunComposition 与 MemoryCommit 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+- 复用 0021 的 `agent_invocations`，不新增迁移；集成分支功能 head 由 0024 接续。WorkspaceExpert 直接主执行者切换、参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
 
 ## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
 

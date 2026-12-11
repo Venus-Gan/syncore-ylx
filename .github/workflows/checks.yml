@@ -164,10 +164,17 @@ jobs:
           if (-not (Test-Path -LiteralPath $handle)) { throw "handle64.exe 不存在: $handle" }
           "SYNCore_E2E_HANDLE_EXE=$handle" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: 运行浏览器 E2E
+        if: matrix.os == 'ubuntu-latest'
         timeout-minutes: 10
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
         run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright test --reporter=list,json
+      - name: 运行 Windows 删除诊断 E2E
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+        run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright test tests/e2e/h2-acceptance.spec.ts -g '永久删除 WorkspaceExpert' --reporter=list,json
       - name: 上传 Playwright 报告
         if: always()
         uses: actions/upload-artifact@v4

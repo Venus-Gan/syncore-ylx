@@ -199,12 +199,14 @@ async function waitForRunStatus(
 function checkpointRows(runtimeHome: string) {
   const path = join(runtimeHome, '.octop', 'checkpoints.sqlite');
   expect(existsSync(path), 'fake checkpoint 文件必须存在: ' + path).toBe(true);
+  diagnoseWindowsRuntimeLock(runtimeHome, 'after-exists-sync');
   // 在临时副本上查询，绝不在 runtime Home 内留下 SQLite 句柄。
   // Windows 上 node:sqlite 的 DatabaseSync 关闭后句柄释放慢，若直接读原文件，
   // 随后删除该 runtime Home 会持续 [WinError 5] Access is denied。
   const copy = join(mkdtempSync(join(tmpdir(), 'syncore-ckpt-')), 'checkpoints.sqlite');
   try {
     copyFileSync(path, copy);
+    diagnoseWindowsRuntimeLock(runtimeHome, 'after-copy-file-sync');
     const database = new DatabaseSync(copy);
     try {
       return database.prepare(
@@ -218,9 +220,9 @@ function checkpointRows(runtimeHome: string) {
   }
 }
 
-function diagnoseWindowsRuntimeLock(runtimeHome: string) {
+function diagnoseWindowsRuntimeLock(runtimeHome: string, label: string, includeMetadata = false) {
   if (process.platform !== 'win32') return;
-  const prefix = '[DEBUG-h2-win-lock]';
+  const prefix = `[DEBUG-h2-win-lock] ${label} selfPid=${process.pid}`;
   const handleExe = process.env.SYNCore_E2E_HANDLE_EXE;
   if (handleExe) {
     const result = spawnSync(handleExe, ['-accepteula', '-nobanner', '-a', runtimeHome], {
@@ -231,6 +233,7 @@ function diagnoseWindowsRuntimeLock(runtimeHome: string) {
   } else {
     console.log(`${prefix} SYNCore_E2E_HANDLE_EXE 未设置`);
   }
+  if (!includeMetadata) return;
   const script = [
     "$targetHome = $env:SYNCore_DEBUG_RUNTIME_HOME",
     "Write-Output ('RUNTIME_HOME=' + $targetHome)",
@@ -828,12 +831,15 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
   const expert = await createExpert(request, 'H2 删除清理专家 ' + suffix);
   const workspace = await freshWorkspace(request, 'delete');
   const instance = await createInstance(request, workspace.id, expert.id);
+  diagnoseWindowsRuntimeLock(instance.runtime_home, 'after-create-instance');
   const conversation = await createConversation(request, 'H2 删除清理会话 ' + suffix, workspace.id);
   expect((await attachParticipant(request, conversation.id, instance.id)).ok()).toBeTruthy();
   expect((await setNextComposition(request, conversation.id, instance.id, [instance.id])).ok()).toBeTruthy();
   const started = await startRun(request, conversation.id, '删除前 checkpoint ' + suffix);
   await waitForRunStatus(request, started.run.id, ['succeeded']);
+  diagnoseWindowsRuntimeLock(instance.runtime_home, 'after-run-before-checkpoint-read');
   expect(checkpointRows(instance.runtime_home)).toHaveLength(1);
+  diagnoseWindowsRuntimeLock(instance.runtime_home, 'after-checkpoint-read');
 
   const directResponse = await request.post('/api/workbench/experts/' + expert.id + '/conversations', {
     data: {title: '删除清理直属会话 ' + suffix},
@@ -875,7 +881,7 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
       return deletedStatus;
     }, {timeout: 60000, intervals: [200, 500, 1000, 2000]}).toBe(204);
   } catch (error) {
-    diagnoseWindowsRuntimeLock(instance.runtime_home);
+    diagnoseWindowsRuntimeLock(instance.runtime_home, 'after-delete-failed', true);
     throw new Error('删除 WorkspaceExpert 失败，最后状态 ' + deletedStatus + ' 响应 ' + deletedBody);
   }
 

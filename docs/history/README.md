@@ -9,6 +9,7 @@
 | `agent-workbench` | [README](agent-workbench/README.md) | [2026-12](agent-workbench/2026-12.md) | 工作台、H1/H2、Provider、恢复与验收 |
 | `cli` | [README](cli/README.md) | [2026-12](cli/2026-12.md) | `ylx` CLI 命令与测试入口 |
 | `contracts` | [README](contracts/README.md) | [2026-12](contracts/2026-12.md) | 公共契约、生成物与兼容变化 |
+| `desktop-local` | [README](desktop-local/README.md) | [2026-12](desktop-local/2026-12.md) | Desktop Shell、Python Host sidecar 与桌面生命周期 |
 
 ## 命名与维护
 

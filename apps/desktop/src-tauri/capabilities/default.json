@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "云灵汐 D0 窗口能力；不声明业务 IPC",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -25,7 +25,7 @@
 
 阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `app/frontend/src → app/backend → 进程内 octop-harness` 的链路；目录迁移已完成并通过等价验证，禁止与旧路径双写。桌面端后置复用同一前端与 Python Host sidecar。
 
-图中所有运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。未来桌面由 Tauri 提供窗口、原生权限和进程生命周期，业务与 SQLite 仍由 Python Host 负责；两者最终统一打包。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
+图中平台层运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。桌面由 Tauri 提供窗口、原生权限和进程生命周期，业务与 SQLite 仍由 Python Host 负责；当前已完成 Linux X11 开发态 D0，生产打包与跨平台交付后置。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
 
 ## 4. 客户端与本地工作台架构
 
@@ -45,7 +45,7 @@
 
 桌面 UI 继续通过 HTTP/SSE 使用同一 Python Host；只有原生壳能力使用按需定义的 IPC 契约。桌面客户端最终以一个安装产物交付。**桌面打包与发布不属于当前本地工作台首个阶段。**
 
-目标桌面窗口约束为默认 `1200×800`、最小 `1024×640`：三栏布局在 `1024` 以下没有可用形态，不做移动端或窄窗折叠。该约束待 `apps/desktop/src-tauri` 的 Tauri 工程初始化后写入 `tauri.conf.json`，当前只有目录骨架，不提前生成虚假配置。
+桌面窗口约束为默认 `1200×800`、最小 `1024×640`：三栏布局在 `1024` 以下没有可用形态，不做移动端或窄窗折叠。该约束已写入 `apps/desktop/src-tauri/tauri.conf.json`。当前 D0 直接加载同源回环 Host 页面与静态构建产物，复用现有 token、HTTP/SSE，未新增 IPC。
 
 ### 4.3 本地 Agent 工作台
 

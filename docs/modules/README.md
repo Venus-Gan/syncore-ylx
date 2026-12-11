@@ -14,7 +14,7 @@
 | `agent-workbench` | 本地 Agent 工作台 | `app/frontend` + `app/backend` + `app/scripts` | 可用；M1 核心与浏览器验收已完成（Windows 2026-12-06，Linux 2026-12-07）；真实外部行为和平台能力见路线图与工作台历史 | [总览](agent-workbench/overview.md) | [历史](../history/agent-workbench/README.md) |
 | `web` | 浏览器端 | `app/frontend` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-frontend` | 桌面前端 | `apps/desktop/frontend` | 骨架；React 工程未初始化 | 待创建 | 待创建 |
-| `desktop-local` | 桌面本地后端 | `apps/desktop/src-tauri` | 骨架；Tauri/Rust 工程未初始化 | 待创建 | 待创建 |
+| `desktop-local` | 桌面本地壳 | `apps/desktop/src-tauri` | 开发中；D0 Linux X11 窗口、Host sidecar 与退出验收通过 | [总览](desktop-local/overview.md) | [历史](../history/desktop-local/README.md) |
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
 | `marketplace` | 市场/资产中心 | `services/marketplace` | 骨架；服务未初始化 | 待创建 | 待创建 |
 | `worker` | 异步任务与消费者 | `services/worker` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |

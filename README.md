@@ -2,7 +2,7 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域。当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作统一见[项目当前状态](docs/status.md)。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域。当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作统一见[项目当前状态](docs/status.md)。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；Desktop D0 Linux 开发态已验证，云端、ACP、多用户及生产桌面打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
@@ -44,7 +44,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | `app` | 当前本地 Agent 工作台产品根，包含 `frontend`、`backend`、`scripts`；已完成独立迁移，禁止与旧路径双写 |
 | `apps/cli` | 项目专属 `ylx` 命令行应用 |
 | `apps/desktop/frontend` | 未来桌面壳宿主适配；复用工作台前端构建产物，不复制业务页面 |
-| `apps/desktop/src-tauri` | 未来 Tauri 原生壳、进程与系统权限；Python Host 作为 sidecar，SQLite 仍归 Host |
+| `apps/desktop/src-tauri` | Tauri 原生壳与 Python Host sidecar 生命周期；D0 Linux 开发态已验证，SQLite 仍归 Host |
 | `services/api` | 未来平台层 FastAPI 主服务；不承载当前本地工作台 |
 | `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | 异步任务与 Kafka 消费者 |
@@ -66,7 +66,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 | 范围 | 当前落地状态 |
 | --- | --- |
-| 产品 `app` | React 前端与 FastAPI 工作台已迁移并通过核心/浏览器验收；Tauri 工程未初始化 |
+| 产品 `app` 与 Desktop Shell | React 前端与 FastAPI 工作台已通过核心/浏览器验收；Tauri D0 Linux 开发态已验证，未进入生产打包 |
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
 | 共享包 `packages` | 技术 Envelope、工作台 SSE 与受信 A2UI Catalog 已实现；OpenAPI/JSON Schema 到 TypeScript 的生成流程已建立 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
@@ -118,12 +118,12 @@ syncore-ylx/                                      [目录] 项目根目录
 │       │   │   └── observability/                [目录] 桌面前端日志与全链路 ID
 │       │   ├── tests/                            [目录] 桌面前端测试
 │       │   └── package.json                      [规划] 桌面前端依赖与脚本
-│       ├── src-tauri/                            [目录] 客户端本地后端；工程未初始化
+│       ├── src-tauri/                            [目录] Desktop Shell；D0 工程已初始化
 │       │   ├── capabilities/                     [目录] Tauri 权限声明
-│       │   ├── migrations/                       [目录] 本地 SQLite 迁移
-│       │   ├── src/                              [目录] Rust IPC 命令与本地系统能力
-│       │   ├── Cargo.toml                        [规划] Rust 依赖配置
-│       │   └── tauri.conf.json                   [规划] Tauri 应用配置
+│       │   ├── migrations/                       [目录] 预留；SQLite 迁移仍归 Python Host
+│       │   ├── src/                              [目录] 窗口、Host 生命周期与 WebKit 本地策略
+│       │   ├── Cargo.toml                        [文件] Rust 依赖配置
+│       │   └── tauri.conf.json                   [文件] Tauri 窗口与 CSP 配置
 │       └── scripts/                              [目录] 前后端联合构建与安装包打包
 ├── services/                                     [目录] Python 服务端运行单元
 │   ├── api/                                      [目录] 未来平台层 FastAPI 主服务；尚未初始化
@@ -264,7 +264,7 @@ syncore-ylx/                                      [目录] 项目根目录
 ├── pnpm-workspace.yaml                           [文件] pnpm 包发现范围
 ├── pnpm-lock.yaml                                [文件] TypeScript 工作区固定依赖版本
 ├── architecture-policy.yaml                     [文件] app/apps/services/packages 依赖方向与公开入口
-├── mise.toml                                     [文件] Python、Node.js 与 uv 开发版本
+├── mise.toml                                     [文件] Python、Node.js、Rust、uv 与 pnpm 开发版本
 ├── .editorconfig                                 [规划] 跨编辑器基础格式
 ├── .local/                                       [本地] 已创建；个人调研、spec 草稿、拆票与执行记录，内部结构自定
 ├── .archify/                                     [本地] 本地架构渲染、浏览器检查与截图证据
@@ -284,7 +284,7 @@ syncore-ylx/                                      [目录] 项目根目录
 
 - 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog 并按 Surface/Workspace 条件启用，当前不启用 ACP。
 - 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；专家与 Workspace 的执行作用域见 ADR-0027，详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
-- 桌面客户端后置复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界，当前阶段不进入桌面发布。
+- Desktop Shell 复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界。D0 Linux 开发态已验证，当前不进入生产桌面发布。
 - 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
 - `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
 - SQLite、PostgreSQL、Redis、Kafka 和 ELK Stack 的职责及全链路 ID 语义由总体架构统一定义。

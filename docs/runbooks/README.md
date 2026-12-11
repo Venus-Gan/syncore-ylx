@@ -12,6 +12,7 @@ Runbook 保存可重复执行的操作步骤，服务于启动、构建、排障
 | [本地 Langfuse 部署与验证](langfuse-local.md) | `agent-workbench` | local | verified | 2026-12-07，Linux；成功 Run、HITL、失败与不可用隔离已验证，取消待补 |
 | [数据库迁移与恢复](database-migrations.md) | `api` | local / test / prod | verified | 2026-12-10，H2 迁移链、备份恢复与正常 Host/API 冒烟通过 |
 | [H2 Expert 迁移与恢复](h2-expert-migration.md) | `agent-workbench` | local | verified | 2026-12-10，0018→0028 冷迁移、备份恢复、生产升级和 H2 11 条验收通过 |
+| [Desktop D0 Linux PoC](desktop-d0-linux.md) | `desktop-local` | local / Linux X11 | verified | 2026-12-11，窗口、fake Run/SSE 与窗口/信号退出回收通过 |
 
 ## 状态语义
 

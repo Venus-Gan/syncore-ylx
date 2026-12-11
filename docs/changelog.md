@@ -2,6 +2,13 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-11 — Desktop D0 Linux 开发态 PoC
+
+- 初始化 Tauri 2 Desktop Shell，复用工作台前端与 Python Host sidecar；实现动态回环端口、隔离数据根、窗口加载、健康检查、正常与信号退出回收，未新增业务 IPC 或数据库迁移。
+- 修复 WebKit 系统代理导致的白屏和 SIGTERM 遗留 Host；Rust stable 工具链与 D0 启动/验收脚本已落地。
+- Rust 5 项单测、fmt、Clippy、构建、真实 X11 窗口、fake Run/SSE 与两种退出回收通过；Windows/macOS、生产打包和崩溃强杀回收未验证。详见[Desktop Shell 历史](history/desktop-local/2026-12.md)。
+- 后续文档工作收敛为清理过度冗长、重复与过时内容，不做严格篇幅验收或 A/B/C 消融。
+
 ## 2026-12-11 — 落地云灵汐专业科技桌面壳层重构
 
 - Agent 工作台移除宣传 hero/玻璃光斑/ambient 背景/双重设置导航，落地"侧栏 + 顶栏 + 会话与检查器栅格"桌面壳层（`GlobalNav`/`GlobalTopbar`/`redesign.css`）；检查器由绝对定位改为网格列，修复遮挡顶栏控件导致的 E2E 超时；品牌副标题、检查器页签、顶栏字体的旧样式冲突逐项修正。

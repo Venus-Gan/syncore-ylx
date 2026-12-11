@@ -70,7 +70,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
-| Tauri 打包与发布 | 不在当前范围 | 核心能力完成后再评估 |
+| Desktop Shell 与发布 | D0 Linux 开发态已验证 | 复用工作台前端与 Host；打包、Windows/macOS 和生产发布见 `desktop-local`，不在本模块验收范围 |
 
 ## 2. 边界
 
@@ -206,7 +206,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | --- | --- | --- | --- |
 | 本地用户 | 通过浏览器使用工作台 | Web 页面 | 无直接代码契约 |
 | `ylx CLI` | 后续开发启动、检查和测试编排 | CLI 调用真实工程命令 | 只编排，不复制工作台业务逻辑 |
-| 未来桌面壳 | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md) | 当前不预设 Tauri IPC |
+| `desktop-local` | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md)、[desktop-local 总览](../desktop-local/overview.md) | D0 复用 HTTP/SSE，不预设 Tauri IPC |
 
 ## 5. 对外接口
 

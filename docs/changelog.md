@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-11 — 修复 PR #6 Windows E2E 失败并加运行时 SQLite 句柄门禁
+
+- 修复 Windows 作业两个 E2E 失败：`precontract.spec.ts` 的 venv 解释器改按平台取 `Scripts/python.exe`；WorkspaceExpert 永久删除因 fake/测试 SQLite 未关闭导致 runtime Home 无法隔离，改为显式 `close()`，并对 Windows 占用做短暂重试、仍失败返回可重试 `workspace_expert_runtime_busy`(409) 而非 500。
+- `scripts/check_cross_platform_paths.py` 新增 runtime Home SQLite 未关闭检查，避免同类问题再次进入测试；`apps/cli` 补 3 条回归。后端定向与两项 Playwright 复跑通过；Windows 分支以 PR #6 作业为准。详见[工作台历史](history/agent-workbench/2026-12.md)。
+
 ## 2026-12-10 — 0028 上补跑真实外部 Provider 验收
 
 - 在隔离数据根（`initialize-empty` 到 0018 后由 Host 升级到 `0028_h2_snapshot_prompt`）用外部 OpenAI Chat Provider 完成当前版本的真实模型验收，生产根保持只读、未写入。

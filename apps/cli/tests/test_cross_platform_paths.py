@@ -41,3 +41,51 @@ def test_platform_neutral_paths_are_accepted(tmp_path: Path):
 
     assert result.returncode == 0
     assert "跨平台路径检查通过" in result.stdout
+
+def test_unclosed_runtime_sqlite_connection_is_rejected(tmp_path: Path):
+    """runtime Home 的 SQLite 在 Windows 上被删除前必须关闭，with 不会关闭连接。"""
+    (tmp_path / "test_leak.py").write_text(
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "home = Path('x') / '.octop'\n"
+        "with sqlite3.connect(home / 'memory.sqlite') as connection:\n"
+        "    connection.execute('select 1')\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 1
+    assert "WinError 32" in result.stderr
+
+
+def test_explicitly_closed_runtime_sqlite_is_accepted(tmp_path: Path):
+    (tmp_path / "test_closed.py").write_text(
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "home = Path('x') / '.octop'\n"
+        "connection = sqlite3.connect(home / 'memory.sqlite')\n"
+        "try:\n"
+        "    connection.execute('select 1')\n"
+        "finally:\n"
+        "    connection.close()\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_workbench_db_read_is_not_treated_as_runtime_home(tmp_path: Path):
+    """普通 workbench.db 查询不牵涉 runtime Home 删除，不应被门禁要求关闭。"""
+    (tmp_path / "test_workbench.py").write_text(
+        "import sqlite3\n"
+        "with sqlite3.connect('workbench.db') as connection:\n"
+        "    connection.execute('select 1')\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 0, result.stderr

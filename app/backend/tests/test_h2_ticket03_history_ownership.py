@@ -104,7 +104,9 @@ def _seed_runtime_checkpoint(home: Path, thread_id: str, content: str) -> None:
     artifact.write_text(content, encoding="utf-8")
     octop = home / ".octop"
     octop.mkdir(mode=0o700, exist_ok=True)
-    with sqlite3.connect(octop / "memory.sqlite") as connection:
+    # 显式 close：Windows 上 with sqlite3.connect 不关闭连接，会阻塞后续删除 runtime Home。
+    connection = sqlite3.connect(octop / "memory.sqlite")
+    try:
         connection.execute(
             "CREATE TABLE checkpoints ("
             "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
@@ -117,6 +119,8 @@ def _seed_runtime_checkpoint(home: Path, thread_id: str, content: str) -> None:
             (thread_id, b"{}"),
         )
         connection.commit()
+    finally:
+        connection.close()
 
 
 def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: str) -> dict[str, Path]:

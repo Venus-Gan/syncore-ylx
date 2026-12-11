@@ -50,31 +50,99 @@ def _iter_test_files(root: Path) -> Iterator[Path]:
             yield path
 
 
-def _call_name(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return None
+
+def _handle_closed_anywhere(source: str, name: str) -> bool:
+    """粗粒度但稳定的检查：源码中出现 name.close()。"""
+    return f"{name}.close()" in source
 
 
-def _find_hardcoded_paths(path: Path) -> list[str]:
+def _sqlite_connect_violation(node: ast.Call) -> bool:
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "connect"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "sqlite3"
+    )
+
+
+_RUNTIME_HOME_MARKERS = (".octop", "memory.sqlite", "checkpoints.sqlite", "runtime_home", "runtime/")
+
+
+def _touches_runtime_home(node: ast.Call, source: str) -> bool:
+    """只守护会被删除/隔离的 runtime Home SQLite；普通 workbench.db 读取不在此列。"""
+    segment = ast.get_source_segment(source, node) or ""
+    return any(marker in segment for marker in _RUNTIME_HOME_MARKERS)
+
+
+def _find_violations(path: Path) -> list[str]:
+    """只做两件事：拒绝硬编码 POSIX 绝对路径、拒绝 with sqlite3.connect(...) 不关闭连接。"""
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (OSError, SyntaxError) as exc:
         return [f"{_display(path)}: 无法解析：{exc}"]
 
-    violations = []
+    source = path.read_text(encoding="utf-8")
+    violations: list[str] = []
+    with_handles: set[str] = set()
+    with_context_calls: set[int] = set()
+    assign_closed: set[int] = set()
+    assign_handles: dict[int, str] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or _call_name(node.func) != "Path" or not node.args:
+        if isinstance(node, ast.With):
+            for item in node.items:
+                if (
+                    isinstance(item.context_expr, ast.Call)
+                    and _sqlite_connect_violation(item.context_expr)
+                    and _touches_runtime_home(item.context_expr, source)
+                ):
+                    with_context_calls.add(id(item.context_expr))
+                    if isinstance(item.optional_vars, ast.Name):
+                        with_handles.add(item.optional_vars.id)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1:
+            target = node.targets[0]
+            if (
+                isinstance(target, ast.Name)
+                and _sqlite_connect_violation(node.value)
+                and _touches_runtime_home(node.value, source)
+            ):
+                assign_handles[id(node.value)] = target.id
+        if not isinstance(node, ast.Call):
             continue
-        first = node.args[0]
-        if not isinstance(first, ast.Constant) or not isinstance(first.value, str):
+        if node.args:
+            first = node.args[0]
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "Path"
+                and isinstance(first, ast.Constant)
+                and isinstance(first.value, str)
+                and first.value.startswith("/")
+            ):
+                violations.append(
+                    f"{_display(path)}:{node.lineno}: 测试中硬编码 POSIX 绝对路径 "
+                    f"{first.value!r}；请改用 tmp_path 或 Path.cwd().anchor"
+                )
+    for call_id, name in assign_handles.items():
+        if _handle_closed_anywhere(source, name):
+            assign_closed.add(call_id)
+    for node in ast.walk(tree):
+        if (
+            not isinstance(node, ast.Call)
+            or not _sqlite_connect_violation(node)
+            or not _touches_runtime_home(node, source)
+        ):
             continue
-        if first.value.startswith("/"):
+        if id(node) in with_context_calls or id(node) in assign_closed:
+            continue
+        violations.append(
+            f"{_display(path)}:{node.lineno}: 测试中 sqlite3.connect 未显式 close；"
+            "Windows 上 with 只提交事务不关闭连接，会触发 WinError 32。"
+            "请改为 connection = sqlite3.connect(...) 并在 finally: connection.close()"
+        )
+    for name in sorted(with_handles):
+        if not _handle_closed_anywhere(source, name):
             violations.append(
-                f"{_display(path)}:{node.lineno}: 测试中硬编码 POSIX 绝对路径 "
-                f"{first.value!r}；请改用 tmp_path 或 Path.cwd().anchor"
+                f"{_display(path)}: 测试中 with sqlite3.connect(...) as {name} 不会关闭连接，"
+                "Windows 上会触发 WinError 32；请改为显式 close。"
             )
     return violations
 
@@ -97,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     for root in roots:
         for path in _iter_test_files(root):
             scanned += 1
-            violations.extend(_find_hardcoded_paths(path))
+            violations.extend(_find_violations(path))
 
     if violations:
         print("\n".join(violations), file=sys.stderr)

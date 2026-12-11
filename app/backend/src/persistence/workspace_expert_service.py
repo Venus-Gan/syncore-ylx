@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,10 @@ from runtime_homes import (
 )
 
 logger = logging.getLogger("syncore.workbench.workspace_experts")
+
+# Windows 上目录可能被运行中的 SQLite 短暂占用；删除前只做短暂等待，避免吞掉真实错误。
+_RENAME_RETRY_SECONDS = 1.0
+_RENAME_RETRY_INTERVAL = 0.05
 
 
 class WorkspaceExpertService:
@@ -264,17 +269,29 @@ class WorkspaceExpertService:
             )
         if not home.exists():
             return None
-        try:
-            ensure_private_dir_within(home, self.data_dir, create=False)
-            quarantine = home.with_name(f".deleting-{workspace_expert_id}-{uuid.uuid4().hex}")
-            os.replace(home, quarantine)
-            return quarantine
-        except (OSError, RuntimeHomeError) as exc:
-            raise WorkbenchError(
-                "workspace_expert_runtime_quarantine_failed",
-                "WorkspaceExpert runtime 目录隔离失败，未执行删除",
-                500,
-            ) from exc
+        ensure_private_dir_within(home, self.data_dir, create=False)
+        quarantine = home.with_name(f".deleting-{workspace_expert_id}-{uuid.uuid4().hex}")
+        # Windows 在文件仍被其它句柄占用时重命名会抛 WinError 32。先短暂重试，
+        # 仍失败则明确返回 409（可重试），不把已提交的删除伪装成成功或 500。
+        deadline = time.monotonic() + _RENAME_RETRY_SECONDS
+        while True:
+            try:
+                os.replace(home, quarantine)
+                return quarantine
+            except PermissionError as exc:
+                if time.monotonic() >= deadline:
+                    raise WorkbenchError(
+                        "workspace_expert_runtime_busy",
+                        "WorkspaceExpert runtime 目录仍被占用，未执行删除；请稍后重试",
+                        409,
+                    ) from exc
+                time.sleep(_RENAME_RETRY_INTERVAL)
+            except (OSError, RuntimeHomeError) as exc:
+                raise WorkbenchError(
+                    "workspace_expert_runtime_quarantine_failed",
+                    "WorkspaceExpert runtime 目录隔离失败，未执行删除",
+                    500,
+                ) from exc
 
     def _restore_quarantine(self, quarantine: Path, home: Path) -> None:
         if not quarantine.exists():

@@ -7,7 +7,15 @@ import {DatabaseSync} from 'node:sqlite';
 import {expect, test} from './fixtures';
 
 const repoRoot = resolve(process.cwd(), '../..');
-const python = join(repoRoot, 'app', 'backend', '.venv', 'bin', 'python');
+// Windows 的 venv 解释器在 Scripts/python.exe；硬编码 POSIX 的 bin/python 会在 CI 上 ENOENT。
+const python = join(
+  repoRoot,
+  'app',
+  'backend',
+  '.venv',
+  process.platform === 'win32' ? 'Scripts' : 'bin',
+  process.platform === 'win32' ? 'python.exe' : 'python',
+);
 const seed = join(repoRoot, 'app', 'backend', 'tests', 'precontract_e2e_seed.py');
 
 function fileHash(path: string) {

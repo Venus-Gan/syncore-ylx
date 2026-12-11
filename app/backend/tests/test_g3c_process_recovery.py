@@ -83,7 +83,9 @@ def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     config = store.runtime_config_for_workspace(conversation.workspace_id)
     octop = Path(config.runtime_home) / ".octop"
     octop.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with sqlite3.connect(octop / "memory.sqlite") as connection:
+    # 显式 close：Windows 上 with sqlite3.connect 不关闭连接，会阻塞后续删除 runtime Home。
+    connection = sqlite3.connect(octop / "memory.sqlite")
+    try:
         connection.execute(
             "CREATE TABLE checkpoints ("
             "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
@@ -96,6 +98,8 @@ def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
             (conversation.id, b"{}"),
         )
         connection.commit()
+    finally:
+        connection.close()
     return store
 
 

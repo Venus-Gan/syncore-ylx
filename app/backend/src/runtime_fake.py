@@ -158,7 +158,10 @@ class FakeRuntime:
         database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         runtime_id = str(getattr(expert, "runtime_id", getattr(expert, "id", "")))
         attempt_id = getattr(expert, "event_attempt_id", None) or ""
-        with sqlite3.connect(database_path) as connection:
+        # 显式 close：Windows 上 sqlite3.connect 的 with 只提交事务、不关闭连接，
+        # 残留句柄会让随后删除/隔离 runtime Home 时报 WinError 32。
+        connection = sqlite3.connect(database_path)
+        try:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS fake_checkpoints ("
                 "run_id TEXT NOT NULL, conversation_id TEXT NOT NULL, runtime_id TEXT NOT NULL, "
@@ -171,6 +174,8 @@ class FakeRuntime:
                 (run_id, conversation_id, runtime_id, attempt_id, datetime.now(UTC).isoformat()),
             )
             connection.commit()
+        finally:
+            connection.close()
 
     async def _ask_expert_events(
         self,

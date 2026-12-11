@@ -40,13 +40,14 @@
 | 迁移与恢复 | 0018 空库与真实生产只读副本升级到 0028；旧 0022/0024 补表、单 head、迁移前后备份与恢复演练通过 |
 | 生产冒烟 | 正常 Host/API 冒烟通过；生产数据库 integrity 通过、外键违规 0 |
 | 真实外部 Provider | 2026-12-10 在 0028 隔离数据根补跑通过：Workspace/Expert 真实 Run、HITL、Artifact、checkpoint 与 Snapshot prompt/hash |
-| 终审 | 最终独立总审 PASS，P0/P1=0 |
+| CI 独立复核 | PR #6 运行 48707127593 全绿；Windows 删除失败经 Handle 证据确认为 Vite watcher 目录句柄，修复后全量通过 |
 
 证据摘要、可复现命令和边界见[H2 证据索引](work/h2/evidence/README.md)，完整过程记录见[工作台历史](history/agent-workbench/2026-12.md)。
 
 ## 4. 未验证与已知风险
 
-- Windows 与 macOS 未验证；生产验证和最终矩阵运行在 Linux。
+- macOS 未验证；Linux 与 Windows CI 已在 PR #6 运行 48707127593 通过，生产验证仍在 Linux。
+- WorkspaceExpert/Expert 永久删除前关闭真实 runtime、quarantine 清理失败后的持久化重试，以及静态 SQLite 门禁完整性仍有独立缺口；CI 全绿不覆盖这些分支。
 - 团队编排不属于 H2，未实现也未验收。
 - 后端全量与 Playwright 串行执行时通过；此前二者并行时出现过一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险。
 

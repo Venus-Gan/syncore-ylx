@@ -9,7 +9,6 @@ const require = createRequire(new URL('../frontend/package.json', import.meta.ur
 const {createServer} = await import(pathToFileURL(require.resolve('vite')).href);
 
 const port = Number(process.env.SYNCore_E2E_FRONTEND_PORT ?? 5173);
-console.log(`[DEBUG-h2-win-lock] vite selfPid=${process.pid}`);
 
 // 在同一个进程里启动 Vite，不再 spawn 子进程。
 // Windows 上 Playwright 关闭 webServer 时只能强制杀进程；如果这里再套一层

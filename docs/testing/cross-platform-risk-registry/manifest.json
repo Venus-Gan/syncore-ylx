@@ -50,6 +50,13 @@
       "spec": "file-handle-release.md",
       "check": "delete retry budget + contract retry",
       "scope": "runtime Home delete"
+    },
+    {
+      "id": "vite-watcher-handle",
+      "status": "implemented",
+      "spec": "vite-watcher-handle.md",
+      "check": "E2E Vite server.watch.ignored + Windows delete E2E",
+      "scope": "E2E runtime data under frontend root"
     }
   ]
 }

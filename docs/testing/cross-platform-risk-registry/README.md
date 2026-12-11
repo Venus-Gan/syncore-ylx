@@ -10,6 +10,7 @@
 | posix-mode-assert | 直接断言 `st_mode` | 已自动检查 | [posix-mode](posix-mode.md) |
 | subprocess-encoding | 子进程默认编码 | 人工核对 | [subprocess-encoding](subprocess-encoding.md) |
 | windows-short-path | Windows 8.3 短路径比较 | 人工核对 | [windows-short-path](windows-short-path.md) |
-| file-handle-release | 文件句柄释放延迟 | 已自动检查 + 契约重试 | [file-handle-release](file-handle-release.md) |
+| file-handle-release | 文件与目录句柄释放 | 有限静态检查 + 契约重试 | [file-handle-release](file-handle-release.md) |
+| vite-watcher-handle | Vite watcher 持有 E2E runtime 目录 | watcher 排除 + Windows E2E | [vite-watcher-handle](vite-watcher-handle.md) |
 
 `manifest.json` 是机器读取的事实源，`scripts/verify_cross_platform_registry.py` 在 CI 的 `registry` 作业校验它与规格文件一致。

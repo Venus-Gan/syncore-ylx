@@ -137,32 +137,6 @@ jobs:
           else
             mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright install chromium
           fi
-      - name: 排除 Windows 实时扫描对 E2E 数据目录的干扰
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          # GitHub Windows runner 的 Defender 实时扫描会短暂持有新写入的 SQLite，
-          # 导致删除 runtime Home 时 [WinError 5] Access is denied。这是 CI 环境干扰，
-          # 不是产品缺陷；只对本次 E2E 数据目录加排除，缩小影响面。
-          $e2e = Join-Path (Get-Location) '.e2e-data'
-          try {
-            Add-MpPreference -ExclusionPath $e2e -ErrorAction Stop
-            Write-Host "Defender exclusion added: $e2e"
-          } catch {
-            Write-Warning "无法添加 Defender 排除（可能是权限限制）：$($_.Exception.Message)"
-          }
-      - name: 准备 Windows runtime 占用诊断
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $tools = Join-Path (Get-Location) '.e2e-tools\Handle'
-          New-Item -ItemType Directory -Path $tools -Force | Out-Null
-          $archive = Join-Path (Get-Location) '.e2e-tools\Handle.zip'
-          Invoke-WebRequest -Uri 'https://download.sysinternals.com/files/Handle.zip' -OutFile $archive
-          Expand-Archive -LiteralPath $archive -DestinationPath $tools -Force
-          $handle = Join-Path $tools 'handle64.exe'
-          if (-not (Test-Path -LiteralPath $handle)) { throw "handle64.exe 不存在: $handle" }
-          "SYNCore_E2E_HANDLE_EXE=$handle" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: 运行浏览器 E2E
         timeout-minutes: 10
         env:

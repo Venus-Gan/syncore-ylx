@@ -8,6 +8,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 "$PY" "$root/scripts/check_cross_platform_paths.py" \
   "$root/app/backend/tests" \
+  "$root/app/backend/src/runtime_fake.py" \
   "$root/apps/cli/tests" \
   "$root/app/frontend/tests" \
   "$root/packages/contracts"

@@ -123,9 +123,36 @@ def _find_typescript_violations(path: Path) -> list[str]:
 
 
 
-def _handle_closed_anywhere(source: str, name: str) -> bool:
-    """粗粒度但稳定的检查：源码中出现 name.close()。"""
-    return f"{name}.close()" in source
+def _handle_closed_in_finally(tree: ast.AST, name: str) -> bool:
+    """只接受 AST 中 finally 块的真实 close 调用，注释不算。"""
+
+    for candidate in ast.walk(tree):
+        if not isinstance(candidate, ast.Try):
+            continue
+        for statement in candidate.finalbody:
+            for node in ast.walk(statement):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "close"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == name
+                ):
+                    return True
+    return False
+
+
+def _is_closing_call(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "closing"
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "closing"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "contextlib"
+    )
 
 
 def _sqlite_connect_violation(node: ast.Call) -> bool:
@@ -140,10 +167,39 @@ def _sqlite_connect_violation(node: ast.Call) -> bool:
 _RUNTIME_HOME_MARKERS = (".octop", "memory.sqlite", "checkpoints.sqlite", "runtime_home", "runtime/")
 
 
-def _touches_runtime_home(node: ast.Call, source: str) -> bool:
-    """只守护会被删除/隔离的 runtime Home SQLite；普通 workbench.db 读取不在此列。"""
-    segment = ast.get_source_segment(source, node) or ""
-    return any(marker in segment for marker in _RUNTIME_HOME_MARKERS)
+def _assignment_sources(tree: ast.AST, source: str) -> dict[str, str]:
+    assignments: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            value = ast.get_source_segment(source, node.value) or ""
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assignments[target.id] = value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            if isinstance(node.target, ast.Name):
+                assignments[node.target.id] = ast.get_source_segment(source, node.value) or ""
+    return assignments
+
+
+def _touches_runtime_home(node: ast.Call, source: str, assignments: dict[str, str]) -> bool:
+    """识别直接路径和简单变量赋值推导出的 runtime Home SQLite。"""
+
+    def matches(segment: str, seen: set[str]) -> bool:
+        if any(marker in segment for marker in _RUNTIME_HOME_MARKERS):
+            return True
+        try:
+            expression = ast.parse(segment, mode="eval")
+        except SyntaxError:
+            return False
+        for item in ast.walk(expression):
+            if not isinstance(item, ast.Name) or item.id in seen or item.id not in assignments:
+                continue
+            assigned = assignments[item.id]
+            if matches(assigned, seen | {item.id}):
+                return True
+        return False
+
+    return matches(ast.get_source_segment(source, node) or "", set())
 
 
 def _find_violations(path: Path) -> list[str]:
@@ -155,17 +211,24 @@ def _find_violations(path: Path) -> list[str]:
 
     source = path.read_text(encoding="utf-8")
     violations: list[str] = []
+    assignments = _assignment_sources(tree, source)
     with_handles: set[str] = set()
     with_context_calls: set[int] = set()
+    closing_calls: set[int] = set()
     assign_closed: set[int] = set()
     assign_handles: dict[int, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.With):
             for item in node.items:
+                if _is_closing_call(item.context_expr):
+                    for argument in item.context_expr.args:
+                        for nested in ast.walk(argument):
+                            if isinstance(nested, ast.Call):
+                                closing_calls.add(id(nested))
                 if (
                     isinstance(item.context_expr, ast.Call)
                     and _sqlite_connect_violation(item.context_expr)
-                    and _touches_runtime_home(item.context_expr, source)
+                    and _touches_runtime_home(item.context_expr, source, assignments)
                 ):
                     with_context_calls.add(id(item.context_expr))
                     if isinstance(item.optional_vars, ast.Name):
@@ -175,7 +238,7 @@ def _find_violations(path: Path) -> list[str]:
             if (
                 isinstance(target, ast.Name)
                 and _sqlite_connect_violation(node.value)
-                and _touches_runtime_home(node.value, source)
+                and _touches_runtime_home(node.value, source, assignments)
             ):
                 assign_handles[id(node.value)] = target.id
         if not isinstance(node, ast.Call):
@@ -194,16 +257,16 @@ def _find_violations(path: Path) -> list[str]:
                     f"{first.value!r}；请改用 tmp_path 或 Path.cwd().anchor"
                 )
     for call_id, name in assign_handles.items():
-        if _handle_closed_anywhere(source, name):
+        if _handle_closed_in_finally(tree, name):
             assign_closed.add(call_id)
     for node in ast.walk(tree):
         if (
             not isinstance(node, ast.Call)
             or not _sqlite_connect_violation(node)
-            or not _touches_runtime_home(node, source)
+            or not _touches_runtime_home(node, source, assignments)
         ):
             continue
-        if id(node) in with_context_calls or id(node) in assign_closed:
+        if id(node) in with_context_calls or id(node) in closing_calls or id(node) in assign_closed:
             continue
         violations.append(
             f"{_display(path)}:{node.lineno}: 测试中 sqlite3.connect 未显式 close；"
@@ -211,7 +274,7 @@ def _find_violations(path: Path) -> list[str]:
             "请改为 connection = sqlite3.connect(...) 并在 finally: connection.close()"
         )
     for name in sorted(with_handles):
-        if not _handle_closed_anywhere(source, name):
+        if not _handle_closed_in_finally(tree, name):
             violations.append(
                 f"{_display(path)}: 测试中 with sqlite3.connect(...) as {name} 不会关闭连接，"
                 "Windows 上会触发 WinError 32；请改为显式 close。"
@@ -231,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         help="要扫描的目录或文件；缺省扫描仓库根目录下的测试文件。",
     )
     args = parser.parse_args(argv)
-    roots = [path.resolve() for path in args.roots] or [ROOT]
+    roots = [path.resolve() for path in args.roots] or [ROOT, ROOT / "app" / "backend" / "src" / "runtime_fake.py"]
 
     violations: list[str] = []
     scanned = 0

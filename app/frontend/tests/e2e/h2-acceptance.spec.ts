@@ -1,4 +1,4 @@
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -850,6 +850,11 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
 
   expect(existsSync(instance.runtime_home)).toBe(false);
   expect(existsSync(checkpointPath)).toBe(false);
+  const quarantineParent = dirname(instance.runtime_home);
+  const pendingQuarantines = existsSync(quarantineParent)
+    ? readdirSync(quarantineParent).filter(name => name.startsWith('.deleting-' + instance.id + '-'))
+    : [];
+  expect(pendingQuarantines).toEqual([]);
   expect(existsSync(join(expert.agent_home, 'MEMORY.md'))).toBe(true);
   expect(existsSync(join(workspaceRuntime, 'MEMORY.md'))).toBe(true);
 

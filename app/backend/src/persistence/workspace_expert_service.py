@@ -37,6 +37,7 @@ from errors import ConflictError, NotFoundError, WorkbenchError
 from runtime_homes import (
     RuntimeHomeError,
     ensure_private_dir_within,
+    pending_runtime_quarantines,
     workspace_expert_runtime_home,
 )
 
@@ -54,6 +55,12 @@ class WorkspaceExpertService:
     def __init__(self, sessions: sessionmaker, data_dir: Path):
         self.sessions = sessions
         self.data_dir = data_dir.resolve()
+
+    def cleanup_pending(self) -> None:
+        """重试应用上次退出前未完成的删除清理；失败目录继续留待下次。"""
+
+        for quarantine in pending_runtime_quarantines(self.data_dir, kind="workspace_expert"):
+            self._remove_quarantine(quarantine)
 
     def _workspace(self, session, workspace_id: str) -> WorkspaceRecord:
         workspace = session.get(WorkspaceRecord, workspace_id)

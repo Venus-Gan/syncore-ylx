@@ -36,6 +36,7 @@ from composition.adapters import (
     RunReaderAdapter,
     RunTraceAdapter,
     WorkspaceDirectoryAdapter,
+    WorkspaceExpertRuntimeAdapter,
     WorkspaceExpertStoreAdapter,
     WorkspaceStoreAdapter,
 )
@@ -84,6 +85,8 @@ def build_services(
         store.sessions,
         settings.data_dir,
     )
+    lifecycle.cleanup_pending()
+    instance_lifecycle.cleanup_pending()
     workspace_expert_store = WorkspaceExpertStoreAdapter(instance_lifecycle)
     memory_commit_store = MemoryCommitStoreAdapter(MemoryCommitService(store.sessions))
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
@@ -125,7 +128,11 @@ def build_services(
             settings.openai_model,
         ),
         workspace_experts=WorkspaceExpertQueries(workspace_expert_store),
-        workspace_expert_commands=WorkspaceExpertCommands(workspace_expert_store),
+        workspace_expert_commands=WorkspaceExpertCommands(
+            workspace_expert_store,
+            WorkspaceExpertRuntimeAdapter(coordinator),
+            coordinator,
+        ),
         memory_commits=MemoryCommitQueries(memory_commit_store),
         memory_commit_commands=MemoryCommitCommands(memory_commit_store),
         conversations=ConversationQueries(conversation_store, conversation_experts, conversation_runtime),

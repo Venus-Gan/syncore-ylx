@@ -35,7 +35,7 @@
 | 检查 | 覆盖 | 说明 |
 | --- | --- | --- |
 | 硬编码 POSIX 绝对路径 | Python 测试 | `Path("/...")` |
-| runtime Home SQLite 未关闭 | Python 测试 | 仅 `.octop`/`memory.sqlite`/`checkpoints.sqlite` 等会被删除的库 |
+| runtime Home SQLite 未关闭 | Python 测试 + `runtime_fake.py` | AST 识别 `finally close`/`closing()`，追踪简单变量赋值路径；注释不算关闭 |
 | TS 硬编码 `.venv/bin` | TypeScript 测试 | 应按 `process.platform` 取 `Scripts`/`bin` |
 | 直接断言 `st_mode` | Python 测试 | 函数内有 `sys.platform`/`os.name`/`POSIX_ONLY`/`assert_private_mode` 守卫时放行 |
 

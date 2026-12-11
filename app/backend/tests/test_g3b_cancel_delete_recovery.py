@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import authorized_client, create_test_app, make_provider_service
+from conftest import authorized_client, create_test_app, make_provider_service, runtime_sqlite
 from sqlalchemy import select
 
 from config import Settings
@@ -87,7 +86,7 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     run_migrations(url, "0010_g2b_tools_artifacts")
     run_contract_migrations(url)
     run_contract_migrations(url)
-    with sqlite3.connect(database) as connection:
+    with runtime_sqlite(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
     assert version == "0018_h2_contract_cleanup"
@@ -426,7 +425,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
     system_dir = agent_home / ".octop"
     system_dir.mkdir(parents=True)
     database = system_dir / "checkpoints.sqlite"
-    with sqlite3.connect(database) as connection:
+    with runtime_sqlite(database) as connection:
         SqliteSaver(connection).setup()
         connection.execute(
             "INSERT INTO checkpoints "
@@ -455,7 +454,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
     )
     asyncio.run(runtime.delete_conversation(request, "thread-offline"))
 
-    with sqlite3.connect(database) as connection:
+    with runtime_sqlite(database) as connection:
         assert (
             connection.execute("SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?", ("thread-offline",)).fetchone()[
                 0

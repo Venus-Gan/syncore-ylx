@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from application.ports import RuntimeLocks
 from application.views import WorkspaceExpertView
-from application.workspace_experts.ports import WorkspaceExpertReader, WorkspaceExpertWriter
+from application.workspace_experts.ports import WorkspaceExpertReader, WorkspaceExpertRuntime, WorkspaceExpertWriter
 from errors import ValidationError
 
 # 实例只能收紧 Expert 的执行配置，白名单之外的策略/预算字段一律拒绝。
@@ -61,8 +62,10 @@ class WorkspaceExpertQueries:
 class WorkspaceExpertCommands:
     """实例加入、配置覆盖、显式同步、归档与删除；活动 Run 由持久化边界阻止。"""
 
-    def __init__(self, store: WorkspaceExpertWriter):
+    def __init__(self, store: WorkspaceExpertWriter, runtime: WorkspaceExpertRuntime, locks: RuntimeLocks):
         self.store = store
+        self.runtime = runtime
+        self.locks = locks
 
     def create(
         self,
@@ -93,5 +96,9 @@ class WorkspaceExpertCommands:
     def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
         return self.store.archive(workspace_expert_id)
 
-    def delete(self, workspace_expert_id: str) -> None:
-        self.store.delete(workspace_expert_id)
+    async def delete(self, workspace_expert_id: str) -> None:
+        async with self.locks.locked_runtimes({workspace_expert_id}):
+            instance = self.store.get(workspace_expert_id)
+            if instance.archived_at is not None:
+                await self.runtime.close_runtime(workspace_expert_id)
+            self.store.delete(workspace_expert_id)

@@ -270,7 +270,7 @@ content_hash / revision / review_status / created_at / supersedes_id?
 | Expert 删除 | 直属 Conversation 与 Expert Home（需显式确认） | 所有 Workspace、WorkspaceExpert 记忆与文件 |
 | Workspace 删除 | Workspace 会话、实例和 Workspace runtime | Expert、Expert Home、用户 Workspace 目录与文件 |
 
-永久删除仍只允许先归档；活动 Run 一律先停止并完成未知副作用结算。备份恢复必须按所有者验证，不允许把 Expert Home 恢复成 Workspace 的目录或反向覆盖。
+永久删除仍只允许先归档；活动 Run 一律先停止并完成未知副作用结算。删除 Expert 或 WorkspaceExpert 前必须在同一运行身份临界区内关闭对应 runtime，关闭失败不得隔离目录或删除记录。数据库提交后若 quarantine 清理失败，受控 `.deleting-*` 目录保留为恢复证据，应用启动时必须重试，不能把它当作已完成的物理删除。备份恢复必须按所有者验证，不允许把 Expert Home 恢复成 Workspace 的目录或反向覆盖。
 
 ## 7. 验收矩阵
 

@@ -42,6 +42,7 @@ from runtime_homes import (
     RuntimeHomeError,
     ensure_private_dir_within,
     expert_runtime_home,
+    pending_runtime_quarantines,
     register_new_runtime_home,
 )
 
@@ -56,6 +57,12 @@ class ExpertService:
         self.data_dir = data_dir.resolve()
         self.default_model = default_model
         self._runs = RunRepository()
+
+    def cleanup_pending(self) -> None:
+        """重试应用上次退出前未完成的 Expert Home 清理。"""
+
+        for quarantine in pending_runtime_quarantines(self.data_dir, kind="expert"):
+            self._remove_quarantine(quarantine)
 
     def _source_workspace(self, session, source_workspace_id: str | None) -> WorkspaceRecord:
         if source_workspace_id:

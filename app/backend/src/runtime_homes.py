@@ -24,6 +24,24 @@ JOURNAL_NAME = "journal.json"
 JOURNAL_VERSION = 1
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 _JOURNAL_THREAD_LOCK = threading.Lock()
+_QUARANTINE_NAME = re.compile(r"^\.deleting-[A-Za-z0-9][A-Za-z0-9_-]{0,127}-[0-9a-f]{32}$")
+
+
+def pending_runtime_quarantines(data_dir: Path, *, kind: str) -> Iterator[Path]:
+    """返回上次删除提交后仍未清理的受控隔离目录；目录本身就是恢复证据。"""
+
+    root = Path(data_dir).resolve()
+    if kind == "expert":
+        candidates = root.glob("experts/.deleting-*")
+    elif kind == "workspace_expert":
+        candidates = root.glob("workspaces/*/runtime/participants/.deleting-*")
+    else:
+        raise ValueError(f"未知 quarantine 类型: {kind}")
+    for candidate in candidates:
+        if not _QUARANTINE_NAME.fullmatch(candidate.name):
+            continue
+        ensure_private_dir_within(candidate, root, create=False)
+        yield candidate
 
 
 class RuntimeHomeError(ValueError):

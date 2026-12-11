@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 from pathlib import Path
 
 import pytest
-from conftest import POSIX_ONLY, assert_private_mode, operation_id
+from conftest import POSIX_ONLY, assert_private_mode, authorized_client, create_test_app, operation_id
 
 from contract_gate import initialize_empty_contract
+from errors import WorkbenchError
 from migration_revisions import FUNCTIONAL_HEAD
 from migrations_runner import current_migration_revision, run_migrations
 
@@ -377,3 +379,84 @@ def test_delete_returns_busy_when_runtime_home_stays_locked(client, monkeypatch)
     response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "workspace_expert_runtime_busy"
+
+
+def test_quarantine_cleanup_is_retried_on_application_restart(settings, monkeypatch):
+    from persistence import workspace_expert_service as module
+
+    app = create_test_app(settings)
+    home = None
+    original_rmtree = module.shutil.rmtree
+    failed = False
+
+    def fail_once(path):
+        nonlocal failed
+        candidate = Path(path)
+        if candidate.name.startswith(".deleting-") and not failed:
+            failed = True
+            raise PermissionError("injected cleanup lock")
+        return original_rmtree(path)
+
+    monkeypatch.setattr(module.shutil, "rmtree", fail_once)
+    with authorized_client(app) as client:
+        data = _bootstrap(client)
+        expert = _create_expert(client)
+        instance = _add_instance(client, data["current_workspace_id"], expert["id"])
+        home = Path(instance["runtime_home"])
+        assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+        response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
+        assert response.status_code == 204, response.text
+        assert failed is True
+        assert not home.exists()
+        assert len(tuple(home.parent.glob(".deleting-*"))) == 1
+
+    restarted = create_test_app(settings)
+    with authorized_client(restarted):
+        pass
+
+    assert not home.exists()
+    assert tuple(home.parent.glob(".deleting-*")) == ()
+
+
+def test_delete_close_failure_preserves_instance_and_runtime_home(settings, monkeypatch):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        data = _bootstrap(client)
+        expert = _create_expert(client)
+        instance = _add_instance(client, data["current_workspace_id"], expert["id"])
+        home = Path(instance["runtime_home"])
+        assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+
+        async def fail_close(_runtime_id):
+            raise WorkbenchError("runtime_close_failed", "injected close failure", 409)
+
+        monkeypatch.setattr(app.state.coordinator.runtime, "close_runtime", fail_close)
+        response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
+
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "runtime_close_failed"
+        assert client.get(f"/api/workbench/workspace-experts/{instance['id']}").status_code == 200
+        assert home.is_dir()
+        assert tuple(home.parent.glob(".deleting-*")) == ()
+
+
+def test_delete_closes_runtime_before_runtime_home_quarantine(settings, monkeypatch):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        data = _bootstrap(client)
+        expert = _create_expert(client)
+        instance = _add_instance(client, data["current_workspace_id"], expert["id"])
+        assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+        home = Path(instance["runtime_home"])
+        closed = []
+
+        async def close_runtime(runtime_id):
+            home_existed = await asyncio.to_thread(home.exists)
+            closed.append({"runtime_id": runtime_id, "home_existed_before_close": home_existed})
+
+        monkeypatch.setattr(app.state.coordinator.runtime, "close_runtime", close_runtime)
+        response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
+
+        assert response.status_code == 204, response.text
+        assert closed == [{"runtime_id": instance["id"], "home_existed_before_close": True}]
+        assert not home.exists()

@@ -141,4 +141,7 @@ class ExpertCommands:
                 422,
             )
         async with self.locks.locked_runtimes({expert_id}):
+            current = self.experts.get(expert_id)
+            if current.archived_at is not None:
+                await self.runtime.close_runtime(expert_id)
             self.writer.delete(expert_id, confirm=True)

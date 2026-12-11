@@ -207,6 +207,14 @@ class WorkspaceExpertStoreAdapter:
         self.lifecycle.delete(workspace_expert_id)
 
 
+class WorkspaceExpertRuntimeAdapter:
+    def __init__(self, coordinator: Any):
+        self.coordinator = coordinator
+
+    async def close_runtime(self, workspace_expert_id: str) -> None:
+        await self.coordinator.runtime.close_runtime(workspace_expert_id)
+
+
 class MemoryCommitStoreAdapter:
     """MemoryCommit 用例到持久化服务的窄适配。"""
 
@@ -595,6 +603,9 @@ class ExpertRuntimeAdapter:
     async def reconfigure(self, expert_id: str) -> None:
         identity = self.store.get_runtime_identity(expert_id, scope_kind="expert", scope_id=expert_id)
         await self.coordinator.runtime.reconfigure(identity)
+
+    async def close_runtime(self, expert_id: str) -> None:
+        await self.coordinator.runtime.close_runtime(expert_id)
 
 
 class ProviderCatalogAdapter:

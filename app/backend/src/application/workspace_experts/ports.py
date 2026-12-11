@@ -11,6 +11,10 @@ class WorkspaceExpertReader(Protocol):
     def get(self, workspace_expert_id: str) -> WorkspaceExpertView: ...
 
 
+class WorkspaceExpertRuntime(Protocol):
+    async def close_runtime(self, workspace_expert_id: str) -> None: ...
+
+
 class WorkspaceExpertWriter(Protocol):
     def create(
         self,

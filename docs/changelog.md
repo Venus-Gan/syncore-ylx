@@ -4,6 +4,7 @@
 
 ## 2026-12-11 — 修复 PR #6 Windows E2E 失败并加运行时 SQLite 句柄门禁
 
+- 加固 Expert/WorkspaceExpert 永久删除：归档删除前在运行身份锁内关闭对应 runtime，关闭失败保留记录与 Home；数据库提交后的 quarantine 清理失败由应用启动重试，E2E 增加无 `.deleting-*` 残留断言。SQLite 门禁改为 AST 识别真实 `finally close`/`closing()` 并追踪间接 runtime 路径，默认覆盖 `runtime_fake.py`，另修复一条既有 checkpoint 测试连接泄漏。
 - 修复 Windows 作业两个 E2E 失败：`precontract.spec.ts` 的 venv 解释器改按平台取 `Scripts/python.exe`；WorkspaceExpert 永久删除因 fake/测试 SQLite 未关闭导致 runtime Home 无法隔离，改为显式 `close()`，并对 Windows 占用做短暂重试、仍失败返回可重试 `workspace_expert_runtime_busy`(409) 而非 500。
 - `scripts/check_cross_platform_paths.py` 新增 runtime Home SQLite 未关闭检查与 TS `.venv/bin` 硬编码检查，避免同类问题再次进入测试；`apps/cli` 补 5 条回归。
 - Windows E2E 最终经 Handle 分阶段证据确认：Vite watcher 持有 `app/frontend/.e2e-data` 下 runtime Home 与 `.octop` 目录句柄，导致删除隔离时 `[WinError 5] Access is denied`；`run_frontend_for_e2e.mjs` 已排除该数据目录。运行 48707127593 全量通过。此前 Defender 与 Node SQLite 临时副本两种根因判断均被 CI 证伪，不再作为事实记录；`precontract` 仍使用 `realpathSync.native` 处理 8.3 短名。

@@ -77,6 +77,56 @@ def test_explicitly_closed_runtime_sqlite_is_accepted(tmp_path: Path):
     assert result.returncode == 0, result.stderr
 
 
+def test_indirect_runtime_sqlite_path_is_rejected(tmp_path: Path):
+    (tmp_path / "test_indirect.py").write_text(
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "home = Path('x')\n"
+        "database_path = home / '.octop' / 'checkpoints.sqlite'\n"
+        "with sqlite3.connect(database_path) as connection:\n"
+        "    connection.execute('select 1')\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 1
+    assert "with sqlite3.connect(...) as connection 不会关闭连接" in result.stderr
+
+
+def test_close_comment_does_not_count_as_explicit_close(tmp_path: Path):
+    (tmp_path / "test_comment.py").write_text(
+        "import sqlite3\n"
+        "from pathlib import Path\n"
+        "home = Path('x')\n"
+        "with sqlite3.connect(home / '.octop' / 'checkpoints.sqlite') as connection:\n"
+        "    connection.execute('select 1')\n"
+        "# connection.close()\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 1
+    assert "test_comment.py" in result.stderr
+
+
+def test_contextlib_closing_runtime_sqlite_is_accepted(tmp_path: Path):
+    (tmp_path / "test_closing.py").write_text(
+        "import sqlite3\n"
+        "from contextlib import closing\n"
+        "from pathlib import Path\n"
+        "home = Path('x')\n"
+        "with closing(sqlite3.connect(home / '.octop' / 'checkpoints.sqlite')) as connection:\n"
+        "    connection.execute('select 1')\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_workbench_db_read_is_not_treated_as_runtime_home(tmp_path: Path):
     """普通 workbench.db 查询不牵涉 runtime Home 删除，不应被门禁要求关闭。"""
     (tmp_path / "test_workbench.py").write_text(

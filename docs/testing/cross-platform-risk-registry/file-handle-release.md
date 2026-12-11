@@ -4,6 +4,7 @@
 - **正确做法**：
   - SQLite 连接必须在 `finally` 或 `contextlib.closing()` 中显式关闭。
   - 生产删除/隔离保留有限重试预算（`SYNCORE_DELETE_RETRY_SECONDS`，Windows 默认 30s），仍失败返回可重试 409。
+  - 数据库提交后的 quarantine 清理失败可保留受控 `.deleting-*` 作为恢复证据，应用启动时必须重试；成功删除的 E2E 同时断言无 quarantine 残留。
   - 测试如需读取 runtime DB，可复制到临时目录后查询，但这只是隔离措施，不能替代占用者诊断。
   - 持续失败时在进程仍存活期间采集 Handle/Restart Manager 证据，确认 PID、进程与具体目录或文件。
 - **自动检查**：连接层由 `scripts/check_cross_platform_paths.py` 提供有限静态检查；删除重试由后端实现与 E2E 轮询覆盖。静态检查不能证明所有句柄均已释放。

@@ -436,6 +436,61 @@ def test_delete_expert_requires_archive_confirmation_and_cleans_direct_state(set
             assert session.get(MemoryCommitRecord, "memory-expert-owned") is None
 
 
+def test_expert_quarantine_cleanup_is_retried_on_application_restart(settings, monkeypatch):
+    from persistence import expert_service as module
+
+    app = create_test_app(settings)
+    home = None
+    original_rmtree = module.shutil.rmtree
+    failed = False
+
+    def fail_once(path):
+        nonlocal failed
+        candidate = Path(path)
+        if candidate.name.startswith(".deleting-") and not failed:
+            failed = True
+            raise PermissionError("injected cleanup lock")
+        return original_rmtree(path)
+
+    monkeypatch.setattr(module.shutil, "rmtree", fail_once)
+    with authorized_client(app) as client:
+        expert = _create_expert(client, prompt="retry quarantine cleanup")
+        home = Path(expert["agent_home"])
+        assert client.post(f"/api/workbench/experts/{expert['id']}/archive").status_code == 200
+        response = client.delete(f"/api/workbench/experts/{expert['id']}", params={"confirm": "true"})
+        assert response.status_code == 204, response.text
+        assert failed is True
+        assert not home.exists()
+        assert len(tuple(home.parent.glob(".deleting-*"))) == 1
+
+    restarted = create_test_app(settings)
+    with authorized_client(restarted):
+        pass
+
+    assert not home.exists()
+    assert tuple(home.parent.glob(".deleting-*")) == ()
+
+
+def test_delete_expert_closes_runtime_before_home_quarantine(settings, monkeypatch):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        expert = _create_expert(client, prompt="close before delete")
+        home = Path(expert["agent_home"])
+        assert client.post(f"/api/workbench/experts/{expert['id']}/archive").status_code == 200
+        closed = []
+
+        async def close_runtime(runtime_id):
+            home_existed = await asyncio.to_thread(home.exists)
+            closed.append({"runtime_id": runtime_id, "home_existed_before_close": home_existed})
+
+        monkeypatch.setattr(app.state.coordinator.runtime, "close_runtime", close_runtime)
+        response = client.delete(f"/api/workbench/experts/{expert['id']}", params={"confirm": "true"})
+
+        assert response.status_code == 204, response.text
+        assert closed == [{"runtime_id": expert["id"], "home_existed_before_close": True}]
+        assert not home.exists()
+
+
 def test_delete_expert_is_blocked_by_workspace_expert_reference(settings):
     app = create_test_app(settings)
     with authorized_client(app) as client:

@@ -70,6 +70,6 @@ def archive_workspace_expert(workspace_expert_id: str, request: Request):
 
 
 @router.delete("/workbench/workspace-experts/{workspace_expert_id}", status_code=204)
-def delete_workspace_expert(workspace_expert_id: str, request: Request):
-    services(request).workspace_expert_commands.delete(workspace_expert_id)
+async def delete_workspace_expert(workspace_expert_id: str, request: Request):
+    await services(request).workspace_expert_commands.delete(workspace_expert_id)
     return Response(status_code=204)

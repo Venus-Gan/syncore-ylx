@@ -6,10 +6,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, operation_id
+from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, create_test_app, operation_id
 
 from config import Settings
-from main import create_app
 from runtime_adapter import FakeRuntime
 
 
@@ -56,7 +55,8 @@ def test_health_and_bootstrap(client):
     assert len(data["workspaces"]) == 1
     assert data["current_workspace_id"] == data["workspaces"][0]["id"]
     assert data["snapshot"]["conversation"]["workspace_id"] == data["current_workspace_id"]
-    assert data["snapshot"]["profile"]["workspace_id"] == data["current_workspace_id"]
+    assert data["snapshot"]["owner"]["kind"] == "workspace"
+    assert data["snapshot"]["owner"]["workspace_id"] == data["current_workspace_id"]
     assert Path(data["workspaces"][0]["root_path"]).parts[-1] == "workspace"
 
 
@@ -91,7 +91,8 @@ def test_streaming_run_is_idempotent_and_restored(client):
     assert replay["run"]["id"] == run_id
 
     events = read_events(client, run_id)
-    assert events[0]["type"] == "run.started"
+    assert events[0]["type"] == "run.composition_selected"
+    assert events[1]["type"] == "run.started"
     assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
     assert events[-1]["type"] == "run.completed"
     text = "".join(event["payload"]["text"] for event in events if event["type"] == "message.delta")
@@ -150,9 +151,9 @@ class EventBlockingRuntime(FakeRuntime):
         self.release = asyncio.Event()
         self.cancelled = asyncio.Event()
 
-    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+    async def stream(self, legacy_profile, conversation_id, run_id, message, resume_decision):
         if resume_decision:
-            async for event in super().stream(profile, conversation_id, run_id, message, resume_decision):
+            async for event in super().stream(legacy_profile, conversation_id, run_id, message, resume_decision):
                 yield event
             return
         self.entered.set()
@@ -166,7 +167,7 @@ class EventBlockingRuntime(FakeRuntime):
 
 @asynccontextmanager
 async def async_client(settings: Settings, runtime):
-    app = create_app(settings, runtime=runtime)
+    app = create_test_app(settings, runtime=runtime)
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app, client=LOCAL_CLIENT)
         async with httpx.AsyncClient(transport=transport, base_url=LOCAL_BASE_URL) as client:

@@ -9,6 +9,9 @@ from schemas import (
     ConversationCreate,
     ConversationDTO,
     ConversationModelUpdate,
+    ConversationNextCompositionUpdate,
+    ConversationParticipantCreate,
+    ConversationParticipantDTO,
     ConversationSnapshot,
     ConversationUpdate,
     RunCreate,
@@ -22,13 +25,66 @@ action_router = APIRouter()
 
 
 @list_router.get("/workbench/conversations", response_model=list[ConversationDTO])
-def conversations(request: Request, profile_id: str | None = None, archived: bool = False):
-    return services(request).conversations.list(profile_id, archived)
+def conversations(
+    request: Request,
+    workspace_id: str | None = None,
+    expert_owner_id: str | None = None,
+    archived: bool = False,
+):
+    return services(request).conversations.list(workspace_id, expert_owner_id, archived)
 
 
 @lifecycle_router.post("/workbench/conversations/{conversation_id}/archive", response_model=ConversationDTO)
 async def archive_conversation(conversation_id: str, request: Request):
     return await services(request).conversation_commands.archive(conversation_id)
+
+
+@lifecycle_router.get(
+    "/workbench/conversations/{conversation_id}/participants",
+    response_model=list[ConversationParticipantDTO],
+)
+def conversation_participants(conversation_id: str, request: Request):
+    return services(request).conversations.participants(conversation_id)
+
+
+@lifecycle_router.post(
+    "/workbench/conversations/{conversation_id}/participants",
+    response_model=ConversationParticipantDTO,
+)
+async def attach_conversation_participant(
+    conversation_id: str,
+    body: ConversationParticipantCreate,
+    request: Request,
+):
+    return await services(request).conversation_commands.attach_participant(
+        conversation_id,
+        body.workspace_expert_id,
+    )
+
+
+@lifecycle_router.delete(
+    "/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}",
+    status_code=204,
+)
+async def detach_conversation_participant(conversation_id: str, workspace_expert_id: str, request: Request):
+    await services(request).conversation_commands.detach_participant(conversation_id, workspace_expert_id)
+    return Response(status_code=204)
+
+
+@lifecycle_router.patch(
+    "/workbench/conversations/{conversation_id}/next-composition",
+    response_model=ConversationDTO,
+)
+async def update_conversation_next_composition(
+    conversation_id: str,
+    body: ConversationNextCompositionUpdate,
+    request: Request,
+):
+    return await services(request).conversation_commands.update_next_composition(
+        conversation_id,
+        body.primary_workspace_expert_id,
+        body.participant_workspace_expert_ids,
+    )
 
 
 @lifecycle_router.post("/workbench/conversations/{conversation_id}/unarchive", response_model=ConversationDTO)
@@ -71,8 +127,8 @@ async def delete_conversation(conversation_id: str, request: Request):
 
 
 @run_router.post("/workbench/conversations", response_model=ConversationDTO)
-def create_conversation(body: ConversationCreate, request: Request):
-    return services(request).conversation_commands.create(body.workspace_id, body.title)
+async def create_conversation(body: ConversationCreate, request: Request):
+    return await services(request).conversation_commands.create(body.workspace_id, body.title)
 
 
 @run_router.get("/workbench/conversations/{conversation_id}/snapshot", response_model=ConversationSnapshot)

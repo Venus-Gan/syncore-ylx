@@ -17,9 +17,9 @@
 | LH-EXEC-001 单一执行快照 | [执行模型](execution-model.md) | domain；application/runs；runtime/execution adapters | ExecutionSnapshot、Run/Attempt 迁移 | domain 值对象、application 契约、adapter 同契约 |
 | LH-EXEC-002 Attempt 状态与设置恢复 | [执行模型](execution-model.md) | application/runs、dependencies | Run/Attempt/SetupRequest 状态与事件 | 状态机、HITL、needs_setup、恢复回归 |
 | LH-EXEC-003 关联 ID 与连续事件 | [执行模型](execution-model.md) | runtime、execution、observability、API/Headless | run_id/attempt_id/seq 与日志 Schema | SSE 重放、跨 Attempt 日志与 NDJSON |
-| LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition 与切换事件 | 普通/单专家/团队、活动冲突、历史快照 |
+| LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition、0027 RunComposition 与切换事件 | F09：普通/单专家、活动冲突、历史快照；团队目标 |
 | LH-EXEC-005 副作用安全恢复 | [H4](h4-run-reliability.md) | execution、application/runs | SideEffectRecord、resume/retry | 崩溃、取消、未知副作用与不重放 |
-| LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory；Expert/Workspace owners | MemoryCommit、备份与删除 | 来源、审查、撤销、隔离与 checkpoint 排除 |
+| LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory_commits；Expert/Workspace owners | 0024 memory_commits、OpenAPI、备份与软删除 | F07 API/迁移/备份回归：来源、审查、撤销、隔离与 checkpoint 排除 |
 | LH-DEP-001 不可变包与可变绑定 | [H6](h6-skills-mcp.md) | application/dependencies；Skill/MCP adapters | SkillVersion、Installation、Binding | 共享、分版本、启停与 digest |
 | LH-DEP-002 确定性依赖求解 | [H6](h6-skills-mcp.md) | DependencyResolver | dependency_generation、lock | 循环、冲突、平台、权限与原子代次 |
 | LH-DEP-003 设置与显式降级 | [H6](h6-skills-mcp.md) | SetupRequest、application/runs | SetupRequest 状态与新 Attempt | 必需/可选、拒绝、失败、取消与续跑 |
@@ -35,6 +35,8 @@
 | 需求 | spec | 所有模块 / interface | 目标验证 |
 | --- | --- | --- | --- |
 | LH-H1-001 调用方 ports 与依赖门禁 | [H1](h1-module-governance.md) | application、全部 adapters、composition root | AST 正反例、facade 兼容与行为等价 |
+| LH-H2-001 Expert 命名与身份迁移 | [H2](h2-expert-scopes.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md) | experts、workspace_runtime_configs、application、API、backup、runtime | 旧到新 ID 映射、历史 checkpoint/memory、API/目录删除与备份恢复 |
+| LH-H2-005 ask_expert 受控子调用 | [H2](h2-expert-scopes.md) | application/runs、runtime/octop、AgentInvocation、Run trace | run/attempt/invocation 关联、Workspace/Expert 校验、memory/thread 继承 | 主/子调用权限、跨 Workspace、取消整树、超时与未知副作用 |
 | LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ProcessManager | 沙箱逃逸、secret、网络、取消、无 Host fallback |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
 | LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |

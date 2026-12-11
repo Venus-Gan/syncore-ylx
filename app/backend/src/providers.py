@@ -16,12 +16,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from db_models import (
-    AgentProfileRecord,
     ConversationRecord,
+    ExpertRecord,
     ProviderAccountRecord,
     ProviderConfigImportRecord,
     ProviderModelRecord,
     RunRecord,
+    WorkspaceRuntimeConfigRecord,
 )
 from errors import ConflictError, NotFoundError, ValidationError
 from reasoning import REASONING_LEVELS, resolve_reasoning_level
@@ -617,15 +618,17 @@ class ProviderService:
     def delete(self, provider_id: str) -> set[str]:
         if self.store.provider_active_run_ids(provider_id):
             raise ConflictError("provider_in_use", "Provider 仍有活动 Run，请先停止或等待完成")
+        if self.store.provider_bound_runtime_ids(provider_id):
+            raise ConflictError("provider_in_use", "Provider 仍被 Workspace 运行配置引用，请先解除绑定")
         with self.store.sessions.begin() as session:
             row = self._get_row(session, provider_id)
             if row is None:
                 raise NotFoundError("provider_not_found", "Provider 不存在")
             ref = row.secret_ref or secret_ref_for(provider_id)
-            profile_ids = self.store.detach_provider(provider_id, session)
+            runtime_ids = self.store.detach_provider(provider_id, session)
             session.delete(row)
         self.secrets.delete(ref)
-        return profile_ids
+        return runtime_ids
 
     def set_credential(self, provider_id: str, secret: str) -> None:
         if not secret.strip():
@@ -955,12 +958,22 @@ class ProviderService:
         return [self.get(record.id) for record in records]
 
     def _validate_references(self, session, provider_ids: set[str], models: dict[str, set[str]]) -> None:
-        profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.provider_id.is_not(None))))
+        experts = list(session.scalars(select(ExpertRecord).where(ExpertRecord.provider_id.is_not(None))))
+        runtime_configs = list(
+            session.scalars(
+                select(WorkspaceRuntimeConfigRecord).where(WorkspaceRuntimeConfigRecord.provider_id.is_not(None))
+            )
+        )
         conversations = list(
             session.scalars(select(ConversationRecord).where(ConversationRecord.provider_id.is_not(None)))
         )
         runs = list(session.scalars(select(RunRecord).where(RunRecord.provider_id.is_not(None))))
-        for label, rows in (("profile", profiles), ("conversation", conversations), ("run", runs)):
+        for label, rows in (
+            ("expert", experts),
+            ("runtime_config", runtime_configs),
+            ("conversation", conversations),
+            ("run", runs),
+        ):
             for row in rows:
                 provider_id = row.provider_id
                 if provider_id not in provider_ids:

@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +17,13 @@ from fastapi.staticfiles import StaticFiles
 from api import WORKSPACE_PICK_PATH, router
 from composition import build_services
 from config import Settings, get_settings
+from contract_gate import (
+    ContractGateError,
+    assert_precontract_schema,
+    cleanup_guidance,
+    cleanup_manifest_exists,
+    contract_guidance,
+)
 from conversations import ConversationService
 from coordinator import RunCoordinator
 from errors import WorkbenchError
@@ -26,7 +35,8 @@ from local_security import (
     load_or_create_local_token,
 )
 from logging_setup import configure_logging, log_context, shutdown_logging
-from migrations_runner import run_migrations
+from migration_revisions import CONTRACT_REVISION, FUNCTIONAL_HEAD, REVISION_0017, is_at_or_after
+from migrations_runner import current_migration_revision, run_migrations
 from observability import create_observability
 from providers import ProviderService
 from runtime_adapter import create_runtime
@@ -67,9 +77,32 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             "local API security ready",
             extra={"event": "local_api.ready", "context": {"bind_host": settings.bind_host}},
         )
-        run_migrations(settings.resolved_database_url)
+        database_url = settings.resolved_database_url
+        revision = current_migration_revision(database_url)
+        if not is_at_or_after(revision, REVISION_0017):
+            # 只升到 0017；0018 是不可逆契约删除，普通启动永远不越过。
+            run_migrations(database_url, REVISION_0017)
+            revision = REVISION_0017
+        if is_at_or_after(revision, CONTRACT_REVISION):
+            if cleanup_manifest_exists(settings.data_dir):
+                # 0018 已完成但上次旧 Home 清理未完成；无同一闸门时不得自动重试。
+                raise ContractGateError("h2_contract_cleanup_pending", cleanup_guidance(settings.data_dir))
+            # 0018 之后是普通功能迁移；已过 contract 的库在启动时继续到功能 head。
+            run_migrations(database_url, FUNCTIONAL_HEAD)
+        elif settings.h2_precontract_acceptance:
+            # 显式 pre-contract 验收只允许在恢复出来的 0017 E0 副本上运行；
+            # 不应用 0018，也不删除旧 Home。旧 0017 缺 review 字段时必须先 contract
+            # 补列或从备份重建，不能带着无法读取 Run 的 schema 跑 E4。
+            assert_precontract_schema(database_url)
+            logger.warning(
+                "H2 pre-contract acceptance mode enabled; 0018 will not be applied",
+                extra={"event": "h2.precontract_acceptance", "context": {"revision": revision}},
+            )
+        else:
+            # 空库与旧库一视同仁：普通启动停留在 0017，由显式 contract 命令继续。
+            raise ContractGateError("h2_contract_approval_required", contract_guidance(settings.data_dir))
         settings.secure_database_file()
-        store = WorkbenchStore(settings.resolved_database_url, settings.data_dir)
+        store = WorkbenchStore(database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
         secrets = SecretStore(
             settings.data_dir,
@@ -104,7 +137,12 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         adapter = runtime or create_runtime(settings, providers, observability)
         app.state.store = store
         app.state.observability = observability
-        app.state.coordinator = RunCoordinator(store, adapter, settings.event_buffer_size)
+        app.state.coordinator = RunCoordinator(
+            store,
+            adapter,
+            settings.event_buffer_size,
+            ask_expert_timeout_seconds=settings.ask_expert_timeout_seconds,
+        )
         app.state.services = build_services(
             store=store,
             workspaces=app.state.workspaces,
@@ -139,6 +177,18 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
     )
     # 最后添加，确保安全拒绝先于 CORS 预检；拒绝响应自行补 CORS 头。
     app.add_middleware(LocalApiSecurityMiddleware)
+
+    @app.middleware("http")
+    async def removed_legacy_profile_api(request: Request, call_next):
+        # 07 已删除旧路由；静态前端 mount 会把 PATCH/DELETE 变成 405，这里统一为 404。
+        # 路径字符串是历史迁移契约，保留用于拒绝旧调用方。
+        path = request.url.path
+        if path == "/api/workbench/profiles" or path.startswith("/api/workbench/profiles/"):
+            return JSONResponse(
+                status_code=404,
+                content={"error": {"code": "not_found", "message": "Not Found", "details": {}}},
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def correlation(request: Request, call_next):
@@ -192,6 +242,24 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 },
             )
             return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/workbench/workspace-experts"):
+            for error in exc.errors():
+                location = error.get("loc", ())
+                if len(location) >= 2 and location[0] == "body" and location[1] == "config_overrides":
+                    return JSONResponse(
+                        status_code=422,
+                        content={
+                            "error": {
+                                "code": "workspace_expert_config_invalid",
+                                "message": error.get("msg", "config_overrides 无效"),
+                                "details": {},
+                            }
+                        },
+                    )
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(WorkbenchError)
     async def workbench_error(_request: Request, exc: WorkbenchError):

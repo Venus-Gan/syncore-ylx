@@ -18,6 +18,8 @@ const server = await createServer({
     host: '127.0.0.1',
     port,
     strictPort: true,
+    // E2E runtime 数据不是前端源码；watcher 在 Windows 会持有目录句柄，阻止删除隔离。
+    watch: {ignored: ['**/.e2e-data/**', '**/.e2e-tools/**']},
   },
 });
 

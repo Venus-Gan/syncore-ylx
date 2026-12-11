@@ -1,14 +1,48 @@
-import {ArrowLeft, Check, Monitor, Moon, Palette, ServerCog, Sun} from 'lucide-react';
+import {ArrowLeft, BookOpen, Bot, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
+import type {
+  Conversation,
+  Expert,
+  ExpertCreate,
+  ExpertUpdate,
+  Provider,
+  Workspace,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
+  WorkspaceRuntimeConfig,
+  WorkspaceRuntimeConfigUpdate,
+} from '../api/types';
 import {ProviderSettings} from '../features/provider/ProviderSettings';
+import {ExpertSettings} from './ExpertSettings';
+import {MemorySettings} from './MemorySettings';
+import {WorkspaceRuntimeSettings} from './WorkspaceRuntimeSettings';
 
-export type SettingsSection = 'providers' | 'appearance';
+export type SettingsSection = 'experts' | 'memory' | 'runtime' | 'providers' | 'appearance';
 
 interface SettingsPageProps {
   section: SettingsSection;
   theme: 'dark' | 'light';
   navCollapsed: boolean;
+  workspaceId: string;
+  runtimeConfig: WorkspaceRuntimeConfig | null;
+  providers: readonly Provider[];
+  experts: readonly Expert[];
+  workspaceExperts: readonly WorkspaceExpert[];
+  conversations: readonly Conversation[];
+  workspaces: readonly Workspace[];
   onThemeChange: (theme: 'dark' | 'light') => void;
   onSectionChange: (section: SettingsSection) => void;
+  onSaveRuntimeConfig: (body: WorkspaceRuntimeConfigUpdate) => Promise<void>;
+  onCreateExpert: (body: ExpertCreate) => Promise<void>;
+  onUpdateExpert: (expertId: string, body: ExpertUpdate) => Promise<void>;
+  onArchiveExpert: (expertId: string) => Promise<void>;
+  onUnarchiveExpert: (expertId: string) => Promise<void>;
+  onDeleteExpert: (expertId: string) => Promise<void>;
+  onCreateWorkspaceExpert: (body: WorkspaceExpertCreate) => Promise<void>;
+  onSyncWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onArchiveWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onDeleteWorkspaceExpert: (workspaceExpertId: string) => Promise<void>;
+  onCreateExpertConversation: (expertId: string) => Promise<void>;
+  onOpenConversation: (conversationId: string) => void;
   onBack: () => void;
   onChanged: () => Promise<void>;
 }
@@ -19,20 +53,66 @@ const sections: Array<{
   group: string;
   icon: typeof ServerCog;
 }> = [
+  {id: 'experts', label: '专家', group: 'WORKBENCH', icon: Bot},
+  {id: 'memory', label: '长期记忆', group: 'WORKBENCH', icon: BookOpen},
+  {id: 'runtime', label: '工作区运行配置', group: 'WORKBENCH', icon: SlidersHorizontal},
   {id: 'providers', label: '模型与供应商', group: 'WORKBENCH', icon: ServerCog},
   {id: 'appearance', label: '外观', group: 'APPEARANCE', icon: Palette},
 ];
+
+const sectionCopy: Record<SettingsSection, {title: string; description: string}> = {
+  experts: {
+    title: '专家',
+    description: '创建、编辑和归档用户 Expert，管理当前 Workspace 的专家实例，并从独立 Home 发起直属会话。',
+  },
+  memory: {
+    title: '长期记忆',
+    description: '按 Expert 或 Workspace 审查、撤销和软删除显式 MemoryCommit；checkpoint 不会自动成为长期记忆。',
+  },
+  runtime: {
+    title: '工作区运行配置',
+    description: '编辑普通 Workspace 的默认提示词、Provider、模型与推理设置；保存后只影响新 Run。',
+  },
+  providers: {
+    title: '模型与供应商',
+    description: '连接服务、填写密钥，再一键获取模型与能力。缺失字段会套用默认值并标记来源。',
+  },
+  appearance: {
+    title: '外观',
+    description: '外观只影响本机界面，不改变会话或运行配置。',
+  },
+};
 
 /** 全屏设置：工作区、会话侧栏和检查器不挂载，只保留设置导航与内容。 */
 export function SettingsPage({
   section,
   theme,
   navCollapsed,
+  workspaceId,
+  runtimeConfig,
+  providers,
+  experts,
+  workspaceExperts,
+  conversations,
+  workspaces,
   onThemeChange,
   onSectionChange,
+  onSaveRuntimeConfig,
+  onCreateExpert,
+  onUpdateExpert,
+  onArchiveExpert,
+  onUnarchiveExpert,
+  onDeleteExpert,
+  onCreateWorkspaceExpert,
+  onSyncWorkspaceExpert,
+  onArchiveWorkspaceExpert,
+  onDeleteWorkspaceExpert,
+  onCreateExpertConversation,
+  onOpenConversation,
   onBack,
   onChanged,
 }: SettingsPageProps) {
+  const copy = sectionCopy[section];
   return (
     <div className={'settings-page' + (navCollapsed ? ' is-nav-collapsed' : '')}>
       {!navCollapsed && (
@@ -73,13 +153,9 @@ export function SettingsPage({
       <main className="settings-content">
         <header className="settings-content-head">
           <div>
-            <div className="settings-breadcrumb">设置 / {section === 'providers' ? '模型与供应商' : '外观'}</div>
-            <h1>{section === 'providers' ? '模型与供应商' : '外观'}</h1>
-            <p>
-              {section === 'providers'
-                ? '连接服务、填写密钥，再一键获取模型与能力。缺失字段会套用默认值并标记来源。'
-                : '外观只影响本机界面，不改变会话或运行配置。'}
-            </p>
+            <div className="settings-breadcrumb">设置 / {copy.title}</div>
+            <h1>{copy.title}</h1>
+            <p>{copy.description}</p>
           </div>
           <button type="button" className="settings-back" onClick={onBack}>
             <ArrowLeft size={15} aria-hidden="true" />
@@ -87,7 +163,36 @@ export function SettingsPage({
           </button>
         </header>
 
-        {section === 'providers' ? (
+        {section === 'experts' ? (
+          <ExpertSettings
+            experts={experts}
+            workspaceExperts={workspaceExperts}
+            conversations={conversations}
+            providers={providers}
+            workspaces={workspaces}
+            currentWorkspaceId={workspaceId}
+            onCreate={onCreateExpert}
+            onUpdate={onUpdateExpert}
+            onArchive={onArchiveExpert}
+            onUnarchive={onUnarchiveExpert}
+            onDelete={onDeleteExpert}
+            onCreateWorkspaceExpert={onCreateWorkspaceExpert}
+            onSyncWorkspaceExpert={onSyncWorkspaceExpert}
+            onArchiveWorkspaceExpert={onArchiveWorkspaceExpert}
+            onDeleteWorkspaceExpert={onDeleteWorkspaceExpert}
+            onCreateConversation={onCreateExpertConversation}
+            onOpenConversation={onOpenConversation}
+          />
+        ) : section === 'memory' ? (
+          <MemorySettings currentWorkspaceId={workspaceId} experts={experts} />
+        ) : section === 'runtime' ? (
+          <WorkspaceRuntimeSettings
+            workspaceId={workspaceId}
+            config={runtimeConfig}
+            providers={providers}
+            onSave={onSaveRuntimeConfig}
+          />
+        ) : section === 'providers' ? (
           <ProviderSettings open inline onClose={onBack} onChanged={onChanged} />
         ) : (
           <section className="appearance-panel" aria-label="外观设置">

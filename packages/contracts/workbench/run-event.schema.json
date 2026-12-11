@@ -28,6 +28,12 @@
       "type": "string",
       "minLength": 8
     },
+    "attempt_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "seq": {
       "type": "integer",
       "minimum": 1
@@ -35,6 +41,7 @@
     "type": {
       "enum": [
         "run.started",
+        "run.composition_selected",
         "run.completed",
         "run.failed",
         "run.cancelled",
@@ -49,6 +56,7 @@
         "a2ui.message",
         "a2ui.error",
         "artifact.available",
+        "run.unknown_side_effects_settled",
         "run.reset"
       ]
     },

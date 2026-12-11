@@ -3,7 +3,19 @@ import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {App} from './App';
 import {clearLocalToken} from '../api/client';
-import type {A2uiRecord, Bootstrap, Conversation, Profile, Provider, Run, RunEvent, Snapshot, Workspace} from '../api/types';
+import type {
+  A2uiRecord,
+  Bootstrap,
+  Conversation,
+  ConversationOwner,
+  Expert,
+  Provider,
+  Run,
+  RunEvent,
+  Snapshot,
+  Workspace,
+  WorkspaceRuntimeConfig,
+} from '../api/types';
 import {WORKBENCH_CATALOG_ID} from '../features/a2ui/catalog';
 
 const workspace: Workspace = {
@@ -16,26 +28,56 @@ const workspace: Workspace = {
   updated_at: '2026-01-01T00:00:00Z',
 };
 
-const profile: Profile = {
-  id: 'profile-1',
+const owner: ConversationOwner = {
+  kind: 'workspace',
+  scope_kind: 'workspace',
+  scope_id: workspace.id,
   workspace_id: workspace.id,
-  kind: 'default',
+  expert_owner_id: null,
   name: 'Syncore Studio',
   provider_id: null,
   thinking: null,
   model: 'deepseek-chat',
+  reasoning_level: null,
+  runtime_revision: 1,
+};
+
+const expert: Expert = {
+  id: 'expert-1',
+  kind: 'custom',
+  name: '调研专家',
+  description: null,
   prompt: 'test',
-  workspace: workspace.root_path,
-  agent_home: '/tmp/data/agents/profile-1',
+  provider_id: null,
+  model: 'deepseek-chat',
+  thinking: null,
+  reasoning_level: null,
+  runtime_revision: 1,
+  agent_home: '/tmp/data/experts/expert-1',
+  archived_at: null,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
 
+const runtimeConfig: WorkspaceRuntimeConfig = {
+  workspace_id: workspace.id,
+  name: 'Syncore Studio',
+  model: owner.model,
+  provider_id: null,
+  thinking: null,
+  reasoning_level: null,
+  prompt: 'test',
+  runtime_revision: 1,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+let activeRuntimeConfig = runtimeConfig;
+
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
   return {
     id: 'conversation-1',
-    profile_id: profile.id,
     workspace_id: workspace.id,
+    expert_owner_id: null,
     title: '探索 Agent 工作台',
     title_source: 'auto',
     created_at: '2026-01-01T00:00:00Z',
@@ -44,9 +86,9 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
   };
 }
 
-function snapshotFor(active: Conversation) {
+function snapshotFor(active: Conversation, ownerOverride: ConversationOwner = owner) {
   return {
-    profile,
+    owner: ownerOverride,
     conversation: active,
     runs: [],
     messages: [],
@@ -190,18 +232,11 @@ const provider: Provider = {
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
-const providerProfile: Profile = {...profile, provider_id: provider.id, model: 'deepseek-flash'};
+const providerOwner: ConversationOwner = {...owner, provider_id: provider.id, model: 'deepseek-flash'};
 
 const other: Workspace = {...workspace, id: 'workspace-2', name: '另一个工作区', root_path: '/tmp/other'};
-const otherProfile: Profile = {
-  ...profile,
-  id: 'profile-2',
-  workspace_id: other.id,
-  agent_home: '/tmp/data/agents/profile-2',
-};
 const otherConversation = conversation({
   id: 'conversation-2',
-  profile_id: otherProfile.id,
   workspace_id: other.id,
   title: '另一个会话',
   updated_at: '2026-01-02T00:00:00Z',
@@ -212,7 +247,7 @@ function bootstrapWith(overrides: Partial<Bootstrap> = {}): Bootstrap {
     workspaces: [workspace],
     providers: [],
     current_workspace_id: workspace.id,
-    profiles: [profile],
+    experts: [],
     conversations: [active],
     snapshot,
     runtime: 'fake',
@@ -243,6 +278,12 @@ function stubFetch(handler: FetchHandler) {
     if (String(input).endsWith('/api/workbench/local-token')) {
       return Promise.resolve(jsonResponse({token: 'test-local-token'}));
     }
+    if (String(input).endsWith('/runtime-config') && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(jsonResponse(activeRuntimeConfig));
+    }
+    if (String(input).endsWith('/api/workbench/experts') && (init?.method ?? 'GET') === 'GET') {
+      return Promise.resolve(jsonResponse(bootstrapWith().experts));
+    }
     return handler(input, init);
   }));
 }
@@ -254,6 +295,7 @@ function showAllWorkspaces(sidebar: HTMLElement) {
 
 afterEach(() => {
   cleanup();
+  activeRuntimeConfig = runtimeConfig;
   clearLocalToken();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -283,6 +325,60 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('radio', {name: /明亮/}));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem('syncore-theme')).toBe('light');
+  });
+
+  it('opens the Expert management entry from settings', async () => {
+    stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: '设置'}));
+    fireEvent.click(await screen.findByRole('button', {name: '专家'}));
+    expect(await screen.findByText(/用户专家拥有独立 Home 与记忆/)).toBeInTheDocument();
+    expect(screen.getByText(/还没有用户 Expert/)).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/settings/experts');
+  });
+
+  it('saves ordinary Workspace runtime config from the settings entry', async () => {
+    const updated = {
+      ...runtimeConfig,
+      prompt: '新的 Workspace 提示词',
+      provider_id: provider.id,
+      model: 'deepseek-flash',
+      thinking: true,
+      runtime_revision: 2,
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({providers: [provider]})))
+      .mockResolvedValueOnce(jsonResponse(updated))
+      .mockResolvedValueOnce(jsonResponse(bootstrapWith({providers: [provider]})));
+    stubFetch(fetchMock);
+    window.location.hash = '#/settings/runtime';
+    render(<App />);
+
+    const panel = await screen.findByRole('region', {name: 'Workspace 运行配置'});
+    fireEvent.change(within(panel).getByLabelText('Workspace 提示词'), {
+      target: {value: '新的 Workspace 提示词'},
+    });
+    fireEvent.change(within(panel).getByLabelText('Workspace Provider'), {
+      target: {value: provider.id},
+    });
+    fireEvent.change(within(panel).getByLabelText('Workspace 思考模式'), {
+      target: {value: 'on'},
+    });
+    fireEvent.click(within(panel).getByRole('button', {name: '保存运行配置'}));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/workspaces/workspace-1/runtime-config');
+    expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      prompt: '新的 Workspace 提示词',
+      provider_id: provider.id,
+      model: 'deepseek-flash',
+      thinking: true,
+      reasoning_level: null,
+      expected_revision: 1,
+    });
+    expect(await within(panel).findByRole('status')).toHaveTextContent('已保存，revision 2');
+    expect(fetchMock.mock.calls.some(call => String(call[0]).includes('/profiles/'))).toBe(false);
   });
 
   it('groups conversations by workspace and marks the active one', async () => {
@@ -329,10 +425,8 @@ describe('App', () => {
 
   it('keeps the active group expanded and lets other groups collapse', async () => {
     const other: Workspace = {...workspace, id: 'workspace-2', name: '另一个工作区', root_path: '/tmp/other'};
-    const otherProfile: Profile = {...profile, id: 'profile-2', workspace_id: other.id, agent_home: '/tmp/data/agents/profile-2'};
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith({
       workspaces: [workspace, other],
-      profiles: [profile, otherProfile],
     }))));
     render(<App />);
     const sidebar = await screen.findByRole('complementary', {name: '工作区与会话'});
@@ -378,11 +472,11 @@ describe('App', () => {
     expect(screen.getByRole('button', {name: '发起运行'})).toBeDisabled();
   });
 
-  it('saves model and thinking on the current conversation instead of the profile', async () => {
+  it('saves model and thinking on the current conversation instead of the Expert', async () => {
+    activeRuntimeConfig = {...runtimeConfig, provider_id: provider.id, model: 'deepseek-flash'};
     const base = bootstrapWith({
       providers: [provider],
-      profiles: [providerProfile],
-      snapshot: {...snapshot, profile: providerProfile},
+      snapshot: {...snapshot, owner: providerOwner},
     });
     const selected = conversation({provider_id: 'moss', model: 'kimi-k3.1-pro', thinking: null});
     const thinking = {...selected, thinking: true};
@@ -418,6 +512,7 @@ describe('App', () => {
   });
 
   it('keeps model selection isolated when switching conversations', async () => {
+    activeRuntimeConfig = {...runtimeConfig, provider_id: provider.id, model: 'deepseek-flash'};
     const conversationB = conversation({
       id: 'conversation-b',
       title: '会话 B',
@@ -425,19 +520,18 @@ describe('App', () => {
     });
     const selectedA = {...active, provider_id: 'moss', model: 'deepseek-flash', thinking: null};
     const selectedB = {...conversationB, provider_id: 'moss', model: 'kimi-k3.1-pro', thinking: null};
-    const snapshotB = {...snapshotFor(conversationB), profile: providerProfile, conversation: conversationB};
+    const snapshotB = {...snapshotFor(conversationB, providerOwner), conversation: conversationB};
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         providers: [provider],
-        profiles: [providerProfile],
         conversations: [selectedA, conversationB],
-        snapshot: {...snapshot, profile: providerProfile, conversation: selectedA},
+        snapshot: {...snapshot, owner: providerOwner, conversation: selectedA},
       })))
       .mockResolvedValueOnce(jsonResponse(snapshotB))
       .mockResolvedValueOnce(jsonResponse(selectedB))
       .mockResolvedValueOnce(jsonResponse({
         ...snapshot,
-        profile: providerProfile,
+        owner: providerOwner,
         conversation: selectedA,
       }));
     stubFetch(fetchMock);
@@ -479,8 +573,7 @@ describe('App', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         providers: [provider],
-        profiles: [providerProfile],
-        snapshot: {...snapshotFor(active), profile: providerProfile, messages: [message]},
+        snapshot: {...snapshotFor(active, providerOwner), messages: [message]},
       })))
       .mockResolvedValueOnce(jsonResponse(usage));
     stubFetch(fetchMock);
@@ -543,15 +636,8 @@ describe('App', () => {
 
   it('creates a workspace from the native directory picker and makes it current with an empty stage', async () => {
     const created: Workspace = {...other, name: 'new-project', root_path: '/tmp/new-project'};
-    const seededProfile: Profile = {
-      ...otherProfile,
-      id: 'profile-3',
-      workspace_id: created.id,
-      agent_home: '/tmp/data/agents/profile-3',
-    };
     const seeded = conversation({
       id: 'seeded-conversation',
-      profile_id: seededProfile.id,
       workspace_id: created.id,
       title: '新的会话',
       updated_at: '2026-01-03T00:00:00Z',
@@ -565,9 +651,8 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, created],
         current_workspace_id: created.id,
-        profiles: [profile, seededProfile],
         conversations: [seeded, active],
-        snapshot: {...snapshotFor(seeded), profile: seededProfile},
+        snapshot: snapshotFor(seeded, {...owner, workspace_id: created.id}),
       })));
     stubFetch(fetchMock);
     render(<App />);
@@ -620,14 +705,12 @@ describe('App', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, other],
-        profiles: [profile, otherProfile],
         conversations: [active, otherConversation],
       })))
       .mockResolvedValueOnce(jsonResponse(other))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [other, workspace],
         current_workspace_id: other.id,
-        profiles: [profile, otherProfile],
         conversations: [otherConversation, active],
         snapshot: snapshotFor(otherConversation),
       })));
@@ -681,7 +764,6 @@ describe('App', () => {
       .mockResolvedValueOnce(jsonResponse(bootstrapWith()))
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, other],
-        profiles: [profile, otherProfile],
       })));
     stubFetch(fetchMock);
     render(<App />);
@@ -709,7 +791,6 @@ describe('App', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, other],
-        profiles: [profile, otherProfile],
         conversations: [active, otherConversation],
       })))
       .mockResolvedValueOnce(jsonResponse(archivedOther))
@@ -734,7 +815,6 @@ describe('App', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(bootstrapWith({
         workspaces: [workspace, other],
-        profiles: [profile, otherProfile],
       })))
       .mockResolvedValueOnce(jsonResponse({workspaces: [archivedOther], conversations: []}))
       .mockResolvedValueOnce(new Response(null, {status: 204}))
@@ -1266,7 +1346,8 @@ describe('App', () => {
     };
     const artifact = {
       id: 'artifact-1',
-      profile_id: profile.id,
+      workspace_id: workspace.id,
+      expert_owner_id: null,
       run_id: run.id,
       name: 'report.md',
       root_kind: 'workspace',
@@ -1298,7 +1379,8 @@ describe('App', () => {
     expect(within(files).getAllByText('产物')).toHaveLength(1);
 
     fireEvent.click(within(tablist).getByRole('tab', {name: /计划/}));
-    expect(within(screen.getByRole('tabpanel')).getByText(/后端快照里没有计划数据/)).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).getByText('下一轮组合')).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel')).getByText('Workspace 主 Agent')).toBeInTheDocument();
 
     fireEvent.keyDown(tablist, {key: 'ArrowRight'});
     expect(within(tablist).getByRole('tab', {name: /产物/})).toHaveAttribute('aria-selected', 'true');

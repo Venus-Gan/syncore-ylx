@@ -92,7 +92,7 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 - 后端内部 AST 门禁 `scripts/check_internal_architecture.py` 复用 CLI 开发环境已有的 PyYAML，只在 `ylx test` 和 CI 的 CLI 作业执行，不向 `app/backend` 增加运行时依赖。
 - CI 的内部边界步骤使用 `fetch-depth: 0`，在 PR 使用 base SHA、push 使用 before SHA 做 baseline 净增长比较；`workflow_dispatch` 或无可用 before 时只执行当前扫描，不把“无 base”当作全局放行。
 - `app/backend`、根 TypeScript 工作区及其 manifest/lockfile 已初始化并完成本机安装构建；真实模型验证尚未完成。
-- workbench CI 在 Ubuntu 与 Windows 两个平台执行，matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台；跨平台路径由 `scripts/check_cross_platform_paths.py` 在测试入口检查。
+- workbench CI 在 Ubuntu 与 Windows 两个平台执行，matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台；跨平台路径与 runtime Home SQLite 句柄由 `scripts/check_cross_platform_paths.py` 在测试入口检查（Windows 上 `with sqlite3.connect` 不关闭连接，会触发 `WinError 32`）。
 - Rust、Docker、Git、部署镜像和生产版本仍未决策；Windows 本机验证不自动扩展为完整操作系统支持矩阵，`ylx doctor` 只按正式事实源校验。
 
 ## 5. 正式确定或升级一个版本时

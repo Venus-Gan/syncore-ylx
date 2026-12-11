@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 
 from syncore_ylx_cli.commands.doctor import doctor
-from syncore_ylx_cli.commands.workbench import dev, generate_contracts, setup, test
+from syncore_ylx_cli.commands.workbench import dev, generate_contracts, install_hooks, setup, test
 
 app = typer.Typer(
     help="syncore-ylx 项目开发、调试和运维命令。",
@@ -16,6 +16,7 @@ app.command()(doctor)
 app.command()(setup)
 app.command()(dev)
 app.command()(test)
+app.command("install-hooks")(install_hooks)
 generate_app = typer.Typer(help="从事实源生成项目产物。")
 app.add_typer(generate_app, name="generate")
 generate_app.command("contracts")(generate_contracts)

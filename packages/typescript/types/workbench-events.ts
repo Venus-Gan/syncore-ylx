@@ -10,9 +10,11 @@ export type SyncoreWorkbenchRunEvent = {
   run_id: string;
   conversation_id: string;
   operation_id: string;
+  attempt_id?: string | null;
   seq: number;
   type:
     | "run.started"
+    | "run.composition_selected"
     | "run.completed"
     | "run.failed"
     | "run.cancelled"
@@ -27,6 +29,7 @@ export type SyncoreWorkbenchRunEvent = {
     | "a2ui.message"
     | "a2ui.error"
     | "artifact.available"
+    | "run.unknown_side_effects_settled"
     | "run.reset";
   payload: {
     [k: string]: unknown;

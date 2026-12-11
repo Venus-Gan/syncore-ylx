@@ -1,27 +1,32 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
     A2UIMessageRecord,
-    AgentProfileRecord,
+    AgentInvocationRecord,
     ApprovalRecord,
     ArtifactRecord,
     Base,
     ConversationRecord,
+    ExpertRecord,
     MessageRecord,
+    RunAttemptRecord,
     RunEventRecord,
     RunRecord,
+    WorkspaceExpertRecord,
     WorkspaceRecord,
+    WorkspaceRuntimeConfigRecord,
     iso_now,
-    new_id,
 )
+from domain.conversation_composition import composition_participant_ids, composition_primary_id
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -30,10 +35,20 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
-from errors import ConflictError, WorkbenchError
+from domain.ownership import WorkspaceExpertExecution
+from domain.policy import policy_hash, workspace_sandbox_policy
+from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
+from domain.run_composition import (
+    CompositionParticipant,
+    RunComposition,
+    validate_composition_participants,
+)
+from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
+from persistence.repositories.attempt import AttemptRepository
 from persistence.repositories.conversation import ConversationRepository
+from persistence.repositories.expert import ExpertRepository
 from persistence.repositories.run import (
     ConversationRunStatus,
     EventRepository,
@@ -41,25 +56,45 @@ from persistence.repositories.run import (
     project_conversation_run_status,
 )
 from persistence.repositories.workspace import WorkspaceRepository
+from persistence.runtime_identity import (
+    RuntimeIdentity,
+    ensure_workspace_runtime_config,
+    resolve_runtime_identity,
+)
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
 __all__ = [
     "ACTIVE_STATUSES",
-    "DEFAULT_PROFILE_NAME",
-    "DEFAULT_PROFILE_PROMPT",
+    "DEFAULT_WORKSPACE_AGENT_NAME",
+    "DEFAULT_WORKSPACE_AGENT_PROMPT",
     "DEFAULT_RUN_STATUS",
     "RUN_STATUSES",
     "RUN_TRANSITIONS",
     "TERMINAL_STATUSES",
     "ConversationRunStatus",
     "WorkbenchError",
+    "ensure_workspace_runtime_config",
     "WorkbenchStore",
     "project_conversation_run_status",
     "run_transition_sources",
 ]
 
-DEFAULT_PROFILE_NAME = "Syncore Studio"
-DEFAULT_PROFILE_PROMPT = (
+_RUN_SNAPSHOT_FIELDS = (
+    "workspace_id",
+    "runtime_id",
+    "provider_id",
+    "model",
+    "thinking",
+    "reasoning_level",
+    "runtime_revision",
+    "config_hash",
+    "a2ui_enabled",
+    "scope_kind",
+    "scope_id",
+)
+
+DEFAULT_WORKSPACE_AGENT_NAME = "Syncore Studio"
+DEFAULT_WORKSPACE_AGENT_PROMPT = (
     "你是 syncore 工作台中的本地 Agent。回答清晰、真诚，需要展示数据时使用受信 A2UI 表格；写入文件前必须请求用户审批。"
 )
 
@@ -72,15 +107,31 @@ class WorkbenchStore:
         install_sqlite_pragmas(self.engine)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         self.data_dir = (data_dir or Path.cwd()).expanduser().resolve()
+        # 直接构造 Store（未声明数据根）的兼容路径继续使用旧 Home；Host 启动显式传入数据根。
+        self._runtime_data_dir = self.data_dir if data_dir is not None else None
         self._workspaces = WorkspaceRepository()
+        self._experts = ExpertRepository()
         self._conversations = ConversationRepository()
         self._runs = RunRepository()
+        self._attempts = AttemptRepository()
         self._events = EventRepository()
         self._approvals = ApprovalRepository()
         self._artifacts = ArtifactRepository()
 
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
+        # next_composition 只在 Alembic 0022 中存在；测试用的 create_all 需补列，
+        # 但 ORM 不映射它，以保持 0017/0018 旧 schema 的只读兼容。
+        with self.engine.begin() as connection:
+            columns = {item["name"] for item in inspect(connection).get_columns("conversations")}
+            if "next_composition" not in columns:
+                connection.exec_driver_sql("ALTER TABLE conversations ADD COLUMN next_composition JSON")
+            # 0027 的组合投影不映射为 ORM 列，兼容 0017/0018 只读 schema；测试用
+            # create_all 仍需提供真实列，避免 Run 创建丢失组合事实。
+            for table in ("runs", "execution_snapshots"):
+                columns = {item["name"] for item in inspect(connection).get_columns(table)}
+                if "composition_json" not in columns:
+                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN composition_json JSON")
 
     @staticmethod
     def _ensure_private_dir(path: Path) -> Path:
@@ -100,44 +151,38 @@ class WorkbenchStore:
         model: str,
         workspace_root: Path,
         workspace_name: str = "默认工作区",
-    ) -> tuple[AgentProfileRecord, ConversationRecord]:
+    ) -> tuple[WorkspaceRuntimeConfigRecord, ConversationRecord]:
         current = self.ensure_workspace(workspace_root, workspace_name)
+        runtime_data_dir = self._runtime_data_dir or self.data_dir
         with self.sessions.begin() as session:
             workspaces = self._workspaces.latest_active(session)
             for workspace in workspaces:
-                profile = self._workspaces.default_profile(session, workspace.id)
-                if profile is None:
-                    profile_id = new_id()
-                    profile = AgentProfileRecord(
-                        id=profile_id,
-                        workspace_id=workspace.id,
-                        kind="default",
-                        name=DEFAULT_PROFILE_NAME,
-                        model=model,
-                        prompt=DEFAULT_PROFILE_PROMPT,
-                        agent_home=str(self.data_dir / "agents" / profile_id),
-                    )
-                    session.add(profile)
-                    session.flush()
-                expected_home = self.data_dir / "agents" / profile.id
-                if not profile.agent_home or not Path(profile.agent_home).exists():
-                    profile.agent_home = str(expected_home)
-                self._ensure_private_dir(Path(profile.agent_home))
+                self._workspaces.ensure_default_runtime_config(
+                    session,
+                    workspace,
+                    data_dir=runtime_data_dir,
+                    name=DEFAULT_WORKSPACE_AGENT_NAME,
+                    model=model,
+                    prompt=DEFAULT_WORKSPACE_AGENT_PROMPT,
+                )
 
             current = session.get(WorkspaceRecord, current.id)
             if current is None or current.archived_at is not None:
                 current = workspaces[0] if workspaces else None
             if current is None:
                 raise WorkbenchError("workspace_not_found", "当前没有活跃 Workspace", 404)
-            profile = self._workspaces.default_profile(session, current.id)
-            if profile is None:
-                raise WorkbenchError("profile_not_found", "当前 Workspace 没有默认专家", 500)
-            conversation = self._conversations.default_for_profile(session, profile.id)
+            config = self._workspaces.get_runtime_config(session, current.id)
+            conversation = self._conversations.default_for_workspace(session, current.id)
             if conversation is None:
-                conversation = self._conversations.create(session, profile.id, "探索 Agent 工作台")
-            return profile, conversation
+                conversation = self._conversations.create(
+                    session,
+                    workspace_id=current.id,
+                    expert_owner_id=None,
+                    title="探索 Agent 工作台",
+                )
+            return config, conversation
 
-    def ensure_default(self, model: str, workspace: Path) -> tuple[AgentProfileRecord, ConversationRecord]:
+    def ensure_default(self, model: str, workspace: Path) -> tuple[WorkspaceRuntimeConfigRecord, ConversationRecord]:
         return self.ensure_bootstrap(model, workspace)
 
     def list_workspaces(self, archived: bool = False) -> list[WorkspaceRecord]:
@@ -148,45 +193,263 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._workspaces.get(session, workspace_id)
 
+    def get_workspace_runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigRecord:
+        with self.sessions() as session:
+            workspace = self._workspaces.get(session, workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能读取运行配置，请先恢复")
+            return self._workspaces.get_runtime_config(session, workspace_id)
+
+    def update_workspace_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigRecord:
+        with self.sessions.begin() as session:
+            workspace = self._workspaces.get(session, workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "已归档的工作区不能修改运行配置，请先恢复")
+            config = self._workspaces.get_runtime_config(session, workspace_id)
+            if expected_revision is not None and config.runtime_revision != expected_revision:
+                raise ConflictError("runtime_config_conflict", "Workspace 运行配置已被其他请求修改，请刷新后重试")
+
+            material_change = False
+            if prompt is not None and prompt != config.prompt:
+                config.prompt = prompt
+                material_change = True
+            if provider_id_set and provider_id != config.provider_id:
+                config.provider_id = provider_id
+                material_change = True
+            if model is not None and model != config.model:
+                config.model = model
+                material_change = True
+            if thinking_set and thinking != config.thinking:
+                config.thinking = thinking
+                material_change = True
+            if reasoning_level_set and reasoning_level != config.reasoning_level:
+                config.reasoning_level = reasoning_level
+                material_change = True
+
+            if material_change and self._runs.has_active_for_workspace(session, workspace_id):
+                raise ConflictError("runtime_config_busy", "Workspace 仍有活动 Run，不能修改运行配置")
+            if material_change:
+                config.runtime_revision = (config.runtime_revision or 1) + 1
+                config.updated_at = iso_now()
+            return config
+
     def current_workspace_id(self) -> str:
         workspaces = self.list_workspaces()
         if not workspaces:
             raise WorkbenchError("workspace_not_found", "当前没有可用 Workspace", 500)
         return workspaces[0].id
 
-    def default_profile_for_workspace(self, workspace_id: str | None) -> AgentProfileRecord:
+    def runtime_config_for_workspace(self, workspace_id: str | None) -> WorkspaceRuntimeConfigRecord:
+        """读取普通 Workspace 的唯一运行配置；用于默认会话创建。"""
         resolved_id = workspace_id or self.current_workspace_id()
         workspace = self.get_workspace(resolved_id)
         if workspace.archived_at is not None:
             raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions() as session:
-            profile = self._workspaces.default_profile(session, resolved_id)
-            if profile is None:
-                raise WorkbenchError("profile_not_found", "Workspace 没有默认专家", 404)
-            return profile
+            return self._workspaces.get_runtime_config(session, resolved_id)
 
-    def list_profiles(self) -> list[AgentProfileRecord]:
+    def list_experts(self):
         with self.sessions() as session:
-            return self._workspaces.list_profiles(session)
+            return self._experts.list(session)
+
+    def get_expert(self, expert_id: str):
+        with self.sessions() as session:
+            return self._experts.get(session, expert_id)
+
+    def update_expert(
+        self,
+        expert_id: str,
+        name: str | None,
+        description: str | None = None,
+        description_set: bool = False,
+        prompt: str | None = None,
+        provider_id: str | None = None,
+        model: str | None = None,
+        provider_id_set: bool = False,
+        thinking: bool | None = None,
+        thinking_set: bool = False,
+        reasoning_level: str | None = None,
+        reasoning_level_set: bool = False,
+    ):
+        with self.sessions.begin() as session:
+            current = self._experts.get(session, expert_id)
+            material_change = (
+                (prompt is not None and prompt != current.prompt)
+                or (provider_id_set and provider_id != current.provider_id)
+                or (model is not None and model != current.model)
+                or (thinking_set and thinking != current.thinking)
+                or (reasoning_level_set and reasoning_level != current.reasoning_level)
+            )
+            if material_change and self._runs.has_active_for_expert(session, expert_id):
+                raise ConflictError("expert_busy", "Expert 仍有活动 Run，不能修改执行配置")
+            return self._experts.update(
+                session,
+                expert_id,
+                name,
+                description,
+                description_set,
+                prompt,
+                provider_id,
+                model,
+                provider_id_set,
+                thinking,
+                thinking_set,
+                reasoning_level,
+                reasoning_level_set,
+            )
 
     def list_conversations(
         self,
-        profile_id: str | None = None,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
         *,
         archived: bool = False,
     ) -> list[ConversationRecord]:
         with self.sessions() as session:
-            conversations = self._conversations.list_for_profile(session, profile_id, archived=archived)
+            conversations = self._conversations.list_for_owner(
+                session,
+                workspace_id=workspace_id,
+                expert_owner_id=expert_owner_id,
+                archived=archived,
+            )
+            self._conversations.attach_participants(session, conversations)
             return self._runs.attach_conversation_statuses(session, conversations)
 
     def project_conversation(self, conversation: ConversationRecord) -> ConversationRecord:
         """为单个 Conversation 响应附加与列表一致的 Run 投影。"""
         with self.sessions() as session:
+            self._conversations.attach_participants(session, [conversation])
             return self._runs.attach_conversation_statuses(session, [conversation])[0]
 
-    def get_profile(self, profile_id: str) -> AgentProfileRecord:
+    def get_runtime_identity(
+        self,
+        runtime_id: str,
+        *,
+        scope_kind: str,
+        scope_id: str | None = None,
+        workspace_id: str | None = None,
+    ) -> RuntimeIdentity:
+        """按显式 scope 解析 Run/Artifact 的内部运行身份。"""
         with self.sessions() as session:
-            return self._workspaces.get_profile(session, profile_id)
+            return resolve_runtime_identity(
+                session,
+                runtime_id,
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                workspace_id=workspace_id,
+            )
+
+    def _conversation_owner_identity(self, session, conversation: ConversationRecord) -> RuntimeIdentity:
+        if conversation.expert_owner_id is not None:
+            return resolve_runtime_identity(
+                session,
+                conversation.expert_owner_id,
+                scope_kind="expert",
+                scope_id=conversation.expert_owner_id,
+            )
+        if conversation.workspace_id is None:
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 没有运行身份所有者", 500)
+        config = self._workspaces.get_runtime_config(session, conversation.workspace_id)
+        return resolve_runtime_identity(
+            session,
+            config.runtime_id,
+            scope_kind="workspace",
+            scope_id=conversation.workspace_id,
+            workspace_id=conversation.workspace_id,
+        )
+
+    def conversation_owner_identity(self, conversation: ConversationRecord) -> RuntimeIdentity:
+        """Conversation 所有权身份；不受下一轮主执行者切换影响。"""
+        with self.sessions() as session:
+            return self._conversation_owner_identity(session, conversation)
+
+    def resolve_run_composition(
+        self,
+        conversation: ConversationRecord,
+    ) -> tuple[RunComposition, RuntimeIdentity]:
+        """在单一读取窗口内把草稿与参与者 roster 冻结为请求级组合。"""
+
+        with self.sessions() as session:
+            current = self._conversations.get(session, conversation.id)
+            self._conversations.attach_participants(session, [current])
+            draft = getattr(current, "_next_composition", None)
+            participant_ids = composition_participant_ids(draft)
+            primary_id = composition_primary_id(draft)
+            if current.expert_owner_id is not None or current.workspace_id is None:
+                identity = self._conversation_owner_identity(session, current)
+            elif primary_id is not None:
+                identity = resolve_runtime_identity(
+                    session,
+                    primary_id,
+                    scope_kind="workspace_expert",
+                    scope_id=primary_id,
+                    workspace_id=current.workspace_id,
+                )
+            else:
+                identity = self._conversation_owner_identity(session, current)
+            roster: list[CompositionParticipant] = []
+            for participant in getattr(current, "_participants", []):
+                roster.append(
+                    CompositionParticipant(
+                        workspace_expert_id=participant.workspace_expert_id,
+                        workspace_id=str(participant._workspace_id),
+                        instance_archived=participant._workspace_expert_archived_at is not None,
+                        expert_archived=participant._expert_archived_at is not None,
+                    )
+                )
+            composition = RunComposition.create(
+                primary_kind=identity.scope_kind,
+                primary_id=identity.scope_id,
+                participant_workspace_expert_ids=participant_ids,
+                requested_revision=max(1, int(identity.runtime_revision or 1)),
+                created_at=iso_now(),
+            )
+            try:
+                validate_composition_participants(
+                    composition,
+                    workspace_id=str(identity.workspace_id),
+                    roster=roster,
+                )
+            except ValueError as exc:
+                message = str(exc)
+                if "没有加入" in message or "不属于同一" in message:
+                    raise ConflictError("next_composition_invalid", message) from exc
+                if "实例已归档" in message:
+                    raise ConflictError("workspace_expert_archived", message) from exc
+                if "Expert 已归档" in message:
+                    raise ConflictError("expert_archived", message) from exc
+                raise
+            return composition, identity
+
+    def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
+        """按 Conversation 所有权与下一轮草稿选择当前请求级运行身份。"""
+        with self.sessions() as session:
+            if conversation.expert_owner_id is not None or conversation.workspace_id is None:
+                return self._conversation_owner_identity(session, conversation)
+            self._conversations.attach_participants(session, [conversation])
+            primary = composition_primary_id(getattr(conversation, "_next_composition", None))
+            if primary is not None:
+                return resolve_runtime_identity(
+                    session,
+                    primary,
+                    scope_kind="workspace_expert",
+                    scope_id=primary,
+                    workspace_id=conversation.workspace_id,
+                )
+            return self._conversation_owner_identity(session, conversation)
 
     def get_conversation(self, conversation_id: str) -> ConversationRecord:
         with self.sessions() as session:
@@ -196,6 +459,173 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._runs.get(session, run_id)
 
+    def get_run_with_attempts(self, run_id: str) -> RunRecord:
+        with self.sessions() as session:
+            run = self._runs.get(session, run_id)
+            return self._attempts.attach(session, [run])[0]
+
+    def attempts_for_run(self, run_id: str) -> list[RunAttemptRecord]:
+        with self.sessions() as session:
+            self._runs.get(session, run_id)
+            return self._attempts.for_run(session, run_id)
+
+    def active_attempt_for_run(self, run_id: str) -> RunAttemptRecord | None:
+        with self.sessions() as session:
+            return self._attempts.active(session, run_id)
+
+    def execution_context_for_run(self, run_id: str) -> dict:
+        """返回当前 Attempt 及其唯一 Snapshot；供执行循环消费。"""
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
+            if snapshot is None:
+                raise WorkbenchError("execution_snapshot_missing", "RunAttempt 缺少执行快照", 500)
+            return {"run": run, "attempt": attempt, "snapshot": snapshot}
+
+    def current_attempt_id(self, run_id: str) -> str | None:
+        attempt = self.active_attempt_for_run(run_id)
+        if attempt is not None:
+            return attempt.id
+        attempts = self.attempts_for_run(run_id)
+        return attempts[-1].id if attempts else None
+
+    def create_invocation(
+        self,
+        *,
+        run_id: str,
+        attempt_id: str,
+        invocation_thread_id: str,
+        parent_invocation_id: str | None = None,
+        workspace_expert_id: str | None = None,
+        status: str = "pending",
+        usage: dict | None = None,
+        error: str | None = None,
+    ):
+        with self.sessions.begin() as session:
+            return self._attempts.create_invocation(
+                session,
+                run_id=run_id,
+                attempt_id=attempt_id,
+                invocation_thread_id=invocation_thread_id,
+                parent_invocation_id=parent_invocation_id,
+                workspace_expert_id=workspace_expert_id,
+                status=status,
+                usage=usage,
+                error=error,
+            )
+
+    def update_invocation(
+        self,
+        invocation_id: str,
+        *,
+        status: str | None = None,
+        usage: dict | None = None,
+        error: str | None = None,
+        started: bool = False,
+        ended: bool = False,
+    ):
+        with self.sessions.begin() as session:
+            return self._attempts.update_invocation(
+                session,
+                invocation_id,
+                status=status,
+                usage=usage,
+                error=error,
+                started=started,
+                ended=ended,
+            )
+
+    def invocations_for_run(self, run_id: str) -> list[AgentInvocationRecord]:
+        with self.sessions() as session:
+            self._runs.get(session, run_id)
+            return self._attempts.invocations_for_run(session, run_id)
+
+    def expert_id_for_workspace_expert(self, workspace_expert_id: str) -> str | None:
+        """准入锁需要同时覆盖实例与 Expert 定义，避免更新/准入交错。"""
+        with self.sessions() as session:
+            instance = session.get(WorkspaceExpertRecord, workspace_expert_id)
+            return instance.expert_id if instance is not None else None
+
+    def workspace_expert_execution(self, workspace_expert_id: str) -> WorkspaceExpertExecution | None:
+        """读取实例执行视图；不存在时返回 None，归档状态交给应用层判定。"""
+        with self.sessions() as session:
+            instance = session.get(WorkspaceExpertRecord, workspace_expert_id)
+            if instance is None:
+                return None
+            expert = session.get(ExpertRecord, instance.expert_id)
+            workspace = session.get(WorkspaceRecord, instance.workspace_id)
+            if expert is None or workspace is None:
+                return None
+            overrides = dict(instance.config_overrides or {})
+            return WorkspaceExpertExecution(
+                workspace_expert_id=instance.id,
+                workspace_id=instance.workspace_id,
+                expert_id=instance.expert_id,
+                runtime_home=instance.runtime_home,
+                workspace_root=workspace.root_path,
+                prompt=str(overrides.get("prompt", expert.prompt)),
+                model=str(overrides.get("model", expert.model)),
+                provider_id=overrides.get("provider_id", expert.provider_id),
+                thinking=overrides.get("thinking", expert.thinking),
+                reasoning_level=overrides.get("reasoning_level", expert.reasoning_level),
+                runtime_revision=max(1, int(instance.expert_revision or 1)),
+                a2ui_enabled=False,
+                workspace_expert_archived=instance.archived_at is not None,
+                expert_archived=expert.archived_at is not None,
+                workspace_archived=workspace.archived_at is not None,
+            )
+
+    def require_workspace_expert_execution(
+        self,
+        workspace_expert_id: str,
+        *,
+        workspace_id: str,
+    ) -> WorkspaceExpertExecution:
+        """校验实例可作为下一次 Attempt 主执行者；历史解析不使用本入口。"""
+        execution = self.workspace_expert_execution(workspace_expert_id)
+        if execution is None:
+            raise NotFoundError("workspace_expert_not_found", "WorkspaceExpert 不存在")
+        if execution.workspace_id != workspace_id:
+            raise ConflictError(
+                "workspace_expert_workspace_mismatch",
+                "WorkspaceExpert 与 Conversation 不属于同一 Workspace",
+            )
+        if execution.workspace_expert_archived:
+            raise ConflictError("workspace_expert_archived", "已归档的 WorkspaceExpert 不能执行")
+        if execution.expert_archived:
+            raise ConflictError("expert_archived", "所属 Expert 已归档")
+        if execution.workspace_archived:
+            raise ConflictError("workspace_archived", "所属 Workspace 已归档")
+        home = Path(execution.runtime_home)
+        if not home.is_absolute() or home.is_symlink() or not home.is_dir():
+            raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")
+        return execution
+
+    def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
+        """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            if run.status not in RUN_REOPEN_SOURCES:
+                raise ConflictError("run_retry_active", "Run 尚未结算，不能重试")
+            previous = self._attempts.latest(session, run.id)
+            if previous is None:
+                previous = self._attempts.ensure_for_run(session, run)
+            if previous.unknown_side_effects:
+                raise ConflictError(
+                    "run_unknown_side_effects",
+                    "上一次执行存在未知副作用，不能自动重放；请先人工结算",
+                )
+            original = self._conversations.user_message_for_run(session, run.id)
+            if original is None:
+                raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
+            self._attempts.create_retry(session, run)
+            run.status = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
+            run.error = None
+            run.updated_at = iso_now()
+            session.flush()
+            return run, original.content
+
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> RunRecord | None:
         with self.sessions() as session:
             return self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -204,47 +634,56 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._runs.active_for_conversation(session, conversation_id)
 
-    def create_conversation(self, workspace_id: str | None, title: str) -> ConversationRecord:
-        profile = self.default_profile_for_workspace(workspace_id)
-        with self.sessions.begin() as session:
-            return self._conversations.create(session, profile.id, title)
-
-    def update_profile(
+    def create_conversation(
         self,
-        profile_id: str,
-        name: str | None,
-        prompt: str | None,
-        provider_id: str | None = None,
-        model: str | None = None,
-        provider_id_set: bool = False,
-        thinking: bool | None = None,
-        thinking_set: bool = False,
-        reasoning_level: str | None = None,
-        reasoning_level_set: bool = False,
-    ) -> AgentProfileRecord:
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationRecord:
+        if expert_owner_id is not None:
+            with self.sessions.begin() as session:
+                expert = session.get(ExpertRecord, expert_owner_id)
+                if expert is None:
+                    raise WorkbenchError("expert_not_found", "Expert 不存在", 404)
+                if expert.archived_at is not None:
+                    raise ConflictError("expert_archived", "已归档的 Expert 不能创建直属会话，请先恢复")
+                return self._conversations.create(
+                    session,
+                    workspace_id=None,
+                    expert_owner_id=expert_owner_id,
+                    title=title,
+                )
+        resolved_id = workspace_id or self.current_workspace_id()
+        workspace = self.get_workspace(resolved_id)
+        if workspace.archived_at is not None:
+            raise ConflictError("workspace_archived", "已归档的工作区不能创建会话，请先恢复")
         with self.sessions.begin() as session:
-            profile = self._workspaces.get_profile(session, profile_id)
-            if self._runs.has_active_for_profile(session, profile_id):
-                raise WorkbenchError("profile_busy", "Agent 仍有活动 Run，不能更新配置")
-            material_change = False
-            if name is not None and profile.name != name:
-                profile.name = name
-                material_change = True
-            if prompt is not None and profile.prompt != prompt:
-                profile.prompt = prompt
-                material_change = True
-            if material_change:
-                profile.runtime_revision = (profile.runtime_revision or 1) + 1
-            if provider_id_set:
-                profile.provider_id = provider_id
-            if model is not None:
-                profile.model = model
-            if thinking_set:
-                profile.thinking = thinking
-            if reasoning_level_set:
-                profile.reasoning_level = reasoning_level
-            profile.updated_at = iso_now()
-            return profile
+            self._workspaces.get_runtime_config(session, resolved_id)
+            return self._conversations.create(
+                session,
+                workspace_id=resolved_id,
+                expert_owner_id=None,
+                title=title,
+            )
+
+    @staticmethod
+    def _policy_payload(policy) -> dict:
+        return {
+            "mode": policy.mode,
+            "readable_roots": [root.as_posix() for root in policy.readable_roots],
+            "writable_roots": [root.as_posix() for root in policy.writable_roots],
+            "network": policy.network,
+            "env_allowlist": sorted(policy.env_allowlist),
+            "additional_toolchain_roots": [root.as_posix() for root in policy.additional_toolchain_roots],
+            "limits": {
+                "wall_seconds": policy.limits.wall_seconds,
+                "cpu_seconds": policy.limits.cpu_seconds,
+                "memory_bytes": policy.limits.memory_bytes,
+                "process_count": policy.limits.process_count,
+                "output_bytes": policy.limits.output_bytes,
+            },
+        }
 
     def create_run(
         self,
@@ -252,30 +691,73 @@ class WorkbenchStore:
         operation_id: str,
         message: str,
         runtime_request=None,
+        *,
+        composition: RunComposition | None = None,
+        identity: RuntimeIdentity | None = None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
-        profile = self.get_profile(conversation.profile_id)
+        # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
+        # 执行者随后被归档或草稿变化而重新校验当前组合。
+        with self.sessions.begin() as session:
+            existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+            if existing is not None:
+                original = self._conversations.user_message_for_run(session, existing.id)
+                if original and original.content != message:
+                    raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                self._attempts.ensure_for_run(session, existing)
+                return existing, True
+        if composition is None or identity is None:
+            composition, identity = self.resolve_run_composition(conversation)
+        if conversation.expert_owner_id is not None:
+            if identity.scope_kind != "expert" or identity.scope_id != conversation.expert_owner_id:
+                raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        elif identity.workspace_id != conversation.workspace_id:
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        if identity.scope_kind == "workspace_expert":
+            self.require_workspace_expert_execution(
+                identity.scope_id,
+                workspace_id=conversation.workspace_id or identity.workspace_id,
+            )
         snapshot = (
-            runtime_request.run_snapshot()
+            dict(runtime_request.run_snapshot())
             if runtime_request is not None
             else {
-                "workspace_id": conversation.workspace_id,
-                "runtime_id": conversation.profile_id,
+                "workspace_id": identity.workspace_id,
+                "runtime_id": identity.runtime_id,
                 "provider_id": conversation.provider_id
                 if conversation.provider_id is not None
-                else profile.provider_id,
-                "model": conversation.model or profile.model,
-                "thinking": conversation.thinking if conversation.thinking is not None else profile.thinking,
+                else identity.provider_id,
+                "model": conversation.model or identity.model,
+                "thinking": conversation.thinking if conversation.thinking is not None else identity.thinking,
                 "reasoning_level": (
                     conversation.reasoning_level
                     if conversation.reasoning_level is not None
-                    else profile.reasoning_level
+                    else identity.reasoning_level
                 ),
-                "runtime_revision": profile.runtime_revision or 1,
+                "runtime_revision": identity.runtime_revision,
                 "config_hash": "",
-                "a2ui_enabled": bool(profile.a2ui_enabled),
+                "a2ui_enabled": identity.a2ui_enabled,
             }
         )
+        snapshot["scope_kind"] = identity.scope_kind
+        snapshot["scope_id"] = identity.scope_id
+        system_prompt = (runtime_request.system_prompt if runtime_request is not None else identity.prompt) or ""
+        snapshot["system_prompt"] = system_prompt
+        snapshot["prompt_hash"] = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()
+        composition_payload = composition.to_dict()
+        policy = workspace_sandbox_policy(identity.workspace)
+        attempt_snapshot = {
+            **snapshot,
+            "policy_hash": policy_hash(policy),
+            "policy": self._policy_payload(policy),
+            "resolved_capabilities": {"a2ui_enabled": bool(snapshot.get("a2ui_enabled"))},
+            "working_root": identity.workspace,
+            "runtime_home": identity.agent_home,
+            "memory_namespace": identity.memory_namespace,
+            "composition_json": composition_payload,
+        }
+        run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
+        run_snapshot["composition_json"] = composition_payload
         try:
             with self.sessions.begin() as session:
                 existing = self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -283,10 +765,25 @@ class WorkbenchStore:
                     original = self._conversations.user_message_for_run(session, existing.id)
                     if original and original.content != message:
                         raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                    self._attempts.ensure_for_run(session, existing)
                     return existing, True
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
-                run = self._runs.create(session, conversation_id, operation_id, snapshot)
+                run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
+                attempt = self._attempts.create_initial(session, run, attempt_snapshot)
+                self._events.append(
+                    session,
+                    run.id,
+                    "run.composition_selected",
+                    {
+                        "run_id": run.id,
+                        "attempt_id": attempt.id,
+                        "composition_hash": composition.hash,
+                        "composition": composition_payload,
+                    },
+                    attempt_id=attempt.id,
+                )
+                session.refresh(run)
                 self._conversations.add_message(session, conversation_id, run.id, "user", message)
                 self._conversations.touch_for_new_run(session, conversation_id, message)
                 return run, False
@@ -297,26 +794,20 @@ class WorkbenchStore:
                     return existing, True
             raise WorkbenchError("run_already_active", "当前会话已有活动 Run") from exc
 
-    def profile_ids_for_provider(self, provider_id: str) -> set[str]:
+    def runtime_ids_for_provider(self, provider_id: str) -> set[str]:
         with self.sessions() as session:
-            profile_ids = self._workspaces.profiles_for_provider(session, provider_id)
-            profile_ids.update(self._conversations.profile_ids_for_provider(session, provider_id))
-            profile_ids.update(self._runs.profile_ids_for_provider(session, provider_id))
-            return profile_ids
+            runtime_ids = self._experts.ids_for_provider(session, provider_id)
+            runtime_ids.update(self._workspaces.runtime_config_ids_for_provider(session, provider_id))
+            runtime_ids.update(self._conversations.runtime_ids_for_provider(session, provider_id))
+            runtime_ids.update(self._runs.runtime_ids_for_provider(session, provider_id))
+            return runtime_ids
 
-    def provider_reference_ids(self, provider_id: str) -> set[str]:
-        """删除 Provider 前检查专家、会话与历史 Run 的所有引用。"""
+    def provider_bound_runtime_ids(self, provider_id: str) -> set[str]:
+        """仍在 Expert 或 WRC 中绑定该 Provider 的运行配置；会话级覆盖可随删除解绑。"""
         with self.sessions() as session:
-            references: set[str] = set()
-            references.update(
-                f"profile:{value}" for value in self._workspaces.reference_ids_for_provider(session, provider_id)
-            )
-            references.update(
-                f"conversation:{value}"
-                for value in self._conversations.reference_ids_for_provider(session, provider_id)
-            )
-            references.update(f"run:{value}" for value in self._runs.reference_ids_for_provider(session, provider_id))
-            return references
+            runtime_ids = self._experts.ids_for_provider(session, provider_id)
+            runtime_ids.update(self._workspaces.runtime_config_ids_for_provider(session, provider_id))
+            return runtime_ids
 
     def provider_active_run_ids(self, provider_id: str) -> set[str]:
         """删除前只阻止仍引用该 Provider 的活动 Run。"""
@@ -324,20 +815,27 @@ class WorkbenchStore:
             return self._runs.active_run_ids_for_provider(session, provider_id)
 
     def detach_provider(self, provider_id: str, session) -> set[str]:
-        """解除当前绑定并返回需要失效的 Profile；历史 Run 快照保持不变。"""
-        profile_ids = self._workspaces.detach_provider(session, provider_id)
-        profile_ids.update(self._conversations.detach_provider(session, provider_id))
-        return profile_ids
+        """解除当前绑定并返回需要失效的运行身份；历史 Run 快照保持不变。"""
+        runtime_ids = self._experts.detach_provider(session, provider_id)
+        runtime_ids.update(self._workspaces.detach_provider(session, provider_id))
+        runtime_ids.update(self._conversations.detach_provider(session, provider_id))
+        return runtime_ids
 
-    def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
+    def has_active_for_expert(self, expert_id: str) -> bool:
+        """Expert 直属或 WorkspaceExpert Snapshot 中仍有活动 Attempt。"""
         with self.sessions() as session:
-            return self._runs.active_profile_ids(session, profile_ids)
+            return self._runs.has_active_for_expert(session, expert_id)
 
-    def bump_runtime_revisions(self, profile_ids: set[str]) -> None:
-        if not profile_ids:
+    def active_runtime_ids(self, runtime_ids: set[str] | None = None) -> set[str]:
+        with self.sessions() as session:
+            return self._runs.active_runtime_ids(session, runtime_ids)
+
+    def bump_runtime_revisions(self, runtime_ids: set[str]) -> None:
+        if not runtime_ids:
             return
         with self.sessions.begin() as session:
-            self._workspaces.bump_runtime_revisions(session, profile_ids)
+            self._experts.bump_runtime_revisions(session, runtime_ids)
+            self._workspaces.bump_runtime_revisions(session, runtime_ids)
 
     def transition(
         self,
@@ -345,21 +843,50 @@ class WorkbenchStore:
         expected: str | tuple[str, ...] | list[str] | set[str],
         target: str,
         error: str | None = None,
+        *,
+        unknown_side_effects: bool | None = None,
     ) -> RunRecord:
-        """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
+        """以 expected 为比较条件原子推进 Run 与当前 Attempt。"""
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         with self.sessions.begin() as session:
-            return self._runs.transition(session, run_id, expected, target, error)
+            run = self._runs.transition(session, run_id, expected, target, error)
+            self._attempts.sync_run_status(
+                session,
+                run,
+                target,
+                error,
+                unknown_side_effects=unknown_side_effects,
+            )
+            # cancelling 是 Run 的资源结算宽限期，没有对应 Attempt 状态；
+            # 其余 Run 事实必须能从 Attempt 完整汇总。
+            if target != "cancelling":
+                aggregated = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
+                if aggregated != run.status:
+                    run.status = aggregated
+                    run.updated_at = iso_now()
+            return run
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""
         return self.transition(run_id, RUN_STATUSES, status, error)
 
-    def append_event(self, run_id: str, event_type: str, payload: dict, durable: bool = True) -> tuple[int, str, str]:
+    def append_event(
+        self,
+        run_id: str,
+        event_type: str,
+        payload: dict,
+        durable: bool = True,
+        attempt_id: str | None = None,
+    ) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
-            return self._events.append(session, run_id, event_type, payload, durable)
+            resolved = attempt_id or self._attempts.active(session, run_id)
+            resolved_id = resolved.id if hasattr(resolved, "id") else resolved
+            if resolved_id is None:
+                latest = self._attempts.latest(session, run_id)
+                resolved_id = latest.id if latest is not None else None
+            return self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
 
     def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
         with self.sessions.begin() as session:
@@ -372,7 +899,7 @@ class WorkbenchStore:
     def save_artifact(
         self,
         run: RunRecord,
-        profile_id: str,
+        runtime_id: str,
         name: str,
         relative_path: str,
         content_type: str,
@@ -382,10 +909,11 @@ class WorkbenchStore:
         content_hash: str | None = None,
     ) -> ArtifactRecord:
         with self.sessions.begin() as session:
-            return self._artifacts.save(
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            artifact = self._artifacts.save(
                 session,
                 run,
-                profile_id,
+                runtime_id,
                 name,
                 relative_path,
                 content_type,
@@ -393,6 +921,8 @@ class WorkbenchStore:
                 root_kind=root_kind,
                 content_hash=content_hash,
             )
+            artifact.attempt_id = attempt.id
+            return artifact
 
     def record_usage(self, run_id: str, usage: dict, call_id: str | None = None) -> RunRecord:
         """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
@@ -416,7 +946,10 @@ class WorkbenchStore:
     def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
         with self.sessions.begin() as session:
-            return self._approvals.create_pending(session, run, event)
+            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            result = self._approvals.create_pending(session, run, event, attempt_id=attempt.id)
+            self._attempts.sync_run_status(session, run, "waiting_for_approval")
+            return result
 
     def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
@@ -469,11 +1002,19 @@ class WorkbenchStore:
     def snapshot(self, conversation_id: str) -> dict:
         with self.sessions() as session:
             conversation = self._conversations.get(session, conversation_id)
-            profile = self._workspaces.get_profile(session, conversation.profile_id)
-            runs = self._runs.list_for_conversation(session, conversation_id)
+            self._conversations.attach_participants(session, [conversation])
+            owner = self._conversation_owner_identity(session, conversation)
+            runs = self._attempts.attach(
+                session,
+                self._runs.list_for_conversation(session, conversation_id),
+            )
             messages = self._conversations.messages(session, conversation_id)
             a2ui = self._conversations.a2ui_messages(session, conversation_id)
-            artifacts = self._artifacts.list_for_profile(session, conversation.profile_id)
+            artifacts = self._artifacts.list_for_owner(
+                session,
+                workspace_id=conversation.workspace_id,
+                expert_owner_id=conversation.expert_owner_id,
+            )
             active = next((run for run in runs if run.status in ACTIVE_STATUSES), None)
             focus = active or (runs[0] if runs else None)
             projection = project_conversation_run_status(run.status for run in runs)
@@ -483,7 +1024,19 @@ class WorkbenchStore:
             if projection.active_run_status == "waiting_for_approval":
                 conversation._pending_approval_kind = self._approvals.latest_pending_kind(session, conversation_id)
             return {
-                "profile": profile,
+                "owner": {
+                    "kind": owner.scope_kind,
+                    "scope_kind": owner.scope_kind,
+                    "scope_id": owner.scope_id,
+                    "workspace_id": conversation.workspace_id,
+                    "expert_owner_id": conversation.expert_owner_id,
+                    "name": owner.name,
+                    "model": owner.model,
+                    "provider_id": owner.provider_id,
+                    "thinking": owner.thinking,
+                    "reasoning_level": owner.reasoning_level,
+                    "runtime_revision": owner.runtime_revision,
+                },
                 "conversation": conversation,
                 "runs": runs,
                 "messages": messages,
@@ -497,8 +1050,84 @@ class WorkbenchStore:
     def interrupt_active_runs(self) -> int:
         with self.sessions.begin() as session:
             runs = self._runs.interrupt_active(session)
+            attempt_schema = self._attempts.schema_available(session)
+            for run in runs:
+                if not attempt_schema:
+                    continue
+                attempt = self._attempts.active(session, run.id)
+                open_calls: list[str] = []
+                flagged = False
+                if attempt is not None:
+                    open_calls, flagged = self._events.unknown_side_effect_facts(
+                        session,
+                        run.id,
+                        attempt.id,
+                    )
+                unknown = bool(open_calls or flagged)
+                if open_calls:
+                    preview = ", ".join(open_calls[:8])
+                    if len(open_calls) > 8:
+                        preview += ", …"
+                    error = f"backend_restart: unsettled_tool_calls: {preview}"
+                elif flagged:
+                    error = "backend_restart: runtime_reported_unknown_side_effects"
+                else:
+                    error = "backend_restart: 后端重启，运行已中断"
+                run.error = error
+                run.updated_at = iso_now()
+                self._attempts.interrupt_run(
+                    session,
+                    run,
+                    error,
+                    unknown_side_effects=unknown,
+                )
+                run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
             self._approvals.cancel_all_active(session)
             return len(runs)
+
+    def settle_unknown_side_effects(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None = None,
+    ):
+        """人工结算未知副作用；结算事实写入不可变 RunEvent 后才允许 retry。"""
+        clean_actor = actor.strip()
+        if not clean_actor:
+            raise ValidationError("settlement_actor_invalid", "结算人不能为空")
+        if result not in {"no_effect", "handled", "abandoned"}:
+            raise ValidationError("settlement_result_invalid", "未知的结算结果")
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            attempt = self._attempts.latest(session, run.id)
+            if attempt is None or not attempt.unknown_side_effects:
+                raise ConflictError("run_no_unknown_side_effects", "该 Run 没有待结算的未知副作用")
+            if run.status not in TERMINAL_STATUSES:
+                raise ConflictError("run_not_settled", "Run 尚未结算，不能人工结算未知副作用")
+            settled_at = iso_now()
+            payload = {
+                "actor": clean_actor,
+                "result": result,
+                "note": note,
+                "settled_at": settled_at,
+                "previous_error": attempt.error,
+            }
+            self._events.append(
+                session,
+                run.id,
+                "run.unknown_side_effects_settled",
+                payload,
+                attempt_id=attempt.id,
+            )
+            attempt.unknown_side_effects = False
+            attempt.error = f"{attempt.error or '未知副作用'}；已由 {clean_actor} 结算：{result}"
+            attempt.updated_at = settled_at
+            run.error = f"{run.error or '未知副作用'}；已人工结算：{result}"
+            run.updated_at = settled_at
+            run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
+            return run
 
     def durable_events(self, run_id: str, after: int) -> Iterable[RunEventRecord]:
         with self.sessions() as session:

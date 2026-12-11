@@ -3,8 +3,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from application.ports import ProfileLocks
-from application.views import WorkspaceView
+from application.ports import RuntimeLocks
+from application.providers.ports import ProviderBindings
+from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
     WorkspaceDirectory,
@@ -31,6 +32,9 @@ class WorkspaceQueries:
     def get(self, workspace_id: str) -> WorkspaceView:
         return self.workspaces.get(workspace_id)
 
+    def runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigView:
+        return self.workspaces.runtime_config(workspace_id)
+
 
 class WorkspaceCommands:
     """Workspace 生命周期；删除与本地目录操作也属于资源用例。"""
@@ -41,13 +45,17 @@ class WorkspaceCommands:
         writer: WorkspaceWriter,
         directory: WorkspaceDirectory,
         deletion: WorkspaceDeletionStore,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
+        bindings: ProviderBindings,
+        default_model: str,
     ):
         self.reader = reader
         self.writer = writer
         self.directory = directory
         self.deletion = deletion
         self.locks = locks
+        self.bindings = bindings
+        self.default_model = default_model
 
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return self.writer.create(root_path, name)
@@ -82,9 +90,55 @@ class WorkspaceCommands:
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView:
         return self.writer.update(workspace_id, name, a2ui_enabled)
 
+    async def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigView:
+        initial = self.reader.runtime_config(workspace_id)
+        async with self.locks.locked_runtimes({initial.runtime_id}):
+            current = self.reader.runtime_config(workspace_id)
+            next_provider = provider_id if provider_set else current.provider_id
+            next_model = model if model is not None else current.model
+            if provider_set and provider_id is None:
+                next_model = model or self.default_model
+            next_thinking = thinking if thinking_set else current.thinking
+            next_reasoning = reasoning_level if reasoning_level_set else current.reasoning_level
+
+            provider_or_model_changed = (provider_set and provider_id != current.provider_id) or (
+                model is not None and next_model != current.model
+            )
+            reasoning_changed = reasoning_level_set and next_reasoning != current.reasoning_level
+            if provider_or_model_changed:
+                self.bindings.validate_binding(next_provider, next_model)
+            if next_provider is not None and (provider_or_model_changed or reasoning_changed):
+                self.bindings.validate_reasoning_level(next_provider, next_model, next_reasoning)
+
+            return self.writer.update_runtime_config(
+                workspace_id,
+                prompt=prompt,
+                provider_id=provider_id,
+                provider_id_set=provider_set,
+                model=next_model,
+                thinking=next_thinking,
+                thinking_set=thinking_set,
+                reasoning_level=next_reasoning,
+                reasoning_level_set=reasoning_level_set,
+                expected_revision=expected_revision,
+            )
+
     async def archive(self, workspace_id: str) -> WorkspaceView:
-        profiles = self.deletion.profiles_for_workspace(workspace_id)
-        async with self.locks.locked_profiles({profile.id for profile in profiles}):
+        runtime_homes = self.deletion.runtime_homes_for_workspace(workspace_id)
+        async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
             return self.writer.archive(workspace_id)
 
     def unarchive(self, workspace_id: str) -> WorkspaceView:
@@ -101,10 +155,10 @@ class WorkspaceCommands:
             raise ConflictError("workspace_not_archived", "工作区必须先归档，才能永久删除")
         if workspace_id == store.current_id():
             raise ConflictError("workspace_active", "当前工作区不能永久删除")
-        profiles = store.profiles_for_workspace(workspace_id)
+        runtime_homes = store.runtime_homes_for_workspace(workspace_id)
         conversation_ids = store.conversation_ids_for_workspace(workspace_id)
 
-        async with self.locks.locked_profiles({profile.id for profile in profiles}):
+        async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
             # 归档时已阻止活动 Run；这里仍做一次防御性检查。
             for conversation_id in conversation_ids:
                 if store.active_run_for_conversation(conversation_id) is not None:
@@ -117,24 +171,21 @@ class WorkspaceCommands:
                 reason="workspace_permanent_delete",
             )
             failed = store.delete_agent_homes(homes)
-            profiles_by_id = {profile.id: profile for profile in profiles}
             for failure in failed:
-                profile = profiles_by_id.get(failure.profile_id)
-                if profile is not None:
-                    store.record_retention(
-                        workspace,
-                        failure.profile_id,
-                        failure.path,
-                        "agent_home_delete_failed",
-                        failure.detail,
-                    )
+                store.record_retention(
+                    workspace,
+                    failure.runtime_id,
+                    failure.path,
+                    "agent_home_delete_failed",
+                    failure.detail,
+                )
                 logger.warning(
                     "agent home deletion failed and was retained",
                     extra={
                         "event": "workspace.agent_home_retain",
                         "context": {
                             "workspace_id": workspace_id,
-                            "profile_id": failure.profile_id,
+                            "runtime_id": failure.runtime_id,
                             "path": str(failure.path),
                         },
                     },

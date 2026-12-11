@@ -126,6 +126,61 @@ describe('local token authorization', () => {
     expect(headerOf(fetchMock.mock.calls[3][1], 'X-Syncore-Token')).toBe('token-2');
   });
 
+  it('manages experts and their direct conversations through the new APIs', async () => {
+    const calls: Array<{url: string; init?: RequestInit}> = [];
+    installFetch(async (url, init) => {
+      calls.push({url, init});
+      if (url.endsWith('/conversations')) return jsonResponse({id: 'conversation-1', expert_owner_id: 'expert-1'});
+      if (url.includes('/conversations?')) return jsonResponse([{id: 'conversation-1'}]);
+      if (url.endsWith('/archive') || url.endsWith('/unarchive')) return jsonResponse({id: 'expert-1'});
+      if (url.endsWith('/experts/expert-1?confirm=true')) return new Response(null, {status: 204});
+      if (url.endsWith('/experts')) {
+        return jsonResponse((init?.method ?? 'GET') === 'POST' ? {id: 'expert-2'} : [{id: 'expert-1'}]);
+      }
+      return jsonResponse({id: 'expert-1'});
+    });
+
+    await expect(workbenchApi.listExperts()).resolves.toEqual([{id: 'expert-1'}]);
+    await expect(workbenchApi.getExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.createExpert({
+      name: '新专家',
+      prompt: '提示词',
+      source_workspace_id: 'workspace-1',
+    })).resolves.toEqual({id: 'expert-2'});
+    await expect(workbenchApi.updateExpert('expert-1', {name: '新名称'})).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.archiveExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.unarchiveExpert('expert-1')).resolves.toEqual({id: 'expert-1'});
+    await expect(workbenchApi.deleteExpert('expert-1')).resolves.toBeUndefined();
+    await expect(workbenchApi.createExpertConversation('expert-1', '直属会话')).resolves.toEqual({
+      id: 'conversation-1',
+      expert_owner_id: 'expert-1',
+    });
+    await expect(workbenchApi.listConversations({expertOwnerId: 'expert-1'})).resolves.toEqual([
+      {id: 'conversation-1'},
+    ]);
+
+    expect(calls.map(call => String(call.url))).toEqual([
+      '/api/workbench/experts',
+      '/api/workbench/experts/expert-1',
+      '/api/workbench/experts',
+      '/api/workbench/experts/expert-1',
+      '/api/workbench/experts/expert-1/archive',
+      '/api/workbench/experts/expert-1/unarchive',
+      '/api/workbench/experts/expert-1?confirm=true',
+      '/api/workbench/experts/expert-1/conversations',
+      '/api/workbench/conversations?expert_owner_id=expert-1',
+    ]);
+    expect(calls[2].init?.method).toBe('POST');
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({
+      name: '新专家',
+      prompt: '提示词',
+      source_workspace_id: 'workspace-1',
+    });
+    expect(calls[3].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[3].init?.body))).toEqual({name: '新名称'});
+    expect(calls[4].init?.method).toBe('POST');
+  });
+
   it('downloads an artifact as an authorized Blob', async () => {
     const fetchMock = installFetch(async (url) => {
       if (url.endsWith('/artifacts/artifact-1')) {

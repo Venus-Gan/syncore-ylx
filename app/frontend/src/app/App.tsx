@@ -13,10 +13,13 @@ import {
 import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
 import {AppRail} from './AppRail';
 import {SettingsPage, type SettingsSection} from './SettingsPage';
+import type {WorkspaceRuntimeConfig, WorkspaceRuntimeConfigUpdate} from '../api/types';
 import {Sidebar, type SidebarActions} from './Sidebar';
 import {Topbar, type RunStatusTone} from './Topbar';
 import {ResizeHandle} from '../components/ResizeHandle';
 import {ComposerDock} from '../features/conversation/ComposerDock';
+import {ConversationComposition} from '../features/conversation/ConversationComposition';
+import {activeCompositionParticipantIds} from '../features/conversation/composition';
 import {ConversationStream} from '../features/conversation/ConversationStream';
 import {InspectorPanel} from '../features/conversation/InspectorPanel';
 import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
@@ -27,6 +30,9 @@ import type {
   Bootstrap,
   Conversation,
   ContextUsage,
+  Expert,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
   RunEvent,
   RunStatus,
   RunTrace as HistoricalTrace,
@@ -45,7 +51,16 @@ type Route = {view: 'workbench'} | {view: 'settings'; section: SettingsSection};
 function parseRoute(): Route {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash === 'settings' || hash.startsWith('settings/')) {
-    return {view: 'settings', section: hash.includes('appearance') ? 'appearance' : 'providers'};
+    const section: SettingsSection = hash.includes('appearance')
+      ? 'appearance'
+      : hash.includes('experts')
+        ? 'experts'
+        : hash.includes('memory')
+          ? 'memory'
+          : hash.includes('runtime')
+            ? 'runtime'
+            : 'providers';
+    return {view: 'settings', section};
   }
   return {view: 'workbench'};
 }
@@ -98,6 +113,8 @@ export function App() {
   const [route, setRoute] = useState<Route>(parseRoute);
   const [settingsNavCollapsed, setSettingsNavCollapsed] = useState(false);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [experts, setExperts] = useState<Expert[] | null>(null);
+  const [workspaceExperts, setWorkspaceExperts] = useState<WorkspaceExpert[]>([]);
   const [input, setInput] = useState('');
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [contextError, setContextError] = useState('');
@@ -107,7 +124,9 @@ export function App() {
   const [approvalSubmitting, setApprovalSubmitting] = useState(false);
   const [artifactDownloadId, setArtifactDownloadId] = useState<string | null>(null);
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
+  const [runtimeConfig, setRuntimeConfig] = useState<WorkspaceRuntimeConfig | null>(null);
   const subscription = useRef<AbortController | null>(null);
+  const runtimeConfigRequest = useRef(0);
   const streamTask = useRef<Promise<void> | null>(null);
   const contextRequest = useRef(0);
   const conversationStore = useConversationStore();
@@ -156,6 +175,97 @@ export function App() {
   const closeSettings = () => {
     window.location.hash = '#/';
     setRoute({view: 'workbench'});
+  };
+
+  const loadRuntimeConfig = async (workspaceId: string) => {
+    const ticket = ++runtimeConfigRequest.current;
+    try {
+      const config = await workbenchApi.runtimeConfig(workspaceId);
+      if (ticket === runtimeConfigRequest.current) setRuntimeConfig(config);
+    } catch {
+      if (ticket === runtimeConfigRequest.current) setRuntimeConfig(null);
+    }
+  };
+
+  const saveRuntimeConfig = async (body: WorkspaceRuntimeConfigUpdate) => {
+    if (!bootstrap) return;
+    await workbenchApi.updateRuntimeConfig(bootstrap.current_workspace_id, body);
+    await reloadBootstrap();
+  };
+
+  /** Expert 列表以 /experts 为运行时事实源；Bootstrap 仅作首屏 API 失败时的兜底。 */
+  const loadExperts = async () => {
+    try {
+      setExperts(await workbenchApi.listExperts());
+    } catch {
+      // 保留上一次 API 结果或 Bootstrap 兜底，不把本地读取失败伪装成空列表。
+    }
+  };
+
+  const loadWorkspaceExperts = async (workspaceId: string) => {
+    try {
+      const [active, archived] = await Promise.all([
+        workbenchApi.listWorkspaceExperts(workspaceId),
+        workbenchApi.listWorkspaceExperts(workspaceId, true),
+      ]);
+      setWorkspaceExperts([...active, ...archived]);
+    } catch {
+      // 实例列表是独立读模型；读取失败时保留上一次结果，不伪装成空列表。
+    }
+  };
+
+  const createExpert = async (body: Parameters<typeof workbenchApi.createExpert>[0]) => {
+    await workbenchApi.createExpert(body);
+    await loadExperts();
+  };
+
+  const updateExpert = async (expertId: string, body: Parameters<typeof workbenchApi.updateExpert>[1]) => {
+    await workbenchApi.updateExpert(expertId, body);
+    await loadExperts();
+  };
+
+  const archiveExpert = async (expertId: string) => {
+    await workbenchApi.archiveExpert(expertId);
+    await loadExperts();
+  };
+
+  const unarchiveExpert = async (expertId: string) => {
+    await workbenchApi.unarchiveExpert(expertId);
+    await loadExperts();
+  };
+
+  const deleteExpert = async (expertId: string) => {
+    await workbenchApi.deleteExpert(expertId);
+    await loadExperts();
+    await reloadBootstrap();
+  };
+
+  const createWorkspaceExpert = async (body: WorkspaceExpertCreate) => {
+    await workbenchApi.createWorkspaceExpert(body);
+    await loadWorkspaceExperts(body.workspace_id);
+  };
+
+  const syncWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = await workbenchApi.syncWorkspaceExpert(workspaceExpertId);
+    await loadWorkspaceExperts(instance.workspace_id);
+  };
+
+  const archiveWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = await workbenchApi.archiveWorkspaceExpert(workspaceExpertId);
+    await loadWorkspaceExperts(instance.workspace_id);
+  };
+
+  const deleteWorkspaceExpert = async (workspaceExpertId: string) => {
+    const instance = workspaceExperts.find(item => item.id === workspaceExpertId);
+    await workbenchApi.deleteWorkspaceExpert(workspaceExpertId);
+    if (instance) await loadWorkspaceExperts(instance.workspace_id);
+  };
+
+  const createExpertConversation = async (expertId: string) => {
+    const conversation = await workbenchApi.createExpertConversation(expertId, '未命名探索');
+    await reloadBootstrap();
+    closeSettings();
+    await selectConversation(conversation.id);
   };
 
   /** 每次快照请求都有独立 ticket；切换会话会让迟到响应在 reducer 前就被拒绝。 */
@@ -311,6 +421,8 @@ export function App() {
       .then(data => {
         if (!alive || !conversationStore.isGenerationCurrent(token.generation)) return;
         setBootstrap(data);
+        void loadExperts();
+        void loadRuntimeConfig(data.current_workspace_id);
         if (!conversationStore.applySnapshot(token, data.snapshot, true)) return;
         if (data.snapshot.messages.length > 0 || data.snapshot.a2ui_messages.length > 0) {
           void refreshContextUsage(data.snapshot.conversation.id);
@@ -332,6 +444,12 @@ export function App() {
     };
   }, []);
 
+
+  useEffect(() => {
+    if (route.view !== 'settings' || route.section !== 'experts' || !bootstrap) return;
+    void loadWorkspaceExperts(bootstrap.current_workspace_id);
+  }, [route.view, route.view === 'settings' ? route.section : null, bootstrap?.current_workspace_id]);
+
   // 后端在首次 Run 时改写会话标题与更新时间，左栏列表必须跟随当前快照，不等刷新。
   useEffect(() => {
     if (!snapshot) return;
@@ -346,25 +464,24 @@ export function App() {
     });
   }, [snapshot]);
 
-  const currentProfile = bootstrap?.profiles.find(
-    profile => profile.workspace_id === bootstrap.current_workspace_id && profile.kind === 'default',
-  ) ?? null;
-
-  // 会话级字段优先；空值回退默认专家 Profile，与服务端 effective_profile 一致。
-  const effectiveProviderId = snapshot?.conversation.provider_id ?? currentProfile?.provider_id ?? null;
-  const effectiveModel = snapshot?.conversation.model ?? currentProfile?.model ?? null;
-  const effectiveThinking = snapshot?.conversation.thinking ?? currentProfile?.thinking ?? null;
+  // default 配置属于 Workspace，不属于 Expert；会话级覆盖为空时才回退 WRC。
+  const currentRuntimeConfig = runtimeConfig?.workspace_id === bootstrap?.current_workspace_id
+    ? runtimeConfig
+    : null;
+  const effectiveProviderId = snapshot?.conversation.provider_id ?? currentRuntimeConfig?.provider_id ?? null;
+  const effectiveModel = snapshot?.conversation.model ?? currentRuntimeConfig?.model ?? null;
+  const effectiveThinking = snapshot?.conversation.thinking ?? currentRuntimeConfig?.thinking ?? null;
   const selectedProvider = bootstrap?.providers?.find(
     provider => provider.id === effectiveProviderId && provider.enabled && provider.secret_configured,
   ) ?? null;
   const selectedModel = selectedProvider?.models?.find(model => model.id === effectiveModel) ?? null;
   const effectiveReasoningLevel = snapshot?.conversation.reasoning_level
-    ?? currentProfile?.reasoning_level
+    ?? currentRuntimeConfig?.reasoning_level
     ?? selectedModel?.default_reasoning_level
     ?? null;
   const modelReady = Boolean(selectedModel) || bootstrap?.runtime === 'fake';
   const modelLabel = selectedModel?.display_name
-    ?? (bootstrap?.runtime === 'fake' ? bootstrap.model : '未选择模型');
+    ?? (bootstrap?.runtime === 'fake' ? currentRuntimeConfig?.model ?? bootstrap.model : '未选择模型');
   const currentWorkspace = bootstrap?.workspaces.find(
     workspace => workspace.id === bootstrap.current_workspace_id,
   ) ?? null;
@@ -406,6 +523,8 @@ export function App() {
     const data = await workbenchApi.bootstrap();
     if (!conversationStore.isGenerationCurrent(token.generation)) return;
     setBootstrap(data);
+    void loadExperts();
+    void loadRuntimeConfig(data.current_workspace_id);
     setContextUsage(null);
     setContextError('');
     if (data.snapshot.conversation.workspace_id !== data.current_workspace_id) {
@@ -607,6 +726,36 @@ export function App() {
       }
       throw cause;
     }
+  };
+
+
+  const refreshComposition = async (conversationId: string) => {
+    await refreshSnapshot(conversationId);
+  };
+
+  const attachCompositionParticipant = async (workspaceExpertId: string) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    await workbenchApi.attachConversationParticipant(conversationId, workspaceExpertId);
+    await refreshComposition(conversationId);
+  };
+
+  const detachCompositionParticipant = async (workspaceExpertId: string) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    await workbenchApi.detachConversationParticipant(conversationId, workspaceExpertId);
+    await refreshComposition(conversationId);
+  };
+
+  const changeCompositionPrimary = async (workspaceExpertId: string | null) => {
+    const conversationId = snapshot?.conversation.id;
+    if (!conversationId) return;
+    const participantIds = snapshot ? activeCompositionParticipantIds(snapshot.conversation) : [];
+    await workbenchApi.updateConversationNextComposition(conversationId, {
+      primary_workspace_expert_id: workspaceExpertId,
+      participant_workspace_expert_ids: participantIds,
+    });
+    await refreshComposition(conversationId);
   };
 
   const createConversation = async (workspaceId: string) => {
@@ -847,8 +996,30 @@ export function App() {
             section={route.section}
             theme={theme}
             navCollapsed={settingsNavCollapsed}
+            workspaceId={bootstrap.current_workspace_id}
+            runtimeConfig={currentRuntimeConfig}
+            providers={bootstrap.providers ?? []}
+            experts={experts ?? bootstrap.experts}
+            workspaceExperts={workspaceExperts}
+            conversations={bootstrap.conversations}
+            workspaces={bootstrap.workspaces}
             onThemeChange={setTheme}
             onSectionChange={section => openSettings(section)}
+            onSaveRuntimeConfig={saveRuntimeConfig}
+            onCreateExpert={createExpert}
+            onUpdateExpert={updateExpert}
+            onArchiveExpert={archiveExpert}
+            onUnarchiveExpert={unarchiveExpert}
+            onDeleteExpert={deleteExpert}
+            onCreateWorkspaceExpert={createWorkspaceExpert}
+            onSyncWorkspaceExpert={syncWorkspaceExpert}
+            onArchiveWorkspaceExpert={archiveWorkspaceExpert}
+            onDeleteWorkspaceExpert={deleteWorkspaceExpert}
+            onCreateExpertConversation={createExpertConversation}
+            onOpenConversation={conversationId => {
+              closeSettings();
+              void selectConversation(conversationId);
+            }}
             onBack={closeSettings}
             onChanged={reloadBootstrap}
           />
@@ -890,12 +1061,13 @@ export function App() {
         <Sidebar
           id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
+          experts={experts ?? bootstrap.experts}
           conversations={bootstrap.conversations}
-          profiles={bootstrap.profiles}
           activeConversationId={snapshot?.conversation.id ?? ''}
           currentWorkspaceId={bootstrap.current_workspace_id}
           currentModel={modelLabel}
           onOpenProviderSettings={() => openSettings('providers')}
+          onOpenRuntimeSettings={() => openSettings('runtime')}
           actions={sidebarActions}
         />
 
@@ -1025,6 +1197,15 @@ export function App() {
           onToggleA2ui={() => void toggleWorkspaceA2UI()}
           artifactDownloadId={artifactDownloadId}
           onDownloadArtifact={artifact => void downloadArtifact(artifact)}
+          composition={snapshot ? (
+            <ConversationComposition
+              conversation={snapshot.conversation}
+              busy={Boolean(activeRun)}
+              onAttach={attachCompositionParticipant}
+              onDetach={detachCompositionParticipant}
+              onChangePrimary={changeCompositionPrimary}
+            />
+          ) : null}
         />
       </div>
         )}

@@ -10,7 +10,7 @@ from typing import Any
 from domain.policy import DISABLED_TOOL_NAMES
 from runtime.octop.private_access import OctopPrivateAccess
 from runtime_backend import RuntimeWorkspaceBackend
-from runtime_request import RuntimeRequest, runtime_memory_namespace
+from runtime_request import RuntimeRequest
 from security_policy import security_policy
 
 logger = logging.getLogger("syncore.workbench.runtime")
@@ -22,6 +22,7 @@ class _RuntimeEntry:
     config_hash: str
     runtime_revision: int
     provider_fingerprints: dict[str, str]
+    memory_namespace: str = ""
     a2ui_streams: dict[str, object] = field(default_factory=dict)
 
 
@@ -33,6 +34,12 @@ class AgentFactory:
         self.manager = None
         self.entries: dict[str, _RuntimeEntry] = {}
         self.locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.ask_expert_backend = None
+
+    def bind_ask_expert_backend(self, backend) -> None:
+        """绑定 Host 受控子调用 port；已有 Agent 在后续 ensure_agent 时按配置重建。"""
+
+        self.ask_expert_backend = backend
 
     def manager_instance(self):
         if self.manager is None:
@@ -46,12 +53,17 @@ class AgentFactory:
                 setter(security_policy())
         return self.manager
 
-    def lock(self, profile_id: str) -> asyncio.Lock:
-        return self.locks[profile_id]
+    def lock(self, runtime_id: str) -> asyncio.Lock:
+        return self.locks[runtime_id]
 
     def agent_config(self, request: RuntimeRequest, providers: list[Any]):
         from octop_harness import HarnessAgentConfig
 
+        custom_tools = None
+        if request.allow_ask_expert and self.ask_expert_backend is not None:
+            from runtime.octop.ask_expert import build_ask_expert_tool
+
+            custom_tools = [build_ask_expert_tool(self.ask_expert_backend)]
         default_model = request.model_ref or f"{providers[0].id}/{request.model}"
         config = HarnessAgentConfig(
             workspace_dir=Path(request.agent_home),
@@ -65,7 +77,7 @@ class AgentFactory:
             ),
             providers=providers,
             default_model=default_model,
-            memory_namespace=runtime_memory_namespace(request.runtime_id),
+            memory_namespace=request.resolved_memory_namespace,
             ask_user_enabled=True,
             web_search_tools=False,
             team_enabled=False,
@@ -75,6 +87,7 @@ class AgentFactory:
             subagents_auto_load=False,
             subagents=None,
             tools_disabled=frozenset(DISABLED_TOOL_NAMES),
+            tools=custom_tools,
         )
         return security_policy().apply_to_config(config)
 
@@ -90,6 +103,7 @@ class AgentFactory:
             existing is not None
             and existing.config_hash == request.config_hash
             and existing.runtime_revision == request.runtime_revision
+            and (not existing.memory_namespace or existing.memory_namespace == request.resolved_memory_namespace)
         ):
             return existing
 
@@ -111,6 +125,7 @@ class AgentFactory:
             config_hash=request.config_hash,
             runtime_revision=request.runtime_revision,
             provider_fingerprints=dict(fingerprints),
+            memory_namespace=request.resolved_memory_namespace,
         )
         self.entries[request.runtime_id] = entry
         logger.info(
@@ -140,9 +155,9 @@ class AgentFactory:
         usage = await self.manager.get_context_usage(entry.agent_id, conversation_id)
         return usage.to_dict()
 
-    async def close_profile(self, profile_id: str) -> None:
-        async with self.lock(profile_id):
-            entry = self.entries.pop(profile_id, None)
+    async def close_runtime(self, runtime_id: str) -> None:
+        async with self.lock(runtime_id):
+            entry = self.entries.pop(runtime_id, None)
             if entry is not None:
                 entry.a2ui_streams.clear()
                 if self.manager is not None:

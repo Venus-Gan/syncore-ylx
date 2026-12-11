@@ -162,17 +162,30 @@ export function sortConversations(
   return copy.sort(byUpdatedDesc);
 }
 
+export function conversationOwnerName(
+  conversation: Conversation,
+  workspaceNames: ReadonlyMap<string, string>,
+  expertNames: ReadonlyMap<string, string>,
+): string {
+  if (conversation.expert_owner_id) {
+    const expert = expertNames.get(conversation.expert_owner_id);
+    return expert ? '专家 · ' + expert : '专家会话';
+  }
+  return conversation.workspace_id ? workspaceNames.get(conversation.workspace_id) ?? '' : '';
+}
+
 export function searchConversations(
   conversations: Conversation[],
   query: string,
   workspaceNames: ReadonlyMap<string, string>,
+  expertNames: ReadonlyMap<string, string> = new Map(),
 ): Conversation[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return conversations;
   return conversations.filter(
     conversation =>
       conversation.title.toLowerCase().includes(needle)
-      || (workspaceNames.get(conversation.workspace_id) ?? '').toLowerCase().includes(needle),
+      || conversationOwnerName(conversation, workspaceNames, expertNames).toLowerCase().includes(needle),
   );
 }
 
@@ -200,6 +213,8 @@ export interface NavGroup {
   title: string;
   /** 仅按工作区分组时提供，用于渲染工作区组头与菜单。 */
   workspaceId?: string;
+  /** Expert 直属会话按专家分组时提供，用于渲染只读专家组头。 */
+  expertId?: string;
   unassigned?: boolean;
   conversations: Conversation[];
 }
@@ -220,6 +235,7 @@ export function groupConversations(
   workspaceNames: ReadonlyMap<string, string>,
   now: Date,
   options: GroupOptions = {},
+  expertNames: ReadonlyMap<string, string> = new Map(),
 ): NavGroup[] {
   const withEmptyWorkspaces = groupBy === 'workspace' && options.includeEmptyWorkspaces === true;
   if (conversations.length === 0 && !withEmptyWorkspaces) return [];
@@ -234,8 +250,19 @@ export function groupConversations(
   };
   for (const conversation of conversations) {
     if (groupBy === 'workspace') {
-      const name = workspaceNames.get(conversation.workspace_id);
-      if (name) push(conversation.workspace_id, name, conversation, {workspaceId: conversation.workspace_id});
+      if (conversation.expert_owner_id) {
+        const expertName = expertNames.get(conversation.expert_owner_id);
+        push(
+          'expert:' + conversation.expert_owner_id,
+          expertName ? '专家 · ' + expertName : '专家会话',
+          conversation,
+          {expertId: conversation.expert_owner_id},
+        );
+        continue;
+      }
+      const workspaceId = conversation.workspace_id;
+      const name = workspaceId ? workspaceNames.get(workspaceId) : undefined;
+      if (workspaceId && name) push(workspaceId, name, conversation, {workspaceId});
       else push('__unassigned__', UNASSIGNED_TITLE, conversation, {unassigned: true});
       continue;
     }
@@ -257,6 +284,7 @@ export function groupConversations(
   const groups = Array.from(buckets.values());
   if (groupBy === 'workspace') {
     return groups.sort((left, right) => {
+      if (Boolean(left.expertId) !== Boolean(right.expertId)) return left.expertId ? 1 : -1;
       if (left.unassigned !== right.unassigned) return left.unassigned ? 1 : -1;
       return left.title.localeCompare(right.title, 'zh-CN');
     });

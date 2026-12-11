@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     web_origin: str = "http://127.0.0.1:5173"
     max_request_body_bytes: int = Field(default=1024 * 1024, gt=0)
     request_timeout_seconds: float = Field(default=60.0, gt=0)
+    ask_expert_timeout_seconds: float = Field(default=300.0, gt=0)
     rate_limit_requests: int = Field(default=240, gt=0)
     rate_limit_window_seconds: float = Field(default=60.0, gt=0)
     event_buffer_size: int = 2048
@@ -33,6 +34,9 @@ class Settings(BaseSettings):
     secret_store: Literal["auto", "keychain", "file", "env"] = "auto"
     stream_delay: float = 0.025
     log_level: str = "INFO"
+    # 只用于在恢复出来的 0017 E0 副本上执行 pre-contract API/浏览器验收；
+    # 普通启动绝不读取该开关，也绝不会因此应用 0018。
+    h2_precontract_acceptance: bool = False
 
     # Langfuse 是可选观测后端；默认关闭，本地 JSONL 审计不依赖它。
     langfuse_enabled: bool = Field(

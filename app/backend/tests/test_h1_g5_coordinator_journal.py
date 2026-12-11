@@ -31,7 +31,7 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert isinstance(coordinator.journal, EventJournal)
     assert coordinator.loop.normalize_hitl_event is normalize_hitl_event
     # 所有权必须可由 facade 观察，但每类状态只归一个组件。
-    assert coordinator.profile_locks is coordinator.admission.profile_locks
+    assert coordinator.runtime_locks is coordinator.admission.runtime_locks
     assert coordinator.tasks is coordinator.loop.tasks
     assert coordinator.drafts is coordinator.loop.drafts
     assert coordinator.pending_tool_calls is coordinator.loop.pending_tool_calls
@@ -39,16 +39,32 @@ def test_coordinator_facade_delegates_to_admission_loop_and_journal(tmp_path):
     assert coordinator.subscribers is coordinator.journal.subscribers
 
 
-async def test_admission_refreshes_profile_after_waiting_for_profile_lock(tmp_path):
+async def test_admission_refreshes_expert_after_waiting_for_runtime_lock(tmp_path):
     store, coordinator = make_coordinator(tmp_path)
-    profile = store.list_profiles()[0]
-    conversation = store.list_conversations(profile.id)[0]
-    stale_request = await coordinator.runtime.prepare_request(profile)
+    config = store.runtime_config_for_workspace(store.current_workspace_id())
+    identity = store.get_runtime_identity(
+        config.runtime_id,
+        scope_kind="workspace",
+        scope_id=config.workspace_id,
+    )
+    conversation = store.list_conversations(workspace_id=config.workspace_id)[0]
+    stale_request = await coordinator.runtime.prepare_request(identity)
 
-    async with coordinator.locked_profiles({profile.id}):
-        admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-profile-race", "hello"))
+    async with coordinator.locked_runtimes({identity.id}):
+        admission = asyncio.create_task(coordinator.admit_run(conversation.id, "operation-legacy-race", "hello"))
         await asyncio.sleep(0)
-        store.update_profile(profile.id, None, "锁内刷新后的提示词", model="new-model-from-lock")
+        store.update_workspace_runtime_config(
+            config.workspace_id,
+            prompt="锁内刷新后的提示词",
+            provider_id=None,
+            provider_id_set=False,
+            model="new-model-from-lock",
+            thinking=None,
+            thinking_set=False,
+            reasoning_level=None,
+            reasoning_level_set=False,
+            expected_revision=None,
+        )
     run, replay = await admission
 
     assert replay is False

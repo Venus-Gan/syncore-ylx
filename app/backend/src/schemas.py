@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from domain.execution import RunStatus
 
@@ -30,25 +30,78 @@ class ContextUsageDTO(BaseModel):
     source: str = "empty"
 
 
-class ProfileDTO(BaseModel):
+class WorkspaceExpertConfigOverrides(BaseModel):
+    """实例可覆盖的执行配置；未知字段在 schema 边界失败，运行时仍保留白名单。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str | None = Field(default=None, min_length=1)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # 空覆盖不把内部可选字段序列化成 null；OpenAPI 仍保留字段可空语义。
+        return {key: value for key, value in handler(self).items() if value is not None}
+
+
+class WorkspaceExpertDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     workspace_id: str
-    kind: str
-    name: str
-    model: str
-    provider_id: str | None
-    thinking: bool | None
-    reasoning_level: str | None = None
-    prompt: str
-    workspace: str
-    agent_home: str
+    expert_id: str
+    expert_revision: int = 1
+    config_overrides: WorkspaceExpertConfigOverrides = Field(default_factory=WorkspaceExpertConfigOverrides)
+    runtime_home: str
+    archived_at: str | None = None
     created_at: str
     updated_at: str
 
 
-class ProfileUpdate(BaseModel):
+class WorkspaceExpertCreate(BaseModel):
+    workspace_id: str = Field(min_length=1, max_length=32)
+    expert_id: str = Field(min_length=1, max_length=32)
+    config_overrides: WorkspaceExpertConfigOverrides = Field(default_factory=WorkspaceExpertConfigOverrides)
+
+
+class WorkspaceExpertUpdate(BaseModel):
+    config_overrides: WorkspaceExpertConfigOverrides
+
+
+class ExpertDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    kind: str
+    name: str
+    description: str | None = None
+    prompt: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None = None
+    runtime_revision: int = 1
+    agent_home: str
+    archived_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class ExpertCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    prompt: str = Field(min_length=1)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=64)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+    source_workspace_id: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class ExpertUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
     prompt: str | None = Field(default=None, min_length=1)
     provider_id: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
@@ -56,17 +109,156 @@ class ProfileUpdate(BaseModel):
     reasoning_level: str | None = None
 
 
+class ExpertConversationCreate(BaseModel):
+    title: str = Field(default="新的会话", min_length=1, max_length=200)
+
+
+MemoryOwnerKind = Literal["expert", "workspace"]
+MemoryActorKind = Literal["user", "runtime"]
+MemoryReviewStatus = Literal["pending", "approved", "rejected"]
+
+
+class MemoryCommitDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    owner_kind: MemoryOwnerKind
+    owner_id: str
+    source_conversation_id: str | None
+    source_run_id: str | None
+    source_attempt_id: str | None
+    actor_kind: MemoryActorKind
+    actor_id: str
+    content: str
+    content_hash: str
+    revision: int
+    review_status: MemoryReviewStatus
+    created_at: str
+    supersedes_id: str | None
+    copied_from_id: str | None
+    reviewed_at: str | None
+    reviewed_by_kind: str | None
+    reviewed_by_id: str | None
+    revoked: bool
+    revoked_at: str | None
+    revoked_by_kind: str | None
+    revoked_by_id: str | None
+    deleted: bool
+    deleted_at: str | None
+    deleted_by_kind: str | None
+    deleted_by_id: str | None
+
+
+class MemoryCommitCreate(BaseModel):
+    owner_kind: MemoryOwnerKind
+    owner_id: str = Field(min_length=1, max_length=32)
+    source_conversation_id: str | None = Field(default=None, min_length=1, max_length=32)
+    source_run_id: str | None = Field(default=None, min_length=1, max_length=32)
+    source_attempt_id: str | None = Field(default=None, min_length=1, max_length=32)
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+    content: str = Field(min_length=1, max_length=100_000)
+    supersedes_id: str | None = Field(default=None, min_length=1, max_length=32)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class MemoryCommitReview(BaseModel):
+    decision: Literal["approved", "rejected"]
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+
+
+class MemoryCommitActor(BaseModel):
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+
+
+class MemoryCommitCopy(BaseModel):
+    source_owner_kind: MemoryOwnerKind
+    source_owner_id: str = Field(min_length=1, max_length=32)
+    target_owner_kind: MemoryOwnerKind
+    target_owner_id: str = Field(min_length=1, max_length=32)
+    actor_kind: MemoryActorKind = "user"
+    actor_id: str = Field(default="local-user", min_length=1, max_length=64)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class WorkspaceRuntimeConfigDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    workspace_id: str
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    prompt: str
+    runtime_revision: int
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceRuntimeConfigUpdate(BaseModel):
+    prompt: str | None = Field(default=None, min_length=1)
+    provider_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    thinking: bool | None = None
+    reasoning_level: str | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class ConversationOwnerDTO(BaseModel):
+    kind: Literal["workspace", "expert"]
+    scope_kind: Literal["workspace", "expert"]
+    scope_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+
+
+class ConversationParticipantDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    conversation_id: str
+    workspace_expert_id: str
+    role: Literal["participant"]
+    created_at: str
+    expert_id: str
+    expert_name: str
+    workspace_expert_archived_at: str | None = None
+
+
+class ConversationNextCompositionDTO(BaseModel):
+    primary_workspace_expert_id: str | None = None
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list)
+
+
+class ConversationParticipantCreate(BaseModel):
+    workspace_expert_id: str = Field(min_length=1, max_length=32)
+
+
+class ConversationNextCompositionUpdate(BaseModel):
+    primary_workspace_expert_id: str | None = Field(default=None, min_length=1, max_length=32)
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
 class ConversationDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    profile_id: str
-    workspace_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     title: str
     title_source: str
     provider_id: str | None = None
     model: str | None = None
     thinking: bool | None = None
     reasoning_level: str | None = None
+    participants: list[ConversationParticipantDTO] = Field(default_factory=list)
+    next_composition: ConversationNextCompositionDTO | None = None
     active_run_status: RunStatus | None = Field(
         default=None,
         description="当前活动 Run 的状态；没有 pending/running/waiting_for_approval/cancelling Run 时为 null。",
@@ -227,6 +419,69 @@ class UsageDTO(BaseModel):
     calls: int = 0
 
 
+class RunCompositionDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    primary_kind: Literal["workspace", "workspace_expert", "expert"]
+    primary_id: str
+    participant_workspace_expert_ids: list[str] = Field(default_factory=list)
+    requested_revision: int = Field(ge=1)
+    created_at: str
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ExecutionSnapshotDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scope_kind: Literal["workspace", "workspace_expert", "expert"]
+    scope_id: str
+    workspace_id: str | None
+    runtime_id: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    config_hash: str
+    prompt_hash: str
+    policy_hash: str
+    resolved_capabilities: dict[str, Any] = Field(default_factory=dict)
+    working_root: str
+    runtime_home: str
+    memory_namespace: str
+    a2ui_enabled: bool
+    composition: RunCompositionDTO | None = None
+    created_at: str
+
+
+class RunAttemptDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    run_id: str
+    execution_snapshot_id: str
+    attempt_no: int
+    parent_attempt_id: str | None
+    status: Literal[
+        "pending",
+        "running",
+        "waiting_for_approval",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "interrupted",
+    ]
+    error: str | None
+    usage: UsageDTO | None = None
+    unknown_side_effects: bool = False
+    unknown_settled_at: str | None = None
+    unknown_settled_by: str | None = None
+    unknown_settlement_result: Literal["no_effect", "handled", "abandoned"] | None = None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+    updated_at: str
+    snapshot: ExecutionSnapshotDTO | None = None
+
+
 class RunDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -240,6 +495,9 @@ class RunDTO(BaseModel):
     usage: UsageDTO | None = None
     created_at: str
     updated_at: str
+    composition: RunCompositionDTO | None = None
+    active_attempt_id: str | None = None
+    attempts: list[RunAttemptDTO] = Field(default_factory=list)
 
 
 class RunTraceStepDTO(BaseModel):
@@ -253,6 +511,22 @@ class RunTraceStepDTO(BaseModel):
     detail: str | None = None
 
 
+class RunInvocationDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    run_id: str
+    attempt_id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
+    invocation_thread_id: str
+    status: Literal["pending", "running", "succeeded", "failed", "cancelled", "timed_out", "interrupted"]
+    usage: UsageDTO | None = None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
 class RunTraceDTO(BaseModel):
     run_id: str
     status: RunStatus
@@ -260,6 +534,7 @@ class RunTraceDTO(BaseModel):
     started_at: str
     ended_at: str | None = None
     steps: list[RunTraceStepDTO] = Field(default_factory=list)
+    invocations: list[RunInvocationDTO] = Field(default_factory=list)
 
 
 class MessageDTO(BaseModel):
@@ -286,8 +561,10 @@ class A2UIDTO(BaseModel):
 class ArtifactDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    profile_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     run_id: str
+    attempt_id: str | None = None
     name: str
     root_kind: str | None = None
     relative_path: str
@@ -300,6 +577,12 @@ class ArtifactDTO(BaseModel):
 class RunCreate(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
     operation_id: str = Field(min_length=8, max_length=120)
+
+
+class UnknownSideEffectSettlementRequest(BaseModel):
+    actor: str = Field(min_length=1, max_length=120)
+    result: Literal["no_effect", "handled", "abandoned"]
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class RunCreateResult(BaseModel):
@@ -327,6 +610,7 @@ class ActionRequest(BaseModel):
 
 class ApprovalDTO(BaseModel):
     approval_id: str
+    attempt_id: str | None = None
     title: str
     description: str
     action: str
@@ -343,7 +627,7 @@ class ApprovalDTO(BaseModel):
 
 
 class ConversationSnapshot(BaseModel):
-    profile: ProfileDTO
+    owner: ConversationOwnerDTO
     conversation: ConversationDTO
     runs: list[RunDTO]
     messages: list[MessageDTO]
@@ -359,7 +643,7 @@ class BootstrapResponse(BaseModel):
     workspaces: list[WorkspaceDTO]
     providers: list[ProviderDTO]
     current_workspace_id: str
-    profiles: list[ProfileDTO]
+    experts: list[ExpertDTO]
     conversations: list[ConversationDTO]
     snapshot: ConversationSnapshot
     runtime: str

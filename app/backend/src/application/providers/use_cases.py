@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from application.ports import ProfileLocks
+from application.ports import RuntimeLocks
 from application.providers.ports import ProviderCatalog, ProviderReferences, ProviderRuntime, ProviderWriter
 from application.views import (
     ProviderDiscoveryResult,
@@ -49,7 +49,7 @@ class ProviderCommands:
         writer: ProviderWriter,
         references: ProviderReferences,
         runtime: ProviderRuntime,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
     ):
         self.catalog = catalog
         self.writer = writer
@@ -92,20 +92,20 @@ class ProviderCommands:
         models: list[ProviderModelInput] | None,
         models_set: bool,
     ) -> ProviderView:
-        profile_ids = self.references.profile_ids_for_provider(provider_id)
-        async with self.locks.locked_profiles(profile_ids):
-            if self.references.active_profile_ids(profile_ids):
+        runtime_ids = self.references.runtime_ids_for_provider(provider_id)
+        async with self.locks.locked_runtimes(runtime_ids):
+            if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
             record = self.writer.update(provider_id, patch, models if models_set else None)
-            if profile_ids:
-                self.references.bump_runtime_revisions(profile_ids)
-                await self.runtime.invalidate_profiles(profile_ids)
+            if runtime_ids:
+                self.references.bump_runtime_revisions(runtime_ids)
+                await self.runtime.invalidate_runtimes(runtime_ids)
             return record
 
     async def delete(self, provider_id: str) -> None:
-        profile_ids = self.writer.delete(provider_id)
-        if profile_ids:
-            await self.runtime.invalidate_profiles(profile_ids)
+        runtime_ids = self.writer.delete(provider_id)
+        if runtime_ids:
+            await self.runtime.invalidate_runtimes(runtime_ids)
 
     async def set_credential(self, provider_id: str, secret: str) -> None:
         await self._change_credential(provider_id, lambda: self.writer.set_credential(provider_id, secret))
@@ -115,14 +115,14 @@ class ProviderCommands:
 
     async def _change_credential(self, provider_id: str, action) -> None:
         self.catalog.get(provider_id)
-        profile_ids = self.references.profile_ids_for_provider(provider_id)
-        async with self.locks.locked_profiles(profile_ids):
-            if self.references.active_profile_ids(profile_ids):
+        runtime_ids = self.references.runtime_ids_for_provider(provider_id)
+        async with self.locks.locked_runtimes(runtime_ids):
+            if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
             action()
-            if profile_ids:
-                self.references.bump_runtime_revisions(profile_ids)
-                await self.runtime.invalidate_profiles(profile_ids)
+            if runtime_ids:
+                self.references.bump_runtime_revisions(runtime_ids)
+                await self.runtime.invalidate_runtimes(runtime_ids)
 
     async def discover(
         self,

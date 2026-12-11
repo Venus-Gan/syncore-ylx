@@ -1,13 +1,177 @@
 # 项目级变更记录
 
-本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/modules/<module-id>/history.md`，此处提供摘要与链接，避免重复维护。
+本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
+
+## 2026-12-11 — 修复 PR #6 Windows E2E 失败并加运行时 SQLite 句柄门禁
+
+- 加固 Expert/WorkspaceExpert 永久删除：归档删除前在运行身份锁内关闭对应 runtime，关闭失败保留记录与 Home；数据库提交后的 quarantine 清理失败由应用启动重试，E2E 增加无 `.deleting-*` 残留断言。SQLite 门禁改为 AST 识别真实 `finally close`/`closing()` 并追踪间接 runtime 路径，默认覆盖 `runtime_fake.py`，另修复一条既有 checkpoint 测试连接泄漏。
+- 修复 Windows 作业两个 E2E 失败：`precontract.spec.ts` 的 venv 解释器改按平台取 `Scripts/python.exe`；WorkspaceExpert 永久删除因 fake/测试 SQLite 未关闭导致 runtime Home 无法隔离，改为显式 `close()`，并对 Windows 占用做短暂重试、仍失败返回可重试 `workspace_expert_runtime_busy`(409) 而非 500。
+- `scripts/check_cross_platform_paths.py` 新增 runtime Home SQLite 未关闭检查与 TS `.venv/bin` 硬编码检查，避免同类问题再次进入测试；`apps/cli` 补 5 条回归。
+- Windows E2E 最终经 Handle 分阶段证据确认：Vite watcher 持有 `app/frontend/.e2e-data` 下 runtime Home 与 `.octop` 目录句柄，导致删除隔离时 `[WinError 5] Access is denied`；`run_frontend_for_e2e.mjs` 已排除该数据目录。运行 48707127593 全量通过。此前 Defender 与 Node SQLite 临时副本两种根因判断均被 CI 证伪，不再作为事实记录；`precontract` 仍使用 `realpathSync.native` 处理 8.3 短名。
+- 修复第二轮 Windows E2E：`precontract` 路径比较统一 `realpathSync`（应对 8.3 短路径）；删除 WorkspaceExpert 在 Windows 句柄释放慢时按可重试 409 契约轮询，后端重试预算可由 `SYNCORE_DELETE_RETRY_SECONDS` 配置（Windows 默认 10s）。登记表新增 windows-short-path / file-handle-release 两项。
+- 新增 `ylx install-hooks` 与 `.githooks/pre-commit`，提交前运行跨平台静态检查；检查器扩展 `st_mode` 权限位规则；新增[跨平台兼容前置清单](testing/cross-platform.md)与[风险登记表](testing/cross-platform-risk-registry/README.md)，`ylx test` 与 CI 新增 `registry` 作业校验登记表。测试侧新增 `conftest.runtime_sqlite()`，把 runtime Home SQLite 句柄统一收敛到 `closing()`。后端定向与两项 Playwright 复跑通过；Windows 分支以 PR #6 作业为准。详见[工作台历史](history/agent-workbench/2026-12.md)。
+
+## 2026-12-10 — 0028 上补跑真实外部 Provider 验收
+
+- 在隔离数据根（`initialize-empty` 到 0018 后由 Host 升级到 `0028_h2_snapshot_prompt`）用外部 OpenAI Chat Provider 完成当前版本的真实模型验收，生产根保持只读、未写入。
+- 10 项检查全部通过：模型发现、真实补全、普通 Workspace Run、Expert 直属 Run、`write_file` HITL approve、Artifact 下载与 hash 一致、Workspace/Expert 所有权隔离、Snapshot `system_prompt`/`prompt_hash`、两个 Home 的 checkpoint/memory、0018→0028 迁移。
+- 凭据只在进程环境与 SecretStore 使用并在验收后删除；证据不入库。OpenAI Responses/Anthropic Messages 与真实 Langfuse 本轮未重跑，真实网络/浏览器工具属 H5 范围。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-10 — H2 功能完成，生产根升级到 0028
+
+- F01–F10 完成：Expert CRUD/直属会话、WorkspaceExpert、参与者/next_composition、RunAttempt/Snapshot/Invocation、ask_expert、主执行者切换、MemoryCommit、请求级 RunComposition、Snapshot prompt 冻结与 Expert 生命周期加固。
+- 真实生产根从 0018 升级到 `0028_h2_snapshot_prompt`；正常 Host/API 冒烟通过，3 Workspace/4 Conversation/1 Run/1 Message 保留，integrity ok、外键 0。升级前整根备份、升级后整根备份与带 checkpoint 的 DB 基线均已保留。
+- 最终独立总审 PASS（P0/P1=0）；后端 493、前端 145、Playwright 42+1、契约 28、CLI 86，0018→0028 冷迁移/旧 0022/0024 补表/备份恢复与 11 条 H2 E2E 通过。真实外部 Provider、Windows/macOS 未验证；团队编排不属于 H2。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F10 最终 P1 加固
+
+- 新增 0028：`execution_snapshots.system_prompt/prompt_hash` 冻结准入解析出的完整 prompt；默认 RunDTO/ExecutionSnapshotDTO 只返回 `prompt_hash`，完整 prompt 留 DB 供执行与审计；历史 Snapshot 覆盖 Workspace/WorkspaceExpert/Expert 三 scope 一次性回填，A2UI 开启行追加升级时当前 snippet，无法生成则迁移失败；HITL/retry 与 Runtime Adapter 只读 Snapshot，空 prompt 以 `execution_snapshot_prompt_missing` 失败关闭。0028 同时放宽 Expert 来源/工作根 CHECK，允许 Workspace 删除后保留独立 Expert 的 `working_root`。FUNCTIONAL_HEAD 升到 0028，唯一 head 为单链。
+- `has_active_for_expert` 覆盖直属 Conversation 与 workspace_expert Attempt/Snapshot，Expert PATCH/archive 在锁内返回 409；WorkspaceExpert 准入同时持有实例与所属 Expert 锁。来源 Workspace 已删除的独立 Expert 使用 `working_root` 构建 sandbox/Snapshot；`update_next_composition`、`attach_participant`、`detach_participant` 与准入共用 Conversation 锁，覆盖准入等待期间 Workspace→WorkspaceExpert 切换。`prompt_hash` 在执行前校验，不一致时以 `execution_snapshot_prompt_hash_mismatch` 失败关闭。
+- 新增 `DELETE /api/workbench/experts/{id}?confirm=true`：已归档、显式确认、无活动 Run 且无 WorkspaceExpert 引用；清理直属会话/Run/Attempt/Snapshot/Home 等，保留 Workspace、共享记忆与用户文件。Workspace 永久删除不再因 Expert 来源阻断。OpenAPI/TS、前端删除确认、favicon 与 F04 后续文档同步。
+- 验证：后端全量 493、contracts 28、CLI 86、前端 145 与 Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。后端全量与 Playwright 串行执行；此前并行时一次 `expert_runtime_init_failed` 未在串行矩阵复现，保留为环境并发风险。真实外部 Provider、Windows/macOS 与团队编排未在本轮验证。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)、[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F09 请求级 RunComposition 与 Snapshot 参与者投影
+
+- 新增 0027：`runs.composition_json` 与 `execution_snapshots.composition_json` 固化请求级组合；0021–0026 历史 Run 回填 legacy composition（scope_kind/scope_id、空参与者、原 runtime_revision），不读取当前草稿。FUNCTIONAL_HEAD 升到 0027，唯一 head 仍为单链。
+- Run 准入在运行身份临界区内一次性冻结 `Conversation.next_composition` 与参与者 roster，生成带 `primary_kind/primary_id/participant_workspace_expert_ids/requested_revision/created_at/hash` 的 RunComposition；参与者必须属于同一 Workspace、已加入 Conversation 且实例/Expert 未归档。F06 主执行者解析改消费该冻结对象，创建 Run 与 Snapshot 后发出携带 run_id/attempt_id/composition_hash 的 `run.composition_selected` 事件。
+- RunDTO/ExecutionSnapshotDTO 与 Conversation Snapshot 暴露 `composition`；历史 Run 与后续草稿修改互不影响，旧 schema 下组合列由仓储按列存在性读取，不进入 0017/0018 只读 ORM 查询。非空损坏组合返回不可用，只有缺列/NULL 才回退 legacy。前端运行轨迹展示冻结主执行者、参与者数量与组合 hash 前缀。OpenAPI/TypeScript 已重新生成。
+- 同 operation_id 重放先于组合解析并返回原 Run，即使执行者随后归档；retry/cancel 不改变 Run 与既有 Attempt 的组合。新增 F09 回归覆盖归档重放、损坏组合与 retry/cancel 不变性。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)、[执行模型](specs/local-harness/execution-model.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F08 前端最终整合与验收矩阵（审查修订）
+
+- 合入 F09/0027 后，H2 前端最终整合与验收扩为 11 条隔离数据根 Playwright；`browserErrors`/`profileRequests` 改为自动 fixture，每条都实际断言无 console/page error、无 `/profiles`。
+- 补真实证据：直属/多 Workspace 的 checkpoint SQLite 行、Snapshot runtime_home/memory_namespace、组合 hash 冻结、归档后 Run/Attempt/Snapshot 回读、MemoryCommit API/DB owner 隔离、活动 Run 409、config_overrides/显式 sync、实例删除清理、390px 与记忆深链。
+- Fake Runtime 仅在 E2E 环境写 checkpoint，并补齐 config_hash 字段；不改变产品 API 或生产 runtime。文档不再宣称“7 条统一断言”，F04 的 RunComposition 项明确由 F09/0027 完成。
+- 验证：后端 480、契约 28、CLI 86、前端 144 与 Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库/真实副本升级 0027、备份恢复通过。真实外部 Provider、Windows/macOS 与团队编排未验证。
+
+## 2026-12-10 — H2-F06 WorkspaceExpert 主执行者切换
+
+- 新增 0026：以 SQLite 表重建方式把 `runs.scope_kind` CHECK 放宽到 `workspace_expert`，保留唯一约束、活动 Run 索引与外键；降级前拒绝含 WorkspaceExpert Run 历史的库。FUNCTIONAL_HEAD 升到 0026，备份必需表不变。
+- Workspace Conversation 的 `next_composition.primary_workspace_expert_id` 现在由下一 Run 真正消费：准入创建 Attempt 时解析实例 `runtime_home`、固定 `expert_revision`、config_overrides 后的 prompt/provider/model/thinking/reasoning，并与普通 Workspace 共用 memory namespace；prepared request、ExecutionSnapshot 与实际执行使用同一 namespace/config_hash，Expert 直属 memory 不进入执行上下文。
+- ExecutionSnapshot 固化 `scope_kind=workspace_expert`、实例 scope/runtime ID、Workspace 根、配置与包含 scope/policy/model/prompt/revision 的 config_hash。活动 Run 修改组合返回 409；实例/Expert/Workspace 归档与跨 Workspace 拒绝；历史 Run/Attempt/Snapshot 与 Conversation 所有权不变。取消、HITL 恢复与重试沿用原 Snapshot 的 WorkspaceExpert 执行身份。
+- 前端主执行者切换保留活跃参与者，运行轨迹展示历史 Attempt 的 scope/runtime/model；ask_expert 仍只从 Workspace 主 Agent 路径挂载，WorkspaceExpert 主执行者不派生专家、不生成侧栏 Conversation。OpenAPI/TS 无字段变化。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F03 ConversationParticipant 与 next_composition
+
+- 新增 0022：`conversation_participants` 以 `(conversation_id, workspace_expert_id)` 唯一，外键级联；`conversations.next_composition` 保存可编辑、规范化的下一轮主执行者/参与者草稿。FUNCTIONAL_HEAD 升到 0022。
+- Workspace Conversation 支持参与者查询、幂等 attach/detach 与 next_composition 编辑；实例必须属于同一 Workspace 且未归档，Conversation 必须活跃且无活动 Run。草稿不改变 Conversation 所有权，历史 Run/Attempt 不变。
+- 实例归档保留参与者历史摘要但清空指向它的草稿；实例删除移除参与关系；Conversation/Workspace 删除清理参与者。ConversationDTO/Snapshot 返回 participants 与 next_composition，检查器「计划」页提供参与者选择器与组合摘要。OpenAPI/TypeScript 同步。
+- ask_expert、直接切换主执行者、RunComposition 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F07 MemoryCommit 与长期记忆写入
+
+- 新增 0024 `memory_commits`：owner 仅 Expert/Workspace，保存来源 Conversation/Run/Attempt、actor、内容 SHA-256、owner 内 revision、审查状态、supersedes/copied_from、幂等键与撤销/软删除审计；WorkspaceExpert/checkpoint 不能成为 owner 或自动入库。
+- 新增 application MemoryCommit 用例与 `/api/workbench/memory-commits` 写入/读取/审查/撤销/复制/删除 API；跨作用域读取 404，复制要求源提交已审查且副本重新待审。备份/恢复按 owner 保留来源链，revision≥0024 要求 `memory_commits` 表。
+- 新增 0025 双父 merge（0022+0024），让旧 0024 库补跑 participants/next_composition；0024 的 down_revision 仍为 0021，FUNCTIONAL_HEAD 升到 0025。设置页新增最小长期记忆列表、提交、审查、撤销与删除入口；OpenAPI/TypeScript 同步。Workspace 永久删除同一事务清理该 owner 记忆，避免备份孤儿；并发相同幂等键回读既有提交。参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F05 受控 ask_expert 子调用
+
+- 新增 Workspace 主 Agent 的 `ask_expert(workspace_expert_id, task)`：只允许主 Agent 调用，校验实例活跃、同 Workspace、Expert/Workspace 未归档；实例 runtime Home、独立 invocation thread、Workspace 共享 memory，不创建侧栏 Conversation，不允许子调用继续派生。
+- 子调用写入 `AgentInvocation`，事件进入父 Run 调用树并携带 run/attempt/invocation/parent/workspace_expert 关联；父 Run 取消结算整棵树。失败、超时与子工具未知副作用分别落 `failed/timed_out/interrupted`，未知副作用使父 Run 进入 `interrupted`。成功收尾前会检查子流未结算的 `tool.started`；即使子流正常结束，也先取消子 runtime 并按未知副作用结算，不能记为 succeeded。
+- `RunTraceDTO` 增加 `invocations` 调用事实，前端运行轨迹展示最小专家调用树；日志 Envelope 增加 run/attempt/invocation/conversation 关联字段。OpenAPI/TypeScript 已重生成。
+- 复用 0021 的 `agent_invocations`，不新增迁移；集成分支功能 head 由 0024 接续。WorkspaceExpert 直接主执行者切换、参与者与 RunComposition 仍未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+
+## 2026-12-10 — H2-F04 RunAttempt、ExecutionSnapshot 与 AgentInvocation 基础
+
+- 新增 0021：`execution_snapshots`、`run_attempts`、`agent_invocations`，并为 RunEvent/Approval/Artifact 增加 attempt_id 与历史回填；每个 Attempt 唯一引用不可变 Snapshot，一个 Run 只有一个活动 Attempt。
+- 执行准入创建 Attempt+Snapshot，执行循环只消费 Snapshot；HITL 保持同一 Attempt，取消结算当前 Attempt，重启恢复/显式重试创建新 Attempt 与新 Snapshot。Run 状态由 Attempt 汇总（cancelling 为资源结算宽限期）；重启时读取持久事件，未结算 tool.started 或未知工具副作用会置 unknown_side_effects 并禁止 retry。
+- 新增 Run retry 与 `POST /runs/{id}/settle-unknown` API：人工结算记录 actor/result/note 与时间事件，只有结算后才允许 retry；新 Attempt 不复用旧工具事实。RunDTO/快照暴露 Attempt 两层与 Snapshot；SSE/事件、审批、Artifact、Invocation 携带 attempt_id，事件 seq 跨 Attempt 单调；前端运行轨迹显示第 N 次执行。OpenAPI/TypeScript 同步，FUNCTIONAL_HEAD 升到 0021。
+- 0017 pre-contract 只读快照与 0018 后功能迁移路径保持兼容；WorkspaceExpert 已由 0020 提供，参与者、RunComposition、ask_expert 与 MemoryCommit 未实现。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F02 WorkspaceExpert 生命周期
+
+- 新增 0020：建立 `workspace_experts`，活跃 `(workspace_id, expert_id)` 部分唯一；实例固定 `expert_revision`，支持受控 typed `config_overrides`、显式同步、归档与确认删除。
+- 实例 runtime 固定为 `workspaces/<workspace-id>/runtime/participants/<instance-id>`（0700），不创建私有长期 memory namespace；删除需二次确认，先隔离 runtime、DB 提交后清理，事务失败可恢复，只移除实例状态并保留 Expert、Workspace 共享记忆和用户文件。
+- 新增 WorkspaceExpert 列表/创建/读取/配置更新/同步/归档/删除 API；所属 Workspace 存在活动 Run 时阻止变更。Expert 更新不自动升级实例，历史执行快照不变。
+- 设置页新增当前 Workspace 的实例添加、同步、归档与确认删除入口；归档 Expert 的实例禁用同步并说明原因；OpenAPI/TypeScript 同步，功能 head 前移到 0020。参与者、RunComposition 与 MemoryCommit 仍未实现；RunAttempt 已由 F04 接续完成；归档后禁止加入新 Conversation 由 F03 承接。
+- 详见[工作台历史](modules/agent-workbench/history.md)、[H2 spec](specs/local-harness/h2-expert-scopes.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2-F01 Expert CRUD 与直属多 Conversation
+
+- 新增 0019：Expert kind/source-root 校验、名称与直属会话索引；Expert 名称显式不唯一。新增 Expert 创建/归档/恢复与专家直属 Conversation API，创建 Expert 时派生来源 Workspace 的 working root 并建立私有 Home；default WRC 不进入 Expert API。
+- 执行 revision 只随 prompt/provider/model/thinking/reasoning 变化；活动 Run 只阻止 material change。归档阻止新直属会话与新 Run，历史会话/快照可读；专家直属 Run 复用现有执行、取消、HITL、Artifact 与恢复路径。
+- 启动策略改为 0017 及更早仍受 contract 闸门保护，已处于 0018 的库正常升级到功能 head（当前 0019）；直接 Alembic head 仍不能绕过 0018。设置页新增最小 Expert 管理与直属会话入口，OpenAPI/TypeScript 同步。
+- 本票未实现 WorkspaceExpert、参与者、RunComposition/RunAttempt 与 MemoryCommit；WorkspaceExpert 由 F02、RunAttempt/Snapshot 由 F04 接续，不能据本票宣称这些能力完成。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2 真实生产根迁移到 0018
+
+- 真实生产数据根已从 0014 迁移到 `0018_h2_contract_cleanup`：先完整备份并校验 hash，创建原始 E0 v2，升级 0017、执行 `--prepare`、生成生产 pre-contract v3、在独立副本完成历史/Run/checkpoint/浏览器验收，再执行 0018 与 post-09 恢复。
+- 最终生产数据为 3 Workspace、4 Conversation、1 Message、1 failed Run、0 Artifact、0 Expert、3 WRC；旧表/旧列/旧映射/旧 Home 删除，外键 0。生产无 Expert/Artifact，Expert 路径由受控真实 E4 覆盖；生产 Provider 元数据异常，未跑生产短对话。
+- 详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-10 — H2 受控真实 Provider E4 通过
+
+- 使用受控 0015 数据集 + 真实 Provider 完成 H2 E4：真实 Workspace/Expert Run、Artifact 下载、checkpoint/memory、0017 pre-contract v3 快照、独立恢复副本、Playwright 双入口、0018 contract 删除与 post-09 备份恢复全部通过。
+- 真实 E4 先复现并推动修复了 0017 pre-contract 阶段新 Artifact 不写旧 `profile_id` 的 P0；修复后新 Artifact 以 `profile_id=NULL` 落库，0018 正常删除旧列。
+- 生产真实数据根尚未迁移，仍需按 [H2 迁移手册](runbooks/h2-expert-migration.md) 执行 E0、pre-contract、E4 与 contract。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-10 — H2 E4 Artifact 迁移期 Profile 可空修复
+
+- 修复真实 E4 在 0017 pre-contract 阶段 `write_file` 新 Artifact 触发 `artifacts.profile_id` NOT NULL 的 P0：0017 重建 `artifacts` 表，保留旧 `profile_id` 值与所有权列，将该列改为可空并重建索引/外键；0018 仍按契约删除该列。
+- 新增 0017 schema 与 `ArtifactRepository` Host 边界回归，覆盖 Workspace/Expert 新行 `profile_id=NULL`、0015 旧 Artifact 升级保留旧值，以及降级前回填新行旧 Profile 再恢复 NOT NULL。
+- Alembic revision 不变，不修改已发布历史迁移；已有旧 0017 `NOT NULL` schema 的数据库需从 0015/E0 重新迁移或重新生成 pre-contract 快照。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 出口：临时数据根 Host 边界验收与受控删除
+
+- 新增 0018 contract 迁移：Expert 落稳定 `source_workspace_id/working_root`，删除 `agent_profiles`、`legacy_profile_expert_map`、Conversation/Artifact `profile_id`、WRC legacy 列与 WorkspaceRetention 旧 profile 字段；SQLite 表重建期间关闭外键并在末尾校验，失败整批回滚，契约降级不可逆。
+- 普通 Host 启动只升级到 0017；检测到旧 Profile/映射数据时在服务前失败并输出人工 contract 指引，不应用 0018、不复制、不删旧 Home。新增显式 `scripts/h2_contract_apply.py`：`--prepare` 只复制运行数据，`--apply` 在 DDL 前校验 E0 v3 manifest、E4 报告无 P0/P1、恢复演练与当前 Home hash，通过后才应用 0018 并清理登记旧 Home；闸门还把当前 Host DB 与 E0 备份的六张稳定旧表按 schema、行数和内容摘要绑定，E0 后写入会在 DDL 前失败。新建 Workspace/启动只写 WRC/Expert，不再写旧 Profile 镜像。`RuntimeIdentity` 不再依赖旧映射，Expert 更新 revision 只随执行配置变化；并修复 journal 目录并发创建竞态。
+- 备份必需表移除旧映射，新增 post-09 备份/临时恢复与缺表/坏路径/活动 Run 失败门禁；`scripts/migrate_legacy_workbench.py` 改为只读检查与备份恢复指引。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 Profile 到 Expert 命名收敛
+
+- 删除旧 application Profile 模块与兼容视图，运行端口、锁、Provider 引用、Store/Repository 入口、Runtime 适配器、评估夹具和后端测试统一为 Expert/Runtime 命名；旧 agent_profiles ORM 显式冻结为 LegacyProfileRecord。
+- 不改数据库表/列、HTTP/OpenAPI/SSE/TypeScript 契约或旧 Home；profile_id、legacy_profile_expert_map 与旧映射继续保留到 09。旧 /profiles 404 守卫与遗留 0001 导入器显式标注为历史行为。
+- 后端全量 373、contracts 26、前端 tsc/Vitest 124/build、Playwright 27 passed / 1 skipped；生成物无差异。详见[工作台历史](modules/agent-workbench/history.md)与[ADR-0030](adr/0030-h2-expert-naming-and-identity-migration.md)。
+
+## 2026-12-09 — H2 Expert API 硬切并移除 /profiles
+
+- 新增 GET /api/workbench/experts 与 GET/PATCH /api/workbench/experts/{id}，按新 Expert ID 返回迁移后的用户 Expert；default Workspace 运行配置不进入 Expert 列表，更新保持活动 Run 冲突。
+- 删除 /api/workbench/profiles 及路由注册，所有方法返回 404；Bootstrap 改返回 experts，Snapshot 改返回 owner，Conversation/Artifact 改用真实 workspace_id 与 expert_owner_id，不再包含 profile_id。
+- 前端类型、客户端、侧栏与 E2E 夹具同批切换；Expert 直属历史会话在当前工作区侧栏保留可见入口，浏览器不再请求 /profiles。详见[工作台历史](modules/agent-workbench/history.md)、[契约历史](modules/contracts/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 普通 Workspace runtime-config 写路径切换
+
+- 新增 `GET/PATCH /api/workbench/workspaces/{id}/runtime-config`，普通 Workspace 的提示词、Provider/模型、thinking/reasoning 与 revision 改由 WRC 读写；default 不再出现在专家列表，旧 `/profiles` 更新 default 返回 409。
+- 活动 Run 阻止 material change，归档 Workspace 拒绝读写，陈旧 revision 返回冲突；新 Run 使用 WRC，历史 Run 快照不变，旧 Profile 不再反向覆盖 WRC。Provider 删除增加 Profile/WRC 当前绑定保护。
+- 前端设置新增“工作区运行配置”，模型回退从 default Profile 切到 WRC；同步 OpenAPI 与 TypeScript。`/profiles` 路由硬切、旧结构删除仍由 07/09 完成。详见[工作台历史](modules/agent-workbench/history.md)。
+
+## 2026-12-09 — H2 迁移后备份白名单与恢复链路
+
+- 备份必需表切到迁移后新结构：`workspace_runtime_configs`、`experts`、`legacy_profile_expert_map`、Conversation/Run/消息/Artifact/事件等；`agent_profiles` 不再参与必需表或 runtime_id 映射。
+- manifest 升到 v3，记录新表计数、WRC/Expert 所有权摘要与 Run runtime_id 映射，并按 WRC/Expert 运行 Home 生成 hash 证据；恢复后复核所有者与映射。v2 以 `legacy_backup_incompatible` 明确拒绝，迁移前 E0 需用旧版本代码。
+- 覆盖边界不变：仍只备份 Host DB 与显式 checkpoint DB，不包含 memory、Artifact 文件或运行 Home 文件本体。详见[工作台历史](modules/agent-workbench/history.md)、[数据库 Runbook](runbooks/database-migrations.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 运行数据复制与新 Home 恢复
+
+- 新增受控运行数据迁移：为 Expert 建 `experts/<expert-id>`、为 Workspace 建 `workspaces/<workspace-id>/runtime`，复制 checkpoint、memory、Artifact 和白名单运行状态；`.octop/_builtin_skills` 等可重建/未登记内容不迁。后续 review 已收敛为仅由 `h2_contract_apply.py --prepare` 显式触发，普通启动不再自动复制。
+- 用户 Expert 的 memory 做 SQLite 表级 namespace 映射（含 FTS 影子表、索引与 trigger），checkpoint metadata 回填新 ID 并校验 thread/作用域；default 保留原 runtime_id/namespace。
+- 使用 staging、SHA-256/行摘要、SQLite/FTS integrity 与 journal 保证幂等和失败不覆盖旧数据；全部通过后才切换 WRC/Expert Home。目标已存在但无 journal 时必须与源复制结果逐文件一致才可接管；旧 Home 或必要 memory/checkpoint 缺失直接失败。目标/staging/journal 逐级拒绝 symlink；新建 Workspace 的 journal 注册加锁并带 DB 失败补偿。旧 `agents/<profile-id>`、checkpoint/memory 与映射保留到 09。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 历史所有权与 Run 运行身份重写
+
+- 新增 0017 数据迁移：用户 Expert 的历史 Run `runtime_id` 改写为新 Expert ID，default Run 保持原 runtime_id 并由 WorkspaceRuntimeConfig 解释；Conversation/Artifact 所有权校验失败、活动 Run、映射或外键不一致时整批回滚。
+- 内部 Run/Artifact/Context usage 改用 WRC/Expert 运行身份解析，旧 Profile 仅保留 07 前 DTO 投影与过渡写镜像；旧表、旧 Home、旧映射和移动作业均保留。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 Expert 结构 Expand
+
+- 新增 0016 增量迁移：default Profile 迁入 `workspace_runtime_configs`，用户 Expert 分配新 ID 并建立旧 Profile 一一映射，Conversation/Artifact 增加并回填影子所有权列。旧 `ConversationRecord.workspace_id` 仍从 Profile 派生，Bootstrap、DTO 和 Run 快照读取保持原语义。
+- 旧 `agent_profiles`、旧 API、旧 Agent Home 和时间线行为保持不变；迁移不复制或移动 checkpoint/memory，失败时整批回滚。详见[工作台历史](modules/agent-workbench/history.md)与[H2 迁移手册](runbooks/h2-expert-migration.md)。
+
+## 2026-12-09 — H2 迁移前基线与恢复闸门
+
+- 备份 manifest 升级 v2，新增迁移基线报告：schema、表计数、Workspace/Profile/Conversation/Run/Artifact 关系、runtime_id 映射、Agent Home 文件 hash 与 checkpoint 覆盖边界。
+- 新增迁移闸门和操作脚本，缺表、映射缺失、Agent Home hash 变化、伪造 manifest、活动 Run 或恢复失败均停止且不写回原库；人工恢复只允许新目录。
+- 新增 H2 迁移 Runbook；不改运行行为、HTTP 契约、数据库 schema 或前端。详见[工作台历史](modules/agent-workbench/history.md)与[H2 基线 Runbook](runbooks/h2-expert-migration.md)。
 
 ## 2026-12-09 — CI 跨平台测试卫生
 
 - workbench CI matrix 改为 `fail-fast: false`，Windows 失败不再取消 Ubuntu 的 E2E 结果。
 - pytest 不再固定 `.pytest_tmp` basetemp，交由 pytest 自动管理；`ylx test` 启动前清理旧固定目录，避免中断后的残留污染本地重跑。
 - 新增 `scripts/check_cross_platform_paths.py`，在 `ylx test` 与 CI 文档作业中拒绝测试里的 `Path("/...")`，推动使用 `tmp_path` 或当前平台 anchor。详见[CLI 历史](modules/cli/history.md)与[测试策略](testing/README.md)。
-
 ## 2026-12-09 — H1-G6b 后端内部 AST 门禁
 
 - 后端内部依赖方向成为 `ylx test` 与 CI 的可执行门禁：共享 AST 解析器覆盖绝对/相对/别名/深层 import，hard deny 禁止 application→具体 adapter、api→records/session、runtime→persistence、domain/shared 反向依赖和重复 port。

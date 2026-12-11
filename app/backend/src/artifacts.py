@@ -118,14 +118,21 @@ def build_artifact_events(
 
 
 def artifact_root(store, record) -> Path:
-    """按 Run 持久归属解析 Artifact 根；不读取当前选中 Workspace/Profile。"""
+    """按 Run 持久归属解析 Artifact 根；不读取当前选中 Workspace/Expert。"""
     run = store.get_run(record.run_id)
     if (record.root_kind or "agent_home") == "workspace":
         if not run.workspace_id:
             raise WorkbenchError("artifact_forbidden", "Artifact 缺少 Workspace 归属", 409)
         return Path(store.get_workspace(run.workspace_id).root_path)
-    profile_id = run.runtime_id or record.profile_id
-    return Path(store.get_profile(profile_id).agent_home)
+    if not run.runtime_id:
+        raise WorkbenchError("artifact_forbidden", "Artifact 所属 Run 缺少运行身份", 409)
+    identity = store.get_runtime_identity(
+        run.runtime_id,
+        scope_kind=run.scope_kind,
+        scope_id=run.scope_id,
+        workspace_id=run.workspace_id,
+    )
+    return Path(identity.agent_home)
 
 
 def resolve_artifact_path(store, record) -> Path:

@@ -22,7 +22,7 @@ from config import Settings
 from coordinator import RunCoordinator
 from db_models import ApprovalRecord
 from errors import WorkbenchError
-from migrations_runner import downgrade_migrations, run_migrations
+from migrations_runner import downgrade_migrations, run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import OctopRuntime
@@ -40,8 +40,10 @@ def fixture_event() -> dict:
 
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}")
-    run_migrations(store.engine.url.render_as_string(hide_password=False))
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}", tmp_path / "agent")
+    url = store.engine.url.render_as_string(hide_password=False)
+    run_contract_migrations(url)
+    run_migrations(url, "head")
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
 
@@ -257,7 +259,7 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
         connection.execute(
             "INSERT INTO runs (id,conversation_id,operation_id,status,seq,runtime_revision,"
             "config_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            ("r1", "c1", "op-12345678", "waiting_for_approval", 0, 1, "cfg", now, now),
+            ("r1", "c1", "op-12345678", "cancelled", 0, 1, "cfg", now, now),
         )
         connection.execute(
             "INSERT INTO approvals (id,run_id,conversation_id,interrupt_id,kind,status,title,"
@@ -280,13 +282,13 @@ def test_approval_migration_upgrades_old_rows_and_downgrade_is_lossy(tmp_path):
                 now,
             ),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         row = connection.execute(
             "SELECT decision_kind,runtime_revision,action_payload,risk FROM approvals WHERE id='a1'"
         ).fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert row[:2] == ("approval", 1)
     assert row[2] is None and row[3] is None
     downgrade_migrations(url, "0007_approvals")
@@ -311,6 +313,25 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
         "action_requests": [{"name": "write_file", "args": {"content": "sk-live-secret"}}],
     }
     with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO workspaces (id,name,root_path,kind,last_opened_at,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("w1", "W", str(tmp_path), "user", now, now, now),
+        )
+        connection.execute(
+            "INSERT INTO agent_profiles (id,workspace_id,kind,name,model,prompt,agent_home,"
+            "runtime_revision,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("p1", "w1", "default", "P", "m", "p", str(tmp_path), 1, now, now),
+        )
+        connection.execute(
+            "INSERT INTO conversations (id,profile_id,title,title_source,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+            ("c1", "p1", "C", "auto", now, now),
+        )
+        connection.execute(
+            "INSERT INTO runs (id,conversation_id,operation_id,status,seq,runtime_revision,"
+            "config_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("r1", "c1", "raw-run-12345678", "cancelled", 0, 1, "cfg", now, now),
+        )
         connection.execute(
             "INSERT INTO approvals (id,run_id,conversation_id,interrupt_id,kind,status,title,"
             "description,action,action_hash,action_payload,risk,decision_kind,runtime_revision,"
@@ -337,13 +358,13 @@ def test_redaction_migration_clears_prior_raw_payloads(tmp_path):
                 now,
             ),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         row = connection.execute(
             "SELECT action_payload,risk,status,error_code,resolved_at FROM approvals WHERE id='a-raw'"
         ).fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert row[0] is None and row[1] is None
     assert row[2] == "cancelled"
     assert row[3] == "approval_payload_redacted"
@@ -479,17 +500,30 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
         runtime="octop",
         stream_delay=0,
     )
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}")
-    run_migrations(store.engine.url.render_as_string(hide_password=False))
-    profile, conversation = store.ensure_default("mock-model", settings.workspace_dir)
-    store.update_profile(profile.id, None, None, provider_id="local", model="mock-model", provider_id_set=True)
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real.db').as_posix()}", settings.data_dir)
+    url = store.engine.url.render_as_string(hide_password=False)
+    run_contract_migrations(url)
+    run_migrations(url, "head")
+    runtime_config, conversation = store.ensure_default("mock-model", settings.workspace_dir)
+    store.update_workspace_runtime_config(
+        runtime_config.workspace_id,
+        prompt=None,
+        provider_id="local",
+        provider_id_set=True,
+        model="mock-model",
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
+    )
     runtime = OctopRuntime(settings, service, DisabledObservability())
     coordinator = RunCoordinator(store, runtime)
     run, _ = await coordinator.admit_run(conversation.id, f"real-{prompt}-12345678", prompt)
     coordinator.start_run(run.id, prompt)
     await asyncio.gather(*list(coordinator.tasks.values()))
     assert store.get_run(run.id).status == "waiting_for_approval"
-    agent_id = runtime.entries[profile.id].agent_id
+    agent_id = runtime.entries[runtime_config.runtime_id].agent_id
     effective = runtime._manager.get_agent(agent_id).agent.config
     assert effective.tool_guard_mode == "warn"
     assert effective.web_search_tools is False

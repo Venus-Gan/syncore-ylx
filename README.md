@@ -2,11 +2,11 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目已完成本地 Harness 的 H1 存量治理与公共内核，当前进入 H2 专家双作用域的准备与讨论。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；当前优先治理专家双作用域与安全执行闭环，云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域。当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作统一见[项目当前状态](docs/status.md)。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；云端、ACP、多用户及 Tauri 打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
-- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 AgentProfile，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前迁移尚未完成。
+- 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前实现范围见[项目当前状态](docs/status.md)。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
 - 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
@@ -52,7 +52,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | `packages/typescript` | 生成的 TypeScript 类型、API Client 与公共配置 |
 | `packages/python` | 稳定的跨服务 Python 公共能力 |
 | `infra` | 本地依赖、ELK Stack 与部署配置 |
-| `docs` | 文档总地图、模块地图、历史、架构、决策、契约和排障文档 |
+| `docs` | 文档总地图、当前状态、模块地图、阶段材料、模块历史、架构、决策、契约和排障文档 |
 | `scripts` | 项目级生成、检查、启动与发布脚本 |
 
 ## 目录树与落地状态
@@ -70,7 +70,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
 | 共享包 `packages` | 技术 Envelope、工作台 SSE 与受信 A2UI Catalog 已实现；OpenAPI/JSON Schema 到 TypeScript 的生成流程已建立 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
-| 文档 `docs` | 总地图、总体架构、模块索引、模板、测试策略和项目级历史已创建；CLI/contracts 地图及 Agent 工作台目标设计已建立 |
+| 文档 `docs` | 总地图、当前状态、模块索引、阶段工作区、模块历史、模板、测试策略和变更记录已建立；CLI/contracts 地图及 Agent 工作台目标设计已建立 |
 | Git | 已初始化 `main` 分支；忽略、换行、协作及 PR 规范已创建，具体提交与远程状态以 Git 为准 |
 | CLI `apps/cli` | `--version`、`--help`、`doctor`、`setup`、`dev`、`generate contracts`、`test` 已实现；`logs`、`db` 规划 |
 | CI | 文档、CLI、公共契约、内部 AST 门禁、工作台后端、Web 构建测试、生成物一致性、浏览器 E2E 与 Gitleaks 已建立 |
@@ -188,6 +188,7 @@ syncore-ylx/                                      [目录] 项目根目录
 │   └── elk-stack/                                [目录] ELK Stack 采集与索引配置
 ├── docs/                                         [目录] 项目文档与地图
 │   ├── README.md                                 [文件] 文档总地图与维护规则
+│   ├── status.md                                 [文件] 当前阶段、功能 head、生产 revision 与验证边界
 │   ├── roadmap.md                                [文件] 当前缺口与阶段推进路线
 │   ├── glossary.md                               [文件] 统一项目术语
 │   ├── style-guide.md                            [文件] 中文注释与文档风格
@@ -203,24 +204,40 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── marketplace-capability-distribution.md [文件] 市场分发目标设计（平台暂停）
 │   │   └── toolchain-versioning.md               [文件] 全工具链版本角色与升级规则
 │   ├── specs/                                    [目录] 正式目标 spec
-│   │   └── local-harness/                        [目录] H1–H8、执行模型、交付计划与需求追踪
+│   │   ├── local-harness/                        [目录] H1–H8、执行模型、交付计划与需求追踪
+│   │   └── agent-workbench/                      [目录] 工作台稳定功能 spec
+│   │       └── frontend-settings.md               [文件] 前端设置、供应商与运行轨迹 spec
 │   ├── modules/                                  [目录] 模块分地图
 │   │   ├── README.md                             [文件] 模块 ID、路径、状态与索引
 │   │   ├── agent-workbench/                      [目录] 本地 Agent 工作台目标模块地图
-│   │   │   ├── overview.md                       [文件] 功能、图、数据、接口与验证
-│   │   │   └── history.md                        [文件] 工作台演进历史
+│   │   │   ├── overview.md                       [文件] 稳定设计、图、数据、接口与验证入口
+│   │   │   └── history.md                        [文件] 兼容旧链接的指针；正式历史在 docs/history/
 │   │   ├── cli/                                  [目录] ylx CLI 正式模块地图
 │   │   │   ├── overview.md                       [文件] 命令、边界、依赖与验证
-│   │   │   └── history.md                        [文件] CLI 演进历史
+│   │   │   └── history.md                        [文件] 兼容旧链接的指针；正式历史在 docs/history/
 │   │   ├── contracts/                            [目录] 公共契约正式模块地图
 │   │   │   ├── overview.md                       [文件] 技术 Envelope、边界与验证
-│   │   │   └── history.md                        [文件] 契约演进历史
+│   │   │   └── history.md                        [文件] 兼容旧链接的指针；正式历史在 docs/history/
 │   │   └── <module-id>/                          [规划] 其他具体模块的地图
-│   │       ├── overview.md                       [规划] 功能、图、数据、接口与依赖
-│   │       └── history.md                        [规划] 模块有意义的演进历史
+│   │       └── overview.md                       [规划] 功能、图、数据、接口与依赖
+│   ├── history/                                  [目录] 按模块、按月归档的模块历史
+│   │   ├── README.md                             [文件] 模块历史索引与维护规则
+│   │   ├── agent-workbench/                      [目录] 工作台历史与月度条目
+│   │   ├── cli/                                  [目录] CLI 历史与月度条目
+│   │   └── contracts/                            [目录] 契约历史与月度条目
+│   ├── work/                                     [目录] 阶段执行材料
+│   │   └── h2/                                   [目录] H2 专家双作用域工作区
+│   │       ├── index.md                          [文件] H2 范围、退出标准、票与证据入口
+│   │       ├── tickets/                          [目录] H2 正式拆票
+│   │       ├── evidence/README.md                [文件] 冷迁移、备份、Playwright 与终审证据索引
+│   │       └── closeout.md                       [文件] H2 交付结论、数字与未验证边界
 │   ├── templates/                                [目录] 文档模板
 │   │   ├── module-overview.md                    [文件] 含上下文图/状态图的模块模板
-│   │   ├── module-history.md                     [文件] 模块历史模板
+│   │   ├── module-history.md                     [文件] 按月的模块历史条目模板
+│   │   ├── stage.md                              [文件] 阶段工作区模板
+│   │   ├── ticket.md                             [文件] 阶段拆票模板
+│   │   ├── evidence.md                           [文件] 证据索引模板
+│   │   ├── closeout.md                           [文件] 阶段收尾模板
 │   │   ├── adr.md                                [文件] 架构决策与替代关系模板
 │   │   ├── runbook.md                            [文件] 操作、验证和恢复手册模板
 │   │   └── migration-plan.md                     [文件] 数据库迁移计划模板
@@ -233,10 +250,10 @@ syncore-ylx/                                      [目录] 项目根目录
 │   └── runbooks/                                 [目录] 启动、发布、排障与恢复手册
 │       ├── README.md                             [文件] Runbook 索引与验证状态规则
 │       ├── cli.md                                [文件] ylx 安装、验证与排障
-│       └── database-migrations.md                [文件] 数据库迁移与恢复框架（draft）
+│       └── database-migrations.md                [文件] 数据库迁移与恢复框架（verified）
 ├── scripts/                                      [目录] 项目级生成、检查与启动脚本
 │   ├── boundary_ast.py                           [文件] 共享 Python import AST 解析与归一化
-│   ├── check_docs.py                             [文件] 文档、目录、ADR 与 Runbook 检查
+│   ├── check_docs.py                             [文件] 文档、状态、历史索引、目录、ADR 与 Runbook 检查
 │   ├── check_boundaries.py                       [文件] 交付根 import 依赖方向与公开入口检查
 │   └── check_internal_architecture.py            [文件] 后端内部 layer、hard deny 与 legacy 基线检查
 ├── .github/                                      [目录] GitHub 协作配置
@@ -329,14 +346,18 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 
 从[文档总地图](docs/README.md)进入全部项目文档。
 
+- `docs/status.md`：当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作的唯一事实源。
 - `docs/architecture`：总体架构与系统边界，当前见[总体架构](docs/architecture/overview.md)、[本地 Harness 架构](docs/architecture/local-harness.md)和[完整能力地图](docs/architecture/local-harness-capabilities.md)。
-- `docs/roadmap.md`：当前缺口、P0/P1/P2 阶段任务及推进顺序。
+- `docs/roadmap.md`：当前基线、阶段优先级、未来方向及推进顺序。
+- `docs/specs`：正式目标 spec；工作台稳定功能 spec 见 `docs/specs/agent-workbench/`。
 - `docs/architecture/toolchain-versioning.md`：语言、框架、基础设施、CI 与目标平台的版本治理。
 - `docs/glossary.md`：业务、架构和全链路标识的统一语义。
 - `docs/style-guide.md`：中文注释、标识和文档表达规范。
 - `docs/diagrams.md`：总体图、模块上下文图、状态机与时序图规范。
-- `docs/modules`：模块索引及各模块总览、历史；当前状态见[模块地图索引](docs/modules/README.md)，本地工作台见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
-- `docs/templates`：模块、ADR、Runbook 与数据库迁移计划模板。
+- `docs/modules`：模块索引与各模块稳定总览，见[模块地图索引](docs/modules/README.md)；本地工作台见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
+- `docs/history`：按模块、按月归档的模块历史，见[模块历史索引](docs/history/README.md)。
+- `docs/work`：阶段范围、拆票、证据与收尾材料；H2 见[H2 工作区](docs/work/h2/index.md)。
+- `docs/templates`：模块总览、历史条目、阶段、拆票、证据、收尾、ADR、Runbook 与数据库迁移计划模板。
 - `docs/testing`：测试分层、影响分析、选测矩阵及全量触发条件。
 - `docs/changelog.md`：跨模块变更、版本发布和全局兼容性记录。
 - `docs/adr`：重要技术选型及架构决策，见[决策索引](docs/adr/README.md)。

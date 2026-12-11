@@ -9,14 +9,13 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, TOKEN_HEADER_NAME, authorized_client
+from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, TOKEN_HEADER_NAME, authorized_client, create_test_app
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from config import Settings
 from local_security import TOKEN_FILENAME, LocalApiTokenError, load_or_create_local_token
-from main import create_app
 
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
@@ -35,7 +34,7 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
 
 
 def raw_client(settings: Settings, client: tuple[str, int] = LOCAL_CLIENT) -> TestClient:
-    return TestClient(create_app(settings), base_url=LOCAL_BASE_URL, client=client)
+    return TestClient(create_test_app(settings), base_url=LOCAL_BASE_URL, client=client)
 
 
 def test_token_file_is_created_reused_and_private(tmp_path):
@@ -161,7 +160,7 @@ def test_preflight_allows_token_header_only_for_allowed_origin(tmp_path):
 
 def test_request_body_limit_rejects_declared_and_streamed_bodies(tmp_path):
     settings = make_settings(tmp_path, max_request_body_bytes=64)
-    with authorized_client(create_app(settings)) as client:
+    with authorized_client(create_test_app(settings)) as client:
         oversized = client.post("/api/workbench/conversations", json={"title": "x" * 200})
         assert oversized.status_code == 413
         assert oversized.json()["error"]["code"] == "request_too_large"
@@ -176,7 +175,7 @@ def test_request_body_limit_rejects_declared_and_streamed_bodies(tmp_path):
 
 def test_rate_limit_is_per_loopback_peer_and_health_is_exempt(tmp_path):
     settings = make_settings(tmp_path, rate_limit_requests=3)
-    with authorized_client(create_app(settings)) as client:
+    with authorized_client(create_test_app(settings)) as client:
         assert client.get("/api/workbench/bootstrap").status_code == 200
         assert client.get("/api/workbench/bootstrap").status_code == 200
         limited = client.get("/api/workbench/bootstrap")
@@ -196,7 +195,7 @@ def test_token_response_is_not_written_to_logs(tmp_path):
 
 def test_request_timeout_returns_504(tmp_path):
     settings = make_settings(tmp_path, request_timeout_seconds=0.2)
-    app = create_app(settings)
+    app = create_test_app(settings)
 
     async def slow_test():
         await asyncio.sleep(1.0)
@@ -224,7 +223,7 @@ def test_directory_picker_is_not_cut_by_general_request_timeout(tmp_path, monkey
     # 0.2s 阈值不变，只是不再依赖一次与主题无关的 HTTP 往返。
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     token = load_or_create_local_token(settings.data_dir)
-    with TestClient(create_app(settings), base_url=LOCAL_BASE_URL, client=LOCAL_CLIENT) as client:
+    with TestClient(create_test_app(settings), base_url=LOCAL_BASE_URL, client=LOCAL_CLIENT) as client:
         client.headers[TOKEN_HEADER_NAME] = token
         response = client.post("/api/workbench/workspaces/pick")
     assert response.status_code == 201, response.text

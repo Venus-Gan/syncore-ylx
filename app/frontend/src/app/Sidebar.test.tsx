@@ -2,7 +2,7 @@ import {cleanup, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Sidebar, type SidebarActions} from './Sidebar';
-import type {Archive, Conversation, Workspace} from '../api/types';
+import type {Archive, Conversation, Expert, Workspace} from '../api/types';
 
 const STORAGE_KEY = 'syncore-nav-collapsed-workspaces-v1';
 const LEGACY_KEY = 'syncore-nav-collapsed-workspaces';
@@ -41,8 +41,8 @@ function conversation(
 ): Conversation {
   return {
     id,
-    profile_id: 'profile-' + workspaceId,
     workspace_id: workspaceId,
+    expert_owner_id: null,
     title,
     title_source: 'auto',
     created_at: '2026-01-01T00:00:00Z',
@@ -87,6 +87,11 @@ const allConversations = [
 function renderSidebar(
   overrides: Partial<SidebarActions> = {},
   archive: Archive = {workspaces: [], conversations: []},
+  options: {
+    conversations?: Conversation[];
+    experts?: Expert[];
+    currentWorkspaceId?: string;
+  } = {},
 ) {
   const actions: SidebarActions = {
     selectConversation: vi.fn(),
@@ -108,12 +113,13 @@ function renderSidebar(
   render(
     <Sidebar
       workspaces={[workspaceA, workspaceB]}
-      conversations={allConversations}
-      profiles={[]}
+      experts={options.experts ?? []}
+      conversations={options.conversations ?? allConversations}
       activeConversationId={todayConfirm.id}
-      currentWorkspaceId={workspaceA.id}
+      currentWorkspaceId={options.currentWorkspaceId ?? workspaceA.id}
       currentModel="deepseek-chat"
       onOpenProviderSettings={() => undefined}
+      onOpenRuntimeSettings={() => undefined}
       actions={actions}
     />,
   );
@@ -175,6 +181,39 @@ describe('侧栏范围与分组', () => {
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(workspaceB.name)).toHaveClass('conversation-workspace');
     expect(screen.queryByRole('region', {name: workspaceB.name})).not.toBeInTheDocument();
+  });
+
+  it('当前工作区范围下仍显示 Expert 直属会话并标注只读专家入口', () => {
+    const expert: Expert = {
+      id: 'expert-a',
+      kind: 'custom',
+      name: '调研专家',
+      description: null,
+      prompt: 'test',
+      provider_id: null,
+      model: 'deepseek-chat',
+      thinking: null,
+      reasoning_level: null,
+      runtime_revision: 1,
+      agent_home: '/tmp/data/experts/expert-a',
+      archived_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+    const direct = {
+      ...conversation('expert-direct', '专家直属历史会话', '', at(5, 12)),
+      workspace_id: null,
+      expert_owner_id: expert.id,
+    };
+    renderSidebar(
+      {},
+      {workspaces: [], conversations: []},
+      {conversations: [direct], experts: [expert]},
+    );
+
+    const row = screen.getByText(direct.title).closest('.conversation-row');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText('专家 · 调研专家')).toHaveClass('conversation-workspace');
   });
 
   it('选择具体工作区会同时切换当前工作区', async () => {

@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import desc, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import bindparam, desc, inspect, select, text, update
+from sqlalchemy.orm import Session, undefer
 
-from db_models import ApprovalRecord, ConversationRecord, RunEventRecord, RunRecord, iso_now
+from db_models import (
+    ApprovalRecord,
+    ConversationRecord,
+    ExecutionSnapshotRecord,
+    RunAttemptRecord,
+    RunEventRecord,
+    RunRecord,
+    WorkspaceExpertRecord,
+    WorkspaceRuntimeConfigRecord,
+    iso_now,
+)
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -15,6 +26,7 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
+from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES
 from errors import ConflictError, WorkbenchError
 
 
@@ -39,15 +51,19 @@ class RunRepository:
         run = session.get(RunRecord, run_id)
         if run is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        self.attach_compositions(session, [run])
         return run
 
     def find_by_operation(self, session: Session, conversation_id: str, operation_id: str) -> RunRecord | None:
-        return session.scalar(
+        run = session.scalar(
             select(RunRecord).where(
                 RunRecord.conversation_id == conversation_id,
                 RunRecord.operation_id == operation_id,
             )
         )
+        if run is not None:
+            self.attach_compositions(session, [run])
+        return run
 
     def active_for_conversation(self, session: Session, conversation_id: str) -> RunRecord | None:
         return session.scalar(
@@ -65,32 +81,128 @@ class RunRepository:
         snapshot: dict,
         status: str = DEFAULT_RUN_STATUS,
     ) -> RunRecord:
+        values = dict(snapshot)
+        composition_json = values.pop("composition_json", None)
         run = RunRecord(
             conversation_id=conversation_id,
             operation_id=operation_id,
             status=status,
-            **snapshot,
+            **values,
         )
         session.add(run)
         session.flush()
+        run._composition_json = composition_json
+        if composition_json is not None and self.has_composition_column(session, "runs"):
+            session.execute(
+                text("UPDATE runs SET composition_json = :value WHERE id = :run_id"),
+                {
+                    "value": json.dumps(composition_json, ensure_ascii=False, sort_keys=True),
+                    "run_id": run.id,
+                },
+            )
         return run
 
-    def has_active_for_profile(self, session: Session, profile_id: str) -> bool:
+    @staticmethod
+    def has_composition_column(session: Session, table: str) -> bool:
+        return "composition_json" in {item["name"] for item in inspect(session.connection()).get_columns(table)}
+
+    def attach_compositions(self, session: Session, runs: Iterable[RunRecord]) -> list[RunRecord]:
+        items = list(runs)
+        if not items or not self.has_composition_column(session, "runs"):
+            for run in items:
+                if not hasattr(run, "_composition_json"):
+                    run._composition_json = None
+            return items
+        rows = session.execute(
+            text("SELECT id, composition_json FROM runs WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": [run.id for run in items]},
+        ).all()
+        values = {run_id: self._decode_composition(value) for run_id, value in rows}
+        for run in items:
+            run._composition_json = values.get(run.id)
+        return items
+
+    @staticmethod
+    def _decode_composition(value) -> dict | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                # 非 NULL 的损坏值保留为非空哨兵，交给投影失败关闭而不是回退 legacy。
+                return {}
+        return value if isinstance(value, dict) else {}
+
+    def has_active_for_workspace(self, session: Session, workspace_id: str) -> bool:
         run = session.scalar(
             select(RunRecord)
             .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
-            .where(ConversationRecord.profile_id == profile_id, RunRecord.status.in_(ACTIVE_STATUSES))
+            .where(
+                ConversationRecord.workspace_id == workspace_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
         )
         return run is not None
 
-    def profile_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(
-            session.scalars(
-                select(ConversationRecord.profile_id)
-                .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
-                .where(RunRecord.provider_id == provider_id)
+    def has_active_for_expert(self, session: Session, expert_id: str) -> bool:
+        direct = session.scalar(
+            select(RunRecord.id)
+            .join(ConversationRecord, ConversationRecord.id == RunRecord.conversation_id)
+            .where(
+                ConversationRecord.expert_owner_id == expert_id,
+                RunRecord.status.in_(ACTIVE_STATUSES),
             )
+            .limit(1)
         )
+        if direct is not None:
+            return True
+        # WorkspaceExpert Run 的当前执行事实只在 Attempt/Snapshot 中；必须经实例
+        # 回指 Expert，不能只看 Conversation 的直属 owner。
+        workspace_expert = session.scalar(
+            select(RunRecord.id)
+            .join(RunAttemptRecord, RunAttemptRecord.run_id == RunRecord.id)
+            .join(
+                ExecutionSnapshotRecord,
+                ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+            )
+            .join(
+                WorkspaceExpertRecord,
+                WorkspaceExpertRecord.id == ExecutionSnapshotRecord.scope_id,
+            )
+            .where(
+                ExecutionSnapshotRecord.scope_kind == "workspace_expert",
+                WorkspaceExpertRecord.expert_id == expert_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+                RunRecord.status.in_(ACTIVE_STATUSES),
+            )
+            .limit(1)
+        )
+        return workspace_expert is not None
+
+    def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        rows = session.execute(
+            select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
+            .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
+            .where(RunRecord.provider_id == provider_id)
+            .distinct()
+        )
+        runtime_ids: set[str] = set()
+        workspace_ids: set[str] = set()
+        for workspace_id, expert_owner_id in rows:
+            if expert_owner_id is not None:
+                runtime_ids.add(expert_owner_id)
+            elif workspace_id is not None:
+                workspace_ids.add(workspace_id)
+        if workspace_ids:
+            runtime_ids.update(
+                session.scalars(
+                    select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                        WorkspaceRuntimeConfigRecord.workspace_id.in_(workspace_ids)
+                    )
+                )
+            )
+        return runtime_ids
 
     def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         return set(session.scalars(select(RunRecord.id).where(RunRecord.provider_id == provider_id)))
@@ -105,15 +217,31 @@ class RunRepository:
             )
         )
 
-    def active_profile_ids(self, session: Session, profile_ids: set[str] | None = None) -> set[str]:
-        query = (
-            select(ConversationRecord.profile_id)
+    def active_runtime_ids(self, session: Session, runtime_ids: set[str] | None = None) -> set[str]:
+        """返回仍有活动 Run 的运行身份 ID；不读取旧 Conversation 所有权列。"""
+        rows = session.execute(
+            select(ConversationRecord.workspace_id, ConversationRecord.expert_owner_id)
             .join(RunRecord, RunRecord.conversation_id == ConversationRecord.id)
             .where(RunRecord.status.in_(ACTIVE_STATUSES))
         )
-        if profile_ids is not None:
-            query = query.where(ConversationRecord.profile_id.in_(profile_ids))
-        return set(session.scalars(query))
+        active: set[str] = set()
+        workspace_ids: set[str] = set()
+        for workspace_id, expert_owner_id in rows:
+            if expert_owner_id is not None:
+                active.add(expert_owner_id)
+            elif workspace_id is not None:
+                workspace_ids.add(workspace_id)
+        if workspace_ids:
+            active.update(
+                session.scalars(
+                    select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                        WorkspaceRuntimeConfigRecord.workspace_id.in_(workspace_ids)
+                    )
+                )
+            )
+        if runtime_ids is None:
+            return active
+        return active & runtime_ids
 
     def attach_conversation_statuses(
         self,
@@ -267,6 +395,8 @@ class EventRepository:
         event_type: str,
         payload: dict,
         durable: bool = True,
+        *,
+        attempt_id: str | None = None,
     ) -> tuple[int, str, str]:
         row = session.execute(
             update(RunRecord)
@@ -278,24 +408,82 @@ class EventRepository:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
         if durable:
+            stored_payload = dict(payload)
+            if attempt_id is not None:
+                stored_payload["attempt_id"] = attempt_id
             session.add(
                 RunEventRecord(
                     run_id=run_id,
                     seq=seq,
+                    attempt_id=attempt_id,
                     conversation_id=conversation_id,
                     operation_id=operation_id,
                     type=event_type,
-                    payload=payload,
+                    payload=stored_payload,
                 )
             )
             session.flush()
         return seq, conversation_id, operation_id
 
-    def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
-        return list(
-            session.scalars(
-                select(RunEventRecord)
-                .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
-                .order_by(RunEventRecord.seq)
+    def unknown_side_effect_facts(
+        self,
+        session: Session,
+        run_id: str,
+        attempt_id: str | None = None,
+    ) -> tuple[list[str], bool]:
+        """从持久事件判定未结算工具与运行时显式未知副作用。
+
+        只读取 fact 行，不依赖进程内 pending_tool_calls；新 Attempt 不会因旧
+        Attempt 的事件被重新标记。
+        """
+        rows = session.execute(
+            select(
+                RunEventRecord.seq,
+                RunEventRecord.type,
+                RunEventRecord.payload,
+                RunEventRecord.attempt_id,
             )
+            .where(
+                RunEventRecord.run_id == run_id,
+                RunEventRecord.type.in_(
+                    (
+                        "tool.started",
+                        "tool.completed",
+                        "tool.failed",
+                        "tool.cancelled",
+                        "run.interrupted",
+                        "run.unknown_side_effects_settled",
+                    )
+                ),
+            )
+            .order_by(RunEventRecord.seq)
         )
+        open_calls: set[str] = set()
+        flagged = False
+        for seq, event_type, payload, event_attempt_id in rows:
+            if attempt_id is not None and event_attempt_id != attempt_id:
+                continue
+            data = payload if isinstance(payload, dict) else {}
+            if event_type == "run.unknown_side_effects_settled":
+                open_calls.clear()
+                flagged = False
+                continue
+            if data.get("unknown_side_effects") is True:
+                flagged = True
+            call_id = str(data.get("tool_call_id") or data.get("call_id") or f"seq:{seq}")
+            if event_type == "tool.started":
+                open_calls.add(call_id)
+            elif event_type in ("tool.completed", "tool.failed", "tool.cancelled"):
+                open_calls.discard(call_id)
+        return sorted(open_calls), flagged
+
+    def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
+        query = (
+            select(RunEventRecord)
+            .where(RunEventRecord.run_id == run_id, RunEventRecord.seq > after)
+            .order_by(RunEventRecord.seq)
+        )
+        columns = {column["name"] for column in inspect(session.get_bind()).get_columns("run_events")}
+        if "attempt_id" in columns:
+            query = query.options(undefer(RunEventRecord.attempt_id))
+        return list(session.scalars(query))

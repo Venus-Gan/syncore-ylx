@@ -7,7 +7,7 @@ Fake 执行器用于验证 Host 侧可观察契约（隔离、审批、取消、
 JSONL 数据集契约（SCHEMA_VERSION=1）：
 
 * 首行：`kind=dataset`、`id`、`version`、`description`、`tags`。
-* 后续每行一个 case：`id/input/tags`、`agent_profile`、`allowed_tools`、
+* 后续每行一个 case：`id/input/tags`、`runtime_config`、`allowed_tools`、
   `expected_status`、`expected_final`、`expected_trajectory`、
   `expected_approvals`、`expected_evidence`、`budgets`、`scoring`、`fake`。
 * `fake.actions` 是固定动作序列：model.select、tool、artifact、untrusted_input、
@@ -77,7 +77,7 @@ class EvalCase:
     tags: tuple[str, ...]
     input: str
     expected_status: str
-    agent_profile: dict[str, Any]
+    runtime_config: dict[str, Any]
     allowed_tools: tuple[str, ...]
     expected_final: dict[str, Any]
     expected_trajectory: dict[str, Any]
@@ -93,7 +93,7 @@ class EvalCase:
             "tags": list(self.tags),
             "input": self.input,
             "expected_status": self.expected_status,
-            "agent_profile": self.agent_profile,
+            "runtime_config": self.runtime_config,
             "allowed_tools": list(self.allowed_tools),
             "expected_final": self.expected_final,
             "expected_trajectory": self.expected_trajectory,
@@ -375,8 +375,8 @@ def _parse_case(raw: dict[str, Any], line: int, seen_ids: set[str]) -> EvalCase:
     expected_status = raw.get("expected_status", "succeeded")
     if expected_status not in CASE_STATUSES:
         raise _line_error("invalid_status", f"case {case_id}.expected_status 未注册", line)
-    agent_profile = _require_mapping(raw.get("agent_profile"), where=f"case {case_id}.agent_profile", line=line)
-    _require_str(agent_profile.get("model"), where=f"case {case_id}.agent_profile.model", line=line)
+    runtime_config = _require_mapping(raw.get("runtime_config"), where=f"case {case_id}.runtime_config", line=line)
+    _require_str(runtime_config.get("model"), where=f"case {case_id}.runtime_config.model", line=line)
     allowed_tools = tuple(_string_list(raw.get("allowed_tools"), where=f"case {case_id}.allowed_tools", line=line))
     expected_final = _require_mapping(raw.get("expected_final"), where=f"case {case_id}.expected_final", line=line)
     expected_trajectory = _require_mapping(
@@ -419,7 +419,7 @@ def _parse_case(raw: dict[str, Any], line: int, seen_ids: set[str]) -> EvalCase:
         tags=tuple(tags),
         input=_require_str(raw.get("input"), where=f"case {case_id}.input", line=line),
         expected_status=expected_status,
-        agent_profile=agent_profile,
+        runtime_config=runtime_config,
         allowed_tools=allowed_tools,
         expected_final=expected_final,
         expected_trajectory=expected_trajectory,
@@ -523,7 +523,7 @@ class FakeEvalExecutor:
         workspace = workspace_root / _sha256_bytes(f"{case.id}:{repetition}".encode())[:20]
         workspace.mkdir()
         workspace_ref = f"{case.id}/r{repetition}"
-        initial_model = str(case.agent_profile["model"])
+        initial_model = str(case.runtime_config["model"])
         model_ref = initial_model
         models = [initial_model]
         events: list[dict[str, Any]] = []
@@ -921,7 +921,7 @@ def _run_case(
     except Exception as exc:  # noqa: BLE001 - 单 case 故障必须记录为评测失败，不能吞掉其他 case。
         execution = CaseExecution(
             status="failed",
-            model_ref=str(case.agent_profile.get("model", "unknown")),
+            model_ref=str(case.runtime_config.get("model", "unknown")),
             models=(),
             answer="",
             events=(),

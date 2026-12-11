@@ -8,7 +8,7 @@ Schema：[log-event.schema.json](log-event.schema.json)，当前为 `draft`、`s
 
 ## 可选关联字段
 
-`operation_id`、`request_id`、`trace_id`、`span_id`、`client_id`、`user_id`、`tenant_id`、`error_code`、`duration_ms`、`context`。
+`operation_id`、`request_id`、`trace_id`、`span_id`、`client_id`、`user_id`、`tenant_id`、`run_id`、`attempt_id`、`invocation_id`、`conversation_id`、`error_code`、`duration_ms`、`context`。
 
 系统启动或定时任务可能没有 HTTP `request_id`；当存在调用链时必须传播可用的关联字段，而不是为满足 Schema 编造值。
 

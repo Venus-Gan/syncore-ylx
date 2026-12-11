@@ -6,14 +6,16 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from application.runs.ports import RuntimeProfileView
+from application.runs.expert import effective_expert
+from application.runs.ports import RuntimeExpertView
 from application.views import (
     ArtifactDownload,
+    ConversationParticipantView,
     ConversationView,
+    ExpertView,
     HomeFailure,
     HostHome,
-    ProfileSummary,
-    ProfileView,
+    MemoryCommitView,
     ProviderDiscoveryResult,
     ProviderDraft,
     ProviderExportView,
@@ -21,26 +23,31 @@ from application.views import (
     ProviderPresetView,
     ProviderView,
     RunAdmissionResult,
+    RuntimeHomeSummary,
     RunTraceView,
     RunView,
     SecretStoreStatusView,
+    WorkspaceExpertView,
     WorkspaceView,
 )
 from artifacts import resolve_artifact_path
 from composition.records import (
+    conversation_participant_view,
     conversation_view,
-    profile_view,
+    expert_view,
+    memory_commit_view,
     provider_model_view,
     provider_preset_view,
     provider_view,
     run_trace_view,
     run_view,
+    runtime_config_view,
     snapshot_view,
+    workspace_expert_view,
     workspace_view,
 )
 from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
 from errors import WorkbenchError
-from profile_view import effective_profile
 from providers import ProviderModel, ProviderRecord, ProviderService
 from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
@@ -62,11 +69,43 @@ class WorkspaceStoreAdapter:
     def get(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.get(workspace_id))
 
+    def runtime_config(self, workspace_id: str):
+        return runtime_config_view(self.store.get_workspace_runtime_config(workspace_id))
+
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return workspace_view(self.service.create(root_path, name))
 
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView:
         return workspace_view(self.service.update(workspace_id, name, a2ui_enabled))
+
+    def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ):
+        return runtime_config_view(
+            self.store.update_workspace_runtime_config(
+                workspace_id,
+                prompt=prompt,
+                provider_id=provider_id,
+                provider_id_set=provider_id_set,
+                model=model,
+                thinking=thinking,
+                thinking_set=thinking_set,
+                reasoning_level=reasoning_level,
+                reasoning_level_set=reasoning_level_set,
+                expected_revision=expected_revision,
+            )
+        )
 
     def activate(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.activate(workspace_id))
@@ -77,10 +116,10 @@ class WorkspaceStoreAdapter:
     def unarchive(self, workspace_id: str) -> WorkspaceView:
         return workspace_view(self.service.unarchive(workspace_id))
 
-    def profiles_for_workspace(self, workspace_id: str) -> list[ProfileSummary]:
+    def runtime_homes_for_workspace(self, workspace_id: str) -> list[RuntimeHomeSummary]:
         return [
-            ProfileSummary(id=item.id, agent_home=item.agent_home)
-            for item in self.service.profiles_for_workspace(workspace_id)
+            RuntimeHomeSummary(runtime_id=item.runtime_id, runtime_home=item.runtime_home)
+            for item in self.service.runtime_homes_for_workspace(workspace_id)
         ]
 
     def conversation_ids_for_workspace(self, workspace_id: str) -> list[str]:
@@ -95,16 +134,16 @@ class WorkspaceStoreAdapter:
             retain_agent_homes=retain_agent_homes,
             reason=reason,
         )
-        return [HostHome(profile_id=profile_id, path=path) for profile_id, path in homes]
+        return [HostHome(runtime_id=runtime_id, path=path) for runtime_id, path in homes]
 
     def delete_agent_homes(self, homes: list[HostHome]) -> list[HomeFailure]:
-        failed = self.service.delete_agent_homes([(item.profile_id, item.path) for item in homes])
-        return [HomeFailure(profile_id=pid, path=path, detail=detail) for pid, path, detail in failed]
+        failed = self.service.delete_agent_homes([(item.runtime_id, item.path) for item in homes])
+        return [HomeFailure(runtime_id=pid, path=path, detail=detail) for pid, path, detail in failed]
 
     def record_retention(
         self,
         workspace: WorkspaceView,
-        profile_id: str,
+        runtime_id: str,
         agent_home: Path,
         reason: str,
         detail: str,
@@ -115,13 +154,228 @@ class WorkspaceStoreAdapter:
                     workspace_id=workspace.id,
                     workspace_name=workspace.name,
                     workspace_root=workspace.root_path,
-                    profile_id=profile_id,
+                    runtime_id=runtime_id,
                     agent_home=str(agent_home),
                     reason=reason,
                     detail=detail,
                     created_at=iso_now(),
                 )
             )
+
+
+class WorkspaceExpertStoreAdapter:
+    """WorkspaceExpert 生命周期用例到持久化服务的窄适配。"""
+
+    def __init__(self, lifecycle: Any):
+        self.lifecycle = lifecycle
+
+    def list(self, workspace_id: str, archived: bool = False) -> list[WorkspaceExpertView]:
+        return [workspace_expert_view(item) for item in self.lifecycle.list(workspace_id, archived)]
+
+    def get(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.get(workspace_expert_id))
+
+    def create(
+        self,
+        *,
+        workspace_id: str,
+        expert_id: str,
+        config_overrides: dict,
+    ) -> WorkspaceExpertView:
+        return workspace_expert_view(
+            self.lifecycle.create(
+                workspace_id=workspace_id,
+                expert_id=expert_id,
+                config_overrides=config_overrides,
+            )
+        )
+
+    def update_config(
+        self,
+        workspace_expert_id: str,
+        config_overrides: dict,
+    ) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.update_config(workspace_expert_id, config_overrides))
+
+    def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.sync(workspace_expert_id))
+
+    def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        return workspace_expert_view(self.lifecycle.archive(workspace_expert_id))
+
+    def delete(self, workspace_expert_id: str) -> None:
+        self.lifecycle.delete(workspace_expert_id)
+
+
+class WorkspaceExpertRuntimeAdapter:
+    def __init__(self, coordinator: Any):
+        self.coordinator = coordinator
+
+    async def close_runtime(self, workspace_expert_id: str) -> None:
+        await self.coordinator.runtime.close_runtime(workspace_expert_id)
+
+
+class MemoryCommitStoreAdapter:
+    """MemoryCommit 用例到持久化服务的窄适配。"""
+
+    def __init__(self, service: Any):
+        self.service = service
+
+    def list(
+        self,
+        owner_kind: str,
+        owner_id: str,
+        *,
+        review_status: str | None = None,
+        include_revoked: bool = False,
+        include_deleted: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[MemoryCommitView]:
+        return [
+            memory_commit_view(item)
+            for item in self.service.list(
+                owner_kind,
+                owner_id,
+                review_status=review_status,
+                include_revoked=include_revoked,
+                include_deleted=include_deleted,
+                limit=limit,
+                offset=offset,
+            )
+        ]
+
+    def get(
+        self,
+        commit_id: str,
+        owner_kind: str,
+        owner_id: str,
+        *,
+        include_revoked: bool = False,
+        include_deleted: bool = False,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.get(
+                commit_id,
+                owner_kind,
+                owner_id,
+                include_revoked=include_revoked,
+                include_deleted=include_deleted,
+            )
+        )
+
+    def create(
+        self,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        source_conversation_id: str | None,
+        source_run_id: str | None,
+        source_attempt_id: str | None,
+        actor_kind: str,
+        actor_id: str,
+        content: str,
+        content_hash: str,
+        supersedes_id: str | None,
+        idempotency_key: str | None,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.create(
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                source_conversation_id=source_conversation_id,
+                source_run_id=source_run_id,
+                source_attempt_id=source_attempt_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+                content=content,
+                content_hash=content_hash,
+                supersedes_id=supersedes_id,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    def copy(
+        self,
+        *,
+        commit_id: str,
+        source_owner_kind: str,
+        source_owner_id: str,
+        target_owner_kind: str,
+        target_owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+        idempotency_key: str | None,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.copy(
+                commit_id=commit_id,
+                source_owner_kind=source_owner_kind,
+                source_owner_id=source_owner_id,
+                target_owner_kind=target_owner_kind,
+                target_owner_id=target_owner_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    def review(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        decision: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.review(
+                commit_id,
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                decision=decision,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+            )
+        )
+
+    def revoke(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> MemoryCommitView:
+        return memory_commit_view(
+            self.service.revoke(
+                commit_id,
+                owner_kind=owner_kind,
+                owner_id=owner_id,
+                actor_kind=actor_kind,
+                actor_id=actor_id,
+            )
+        )
+
+    def delete(
+        self,
+        commit_id: str,
+        *,
+        owner_kind: str,
+        owner_id: str,
+        actor_kind: str,
+        actor_id: str,
+    ) -> None:
+        self.service.delete(
+            commit_id,
+            owner_kind=owner_kind,
+            owner_id=owner_id,
+            actor_kind=actor_kind,
+            actor_id=actor_id,
+        )
 
 
 class WorkspaceDirectoryAdapter:
@@ -140,8 +394,21 @@ class ConversationStoreAdapter:
         self.conversations = conversations
         self.coordinator = coordinator
 
-    def list(self, profile_id: str | None = None, *, archived: bool = False) -> list[ConversationView]:
-        return [conversation_view(item) for item in self.store.list_conversations(profile_id, archived=archived)]
+    def list(
+        self,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
+        *,
+        archived: bool = False,
+    ) -> list[ConversationView]:
+        return [
+            conversation_view(item)
+            for item in self.store.list_conversations(
+                workspace_id,
+                expert_owner_id,
+                archived=archived,
+            )
+        ]
 
     def get(self, conversation_id: str) -> ConversationView:
         return conversation_view(self.store.get_conversation(conversation_id))
@@ -149,8 +416,14 @@ class ConversationStoreAdapter:
     def snapshot(self, conversation_id: str) -> Any:
         return snapshot_view(self.coordinator.apply_snapshot(self.store.snapshot(conversation_id)))
 
-    def create(self, workspace_id: str | None, title: str) -> ConversationView:
-        return conversation_view(self.store.create_conversation(workspace_id, title))
+    def create(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationView:
+        return conversation_view(self.store.create_conversation(workspace_id, title, expert_owner_id=expert_owner_id))
 
     def rename(self, conversation_id: str, title: str) -> ConversationView:
         return self._project(self.conversations.rename(conversation_id, title))
@@ -181,6 +454,28 @@ class ConversationStoreAdapter:
             )
         )
 
+    def participants(self, conversation_id: str) -> list[ConversationParticipantView]:
+        return [conversation_participant_view(item) for item in self.conversations.participants(conversation_id)]
+
+    def attach_participant(
+        self,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantView:
+        return conversation_participant_view(
+            self.conversations.attach_participant(conversation_id, workspace_expert_id)
+        )
+
+    def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
+        self.conversations.detach_participant(conversation_id, workspace_expert_id)
+
+    def update_next_composition(
+        self,
+        conversation_id: str,
+        next_composition: dict | None,
+    ) -> ConversationView:
+        return self._project(self.conversations.update_next_composition(conversation_id, next_composition))
+
     def ensure_deletable(self, conversation_id: str) -> None:
         self.conversations.ensure_deletable(conversation_id)
 
@@ -191,24 +486,24 @@ class ConversationStoreAdapter:
         return conversation_view(self.store.project_conversation(record))
 
 
-class ConversationProfilesAdapter:
+class ConversationExpertsAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def effective_profile(self, conversation_id: str) -> RuntimeProfileView:
+    def effective_expert(self, conversation_id: str) -> RuntimeExpertView:
         conversation = self.store.get_conversation(conversation_id)
-        return effective_profile(self.store.get_profile(conversation.profile_id), conversation)
+        return effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
 
 
 class ConversationRuntimeAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def context_usage(self, profile: RuntimeProfileView, conversation_id: str) -> dict | None:
-        return await self.coordinator.runtime.context_usage(profile, conversation_id)
+    async def context_usage(self, expert: RuntimeExpertView, conversation_id: str) -> dict | None:
+        return await self.coordinator.runtime.context_usage(expert, conversation_id)
 
-    async def delete_conversation(self, profile: RuntimeProfileView, conversation_id: str) -> None:
-        await self.coordinator.runtime.delete_conversation(profile, conversation_id)
+    async def delete_conversation(self, expert: RuntimeExpertView, conversation_id: str) -> None:
+        await self.coordinator.runtime.delete_conversation(expert, conversation_id)
 
 
 class ProviderBindingAdapter:
@@ -222,20 +517,48 @@ class ProviderBindingAdapter:
         self.providers.validate_reasoning_level(provider_id, model_id, level)
 
 
-class ProfileStoreAdapter:
-    def __init__(self, store: Any):
+class ExpertStoreAdapter:
+    def __init__(self, store: Any, lifecycle: Any):
         self.store = store
+        self.lifecycle = lifecycle
 
-    def list(self) -> list[ProfileView]:
-        return [profile_view(item) for item in self.store.list_profiles()]
+    def list(self) -> list[ExpertView]:
+        return [expert_view(item) for item in self.store.list_experts()]
 
-    def get(self, profile_id: str) -> ProfileView:
-        return profile_view(self.store.get_profile(profile_id))
+    def get(self, expert_id: str) -> ExpertView:
+        return expert_view(self.store.get_expert(expert_id))
+
+    def create(
+        self,
+        *,
+        name: str,
+        description: str | None,
+        prompt: str,
+        provider_id: str | None,
+        model: str,
+        thinking: bool | None,
+        reasoning_level: str | None,
+        source_workspace_id: str | None,
+    ) -> ExpertView:
+        return expert_view(
+            self.lifecycle.create(
+                name=name,
+                description=description,
+                prompt=prompt,
+                provider_id=provider_id,
+                model=model,
+                thinking=thinking,
+                reasoning_level=reasoning_level,
+                source_workspace_id=source_workspace_id,
+            )
+        )
 
     def update(
         self,
-        profile_id: str,
+        expert_id: str,
         name: str | None,
+        description: str | None,
+        description_set: bool,
         prompt: str | None,
         provider_id: str | None,
         model: str | None,
@@ -244,11 +567,13 @@ class ProfileStoreAdapter:
         thinking_set: bool,
         reasoning_level: str | None,
         reasoning_level_set: bool,
-    ) -> ProfileView:
-        return profile_view(
-            self.store.update_profile(
-                profile_id,
+    ) -> ExpertView:
+        return expert_view(
+            self.store.update_expert(
+                expert_id,
                 name,
+                description,
+                description_set,
                 prompt,
                 provider_id,
                 model,
@@ -260,13 +585,27 @@ class ProfileStoreAdapter:
             )
         )
 
+    def archive(self, expert_id: str) -> ExpertView:
+        return expert_view(self.lifecycle.archive(expert_id))
 
-class ProfileRuntimeAdapter:
-    def __init__(self, coordinator: Any):
+    def unarchive(self, expert_id: str) -> ExpertView:
+        return expert_view(self.lifecycle.unarchive(expert_id))
+
+    def delete(self, expert_id: str, *, confirm: bool) -> None:
+        self.lifecycle.delete(expert_id, confirm=confirm)
+
+
+class ExpertRuntimeAdapter:
+    def __init__(self, coordinator: Any, store: Any):
         self.coordinator = coordinator
+        self.store = store
 
-    async def reconfigure(self, profile: RuntimeProfileView) -> None:
-        await self.coordinator.runtime.reconfigure(profile)
+    async def reconfigure(self, expert_id: str) -> None:
+        identity = self.store.get_runtime_identity(expert_id, scope_kind="expert", scope_id=expert_id)
+        await self.coordinator.runtime.reconfigure(identity)
+
+    async def close_runtime(self, expert_id: str) -> None:
+        await self.coordinator.runtime.close_runtime(expert_id)
 
 
 class ProviderCatalogAdapter:
@@ -368,22 +707,22 @@ class ProviderReferenceAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def profile_ids_for_provider(self, provider_id: str) -> set[str]:
-        return self.store.profile_ids_for_provider(provider_id)
+    def runtime_ids_for_provider(self, provider_id: str) -> set[str]:
+        return self.store.runtime_ids_for_provider(provider_id)
 
-    def active_profile_ids(self, profile_ids: set[str] | None = None) -> set[str]:
-        return self.store.active_profile_ids(profile_ids)
+    def active_runtime_ids(self, runtime_ids: set[str] | None = None) -> set[str]:
+        return self.store.active_runtime_ids(runtime_ids)
 
-    def bump_runtime_revisions(self, profile_ids: set[str]) -> None:
-        self.store.bump_runtime_revisions(profile_ids)
+    def bump_runtime_revisions(self, runtime_ids: set[str]) -> None:
+        self.store.bump_runtime_revisions(runtime_ids)
 
 
 class ProviderRuntimeAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def invalidate_profiles(self, profile_ids: set[str]) -> None:
-        await self.coordinator.runtime.invalidate_profiles(profile_ids)
+    async def invalidate_runtimes(self, runtime_ids: set[str]) -> None:
+        await self.coordinator.runtime.invalidate_runtimes(runtime_ids)
 
 
 class RunAdmissionAdapter:
@@ -392,7 +731,8 @@ class RunAdmissionAdapter:
 
     async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
         run, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
-        return RunAdmissionResult(run=run_view(run), idempotent_replay=replay)
+        detailed = self.coordinator.store.get_run_with_attempts(run.id)
+        return RunAdmissionResult(run=run_view(detailed), idempotent_replay=replay)
 
     def start(self, run_id: str, message: str) -> None:
         self.coordinator.start_run(run_id, message)
@@ -404,6 +744,19 @@ class RunControlAdapter:
 
     async def cancel(self, run_id: str) -> None:
         await self.coordinator.cancel(run_id)
+
+    async def retry(self, run_id: str) -> None:
+        await self.coordinator.retry(run_id)
+
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None:
+        await self.coordinator.settle_unknown(run_id, actor=actor, result=result, note=note)
 
     async def approve(
         self,
@@ -428,7 +781,7 @@ class RunReaderAdapter:
         self.store = store
 
     def get(self, run_id: str) -> RunView:
-        return run_view(self.store.get_run(run_id))
+        return run_view(self.store.get_run_with_attempts(run_id))
 
 
 class RunEventStreamAdapter:
@@ -445,7 +798,13 @@ class RunTraceAdapter:
 
     def trace(self, run_id: str) -> RunTraceView:
         run = self.store.get_run(run_id)
-        return run_trace_view(build_run_trace(run, list(self.store.durable_events(run_id, 0))))
+        return run_trace_view(
+            build_run_trace(
+                run,
+                list(self.store.durable_events(run_id, 0)),
+                self.store.invocations_for_run(run_id),
+            )
+        )
 
 
 class ArtifactAdapter:

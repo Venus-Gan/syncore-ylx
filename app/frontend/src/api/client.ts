@@ -1,4 +1,6 @@
 import type {
+  ConversationParticipant,
+  ConversationNextCompositionUpdate,
   Archive,
   Bootstrap,
   Conversation,
@@ -6,7 +8,15 @@ import type {
   CredentialStatus,
   DiscoverModelsRequest,
   DiscoverModelsResponse,
-  Profile,
+  Expert,
+  ExpertCreate,
+  ExpertUpdate,
+  MemoryCommit,
+  MemoryCommitActor,
+  MemoryCommitCopy,
+  MemoryCommitCreate,
+  MemoryCommitReview,
+  MemoryOwnerKind,
   Provider,
   ProviderModel,
   ProviderPreset,
@@ -17,6 +27,11 @@ import type {
   SecretStoreStatus,
   Snapshot,
   Workspace,
+  WorkspaceExpert,
+  WorkspaceExpertCreate,
+  WorkspaceExpertUpdate,
+  WorkspaceRuntimeConfig,
+  WorkspaceRuntimeConfigUpdate,
 } from './types';
 
 const API = '/api/workbench';
@@ -159,6 +174,25 @@ export const workbenchApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  conversationParticipants: (conversationId: string) =>
+    request<ConversationParticipant[]>('/conversations/' + conversationId + '/participants'),
+  attachConversationParticipant: (conversationId: string, workspaceExpertId: string) =>
+    request<ConversationParticipant>('/conversations/' + conversationId + '/participants', {
+      method: 'POST',
+      body: JSON.stringify({workspace_expert_id: workspaceExpertId}),
+    }),
+  detachConversationParticipant: (conversationId: string, workspaceExpertId: string) =>
+    request<void>('/conversations/' + conversationId + '/participants/' + workspaceExpertId, {
+      method: 'DELETE',
+    }),
+  updateConversationNextComposition: (
+    conversationId: string,
+    body: ConversationNextCompositionUpdate,
+  ) =>
+    request<Conversation>('/conversations/' + conversationId + '/next-composition', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   contextUsage: (conversationId: string) =>
     request<ContextUsage>('/conversations/' + conversationId + '/context-usage'),
   revealWorkspace: (workspaceId: string) =>
@@ -177,6 +211,13 @@ export const workbenchApi = {
     }),
   activateWorkspace: (workspaceId: string) =>
     request<Workspace>('/workspaces/' + workspaceId + '/activate', {method: 'POST'}),
+  runtimeConfig: (workspaceId: string) =>
+    request<WorkspaceRuntimeConfig>('/workspaces/' + workspaceId + '/runtime-config'),
+  updateRuntimeConfig: (workspaceId: string, body: WorkspaceRuntimeConfigUpdate) =>
+    request<WorkspaceRuntimeConfig>('/workspaces/' + workspaceId + '/runtime-config', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteWorkspace: (workspaceId: string) =>
     request<void>('/workspaces/' + workspaceId, {
       method: 'DELETE',
@@ -196,6 +237,120 @@ export const workbenchApi = {
   listProviders: () => request<Provider[]>('/providers'),
   providerPresets: () => request<ProviderPreset[]>('/providers/presets'),
   secretStoreStatus: () => request<SecretStoreStatus>('/providers/secret-store'),
+  listExperts: () => request<Expert[]>('/experts'),
+  getExpert: (expertId: string) => request<Expert>('/experts/' + expertId),
+  createExpert: (body: ExpertCreate) =>
+    request<Expert>('/experts', {method: 'POST', body: JSON.stringify(body)}),
+  updateExpert: (expertId: string, body: ExpertUpdate) =>
+    request<Expert>('/experts/' + expertId, {method: 'PATCH', body: JSON.stringify(body)}),
+  archiveExpert: (expertId: string) =>
+    request<Expert>('/experts/' + expertId + '/archive', {method: 'POST'}),
+  unarchiveExpert: (expertId: string) =>
+    request<Expert>('/experts/' + expertId + '/unarchive', {method: 'POST'}),
+  deleteExpert: (expertId: string) =>
+    request<void>('/experts/' + expertId + '?confirm=true', {method: 'DELETE'}),
+  createExpertConversation: (expertId: string, title: string) =>
+    request<Conversation>('/experts/' + expertId + '/conversations', {
+      method: 'POST',
+      body: JSON.stringify({title}),
+    }),
+  listWorkspaceExperts: (workspaceId: string, archived = false) => {
+    const params = new URLSearchParams({workspace_id: workspaceId});
+    if (archived) params.set('archived', 'true');
+    return request<WorkspaceExpert[]>('/workspace-experts?' + params.toString());
+  },
+  createWorkspaceExpert: (body: WorkspaceExpertCreate) =>
+    request<WorkspaceExpert>('/workspace-experts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateWorkspaceExpert: (workspaceExpertId: string, body: WorkspaceExpertUpdate) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  syncWorkspaceExpert: (workspaceExpertId: string) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId + '/sync', {
+      method: 'POST',
+    }),
+  archiveWorkspaceExpert: (workspaceExpertId: string) =>
+    request<WorkspaceExpert>('/workspace-experts/' + workspaceExpertId + '/archive', {
+      method: 'POST',
+    }),
+  deleteWorkspaceExpert: (workspaceExpertId: string) =>
+    request<void>('/workspace-experts/' + workspaceExpertId, {method: 'DELETE'}),
+  listMemoryCommits: (query: {
+    ownerKind: MemoryOwnerKind;
+    ownerId: string;
+    reviewStatus?: MemoryCommit['review_status'];
+    includeRevoked?: boolean;
+    includeDeleted?: boolean;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const params = new URLSearchParams({
+      owner_kind: query.ownerKind,
+      owner_id: query.ownerId,
+    });
+    if (query.reviewStatus) params.set('review_status', query.reviewStatus);
+    if (query.includeRevoked) params.set('include_revoked', 'true');
+    if (query.includeDeleted) params.set('include_deleted', 'true');
+    if (query.limit) params.set('limit', String(query.limit));
+    if (query.offset) params.set('offset', String(query.offset));
+    return request<MemoryCommit[]>('/memory-commits?' + params.toString());
+  },
+  createMemoryCommit: (body: MemoryCommitCreate) =>
+    request<MemoryCommit>('/memory-commits', {method: 'POST', body: JSON.stringify(body)}),
+  reviewMemoryCommit: (
+    commitId: string,
+    ownerKind: MemoryOwnerKind,
+    ownerId: string,
+    body: MemoryCommitReview,
+  ) => {
+    const params = new URLSearchParams({owner_kind: ownerKind, owner_id: ownerId});
+    return request<MemoryCommit>('/memory-commits/' + commitId + '/review?' + params.toString(), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+  revokeMemoryCommit: (
+    commitId: string,
+    ownerKind: MemoryOwnerKind,
+    ownerId: string,
+    body: MemoryCommitActor = {actor_kind: 'user', actor_id: 'local-user'},
+  ) => {
+    const params = new URLSearchParams({owner_kind: ownerKind, owner_id: ownerId});
+    return request<MemoryCommit>('/memory-commits/' + commitId + '/revoke?' + params.toString(), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteMemoryCommit: (commitId: string, ownerKind: MemoryOwnerKind, ownerId: string) => {
+    const params = new URLSearchParams({
+      owner_kind: ownerKind,
+      owner_id: ownerId,
+      actor_kind: 'user',
+      actor_id: 'local-user',
+    });
+    return request<void>('/memory-commits/' + commitId + '?' + params.toString(), {method: 'DELETE'});
+  },
+  copyMemoryCommit: (commitId: string, body: MemoryCommitCopy) =>
+    request<MemoryCommit>('/memory-commits/' + commitId + '/copy', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listConversations: (query: {
+    workspaceId?: string;
+    expertOwnerId?: string;
+    archived?: boolean;
+  } = {}) => {
+    const params = new URLSearchParams();
+    if (query.workspaceId) params.set('workspace_id', query.workspaceId);
+    if (query.expertOwnerId) params.set('expert_owner_id', query.expertOwnerId);
+    if (query.archived) params.set('archived', 'true');
+    const queryString = params.toString();
+    return request<Conversation[]>('/conversations' + (queryString ? '?' + queryString : ''));
+  },
   createProvider: (body: {
     id?: string;
     name: string;
@@ -232,8 +387,6 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateProfile: (profileId: string, body: {provider_id?: string | null; model?: string | null; thinking?: boolean | null}) =>
-    request<Profile>('/profiles/' + profileId, {method: 'PATCH', body: JSON.stringify(body)}),
   action: (conversationId: string, action: unknown, operationId: string) =>
     request<{run: Run; idempotent_replay: boolean}>('/conversations/' + conversationId + '/actions', {
       method: 'POST',

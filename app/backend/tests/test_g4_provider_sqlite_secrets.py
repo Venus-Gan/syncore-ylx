@@ -9,11 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from conftest import authorized_client
+from conftest import authorized_client, create_test_app
 
 from config import Settings
+from db_models import ExpertRecord, new_id
 from errors import ValidationError, WorkbenchError
-from migrations_runner import downgrade_migrations, run_migrations
+from migrations_runner import downgrade_migrations, run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord, ProviderService
 from secret_store import (
@@ -66,7 +67,7 @@ def _direct_service(tmp_path: Path) -> tuple[WorkbenchStore, ProviderService, Se
     data_dir = tmp_path / "direct"
     data_dir.mkdir(parents=True)
     url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
-    run_migrations(url)
+    run_contract_migrations(url)
     store = WorkbenchStore(url, data_dir)
     secrets = SecretStore(data_dir, mode="file")
     return store, ProviderService(store, secrets), secrets
@@ -78,7 +79,7 @@ def test_startup_import_failure_aborts_without_destroying_legacy_files(tmp_path)
     invalid["providers"][0]["protocol"] = "unknown-protocol"
     _write_legacy(settings.data_dir, invalid, {"legacy": "legacy-secret"})
     original_yaml = (settings.data_dir / "providers.yaml").read_text(encoding="utf-8")
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with pytest.raises(ValidationError), authorized_client(app):
         pass
     assert (settings.data_dir / "providers.yaml").read_text(encoding="utf-8") == original_yaml
@@ -91,8 +92,8 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
     database = tmp_path / "provider-migration.db"
     url = f"sqlite:///{database.as_posix()}"
     run_migrations(url, "0011_g3b_deletion_retention")
-    run_migrations(url)
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
@@ -103,7 +104,7 @@ def test_provider_migration_creates_authoritative_tables_and_references(tmp_path
             for table in ("agent_profiles", "conversations", "runs")
         }
         account_columns = {row[1] for row in connection.execute("PRAGMA table_info('provider_accounts')")}
-    assert version == "0015_reasoning_level"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert {"provider_accounts", "provider_models", "provider_config_imports"} <= tables
     assert any(row[2] == "provider_accounts" for row in foreign_keys)
     assert "ix_provider_models_provider_id" in model_indexes
@@ -216,8 +217,8 @@ def test_runtime_fingerprint_does_not_serialize_provider_secret(tmp_path):
         service,
         DisabledObservability(),
     )
-    profile = SimpleNamespace(provider_id="fingerprint", model="model-a", thinking=None)
-    configs, fingerprints, provider_id, model = runtime._provider_configs(profile)
+    expert = SimpleNamespace(provider_id="fingerprint", model="model-a", thinking=None)
+    configs, fingerprints, provider_id, model = runtime._provider_configs(expert)
     assert provider_id == "fingerprint"
     assert model == "model-a"
     assert configs[0].api_key == "api-key-secret"
@@ -230,7 +231,7 @@ def test_runtime_fingerprint_does_not_serialize_provider_secret(tmp_path):
 def test_legacy_yaml_and_credentials_import_once_with_backup_and_reference_validation(tmp_path):
     settings = _settings(tmp_path)
     _write_legacy(settings.data_dir, _legacy_provider(), {"legacy": "legacy-secret"})
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with authorized_client(app) as client:
         providers = client.get("/api/workbench/providers").json()
         assert [item["id"] for item in providers] == ["legacy"]
@@ -249,7 +250,7 @@ def test_legacy_yaml_and_credentials_import_once_with_backup_and_reference_valid
 
     # 导入成功后即使旧 YAML 被篡改，普通启动也只读 SQLite；再次导入必须显式调用。
     (settings.data_dir / "providers.yaml").write_text("providers: [broken", encoding="utf-8")
-    second = __import__("main").create_app(settings)
+    second = create_test_app(settings)
     with authorized_client(second) as client:
         assert [item["id"] for item in client.get("/api/workbench/providers").json()] == ["legacy"]
 
@@ -276,13 +277,19 @@ def test_legacy_import_conflict_and_invalid_config_keep_old_configuration(tmp_pa
 
 def test_legacy_import_rejects_missing_provider_references_and_rolls_back(tmp_path):
     settings = _settings(tmp_path)
-    app = __import__("main").create_app(settings)
+    app = create_test_app(settings)
     with authorized_client(app) as client:
-        profile = client.get("/api/workbench/bootstrap").json()["snapshot"]["profile"]
         with client.app.state.store.sessions.begin() as session:
-            row = session.get(__import__("db_models").AgentProfileRecord, profile["id"])
-            row.provider_id = "missing-provider"
-            row.model = "missing-model"
+            session.add(
+                ExpertRecord(
+                    id=new_id(),
+                    name="引用缺失 Provider 的 Expert",
+                    prompt="prompt",
+                    model="missing-model",
+                    provider_id="missing-provider",
+                    agent_home=str(tmp_path / "experts" / "missing-provider"),
+                )
+            )
         _write_legacy(settings.data_dir, _legacy_provider(), {"legacy": "legacy-secret"})
         with pytest.raises(WorkbenchError):
             client.app.state.providers.import_legacy_config()

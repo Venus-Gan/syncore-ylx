@@ -208,7 +208,7 @@ def test_host_security_snapshot_is_owned_by_domain_without_public_content_change
     assert snapshot == host_security_policy().snapshot()
     canonical = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == (
-        "cb7ea0ad1e1eef47ad7862facec1d3cb3b37f19f376754e4e8ea1946f93f0032"
+        "8e36bc4f923176977524ac9322950a38a6654418b8c9f3778ed60b17c5456a47"
     )
 
 

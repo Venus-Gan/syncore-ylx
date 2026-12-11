@@ -8,13 +8,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import authorized_client
+from conftest import authorized_client, runtime_sqlite
 from sqlalchemy import select
 
 from config import Settings
 from db_models import RunRecord, WorkspaceRecord, iso_now
 from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from store import WorkbenchStore
 from workspaces import WorkspaceService
 
@@ -61,13 +61,40 @@ def _delete_workspace(database_url: str, data_dir: str, workspace_id: str, queue
         service.delete_host(workspace_id, retain_agent_homes=True)
         queue.put("ok")
     except Exception as exc:  # noqa: BLE001 - child reports only a code
-        queue.put(getattr(exc, "code", type(exc).__name__))
+        # 并发删除时另一个进程可能已提交；只要目标 Workspace 已不存在，就按幂等 404 处理。
+        try:
+            check = WorkbenchStore(database_url)
+            try:
+                with check.sessions() as session:
+                    gone = session.get(WorkspaceRecord, workspace_id) is None
+            finally:
+                check.engine.dispose()
+        except Exception:  # noqa: BLE001 - 原错误优先
+            gone = False
+        queue.put("workspace_not_found" if gone else (getattr(exc, "code", None) or type(exc).__name__))
 
 
 def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
-    run_migrations(url)
-    store = WorkbenchStore(url)
-    store.ensure_default("model-a", workspace)
+    run_contract_migrations(url)
+    run_migrations(url, "head")
+    store = WorkbenchStore(url, tmp_path)
+    _, conversation = store.ensure_default("model-a", workspace)
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
+    octop = Path(config.runtime_home) / ".octop"
+    octop.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with runtime_sqlite(octop / "memory.sqlite") as connection:
+        connection.execute(
+            "CREATE TABLE checkpoints ("
+            "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
+            "checkpoint_id TEXT NOT NULL, parent_checkpoint_id TEXT, type TEXT, "
+            "checkpoint BLOB, metadata BLOB, PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id))"
+        )
+        connection.execute(
+            "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, metadata) "
+            "VALUES (?, '', 'checkpoint-1', ?)",
+            (conversation.id, b"{}"),
+        )
+        connection.commit()
     return store
 
 

@@ -12,7 +12,7 @@ import {
   Package,
   RefreshCw,
 } from 'lucide-react';
-import {useMemo, useRef, useState} from 'react';
+import {type ReactNode, useMemo, useRef, useState} from 'react';
 import type {
   ApprovalPayload,
   Artifact,
@@ -42,6 +42,7 @@ interface InspectorPanelProps {
   onToggleA2ui: () => void;
   artifactDownloadId: string | null;
   onDownloadArtifact: (artifact: Artifact) => void;
+  composition: ReactNode;
 }
 
 interface FileEntry {
@@ -110,6 +111,7 @@ export function InspectorPanel({
   onToggleA2ui,
   artifactDownloadId,
   onDownloadArtifact,
+  composition,
 }: InspectorPanelProps) {
   const [tab, setTab] = useState<InspectorTab>('run');
   const tabRefs = useRef<Record<InspectorTab, HTMLButtonElement | null>>({
@@ -344,12 +346,9 @@ export function InspectorPanel({
             )}
 
             {tab === 'plan' && (
-              <section className="inspector-section plan-section">
-                <div className="section-heading"><span>计划</span><ListChecks size={15} /></div>
-                <p className="empty-note">
-                  后端快照里没有计划数据，这里保持空态；计划字段接入后再列出步骤与状态。
-                </p>
-              </section>
+              <div className="plan-section">
+                {composition}
+              </div>
             )}
           </div>
 

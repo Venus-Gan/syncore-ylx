@@ -34,11 +34,12 @@
 │   └── diagrams.md                    总体图、模块上下文图、状态图与时序图规范
 │
 ├── 开发与 Git 协作
-│   └── ../CONTRIBUTING.md             分支、提交、评审、合并和文件管理
+│   ├── ../CONTRIBUTING.md             分支、提交、评审、合并和文件管理
+│   └── agents/                        engineering skills 的 Issue tracker 与 domain 适配配置
 │
 ├── 本地路径（不进入 Git）
 │   ├── ../.local/                     个人调研、spec 草稿、拆票与执行材料，结构自定
-│   ├── ../agent.local                 个人 AI 工作流补充，按需创建
+│   ├── ../agent.local.md              个人 AI 工作流补充，按需创建
 │   └── ../.archify/                   本地架构渲染与检查证据
 │
 ├── 模块地图

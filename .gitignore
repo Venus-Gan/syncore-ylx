@@ -8,6 +8,7 @@
 # Personal workspace and individual agent workflow (root only)
 /.local/
 /agent.local
+/agent.local.md
 /.var/
 
 # Python

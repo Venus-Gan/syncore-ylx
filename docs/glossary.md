@@ -9,7 +9,11 @@
 | 服务 Service | 具有明确职责和运行边界的后端单元 | 目录存在不代表已经独立部署 |
 | 模块 Module | 文档、代码和依赖管理使用的稳定边界 | 使用稳定模块 ID；可位于应用或服务内部 |
 | 领域模块 | 服务内部承载特定业务规则的模块 | 如 experts、skills、connectors，不等于独立微服务 |
-| Agent 工作台 Agent Workbench | 面向本地 Agent 配置、会话执行、人工介入和富内容展示的产品模块 | 当前不等于云端平台或桌面安装形态 |
+| 云灵汐 | 产品品牌与用户可见名称 | Web 与未来的 Desktop Shell 共用同一品牌；不作为技术架构层或上游 runtime 的替代名 |
+| Agent 工作台 Agent Workbench | 云灵汐内面向 Agent 配置、会话执行、人工介入和富内容展示的产品模块 | 当前不等于云端平台或桌面安装形态；用户界面可简称“工作台” |
+| 本地 Harness | 云灵汐的本地执行架构与 H0–H8 阶段体系 | 只用于架构、spec 与阶段说明，不作为第二产品品牌或 UI 中的运行身份 |
+| Host | 拥有应用 SQLite、业务用例、runtime 协调和本地生命周期的 Python 进程 | 不等于上游 octop-harness，也不等于整个云灵汐产品；桌面模式下以 sidecar 运行 |
+| Desktop Shell / 桌面壳 | 复用云灵汐 React 构建产物与 Python Host sidecar 的 Tauri 原生外壳 | 只负责窗口、原生权限、进程与安装集成，不建立第二套业务或数据层 |
 | 专家 Expert | 本地专家定义的领域名、代码名和用户可见名称，具有独立生命周期、提示词、能力配置、runtime_revision 与直属 Agent Home | 使用 `ExpertRecord`、`experts`、`/api/workbench/experts` 和 `experts/<expert-id>`；稳定保存来源 Workspace（`source_workspace_id`）与受管工作根（`working_root`），不再依赖迁移映射；直属对话共享专家私有记忆，Workspace 内只使用 Workspace 共享记忆；不等于市场专家或数字员工平台 |
 | AgentProfile（历史名） | H2 迁移前的专家定义代码名与 `agent_profiles` 中间层；09 通过显式 contract 命令删除旧表、旧列与旧映射 | 只允许出现在历史说明、迁移前备份描述和 0001–0017 历史迁移中；当前生产代码、数据库 schema 与运行目录不再使用该名称 |
 | 市场专家 Marketplace Expert | 专家市场中的领域资源 | 与本地专家分开建模；详细业务定义待市场领域设计补充 |

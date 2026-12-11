@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-11 — 启动云灵汐整体 UI/UX redesign 与工作流统一
+
+- 产品品牌统一为“云灵汐”，明确 Agent 工作台、本地 Harness、Python Host、octop-harness 与 Desktop Shell 的术语层级。
+- 创建个人 `agent.local.md`（忽略提交）并前移读取规则；共享 Issue tracker 当前采用 GitHub Issues，保留 GitLab 迁移适配；triage 暂缓并登记手动触发 checklist。
+- 当前先完成整体 UI/UX redesign，再进入 Desktop D0；完整文档消融和发布加固后置。
+
 ## 2026-12-11 — 修复 PR #6 Windows E2E 失败并加运行时 SQLite 句柄门禁
 
 - 加固 Expert/WorkspaceExpert 永久删除：归档删除前在运行身份锁内关闭对应 runtime，关闭失败保留记录与 Home；数据库提交后的 quarantine 清理失败由应用启动重试，E2E 增加无 `.deleting-*` 残留断言。SQLite 门禁改为 AST 识别真实 `finally close`/`closing()` 并追踪间接 runtime 路径，默认覆盖 `runtime_fake.py`，另修复一条既有 checkpoint 测试连接泄漏。

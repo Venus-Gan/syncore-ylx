@@ -4,10 +4,21 @@
 
 ## 开始修改前
 
-1. 阅读根目录 `README.md`，通过 `docs/README.md` 定位资料。
-2. 修改模块时读取对应 `overview.md`、[该模块最近月份历史](docs/history/README.md)和目标代码；文件尚不存在时查看 `docs/modules/README.md` 中的状态。
-3. 修改架构、契约或目录时查阅对应现有资料；资料缺失时以用户当次需求为准，并明确新增约定。
-4. 涉及多个模块时，先列出受影响的契约、生产者、消费者和生成物。
+1. 根目录 `agent.local.md` 存在时先读取为个人工作流补充；它不能覆盖用户要求及项目共享规范。
+2. 阅读根目录 `README.md`，通过 `docs/README.md` 定位资料。
+3. 修改模块时读取对应 `overview.md`、[该模块最近月份历史](docs/history/README.md)和目标代码；文件尚不存在时查看 `docs/modules/README.md` 中的状态。
+4. 修改架构、契约或目录时查阅对应现有资料；资料缺失时以用户当次需求为准，并明确新增约定。
+5. 涉及多个模块时，先列出受影响的契约、生产者、消费者和生成物。
+
+## Agent skills
+
+### Issue tracker
+
+当前使用 GitHub Issues，未来迁移 GitLab 时先改适配配置。见 `docs/agents/issue-tracker.md`。
+
+### Domain docs
+
+单一 bounded context，术语与 ADR 沿用既有 `docs/` 事实源。见 `docs/agents/domain.md`。
 
 ## 目录与领域边界
 
@@ -70,6 +81,6 @@
 
 - `.local/` 保存个人调研、spec 草稿、拆票和执行材料，内部结构由个人维护；未经用户要求不读取或修改，不作为项目事实源。
 - 团队正式 spec、架构决策和公共契约提炼到 `docs/` 或 `packages/contracts/`，不将 `.local/` 作为唯一事实源。
-- 根目录 `agent.local` 存在时读取为个人工作流补充，但不能覆盖用户要求及项目共享规范；它不代替 `AGENTS.md`。
-- `.local/`、`agent.local`、`.archify/` 不跟踪、不提交、不强制添加，也不主动写入真实凭证或敏感数据。
+- `agent.local.md` 只保存个人工作流补充，不代替 `AGENTS.md` 或项目事实源。
+- `.local/`、`agent.local`、`agent.local.md`、`.archify/` 不跟踪、不提交、不强制添加，也不主动写入真实凭证或敏感数据。
 - `.agent/` 由 AI 开发环境自动生成，只有用户明确要求时才创建、修改或读取；不将其作为项目架构事实源。

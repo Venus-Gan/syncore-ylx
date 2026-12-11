@@ -141,6 +141,8 @@ jobs:
         timeout-minutes: 10
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+          # Windows 上 runtime Home 句柄释放慢于一次请求，给删除隔离足够重试预算。
+          SYNCORE_DELETE_RETRY_SECONDS: "10"
         run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright test --reporter=list,json
       - name: 上传 Playwright 报告
         if: always()

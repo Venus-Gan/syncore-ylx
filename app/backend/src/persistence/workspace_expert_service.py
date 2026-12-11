@@ -42,8 +42,9 @@ from runtime_homes import (
 
 logger = logging.getLogger("syncore.workbench.workspace_experts")
 
-# Windows 上目录可能被运行中的 SQLite 短暂占用；删除前只做短暂等待，避免吞掉真实错误。
-_RENAME_RETRY_SECONDS = 1.0
+# Windows 上目录可能被运行中的 SQLite 或杀毒扫描短暂占用；重命名前做有限等待。
+# 默认 Windows 10s、其他平台 1s，可用 SYNCORE_DELETE_RETRY_SECONDS 覆盖；仍失败则返回可重试 409。
+_RENAME_RETRY_SECONDS = float(os.environ.get("SYNCORE_DELETE_RETRY_SECONDS") or ("10" if os.name == "nt" else "1"))
 _RENAME_RETRY_INTERVAL = 0.05
 
 

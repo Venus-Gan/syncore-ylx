@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "docs" / "testing" / "cross-platform-risk-registry"
 MANIFEST = REGISTRY / "manifest.json"
 REQUIRED = {"id", "status", "spec", "check", "scope"}
-VALID_STATUS = {"implemented", "planned"}
+VALID_STATUS = {"implemented", "planned", "manual"}
 
 
 def load_manifest() -> dict:

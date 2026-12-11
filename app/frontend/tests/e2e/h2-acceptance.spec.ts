@@ -825,8 +825,17 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
 
   const archived = await request.post('/api/workbench/workspace-experts/' + instance.id + '/archive');
   expect(archived.ok(), await archived.text()).toBeTruthy();
-  const deleted = await request.delete('/api/workbench/workspace-experts/' + instance.id);
-  expect(deleted.status()).toBe(204);
+  // Windows 上 runtime Home 的 SQLite 句柄释放可能晚于一次请求；409 workspace_expert_runtime_busy
+  // 是可重试契约，轮询到 204 或稳定失败，不弱化断言。
+  let deletedStatus = 0;
+  let deletedBody = '';
+  await expect.poll(async () => {
+    const response = await request.delete('/api/workbench/workspace-experts/' + instance.id);
+    deletedStatus = response.status();
+    deletedBody = response.ok() ? '' : await response.text();
+    return deletedStatus;
+  }, {timeout: 30000, intervals: [200, 500, 1000, 2000]}).toBe(204);
+  expect(deletedStatus, deletedBody).toBe(204);
 
   expect(existsSync(instance.runtime_home)).toBe(false);
   expect(existsSync(checkpointPath)).toBe(false);

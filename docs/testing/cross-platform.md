@@ -24,7 +24,9 @@
 | 删除 runtime Home | 直接 `shutil.rmtree`，失败即 500 | 先隔离重命名 + 有限重试；仍占用返回可重试错误（如 `409 runtime_busy`） |
 | 子进程输出 | 依赖系统默认编码（Windows 为 cp936） | `encoding="utf-8"`，必要时 `PYTHONIOENCODING=utf-8` |
 | 进程控制 | `os.fork`、假设 `SIGTERM` 立即终止 | `subprocess`/spawn，按平台处理终止与等待 |
-| 路径比较 | 直接字符串比较 `/` 拼接结果 | `Path.resolve()` / `os.path.normcase`，注意大小写不敏感 |
+| 路径比较 | 直接字符串比较 `/` 拼接结果 | `Path.resolve()` / `os.path.normcase`；两端都 `realpathSync` 后再比 |
+| Windows 短路径 | 直接比较临时目录返回值 | Windows 可能返回 `RUNNER~1`，比较前 `realpathSync` |
+| 删除被占用 | 一次失败就 500 | 有限重试（`SYNCORE_DELETE_RETRY_SECONDS`），仍失败返回可重试 409，调用方轮询重试 |
 | 换行 | 手写 `\r\n` 或按字节断言换行 | 文本模式由平台处理，断言用解析后的值 |
 | 端口/网络 | 假定端口立即可用 | 随机高位端口 + 就绪轮询 |
 
@@ -37,7 +39,7 @@
 | TS 硬编码 `.venv/bin` | TypeScript 测试 | 应按 `process.platform` 取 `Scripts`/`bin` |
 | 直接断言 `st_mode` | Python 测试 | 函数内有 `sys.platform`/`os.name`/`POSIX_ONLY`/`assert_private_mode` 守卫时放行 |
 
-未覆盖但需人工检查：子进程编码、fork/signal、路径大小写、换行、端口与就绪。
+未覆盖但需人工检查：子进程编码、fork/signal、路径大小写、Windows 短路径、换行、端口与就绪。
 
 ## 4. 使用方式
 

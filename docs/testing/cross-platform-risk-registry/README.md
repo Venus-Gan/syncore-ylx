@@ -9,5 +9,7 @@
 | runtime-sqlite-handle | `with sqlite3.connect` 不关闭 | 已自动检查 | [runtime-sqlite-handle](runtime-sqlite-handle.md) |
 | posix-mode-assert | 直接断言 `st_mode` | 已自动检查 | [posix-mode](posix-mode.md) |
 | subprocess-encoding | 子进程默认编码 | 人工核对 | [subprocess-encoding](subprocess-encoding.md) |
+| windows-short-path | Windows 8.3 短路径比较 | 人工核对 | [windows-short-path](windows-short-path.md) |
+| file-handle-release | 文件句柄释放延迟 | 已自动检查 + 契约重试 | [file-handle-release](file-handle-release.md) |
 
 `manifest.json` 是机器读取的事实源，`scripts/verify_cross_platform_registry.py` 在 CI 的 `registry` 作业校验它与规格文件一致。

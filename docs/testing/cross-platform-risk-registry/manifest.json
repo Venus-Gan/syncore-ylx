@@ -36,6 +36,20 @@
       "spec": "subprocess-encoding.md",
       "check": "manual review",
       "scope": "subprocess output"
+    },
+    {
+      "id": "windows-short-path",
+      "status": "manual",
+      "spec": "windows-short-path.md",
+      "check": "realpathSync before comparing",
+      "scope": "tests comparing paths"
+    },
+    {
+      "id": "file-handle-release",
+      "status": "implemented",
+      "spec": "file-handle-release.md",
+      "check": "delete retry budget + contract retry",
+      "scope": "runtime Home delete"
     }
   ]
 }

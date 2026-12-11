@@ -356,3 +356,24 @@ def test_0018_database_upgrades_to_0020_and_enforces_active_uniqueness(tmp_path:
             (NOW, NOW),
         )
         connection.commit()
+
+
+def test_delete_returns_busy_when_runtime_home_stays_locked(client, monkeypatch):
+    """Windows 上目录被长期占用时应返回可重试 409，而不是 500。"""
+    from persistence import workspace_expert_service as module
+
+    data = _bootstrap(client)
+    workspace_id = data["current_workspace_id"]
+    expert = _create_expert(client)
+    instance = _add_instance(client, workspace_id, expert["id"])
+    assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+
+    def raise_busy(*_args, **_kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(module, "_RENAME_RETRY_SECONDS", 0.01)
+    monkeypatch.setenv("SYNCORE_DELETE_RETRY_SECONDS", "0.01")
+    monkeypatch.setattr(module.os, "replace", raise_busy)
+    response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "workspace_expert_runtime_busy"

@@ -1,6 +1,6 @@
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
+import {mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -62,7 +62,8 @@ test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async
     execFileSync(python, [seed, sourceData, restoreData], {cwd: repoRoot, encoding: 'utf8'}),
   );
   expect(seeded.revision).toBe('0017_h2_rewrite_history_ownership');
-  expect(seeded.restore_db).toBe(join(restoreData, 'workbench.db'));
+  // Windows 会返回 8.3 短路径（RUNNER~1），必须 realpath 后才与 Node 侧路径可比。
+  expect(realpathSync(seeded.restore_db)).toBe(realpathSync(join(restoreData, 'workbench.db')));
 
   const sourceDb = seeded.source_database as string;
   const sourceHomes = seeded.source_homes as Record<string, string>;
@@ -153,10 +154,15 @@ test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async
         + "UNION ALL SELECT 'workspace.root_path', root_path FROM workspaces",
       ).all() as Array<{field: string; path: string}>;
       expect(paths.length).toBeGreaterThan(0);
+      const restoreRoot = realpathSync(restoreData);
+      const sourceData = realpathSync(seeded.source_data);
+      const sourceWorkspace = realpathSync(seeded.source_workspace);
       for (const item of paths) {
-        expect(item.path.startsWith(restoreData), `${item.field} 必须位于恢复目录: ${item.path}`).toBe(true);
-        expect(item.path.includes(seeded.source_data), `${item.field} 残留生产数据根`).toBe(false);
-        expect(item.path.includes(seeded.source_workspace), `${item.field} 残留生产 Workspace`).toBe(false);
+        // 统一 realpath 归一化，避免 Windows 8.3 短路径与长路径前缀比较误判。
+        const actual = realpathSync(item.path);
+        expect(actual.startsWith(restoreRoot), `${item.field} 必须位于恢复目录: ${item.path}`).toBe(true);
+        expect(actual.includes(sourceData), `${item.field} 残留生产数据根`).toBe(false);
+        expect(actual.includes(sourceWorkspace), `${item.field} 残留生产 Workspace`).toBe(false);
       }
       const expertRoots = paths.filter(item => item.field === 'expert.working_root');
       expect(expertRoots.length).toBeGreaterThan(0);

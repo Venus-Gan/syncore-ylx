@@ -63,7 +63,8 @@
 - 统一云灵汐产品品牌、工作台模块、本地 Harness 架构、Python Host 与 octop-harness 的术语层级。
 - 建立覆盖导航、会话、Composer、检查器、设置、HITL、空态/加载/失败态的统一设计系统和可访问性规则。
 - 用隔离 fake runtime 验证核心流程、键盘操作、响应式布局与错误恢复，不以截图或单页视觉稿代替真实交互验收。
-- redesign 验证后再进入 Desktop D0；完整文档消融、签名、公证和 Updater 后置。
+- redesign 验证后再进入 Desktop D0（Linux PoC → Windows → macOS）；完整文档消融、签名、公证和 Updater 后置。
+- Desktop D0 前置：Rust 工具链版本须先在[工具链版本治理](architecture/toolchain-versioning.md)中决策；`apps/desktop` 当前仅为目录骨架，按 ADR-0021 不预设 IPC 契约。
 
 **退出条件**：核心 UI 流程与前端/浏览器回归通过，设计稿和实现一致，未解决体验问题明确登记；Desktop D0 不在本阶段内冒充完成。
 

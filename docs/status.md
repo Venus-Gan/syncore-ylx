@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-11
-> 当前阶段：云灵汐 UI/UX redesign（进行中）
+> 当前阶段：云灵汐 UI/UX redesign 已验证，Desktop D0 准备中
 > FUNCTIONAL_HEAD：`0028_h2_snapshot_prompt`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：云灵汐整体 UI/UX redesign；Desktop D0 在其后
+> 活动业务工作：云灵汐整体 UI/UX redesign 已完成验证；Desktop D0（Linux PoC 先行）
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)。
 
@@ -14,11 +14,11 @@
 | --- | --- | --- |
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成 | F01–F10 全部落地，交付结论见[H2 收尾](work/h2/closeout.md) |
-| 云灵汐 UI/UX redesign | 进行中 | 先统一信息架构、设计系统与核心交互，再进入 Desktop D0 |
+| 云灵汐 UI/UX redesign | 已完成 | 专业科技桌面壳层落地并全量验证（`68c014d`）；Desktop D0 为下一阶段 |
 | H3 安全 Shell 与编码验证闭环 | 未开始 | 目标见[路线](roadmap.md)，未进入当前实现或验收 |
 | H4–H8 与平台阶段 | 未开始 | 只保留未来方向，不构成本阶段完成声明 |
 
-当前先完成云灵汐整体 UI/UX redesign；Desktop D0 与 H3 不因规划或设计稿被视为已实现。
+云灵汐整体 UI/UX redesign 已完成并验证；Desktop D0 与 H3 不因规划或设计稿被视为已实现。
 
 ## 2. 版本与生产事实
 
@@ -57,7 +57,7 @@
 
 ## 5. 活动工作
 
-当前进行云灵汐整体 UI/UX redesign：先完成工作流与术语基线，再审计现有界面、形成设计系统并验证核心交互；Desktop D0、H3 和完整文档消融按顺序后置。
+云灵汐整体 UI/UX redesign 已完成：工作流与术语基线、真实 UI 审计、设计系统与核心交互验证均收口，浏览器回归 42 passed / 1 skipped。当前推进 Desktop D0：按 ADR-0021 先初始化 Tauri 壳（复用前端构建产物 + Python Host sidecar，Linux PoC 先行）；完整文档消融后置。
 
 ## 6. 维护规则
 

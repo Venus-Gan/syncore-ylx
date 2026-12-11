@@ -89,3 +89,31 @@ def test_workbench_db_read_is_not_treated_as_runtime_home(tmp_path: Path):
     result = run_checker(tmp_path)
 
     assert result.returncode == 0, result.stderr
+
+
+def test_hardcoded_posix_venv_path_in_ts_test_is_rejected(tmp_path: Path):
+    """TS E2E 里写死 .venv/bin 会在 Windows 上 ENOENT。"""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "bad.spec.ts").write_text(
+        "const p = join(root, '.venv', 'bin', 'python');\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 1
+    assert "Scripts/python.exe" in result.stderr
+
+
+def test_platform_aware_venv_path_in_ts_test_is_accepted(tmp_path: Path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "good.spec.ts").write_text(
+        "const p = join(root, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin');\n",
+        encoding="utf-8",
+    )
+
+    result = run_checker(tmp_path)
+
+    assert result.returncode == 0, result.stderr

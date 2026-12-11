@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -48,6 +49,41 @@ def _iter_test_files(root: Path) -> Iterator[Path]:
             continue
         if _is_test_file(path):
             yield path
+
+
+def _iter_typescript_tests(root: Path) -> Iterator[Path]:
+    if root.is_file():
+        if root.suffix == ".ts" and ("tests" in root.parts or root.name.endswith((".spec.ts", ".test.ts"))):
+            yield root
+        return
+    for path in root.rglob("*.ts"):
+        if any(part in EXCLUDED_DIRS for part in path.parts):
+            continue
+        if "tests" in path.parts or path.name.endswith((".spec.ts", ".test.ts")):
+            yield path
+
+
+# Windows 的 venv 解释器位于 Scripts/，硬编码 POSIX bin/ 会在 Windows 上 ENOENT。
+_TS_VENV_BIN_PATTERNS = (
+    re.compile(r"\.venv[/\\]bin\b"),
+    re.compile(r"['\"]\.venv['\"]\s*,\s*['\"]bin['\"]"),
+)
+
+
+def _find_typescript_violations(path: Path) -> list[str]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"{_display(path)}: 无法读取：{exc}"]
+    for pattern in _TS_VENV_BIN_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            line = text.count("\n", 0, match.start()) + 1
+            return [
+                f"{_display(path)}:{line}: 测试中硬编码 POSIX venv 路径 .venv/bin；"
+                "Windows 上应为 Scripts/python.exe，请按 process.platform 分支"
+            ]
+    return []
 
 
 
@@ -166,6 +202,9 @@ def main(argv: list[str] | None = None) -> int:
         for path in _iter_test_files(root):
             scanned += 1
             violations.extend(_find_violations(path))
+        for ts_path in _iter_typescript_tests(root):
+            scanned += 1
+            violations.extend(_find_typescript_violations(ts_path))
 
     if violations:
         print("\n".join(violations), file=sys.stderr)

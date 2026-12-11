@@ -6,6 +6,7 @@
 
 - 修复 Windows 作业两个 E2E 失败：`precontract.spec.ts` 的 venv 解释器改按平台取 `Scripts/python.exe`；WorkspaceExpert 永久删除因 fake/测试 SQLite 未关闭导致 runtime Home 无法隔离，改为显式 `close()`，并对 Windows 占用做短暂重试、仍失败返回可重试 `workspace_expert_runtime_busy`(409) 而非 500。
 - `scripts/check_cross_platform_paths.py` 新增 runtime Home SQLite 未关闭检查与 TS `.venv/bin` 硬编码检查，避免同类问题再次进入测试；`apps/cli` 补 5 条回归。
+- 第三轮 Windows E2E 定位到根因：删除失败为 `[WinError 5] Access is denied`（GitHub runner 的 Defender 实时扫描持续占用 E2E 数据目录下的 SQLite）。工作流在 Windows E2E 前对 `.e2e-data` 加 Defender 排除，并把 `realpathSync` 改为 `realpathSync.native` 以展开 8.3 短名。这是 CI 环境干扰，不放宽产品断言。
 - 修复第二轮 Windows E2E：`precontract` 路径比较统一 `realpathSync`（应对 8.3 短路径）；删除 WorkspaceExpert 在 Windows 句柄释放慢时按可重试 409 契约轮询，后端重试预算可由 `SYNCORE_DELETE_RETRY_SECONDS` 配置（Windows 默认 10s）。登记表新增 windows-short-path / file-handle-release 两项。
 - 新增 `ylx install-hooks` 与 `.githooks/pre-commit`，提交前运行跨平台静态检查；检查器扩展 `st_mode` 权限位规则；新增[跨平台兼容前置清单](testing/cross-platform.md)与[风险登记表](testing/cross-platform-risk-registry/README.md)，`ylx test` 与 CI 新增 `registry` 作业校验登记表。测试侧新增 `conftest.runtime_sqlite()`，把 runtime Home SQLite 句柄统一收敛到 `closing()`。后端定向与两项 Playwright 复跑通过；Windows 分支以 PR #6 作业为准。详见[工作台历史](history/agent-workbench/2026-12.md)。
 

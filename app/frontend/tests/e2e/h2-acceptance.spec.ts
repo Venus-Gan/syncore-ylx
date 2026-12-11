@@ -835,7 +835,7 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
       deletedStatus = response.status();
       deletedBody = response.ok() ? '' : await response.text();
       return deletedStatus;
-    }, {timeout: 40000, intervals: [200, 500, 1000, 2000]}).toBe(204);
+    }, {timeout: 60000, intervals: [200, 500, 1000, 2000]}).toBe(204);
   } catch (error) {
     throw new Error('删除 WorkspaceExpert 失败，最后状态 ' + deletedStatus + ' 响应 ' + deletedBody);
   }

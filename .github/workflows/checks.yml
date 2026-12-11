@@ -137,12 +137,24 @@ jobs:
           else
             mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright install chromium
           fi
+      - name: 排除 Windows 实时扫描对 E2E 数据目录的干扰
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          # GitHub Windows runner 的 Defender 实时扫描会短暂持有新写入的 SQLite，
+          # 导致删除 runtime Home 时 [WinError 5] Access is denied。这是 CI 环境干扰，
+          # 不是产品缺陷；只对本次 E2E 数据目录加排除，缩小影响面。
+          $e2e = Join-Path (Get-Location) '.e2e-data'
+          try {
+            Add-MpPreference -ExclusionPath $e2e -ErrorAction Stop
+            Write-Host "Defender exclusion added: $e2e"
+          } catch {
+            Write-Warning "无法添加 Defender 排除（可能是权限限制）：$($_.Exception.Message)"
+          }
       - name: 运行浏览器 E2E
         timeout-minutes: 10
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
-          # Windows 上 runtime Home 句柄释放慢于一次请求，给删除隔离足够重试预算。
-          SYNCORE_DELETE_RETRY_SECONDS: "10"
         run: mise exec -- pnpm --dir ../.. --filter @syncore-ylx/web exec playwright test --reporter=list,json
       - name: 上传 Playwright 报告
         if: always()

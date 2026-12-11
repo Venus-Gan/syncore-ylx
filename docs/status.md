@@ -41,14 +41,14 @@
 | 生产冒烟 | 正常 Host/API 冒烟通过；生产数据库 integrity 通过、外键违规 0 |
 | 真实外部 Provider | 2026-12-10 在 0028 隔离数据根补跑通过：Workspace/Expert 真实 Run、HITL、Artifact、checkpoint 与 Snapshot prompt/hash |
 | CI 独立复核 | PR #6 运行 48707127593 全绿；Windows 删除失败经 Handle 证据确认为 Vite watcher 目录句柄，修复后全量通过 |
-| 删除生命周期本地复核 | 关闭顺序、关闭失败保留、两类 quarantine 启动重试、SQLite 门禁反例与历史 fake 泄漏均通过；后端 499、CLI 99、契约 28、前端 145、Playwright 42 passed / 1 skipped |
+| 删除生命周期复核 | 关闭顺序、关闭失败保留、两类 quarantine 启动重试、SQLite 门禁反例与历史 fake 泄漏均通过；本地后端 499、CLI 99、契约 28、前端 145、Playwright 42 passed / 1 skipped；PR #6 运行 48712743491 全绿，Windows 后端 487 passed / 12 skipped、E2E 42 passed |
 
 证据摘要、可复现命令和边界见[H2 证据索引](work/h2/evidence/README.md)，完整过程记录见[工作台历史](history/agent-workbench/2026-12.md)。
 
 ## 4. 未验证与已知风险
 
 - macOS 未验证；Linux 与 Windows CI 已在 PR #6 运行 48707127593 通过，生产验证仍在 Linux。
-- 删除前关闭顺序已通过 HTTP 与 fake runtime port 验证，但真实 Octop `aremove_agent` 的内部资源释放未在 Windows 真实 Octop 环境复验；本轮本地修复尚未触发新的 Windows CI。
+- 删除前关闭顺序已通过 HTTP 与 fake runtime port 及 Windows CI 验证，但真实 Octop `aremove_agent` 的内部资源释放仍未单独做 Windows 真实 Octop 验收。
 - 团队编排不属于 H2，未实现也未验收。
 - 后端全量与 Playwright 串行执行时通过；此前二者并行时出现过一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险。
 

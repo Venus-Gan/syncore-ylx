@@ -19,6 +19,7 @@
 | 应用与基础设施启动 | 已实现 | `ylx dev` 联合启动 FastAPI 与 Vite |
 | 契约生成 | 已实现 | `ylx generate contracts` 生成 OpenAPI 与 TypeScript 产物 |
 | P0 测试编排 | 已实现 | `ylx test` 执行工作台、直接调用方、契约、交付根与后端内部 AST 检查；`--changed` 仍属 P1 |
+| 提交前检查安装 | 已实现 | `ylx install-hooks` 启用仓库 `.githooks`，提交前运行跨平台静态检查 |
 | 日志查询 | 规划 | `ylx logs ...`，等待日志 Schema 和查询接口 |
 | 数据库状态与迁移 | 规划 | `ylx db ...`，等待各模块迁移执行器和恢复验证 |
 
@@ -83,6 +84,7 @@ flowchart LR
 | `ylx dev` | CLI | 已实现 | 联合启动前后端，退出时清理子进程 |
 | `ylx generate contracts` | CLI | 已实现 | 调用真实生成脚本并传播失败 |
 | `ylx test` | CLI | 已实现 | 执行当前 P0 最小必测集合，含交付根与后端内部 AST 门禁；`--changed`/`--all` 尚未注册 |
+| `ylx install-hooks` | CLI | 已实现 | 设置 `core.hooksPath=.githooks`；缺少钩子文件时返回 1 |
 | `ylx logs [operation_id]` | CLI | 规划 | 尚未注册 |
 | `ylx db <action>` | CLI | 规划 | 尚未注册；迁移与恢复流程见数据库 Runbook |
 
@@ -107,7 +109,7 @@ flowchart LR
 
 - 单元测试：版本回调、命令帮助、根目录查找、工具检查成功与缺失。
 - 安装 Smoke：隔离环境安装后执行 `ylx --version` 和 `ylx --help`。
-- P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`；均调用真实工程命令并传播非零退出码。
+- P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`、`ylx install-hooks`；均调用真实工程命令并传播非零退出码。
 - `ylx test` 启动前清理旧固定 `.pytest_tmp`，随后依次调用 `scripts/check_cross_platform_paths.py`、`scripts/check_boundaries.py` 与 `scripts/check_internal_architecture.py`；路径检查拒绝测试中的 POSIX 绝对路径，后两者检查交付根边界、后端 layer、hard deny、重复 port 与 legacy baseline 漂移。
 - 后续新增命令：补参数、成功、失败和退出码测试；跨工程命令增加契约或集成测试。
 - 安装、升级和排障见[CLI 使用手册](../../runbooks/cli.md)。

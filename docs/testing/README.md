@@ -31,9 +31,11 @@
 
 **回归测试可以落在任何层级**。缺陷发生在外部边界时，只在内部函数补测试不足以防止同类问题再次发生。
 
+新模块与新测试开写前，先过[跨平台兼容前置清单](cross-platform.md)：路径、解释器、权限位、文件句柄、编码、进程与换行必须在提交前想完，而不是等 Windows CI 变红。
+
 后端内部架构门禁使用 `uv run --directory apps/cli --extra dev python ../../scripts/check_internal_architecture.py`，由 `ylx test` 与 CI 的 CLI 作业共同执行。它复用 `scripts/boundary_ast.py` 的单一 import 解析能力，覆盖绝对、相对、别名、`from pkg import submodule`、`__init__` 与深层 import；hard deny 不可登记基线，legacy 基线逐项记录 source、归一化 target 与 import 语句数，新增同 target、条目消失或计数下降都失败。CI 在 PR base 或 push before 可用时额外传 `--baseline-base-ref`，按 (source,target) 逐项新增/增长拒绝扩张基线；同 target source rekey 也按新增拒绝，删除/下调允许收缩；本地无 base 时仍执行当前扫描。
 
-pytest 临时目录不再固定为仓库内 `.pytest_tmp`，由 pytest 在系统临时目录自动管理；`ylx test` 启动前仍会清理旧配置残留的 `.pytest_tmp`，避免中断后的目录影响下一次运行。workbench CI matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台。测试中禁止用 `Path("/...")` 构造 POSIX 绝对路径，`scripts/check_cross_platform_paths.py` 在 `ylx test` 与 CI 文档作业中检查；需要绝对路径时使用 `tmp_path` 或 `Path.cwd().anchor`。该检查同时拒绝在 runtime Home 语境（`.octop`、`memory.sqlite`、`checkpoints.sqlite`、`runtime_home`）中用 `with sqlite3.connect(...)`——`with` 只提交事务、不关闭连接，Windows 上残留句柄会让随后删除/隔离 runtime Home 抛 `WinError 32`；此类写入必须改为 `connection = sqlite3.connect(...)` + `finally: connection.close()`。普通 `workbench.db` 读取不在此约束内。检查同时覆盖 TypeScript E2E：禁止把 venv 解释器硬编码成 `.venv/bin`，Windows 应为 `Scripts/python.exe`，需按 `process.platform` 分支。
+pytest 临时目录不再固定为仓库内 `.pytest_tmp`，由 pytest 在系统临时目录自动管理；`ylx test` 启动前仍会清理旧配置残留的 `.pytest_tmp`，避免中断后的目录影响下一次运行。workbench CI matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台。测试中禁止用 `Path("/...")` 构造 POSIX 绝对路径，`scripts/check_cross_platform_paths.py` 在 `ylx test` 与 CI 文档作业中检查；需要绝对路径时使用 `tmp_path` 或 `Path.cwd().anchor`。该检查同时拒绝在 runtime Home 语境（`.octop`、`memory.sqlite`、`checkpoints.sqlite`、`runtime_home`）中用 `with sqlite3.connect(...)`——`with` 只提交事务、不关闭连接，Windows 上残留句柄会让随后删除/隔离 runtime Home 抛 `WinError 32`；此类写入必须改为 `connection = sqlite3.connect(...)` + `finally: connection.close()`。普通 `workbench.db` 读取不在此约束内。检查同时覆盖 TypeScript E2E：禁止把 venv 解释器硬编码成 `.venv/bin`，Windows 应为 `Scripts/python.exe`，需按 `process.platform` 分支；同时拒绝在无 POSIX 守卫时直接断言 `st_mode` 权限位。仓库提供 `.githooks/pre-commit`，用 `ylx install-hooks` 启用后可在提交前运行该检查。
 
 ## 3. 什么时候写或运行单元测试
 

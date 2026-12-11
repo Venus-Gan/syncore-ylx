@@ -61,6 +61,17 @@ def setup() -> None:
     ], root))
 
 
+def install_hooks() -> None:
+    """启用仓库内 .githooks，让提交前就执行跨平台静态检查。"""
+    root = project_root()
+    hook = root / ".githooks" / "pre-commit"
+    if not hook.is_file():
+        typer.echo("缺少 .githooks/pre-commit，无法启用提交前检查。")
+        raise typer.Exit(1)
+    finish(run_steps([["git", "config", "core.hooksPath", ".githooks"]], root))
+    typer.echo("已启用 .githooks；提交前会运行 scripts/check_cross_platform_paths.py")
+
+
 def dev() -> None:
     """联合启动本地 FastAPI 与 Vite 工作台。"""
     root = project_root()

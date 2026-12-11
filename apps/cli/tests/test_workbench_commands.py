@@ -96,3 +96,22 @@ def test_nonzero_step_is_propagated(tmp_path: Path):
             result = runner.invoke(app, ["test"])
 
     assert result.exit_code == 7
+def test_install_hooks_sets_repo_hooks_path(tmp_path: Path):
+    hooks = tmp_path / ".githooks"
+    hooks.mkdir()
+    (hooks / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    with (
+        patch("syncore_ylx_cli.commands.workbench.project_root", return_value=tmp_path),
+        patch("syncore_ylx_cli.commands.workbench.run_steps", return_value=0) as run,
+    ):
+        result = runner.invoke(app, ["install-hooks"])
+
+    assert result.exit_code == 0
+    assert run.call_args.args[0] == [["git", "config", "core.hooksPath", ".githooks"]]
+
+
+def test_install_hooks_fails_without_hook_file(tmp_path: Path):
+    with patch("syncore_ylx_cli.commands.workbench.project_root", return_value=tmp_path):
+        result = runner.invoke(app, ["install-hooks"])
+
+    assert result.exit_code == 1

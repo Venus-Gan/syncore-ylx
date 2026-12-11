@@ -1,0 +1,13 @@
+#!/bin/sh
+# 提交前只跑快速跨平台静态检查，避免 Windows 专属假设进入 CI。
+set -eu
+root=$(git rev-parse --show-toplevel)
+PY=python3
+if ! command -v python3 >/dev/null 2>&1; then
+  PY=python
+fi
+exec "$PY" "$root/scripts/check_cross_platform_paths.py" \
+  "$root/app/backend/tests" \
+  "$root/apps/cli/tests" \
+  "$root/app/frontend/tests" \
+  "$root/packages/contracts"

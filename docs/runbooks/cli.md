@@ -18,6 +18,7 @@ ylx setup
 ylx dev
 ylx generate contracts
 ylx test
+ylx install-hooks
 ```
 
 `logs`、`db` 仍是规划命令，尚未注册。不要在脚本或 CI 中提前调用；`--changed` 和 `--all` 仍待模块测试映射落地。
@@ -41,6 +42,7 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 mise exec -- uv run --directory apps/cli --extra dev ylx setup
 mise exec -- uv run --directory apps/cli --extra dev ylx generate contracts
 mise exec -- uv run --directory apps/cli --extra dev ylx test
+mise exec -- uv run --directory apps/cli --extra dev ylx install-hooks
 ```
 
 `doctor` 检查：

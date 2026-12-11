@@ -51,6 +51,42 @@ def _iter_test_files(root: Path) -> Iterator[Path]:
             yield path
 
 
+
+
+def _enclosing_functions(tree: ast.AST) -> list[tuple[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    pairs: list[tuple[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+    for func in ast.walk(tree):
+        if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for child in ast.walk(func):
+                if child is not func:
+                    pairs.append((child, func))
+    return pairs
+
+
+def _function_is_posix_guarded(func: ast.FunctionDef | ast.AsyncFunctionDef, source: str) -> bool:
+    decorators = "".join(ast.get_source_segment(source, d) or "" for d in func.decorator_list)
+    body = ast.get_source_segment(source, func) or ""
+    markers = ("sys.platform", "platform.system", "os.name", "POSIX_ONLY", "assert_private_mode", "assert_mode")
+    blob = decorators + "\n" + body
+    return any(marker in blob for marker in markers)
+
+
+def _find_python_mode_violations(tree: ast.AST, path: Path, source: str) -> list[str]:
+    enclosing = _enclosing_functions(tree)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Attribute) and node.attr == "st_mode"):
+            continue
+        func = next((fn for child, fn in enclosing if child is node), None)
+        if func is not None and _function_is_posix_guarded(func, source):
+            continue
+        violations.append(
+            f"{_display(path)}:{node.lineno}: 测试中直接断言 st_mode/权限位；"
+            "Windows 没有 POSIX mode 位，请用 POSIX_ONLY 跳过或 assert_private_mode/assert_mode"
+        )
+    return violations
+
+
 def _iter_typescript_tests(root: Path) -> Iterator[Path]:
     if root.is_file():
         if root.suffix == ".ts" and ("tests" in root.parts or root.name.endswith((".spec.ts", ".test.ts"))):
@@ -180,6 +216,7 @@ def _find_violations(path: Path) -> list[str]:
                 f"{_display(path)}: 测试中 with sqlite3.connect(...) as {name} 不会关闭连接，"
                 "Windows 上会触发 WinError 32；请改为显式 close。"
             )
+    violations.extend(_find_python_mode_violations(tree, path, source))
     return violations
 
 

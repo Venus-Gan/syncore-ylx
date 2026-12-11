@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>外观与交互 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="appearance"></c-nav>
+  <main class="main">
+    <c-topbar title="外观与交互" subtitle="显示、密度、导航与快捷方式"></c-topbar>
+    <div class="content"><div class="page">
+      <div class="page-heading"><div><h1>外观与交互</h1><p>调整工作台在桌面窗口中的呈现方式。设置仅影响本机显示，不改变执行行为。</p></div></div>
+      <section class="form-card">
+        <div class="form-section"><h2>主题</h2><p>默认使用浅色专业科技风；深色主题保持相同信息层级。</p><div class="choice-grid"><div class="choice active"><strong>浅色</strong><small>冷灰蓝底与白色工作面</small><div class="swatches"><span class="swatch blue"></span><span class="swatch teal"></span></div></div><div class="choice"><strong>深色</strong><small>低对比背景、高对比正文</small><div class="swatches"><span class="swatch"></span><span class="swatch blue"></span></div></div><div class="choice"><strong>跟随系统</strong><small>随桌面环境自动切换</small></div></div></div>
+        <div class="form-section"><h2>信息密度</h2><div class="choice-grid"><div class="choice active"><strong>标准</strong><small>适合 1280px 及以上桌面窗口</small></div><div class="choice"><strong>紧凑</strong><small>更短的列表行与更少的页面留白</small></div><div class="choice"><strong>宽松</strong><small>更大的阅读与操作间距</small></div></div></div>
+        <div class="form-section form-grid">
+          <div class="field"><label for="nav-mode">会话导航</label><select id="nav-mode"><option>按最近更新</option><option>按 Workspace 分组</option><option>按时间分组</option></select></div>
+          <div class="field"><label for="inspector-mode">运行检查器</label><select id="inspector-mode"><option>有运行时自动展开</option><option>始终收起</option><option>始终展开</option></select></div>
+          <div class="field full"><label for="send-key">发送方式</label><select id="send-key"><option>Enter 发送，Shift + Enter 换行</option><option>Ctrl + Enter 发送，Enter 换行</option></select><small>所有主要操作仍可通过 Tab 与方向键完成。</small></div>
+        </div>
+        <div class="form-actions"><button class="run-button" type="button">保存外观</button><a class="ghost-button" href="appearance.html">恢复默认</a></div>
+      </section>
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

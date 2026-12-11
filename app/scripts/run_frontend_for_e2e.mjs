@@ -19,7 +19,18 @@ const server = await createServer({
     port,
     strictPort: true,
     // E2E runtime 数据不是前端源码；watcher 在 Windows 会持有目录句柄，阻止删除隔离。
-    watch: {ignored: ['**/.e2e-data/**', '**/.e2e-tools/**']},
+    // 后端测试产物与数据目录也不是前端源码；从仓库根启动时 watch 覆盖整树，
+    // .pytest_tmp 下海量临时文件会耗尽 inotify（~3.5 万 watcher/进程），必须排除。
+    watch: {
+      ignored: [
+        '**/.e2e-data/**',
+        '**/.e2e-tools/**',
+        '**/.pytest_tmp/**',
+        '**/app/backend/**',
+        '**/design/**',
+        '**/docs/**',
+      ],
+    },
   },
 });
 

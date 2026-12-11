@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>专家 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="experts"></c-nav>
+  <main class="main">
+    <c-topbar title="专家" subtitle="独立定义、直属会话与 Workspace 实例"></c-topbar>
+    <div class="content"><div class="page">
+      <div class="page-heading"><div><h1>专家</h1><p>集中管理专家定义、运行版本与使用位置。名称不参与身份识别。</p></div><div class="page-actions"><button class="secondary-button" type="button">导出配置</button><button class="run-button" type="button"><svg class="icon"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>新建专家</button></div></div>
+      <div class="filterbar"><input class="text-input" aria-label="搜索专家" placeholder="搜索名称或模型"><select class="select-input" aria-label="状态筛选"><option>全部状态</option><option>活跃</option><option>已归档</option></select><select class="select-input" aria-label="范围筛选"><option>全部 Workspace</option><option>默认工作区</option></select></div>
+      <section class="data-card" aria-label="专家列表">
+        <div class="data-row header"><span>专家</span><span>使用位置</span><span>版本</span><span>状态</span><span>操作</span></div>
+        <div class="data-row"><div><strong>代码审查专家</strong><small>ex_01H8A7 · deepseek-chat</small></div><div><strong>2 个 Workspace</strong><small>4 个活跃实例</small></div><span>r6</span><span class="run-chip good">活跃</span><div class="row-actions"><a class="ghost-button" href="run.html">对话</a><a class="ghost-button" href="workspace.html">编辑</a></div></div>
+        <div class="data-row"><div><strong>文档分析专家</strong><small>ex_01H8B2 · deepseek-chat</small></div><div><strong>仅直属会话</strong><small>8 条历史会话</small></div><span>r3</span><span class="run-chip good">活跃</span><div class="row-actions"><a class="ghost-button" href="run.html">对话</a><a class="ghost-button" href="workspace.html">编辑</a></div></div>
+        <div class="data-row"><div><strong>旧版迁移助手</strong><small>ex_01H8C9 · 已归档定义</small></div><div><strong>默认工作区</strong><small>历史记录保留</small></div><span>r9</span><span class="run-chip">已归档</span><div class="row-actions"><a class="ghost-button" href="workspace.html">恢复</a></div></div>
+      </section>
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

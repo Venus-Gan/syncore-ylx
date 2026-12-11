@@ -1,7 +1,5 @@
-import {ArrowUpRight, Braces, Orbit, ShieldCheck, Zap} from 'lucide-react';
-import {AnimatePresence, motion} from 'motion/react';
+import {Braces, Orbit, ShieldCheck} from 'lucide-react';
 import {
-  type CSSProperties,
   type FormEvent,
   lazy,
   Suspense,
@@ -11,18 +9,18 @@ import {
   useState,
 } from 'react';
 import {clearLocalToken, newOperationId, streamRun, workbenchApi} from '../api/client';
-import {AppRail} from './AppRail';
+import {GlobalNav} from './GlobalNav';
 import {SettingsPage, type SettingsSection} from './SettingsPage';
 import type {WorkspaceRuntimeConfig, WorkspaceRuntimeConfigUpdate} from '../api/types';
 import {Sidebar, type SidebarActions} from './Sidebar';
-import {Topbar, type RunStatusTone} from './Topbar';
-import {ResizeHandle} from '../components/ResizeHandle';
+import {GlobalTopbar} from './GlobalTopbar';
+import type {RunStatusTone} from './GlobalTopbar';
 import {ComposerDock} from '../features/conversation/ComposerDock';
 import {ConversationComposition} from '../features/conversation/ConversationComposition';
 import {activeCompositionParticipantIds} from '../features/conversation/composition';
 import {ConversationStream} from '../features/conversation/ConversationStream';
 import {InspectorPanel} from '../features/conversation/InspectorPanel';
-import {PANEL_LIMITS, usePanelLayout} from './usePanelLayout';
+import {usePanelLayout} from './usePanelLayout';
 import {ModelPicker} from '../features/provider/ModelPicker';
 import {isTerminalEvent, useConversationStore} from './conversationStore';
 import type {
@@ -111,7 +109,6 @@ function initialTheme(): 'dark' | 'light' {
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(initialTheme);
   const [route, setRoute] = useState<Route>(parseRoute);
-  const [settingsNavCollapsed, setSettingsNavCollapsed] = useState(false);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [experts, setExperts] = useState<Expert[] | null>(null);
   const [workspaceExperts, setWorkspaceExperts] = useState<WorkspaceExpert[]>([]);
@@ -145,7 +142,7 @@ export function App() {
   const error = conversationStore.error;
   const setError = (message: string) => conversationStore.setError(message);
   const clearError = () => conversationStore.clearError();
-  const {layout, setLeft, setRight, resetLeft, resetRight, toggleLeft, toggleRight, keyboardStep} = usePanelLayout();
+  const {layout, toggleRight} = usePanelLayout();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -156,7 +153,6 @@ export function App() {
   useEffect(() => {
     const syncRoute = () => {
       setRoute(parseRoute());
-      setSettingsNavCollapsed(false);
     };
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
@@ -169,7 +165,6 @@ export function App() {
   const openSettings = (section: SettingsSection = 'providers') => {
     window.location.hash = '#/settings/' + section;
     setRoute({view: 'settings', section});
-    setSettingsNavCollapsed(false);
   };
 
   const closeSettings = () => {
@@ -764,6 +759,15 @@ export function App() {
     await selectConversation(conversation.id);
   };
 
+  const createConversationFromNav = async () => {
+    if (!bootstrap) return;
+    try {
+      await createConversation(bootstrap.current_workspace_id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '创建会话失败');
+    }
+  };
+
   const sidebarActions: SidebarActions = {
     selectConversation: conversationId => void selectConversation(conversationId),
     createConversation,
@@ -918,11 +922,6 @@ export function App() {
     document.getElementById('composer-input')?.focus();
   };
 
-  const stageStyle = {
-    '--pointer-x': '72%',
-    '--pointer-y': '18%',
-  } as CSSProperties;
-
   useEffect(() => {
     setApprovalAnswer('');
     setApprovalSubmitting(false);
@@ -938,15 +937,6 @@ export function App() {
     };
   }, []);
 
-
-  const workbenchStyle = {
-    '--left-width': layout.leftCollapsed ? '0px' : layout.left + 'px',
-    '--right-width': layout.rightCollapsed ? '0px' : layout.right + 'px',
-    gridTemplateColumns: (layout.leftCollapsed ? '0px' : layout.left + 'px')
-      + ' minmax(0, 1fr) '
-      + (layout.rightCollapsed ? '0px' : layout.right + 'px'),
-  } as CSSProperties;
-
   if (!bootstrap) {
     return (
       <main className="loading-screen">
@@ -959,105 +949,19 @@ export function App() {
   }
 
   return (
-    <div className="app-shell" style={stageStyle}>
-      <div className="ambient" aria-hidden="true">
-        <div className="ambient-grid" />
-        <div className="ambient-orb ambient-orb-one" />
-        <div className="ambient-orb ambient-orb-two" />
-        <div className="ambient-word">SYNCORE</div>
-      </div>
-
-      <Topbar
-        connected={connected}
-        leftCollapsed={route.view === 'settings' ? settingsNavCollapsed : layout.leftCollapsed}
-        rightCollapsed={layout.rightCollapsed}
-        onToggleLeft={route.view === 'settings' ? () => setSettingsNavCollapsed(previous => !previous) : toggleLeft}
-        onToggleRight={toggleRight}
-        conversations={bootstrap.conversations}
-        workspaceNames={workspaceNames}
-        onSelectConversation={conversationId => {
-          if (route.view === 'settings') closeSettings();
-          void selectConversation(conversationId);
+    <div className="app app-shell">
+      <GlobalNav
+        view={route.view}
+        section={route.view === 'settings' ? route.section : undefined}
+        workspaceName={currentWorkspace?.name ?? '当前工作区'}
+        conversationCount={bootstrap.conversations.length}
+        expertCount={(experts ?? bootstrap.experts).length}
+        onNewConversation={createConversationFromNav}
+        onNavigate={(view, section) => {
+          if (view === 'workbench') closeSettings();
+          else openSettings(section);
         }}
-        runStatus={focusRun ? runStatusMeta[focusRun.status] : null}
-        showInspectorToggle={route.view === 'workbench'}
-      />
-
-      <div className="app-body">
-        <AppRail
-          view={route.view}
-          onNavigate={view => {
-            if (view === 'settings') openSettings();
-            else closeSettings();
-          }}
-        />
-        {route.view === 'settings' ? (
-          <SettingsPage
-            section={route.section}
-            theme={theme}
-            navCollapsed={settingsNavCollapsed}
-            workspaceId={bootstrap.current_workspace_id}
-            runtimeConfig={currentRuntimeConfig}
-            providers={bootstrap.providers ?? []}
-            experts={experts ?? bootstrap.experts}
-            workspaceExperts={workspaceExperts}
-            conversations={bootstrap.conversations}
-            workspaces={bootstrap.workspaces}
-            onThemeChange={setTheme}
-            onSectionChange={section => openSettings(section)}
-            onSaveRuntimeConfig={saveRuntimeConfig}
-            onCreateExpert={createExpert}
-            onUpdateExpert={updateExpert}
-            onArchiveExpert={archiveExpert}
-            onUnarchiveExpert={unarchiveExpert}
-            onDeleteExpert={deleteExpert}
-            onCreateWorkspaceExpert={createWorkspaceExpert}
-            onSyncWorkspaceExpert={syncWorkspaceExpert}
-            onArchiveWorkspaceExpert={archiveWorkspaceExpert}
-            onDeleteWorkspaceExpert={deleteWorkspaceExpert}
-            onCreateExpertConversation={createExpertConversation}
-            onOpenConversation={conversationId => {
-              closeSettings();
-              void selectConversation(conversationId);
-            }}
-            onBack={closeSettings}
-            onChanged={reloadBootstrap}
-          />
-        ) : (
-      <div
-        className={cx(
-          'workbench-grid',
-          layout.leftCollapsed && 'is-left-collapsed',
-          layout.rightCollapsed && 'is-right-collapsed',
-        )}
-        style={workbenchStyle}
       >
-        {!layout.leftCollapsed && (
-          <ResizeHandle
-            side="left"
-            width={layout.left}
-            min={PANEL_LIMITS.left.min}
-            max={PANEL_LIMITS.left.max}
-            step={keyboardStep}
-            label="调整左栏宽度"
-            controls="workbench-sidebar"
-            onResize={setLeft}
-            onReset={resetLeft}
-          />
-        )}
-        {!layout.rightCollapsed && (
-          <ResizeHandle
-            side="right"
-            width={layout.right}
-            min={PANEL_LIMITS.right.min}
-            max={PANEL_LIMITS.right.max}
-            step={keyboardStep}
-            label="调整右栏宽度"
-            controls="workbench-inspector"
-            onResize={setRight}
-            onReset={resetRight}
-          />
-        )}
         <Sidebar
           id="workbench-sidebar"
           workspaces={bootstrap.workspaces}
@@ -1069,145 +973,187 @@ export function App() {
           onOpenProviderSettings={() => openSettings('providers')}
           onOpenRuntimeSettings={() => openSettings('runtime')}
           actions={sidebarActions}
+          embedded
         />
-
-        {!snapshot ? (
-          <main className="conversation-stage">
-            <div className="stage-empty">
-              <h2>这个工作区还没有对话</h2>
-              <p>当前工作区没有可显示的会话。新建对话后即可开始运行。</p>
-              <button
-                type="button"
-                className="stage-empty-action"
-                onClick={() => void createConversation(bootstrap.current_workspace_id)}
-              >
-                新建对话
-              </button>
-            </div>
-          </main>
-        ) : (
-        <main className={cx('conversation-stage', snapshot.messages.length > 0 && 'has-messages')}>
-          <div className="stage-ruler" aria-hidden="true">
-            <span>CONVERSATION / {snapshot.conversation.id.slice(0, 8).toUpperCase()}</span>
-            <span>SEQ {String(snapshot.last_seq).padStart(4, '0')}</span>
+      </GlobalNav>
+      <div className="main workbench-shell">
+        <GlobalTopbar
+          title={route.view === 'settings'
+            ? ({experts: '专家', memory: '长期记忆', runtime: '工作区配置', providers: '模型与供应商', appearance: '外观与交互'} as const)[route.section]
+            : snapshot?.conversation.title ?? '新对话'}
+          subtitle={route.view === 'settings' ? '云灵汐 · 本地配置' : (currentWorkspace?.name ?? '当前工作区') + ' · 本地执行'}
+          connected={connected}
+          conversations={bootstrap.conversations}
+          workspaceNames={workspaceNames}
+          onSelectConversation={conversationId => {
+            if (route.view === 'settings') closeSettings();
+            void selectConversation(conversationId);
+          }}
+          runStatus={focusRun ? runStatusMeta[focusRun.status] : null}
+          inspectorCollapsed={layout.rightCollapsed}
+          onToggleInspector={route.view === 'workbench' && snapshot ? toggleRight : undefined}
+        />
+        {route.view === 'settings' ? (
+          <div className="content">
+            <SettingsPage
+              section={route.section}
+              theme={theme}
+              workspaceId={bootstrap.current_workspace_id}
+              runtimeConfig={currentRuntimeConfig}
+              providers={bootstrap.providers ?? []}
+              experts={experts ?? bootstrap.experts}
+              workspaceExperts={workspaceExperts}
+              conversations={bootstrap.conversations}
+              workspaces={bootstrap.workspaces}
+              onThemeChange={setTheme}
+              onSectionChange={section => openSettings(section)}
+              onSaveRuntimeConfig={saveRuntimeConfig}
+              onCreateExpert={createExpert}
+              onUpdateExpert={updateExpert}
+              onArchiveExpert={archiveExpert}
+              onUnarchiveExpert={unarchiveExpert}
+              onDeleteExpert={deleteExpert}
+              onCreateWorkspaceExpert={createWorkspaceExpert}
+              onSyncWorkspaceExpert={syncWorkspaceExpert}
+              onArchiveWorkspaceExpert={archiveWorkspaceExpert}
+              onDeleteWorkspaceExpert={deleteWorkspaceExpert}
+              onCreateExpertConversation={createExpertConversation}
+              onOpenConversation={conversationId => {
+                closeSettings();
+                void selectConversation(conversationId);
+              }}
+              onBack={closeSettings}
+              onChanged={reloadBootstrap}
+            />
           </div>
-
-          <AnimatePresence>
-            {snapshot.messages.length === 0 && (
-              <motion.section
-                className="hero"
-                initial={{opacity: 0, y: 24}}
-                animate={{opacity: 1, y: 0}}
-                exit={{opacity: 0, y: -30, scale: 0.98}}
-                transition={{type: 'spring', stiffness: 90, damping: 18}}
-              >
-                <div className="hero-meta"><Zap size={17} /><span>FROM INTENT TO INTERACTION</span></div>
-                <h1>
-                  <span>让想法</span>
-                  <em>开始运行。</em>
-                </h1>
-                <p className="hero-intro">
-                  一个与本地 Agent 共同工作的交互画布。观察每次推理、介入关键决策，
-                  让文本之外的结构化界面自然生长。
-                </p>
-                <div className="suggestion-grid">
-                  <button onClick={() => suggestion('展示本次运行指标表格')}>
-                    <Braces size={18} /><span>生成 A2UI 表格</span><ArrowUpRight size={16} />
+        ) : (
+          <div className={cx('workspace-main workbench-grid', !layout.rightCollapsed && snapshot && 'has-inspector')}>
+            <div className="content conversation-stage">
+              {!snapshot ? (
+                <section className="empty-state">
+                  <h2>这个工作区还没有对话</h2>
+                  <p>当前工作区没有可显示的会话。新建对话后即可开始运行。</p>
+                  <button type="button" className="run-button" onClick={() => void createConversation(bootstrap.current_workspace_id)}>
+                    创建第一个对话
                   </button>
-                  <button onClick={() => suggestion('请求审批并写入一份运行报告')}>
-                    <ShieldCheck size={18} /><span>体验人工审批</span><ArrowUpRight size={16} />
-                  </button>
-                </div>
-              </motion.section>
-            )}
-          </AnimatePresence>
-
-          <section className="message-stream" aria-label="会话消息" aria-live="polite">
-            <ConversationStream
-              messages={snapshot.messages}
-              draft={draft}
-              reasoning={reasoning}
-              waiting={Boolean(activeRun) && !draft && !reasoning && !approval}
-              run={focusRun}
-              events={events}
+                </section>
+              ) : (
+                <section className="conversation-flow">
+                  <div className="conversation">
+                    <div className="stage-ruler sr-only" aria-hidden="true">
+                      <span>CONVERSATION / {snapshot.conversation.id.slice(0, 8).toUpperCase()}</span>
+                      <span>SEQ {String(snapshot.last_seq).padStart(4, '0')}</span>
+                    </div>
+                    {snapshot.messages.length === 0 && (
+                      <>
+                        <section className="empty-intro">
+                          <div className="eyebrow">新任务</div>
+                          <h1>从当前工作区开始</h1>
+                          <p>描述目标、上下文和期望结果。云灵汐会保存每次执行快照，并在需要你决策时暂停。</p>
+                        </section>
+                        <section className="suggestions" aria-label="任务建议">
+                          <button className="suggestion" onClick={() => suggestion('梳理当前项目的模块职责、最近变更和主要风险')}>
+                            <Braces size={17} aria-hidden="true" />
+                            <strong>梳理当前项目</strong>
+                            <span>总结模块职责、最近变更和值得关注的风险</span>
+                          </button>
+                          <button className="suggestion" onClick={() => suggestion('请求审批并写入一份运行报告')}>
+                            <ShieldCheck size={17} aria-hidden="true" />
+                            <strong>修改并验证代码</strong>
+                            <span>先查看计划，在写入和执行前确认关键操作</span>
+                          </button>
+                        </section>
+                      </>
+                    )}
+                    <section className="message-stream" aria-label="会话消息" aria-live="polite">
+                      <ConversationStream
+                        messages={snapshot.messages}
+                        draft={draft}
+                        reasoning={reasoning}
+                        waiting={Boolean(activeRun) && !draft && !reasoning && !approval}
+                        run={focusRun}
+                        events={events}
+                        approval={approval}
+                        historicalTrace={historicalTrace}
+                        onOpenSettings={() => openSettings('providers')}
+                      />
+                      {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
+                        <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
+                          <A2uiMessages
+                            key={snapshot.conversation.id + ':' + conversationView?.a2uiResetVersion}
+                            conversationId={snapshot.conversation.id}
+                            messages={snapshot.a2ui_messages}
+                            resetKey={conversationView?.a2uiResetVersion ?? 0}
+                            onAction={action => void sendAction(action)}
+                          />
+                        </Suspense>
+                      )}
+                      {!a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
+                        <p className="empty-note a2ui-disabled-note">当前 Workspace 已关闭 A2UI，历史界面不会渲染。</p>
+                      )}
+                    </section>
+                  </div>
+                </section>
+              )}
+            </div>
+            <ComposerDock
+              error={error}
+              onDismissError={clearError}
               approval={approval}
-              historicalTrace={historicalTrace}
+              activeRun={Boolean(activeRun)}
+              answer={approvalAnswer}
+              submitting={approvalSubmitting}
+              onAnswerChange={setApprovalAnswer}
+              onDecide={decision => void decide(decision)}
+              busy={busy}
+              input={input}
+              onInputChange={setInput}
+              onSend={send}
+              sending={sending}
+              providers={bootstrap.providers ?? []}
+              providerId={effectiveProviderId}
+              model={effectiveModel ?? ''}
+              thinking={effectiveThinking}
+              reasoningLevel={effectiveReasoningLevel}
+              allowModelWithoutProvider={bootstrap.runtime === 'fake'}
+              onSelectModel={selectModel}
+              onThinking={selectThinking}
+              onReasoningLevel={selectReasoningLevel}
               onOpenSettings={() => openSettings('providers')}
+              onCancel={() => void cancel()}
+              modelReady={modelReady}
+              workspaceName={currentWorkspace?.name}
             />
-            {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
-              <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>
-                <A2uiMessages
-                  key={snapshot.conversation.id + ':' + conversationView?.a2uiResetVersion}
-                  conversationId={snapshot.conversation.id}
-                  messages={snapshot.a2ui_messages}
-                  resetKey={conversationView?.a2uiResetVersion ?? 0}
-                  onAction={action => void sendAction(action)}
-                />
-              </Suspense>
+            {!layout.rightCollapsed && snapshot && (
+              <InspectorPanel
+                id="workbench-inspector"
+                snapshot={snapshot}
+                activeRun={activeRun}
+                focusRun={focusRun}
+                events={events}
+                approval={approval}
+                contextUsage={contextUsage}
+                contextError={contextError}
+                contextLoading={contextLoading}
+                onRefreshContext={() => void refreshContextUsage()}
+                a2uiEnabled={a2uiEnabled}
+                a2uiSaving={workspaceSaving}
+                canToggleA2ui={Boolean(currentWorkspace)}
+                onToggleA2ui={() => void toggleWorkspaceA2UI()}
+                artifactDownloadId={artifactDownloadId}
+                onDownloadArtifact={artifact => void downloadArtifact(artifact)}
+                composition={snapshot ? (
+                  <ConversationComposition
+                    conversation={snapshot.conversation}
+                    busy={Boolean(activeRun)}
+                    onAttach={attachCompositionParticipant}
+                    onDetach={detachCompositionParticipant}
+                    onChangePrimary={changeCompositionPrimary}
+                  />
+                ) : null}
+              />
             )}
-            {!a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
-              <p className="empty-note a2ui-disabled-note">当前 Workspace 已关闭 A2UI，历史界面不会渲染。</p>
-            )}
-          </section>
-          <ComposerDock
-            error={error}
-            onDismissError={clearError}
-            approval={approval}
-            activeRun={Boolean(activeRun)}
-            answer={approvalAnswer}
-            submitting={approvalSubmitting}
-            onAnswerChange={setApprovalAnswer}
-            onDecide={decision => void decide(decision)}
-            busy={busy}
-            input={input}
-            onInputChange={setInput}
-            onSend={send}
-            sending={sending}
-            providers={bootstrap.providers ?? []}
-            providerId={effectiveProviderId}
-            model={effectiveModel ?? ''}
-            thinking={effectiveThinking}
-            reasoningLevel={effectiveReasoningLevel}
-            allowModelWithoutProvider={bootstrap.runtime === 'fake'}
-            onSelectModel={selectModel}
-            onThinking={selectThinking}
-            onReasoningLevel={selectReasoningLevel}
-            onOpenSettings={() => openSettings('providers')}
-            onCancel={() => void cancel()}
-            modelReady={modelReady}
-            workspaceName={currentWorkspace?.name}
-          />
-        </main>
-        )}
-
-        <InspectorPanel
-          id="workbench-inspector"
-          snapshot={snapshot}
-          activeRun={activeRun}
-          focusRun={focusRun}
-          events={events}
-          approval={approval}
-          contextUsage={contextUsage}
-          contextError={contextError}
-          contextLoading={contextLoading}
-          onRefreshContext={() => void refreshContextUsage()}
-          a2uiEnabled={a2uiEnabled}
-          a2uiSaving={workspaceSaving}
-          canToggleA2ui={Boolean(currentWorkspace)}
-          onToggleA2ui={() => void toggleWorkspaceA2UI()}
-          artifactDownloadId={artifactDownloadId}
-          onDownloadArtifact={artifact => void downloadArtifact(artifact)}
-          composition={snapshot ? (
-            <ConversationComposition
-              conversation={snapshot.conversation}
-              busy={Boolean(activeRun)}
-              onAttach={attachCompositionParticipant}
-              onDetach={detachCompositionParticipant}
-              onChangePrimary={changeCompositionPrimary}
-            />
-          ) : null}
-        />
-      </div>
+          </div>
         )}
       </div>
     </div>

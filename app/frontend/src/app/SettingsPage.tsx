@@ -1,4 +1,4 @@
-import {ArrowLeft, BookOpen, Bot, Check, Monitor, Moon, Palette, ServerCog, SlidersHorizontal, Sun} from 'lucide-react';
+import {ArrowLeft, Check, Monitor, Moon, Palette, Sun} from 'lucide-react';
 import type {
   Conversation,
   Expert,
@@ -21,7 +21,6 @@ export type SettingsSection = 'experts' | 'memory' | 'runtime' | 'providers' | '
 interface SettingsPageProps {
   section: SettingsSection;
   theme: 'dark' | 'light';
-  navCollapsed: boolean;
   workspaceId: string;
   runtimeConfig: WorkspaceRuntimeConfig | null;
   providers: readonly Provider[];
@@ -47,19 +46,6 @@ interface SettingsPageProps {
   onChanged: () => Promise<void>;
 }
 
-const sections: Array<{
-  id: SettingsSection;
-  label: string;
-  group: string;
-  icon: typeof ServerCog;
-}> = [
-  {id: 'experts', label: '专家', group: 'WORKBENCH', icon: Bot},
-  {id: 'memory', label: '长期记忆', group: 'WORKBENCH', icon: BookOpen},
-  {id: 'runtime', label: '工作区运行配置', group: 'WORKBENCH', icon: SlidersHorizontal},
-  {id: 'providers', label: '模型与供应商', group: 'WORKBENCH', icon: ServerCog},
-  {id: 'appearance', label: '外观', group: 'APPEARANCE', icon: Palette},
-];
-
 const sectionCopy: Record<SettingsSection, {title: string; description: string}> = {
   experts: {
     title: '专家',
@@ -83,11 +69,10 @@ const sectionCopy: Record<SettingsSection, {title: string; description: string}>
   },
 };
 
-/** 全屏设置：工作区、会话侧栏和检查器不挂载，只保留设置导航与内容。 */
+/** 统一桌面壳设置页：全局导航保持可见，不再叠加设置二级导航。 */
 export function SettingsPage({
   section,
   theme,
-  navCollapsed,
   workspaceId,
   runtimeConfig,
   providers,
@@ -114,42 +99,7 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const copy = sectionCopy[section];
   return (
-    <div className={'settings-page' + (navCollapsed ? ' is-nav-collapsed' : '')}>
-      {!navCollapsed && (
-        <aside className="settings-nav" aria-label="设置导航">
-          <div className="settings-nav-head">
-            <strong>设置</strong>
-            <span>LOCAL</span>
-          </div>
-          <div className="settings-nav-scroll">
-            {sections.map((item, index) => {
-              const previous = sections[index - 1];
-              const Icon = item.icon;
-              return (
-                <div key={item.id}>
-                  {(!previous || previous.group !== item.group) && (
-                    <div className="settings-group">{item.group}</div>
-                  )}
-                  <button
-                    type="button"
-                    className={'settings-nav-item' + (section === item.id ? ' is-active' : '')}
-                    onClick={() => onSectionChange(item.id)}
-                    aria-current={section === item.id ? 'page' : undefined}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="settings-nav-foot">
-            <span>本地工作台 · 127.0.0.1</span>
-            <span>密钥只写入本机凭据库</span>
-          </div>
-        </aside>
-      )}
-
+    <div className="settings-page">
       <main className="settings-content">
         <header className="settings-content-head">
           <div>

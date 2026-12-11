@@ -12,7 +12,7 @@
 
 Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品方向是先稳定类似 Codex/DSH 的 Workspace/Conversation/Run 主链路；专家、ACP、用户体系与平台能力后置。当前以单本地用户为前提，不把云端服务或桌面打包作为运行条件。
 
-本地 Harness 同时保留普通 Workspace 对话与专家双作用域：专家直属 Conversation 以 Expert 为主 Agent；Workspace Conversation 可通过 RunComposition 在普通主 Agent、单专家与团队之间按轮次切换，也可在 Run 内发起受控子调用。Workspace 内只有共享长期记忆，WorkspaceExpert 不拥有私有长期记忆。普通无专家对话继续保留，专家团和平台能力后置。M1 已实现的界面范围包括可拖拽三栏、左侧 Workspace/Conversation 导航、主对话阅读与输入区、右侧运行检查器、全屏设置页；H2 已在设置页提供最小 Expert 列表/创建/编辑/归档/恢复、直属多会话入口、当前 Workspace 的专家实例添加/同步/归档入口，以及按 Expert/Workspace 的长期记忆列表/提交/审查/撤销入口，仍不包含完整设计系统页面。
+本地 Harness 同时保留普通 Workspace 对话与专家双作用域：专家直属 Conversation 以 Expert 为主 Agent；Workspace Conversation 可通过 RunComposition 在普通主 Agent、单专家与团队之间按轮次切换，也可在 Run 内发起受控子调用。Workspace 内只有共享长期记忆，WorkspaceExpert 不拥有私有长期记忆。普通无专家对话继续保留，专家团和平台能力后置。云灵汐整体 redesign 已将界面统一为全局导航、会话列表、主工作区与可收起检查器；工作台、Expert、长期记忆、Workspace 配置、Provider 和外观均有独立路由。Expert 列表/创建/编辑/归档/恢复、直属多会话、WorkspaceExpert 生命周期和 MemoryCommit 管理继续复用既有业务契约，不因壳层重构改变所有权或运行语义。
 
 ```text
 工作区范围：当前工作区 ▾ / 全部工作区
@@ -40,7 +40,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 
 下一阶段能力（H3 Shell 与编码验证、H4–H8）及平台暂停项以[项目路线图](../../roadmap.md)为准。团队编排仍不属于 H2。
 
-移动端适配不属于本轮范围：Web 左栏以桌面三栏布局为运行前提，不提供移动端或窄窗折叠适配。
+移动端适配不属于本轮范围：Web 以桌面窗口为运行前提，验收基线为 1024×768、1280×800 与 1440×900，不提供手机导航或手机布局。
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
@@ -53,12 +53,12 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退当前 Workspace 的 runtime config；8 档 Reasoning 选择待运行时 gate |
 | 运行轨迹与顶栏状态 | 已实现 | 顶栏只显示当前 Run 状态；LIVE 呼吸底条与终态过程均默认折叠，运行中吸底、终态汇总上移；答复下显示真实用量；历史 trace 通过 `GET /runs/{id}/trace` 读取；F05 的 trace 额外返回 `invocations` 调用事实并渲染最小专家调用树；F06 在过程详情显示历史 Attempt 的 scope/runtime/model 执行者摘要；失败/中断显示 `run.error` 和 Provider 配置入口；reasoning 原文只保留当前页面会话 |
 | 上下文用量 | 已实现 | 读取 `GET /conversations/{id}/context-usage`，显示 used/max、输入/输出/推理 token 与 source；unknown 显示未知，不伪造 |
-| 三栏布局 | 已实现 | 左/右栏拖拽、方向键调整、双击复位、一键收起/展开和 localStorage 持久化；中心阅读区保留最小宽度 |
+| 桌面工作区布局 | 已实现 | 全局导航、会话列表和主工作区使用固定桌面栅格；检查器可收起/展开并持久化，1024px 桌面窗口无横向溢出；已移除旧左右栏拖拽与宣传式首屏 |
 | 检查器四页签 | 已实现 | 运行状态卡常驻，其下为产物 / 文件 / 运行 / 计划四个页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」显示真实参与者摘要、主执行者与可展开选择器 |
 | 待处理提醒 | 已实现 | 顶栏铃铛汇总待确认/待回答会话并可一键跳转；只做提醒入口，不做通知中心，不自动弹出 |
 | 审批卡接管输入区 | 已实现 | 出现待确认/待回答时审批卡占据输入框位置，不能用 Esc 跳过，也不提供「始终允许」 |
-| 主题与玻璃分层 | 已实现 | 默认明亮主题（主色 `#4176E6`、近黑主按钮），深色仍可切换；输入框/审批卡/错误提示强玻璃，运行卡/设置行/供应商卡轻玻璃 |
-| 弹窗与设置层 | 部分实现 | Dialog 仍用于确认/输入；Provider、Workspace 运行配置与外观已提升为全屏 `#/settings/*` 路由，旧抽屉组件保留兼容测试 |
+| 专业科技主题 | 已实现 | 冷灰蓝、高信息密度、明确主操作与克制边框；明亮/深色主题共用 `redesign.css` 设计 token，不再使用宣传 hero、玻璃光斑和装饰性 ambient 背景 |
+| 弹窗与设置层 | 已实现 | Dialog 只用于确认/输入；Expert、长期记忆、Provider、Workspace 运行配置与外观使用统一 `#/settings/*` 路由和全局导航，不再叠加设置二级导航或全屏设置壳 |
 | 对话阅读 | 已实现 | 未选择专家时按普通 Harness 对话呈现：用户轻量短气泡、助手无卡片正文；同角色消息分组；时间、复制、Markdown/代码块、默认折叠 reasoning 面板和未知/错误态 |
 | 专家管理 | Expert CRUD、直属多会话、WorkspaceExpert 生命周期、参与者、请求级 RunComposition 与直接主执行者切换已实现；团队后置 | ADR-0028 已确定专家直属、WorkspaceExpert 与执行组合；ADR-0030 已确定 Expert 命名、新 ID、旧表删除与运行数据迁移；0016 建立新表/所有权列，0017 重写 Expert Run 身份并接通 WRC/Expert 解析，04 建立受控 Home 复制与 memory namespace 映射，05 完成普通 Workspace runtime-config 读写切片，07 完成 Expert API 与 DTO 硬切并删除 `/profiles`，08 完成命名收敛，09 完成受控出口，0019 完成 Expert 创建/编辑/归档/恢复、直属多 Conversation 与功能迁移启动策略，0020 完成 WorkspaceExpert 加入/配置/同步/归档/删除与实例 runtime；0021 完成 RunAttempt/ExecutionSnapshot/AgentInvocation 基础与执行关联；F05 完成 Workspace 主 Agent 的受控 ask_expert 子调用、取消整树结算与最小调用树展示；F06 完成 WorkspaceExpert 直接主执行者切换与 0026，F09 完成请求级 RunComposition 与 0027；F08 完成设置页/检查器最终整合与 11 条 H2 Playwright 验收（auto fixture 统一断言无 `/profiles`/console error），团队仍未实施 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
@@ -77,7 +77,7 @@ Agent 工作台是 syncore-ylx 当前优先实现的本地产品模块。产品�
 - **负责**：本地 Web 工作台、应用层 Agent/Conversation/Run 模型、Run 协调、Web 事件契约、A2UI 投影、应用读模型和 Artifact 元数据。
 - **不负责**：登录与租户、云端同步、多实例调度、外部 Agent 协议互操作、octop 内部 memory/checkpoint 实现、桌面安装包。
 - **代码归属**：`app/frontend/src` 承载 React 与 A2UI renderer；`app/backend/src` 承载应用服务、RunCoordinator、应用存储和 `OctopRuntimeAdapter`。后端已按领域、应用与适配分层：`domain/` 承载 Run 状态、安全/沙箱策略与执行作用域，只依赖 domain 自身，不导入 shared/config 或任何 adapter；`application/` 按 Workspace、Provider、Conversation、Run、Expert、Artifact 用例拆分，拥有调用方 ports 与显式 views DTO，不导入 store/persistence/db_models、runtime/provider/approval/artifacts/system_open 具体 adapter 或 FastAPI/API schemas；`api/` 是 HTTP/SSE 入口包，`api/routes/` 按资源拆分并只依赖应用用例集合。`composition/` 是唯一外层 facade，把 Store、ProviderService、Runtime 与 Artifact resolver 适配为 application ports；`main.py` 仍是唯一 composition root。`execution/` 只放 Fake/真实 adapter 实现，`runtime/octop/` 承载 Provider/Model 装配、AgentFactory、Stream 投影、Checkpoint 删除与私有属性 adapter，`runtime_adapter.py` 和 `runtime_port.py` 只作迁移兼容重导出。其他子包随真实职责增加；不在公共包提前放置本地应用专属装配。
-- **本轮不负责**：移动端适配、窄窗折叠和移动专用交互；Web 运行前提是桌面三栏布局。
+- **本轮不负责**：手机布局和移动专用交互；Web 运行前提是桌面窗口与桌面浏览器。
 - **目标产品根与 runtime**：见[ADR-0016](../../adr/0016-app-product-root.md)。
 - **专家与执行作用域**：见[ADR-0028](../../adr/0028-workspace-run-composition-and-memory.md)。
 - **能力依赖与离线边界**：见[ADR-0029](../../adr/0029-local-capability-dependency-resolution.md)。

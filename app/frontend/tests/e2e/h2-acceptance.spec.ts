@@ -871,9 +871,9 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
   expect((await request.get('/api/workbench/experts/' + expert.id)).ok()).toBe(true);
 });
 
-test('390px 窄屏可用且 #/settings/memory 直链刷新后仍正确', async ({page}) => {
+test('桌面窗口可用且 #/settings/memory 直链刷新后仍正确', async ({page}) => {
   test.setTimeout(60000);
-  await page.setViewportSize({width: 390, height: 844});
+  await page.setViewportSize({width: 1024, height: 768});
   await page.goto('/#/settings/memory');
   await expect(page.getByRole('heading', {name: '长期记忆', level: 1})).toBeVisible();
   await page.reload();

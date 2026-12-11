@@ -1,16 +1,16 @@
 # Agent 工作台前端设置与供应商改造 spec
 
 > 状态：已实现（壳层、设置页、供应商元数据、RunTrace 与会话级 Reasoning 档位；off/low/high 已通过真实矩阵）
-> 最后核对：2026-12-08
+> 最后核对：2026-12-11
 > 范围：`app/frontend`、`app/backend`、`packages/contracts`，以及 `octop-harness` 适配层
 > 关联模块：`agent-workbench`、`contracts`
-> 非目标：云端、用户体系、移动端、费用计价模型、工具/MCP 设置页、权限设置页、专家/专家团管理与绑定 UI（但对话必须允许不绑定专家）
+> 非目标：云端、用户体系、手机布局、费用计价模型、工具/MCP 设置页、权限设置页；Expert 与长期记忆的既有业务语义见 H2 spec
 
 ## 0. 实现进度（2026-12-08）
 
 已落地：
 
-- 一级导轨、全屏设置路由（`#/settings/providers`、`#/settings/appearance`）、设置导航与外观页。
+- 云灵汐全局导航、统一 `#/settings/*` 路由、工作台顶栏与外观页。
 - 顶栏移除模型 chip / 主题按钮，中央只显示当前 Run 状态；模型仍在输入区和设置页。
 - 服务预设（含本地厂商图标）、预设锁定协议、自定义协议入口、模型目录图标回退。
 - `ProviderModel` 的 Reasoning 档位、默认档、逐字段来源；0013 迁移；发现默认值与逐字段合并；设置页模型编辑。
@@ -23,6 +23,16 @@
 - Provider 页面已按左侧服务列表、右侧详情/编辑器的主从布局落地；「添加 Provider」在同一个创建视图展示自定义与全部服务模板，选择模板后在右侧修改字段。
 - 工具/MCP、权限、快捷键、专家/专家团不在本切片。
 
+## 0.1 2026-12-11 云灵汐整体壳层修订
+
+- `GlobalNav` 统一承载工作台、Expert、长期记忆、Workspace 配置、Provider 和外观；`GlobalTopbar` 提供页面标题、会话搜索、待处理提醒、检查器开关和运行状态。
+- 设置页仍在统一桌面壳内，不再使用“对话/设置”一级导轨、设置二级导航或全屏设置布局；会话列表仅在工作台和 Expert 直属会话流程中呈现。
+- 保留既有 hash 路由、Provider/Reasoning/RunTrace 契约和业务行为；重构不改变 Run/Attempt/Snapshot、HITL、所有权或权限语义。
+- 桌面验收尺寸为 1024×768、1280×800、1440×900；不实现手机导航或 390px 手机布局。
+- 设计事实源为 `design/cloud-redesign/` 的 8 个页面、共享 token 与组件；React 侧共享样式为 `app/frontend/src/redesign.css`。
+
+下文原切片的“一级导轨、全屏设置、设置二级导航、玻璃视觉”描述仅用于解释当时改造背景；当前壳层以本节为准。
+
 ## 1. 目标
 
 这次改造只解决五类问题，不重做产品视觉：
@@ -33,17 +43,17 @@
 4. 模型能力下沉到模型行：8 档 Reasoning、输入模态、上下文、最大输出；一键获取上游元数据，缺失时写入默认值并标记来源，用户可改。
 5. 对话内增加双态 `RunTrace`：运行中状态条贴底，开始答复后状态上移成汇总条；顶栏只显示当前 Run 状态，不显示费用。
 
-视觉保持当前 `styles.css` 的中性底、半透明白玻璃、22px 模糊、蓝色焦点和近黑主按钮；不采用原型的深靛蓝/暖纸面主题。
+2026-12-11 整体 redesign 后，视觉采用冷灰蓝、高信息密度、明确主操作和克制边框；不再使用宣传 hero、玻璃光斑或装饰性 ambient 背景。
 
 ## 2. 当前实现盘点
 
-### 2.1 前端
+### 2.1 改造前前端盘点（2026-12-08）
 
 - [App.tsx](../../../app/frontend/src/app/App.tsx) 没有路由，使用 `providerSettingsOpen: boolean` 控制 Provider 弹窗；设置不是独立页面。
 - [ProviderSettings.tsx](../../../app/frontend/src/features/provider/ProviderSettings.tsx) 通过 portal 渲染抽屉，背后工作区仍然可见。
 - [ProviderForm.tsx](../../../app/frontend/src/features/provider/ProviderForm.tsx) 已经有协议选择、Base URL、API Key、模型发现和模型目录，但预设是协议预设且没有服务品牌图标。
 - [ModelEditor.tsx](../../../app/frontend/src/features/provider/ModelEditor.tsx) 已有 `context_window`、`max_output_tokens`、`thinking: boolean` 和 `input_modalities`；没有 8 档 Reasoning，也没有逐字段来源。
-- [Topbar.tsx](../../../app/frontend/src/app/Topbar.tsx) 仍显示模型 chip 和主题按钮，中央是运行时标语。
+- [GlobalTopbar.tsx](../../../app/frontend/src/app/GlobalTopbar.tsx) 仍显示模型 chip 和主题按钮，中央是运行时标语。
 - [ConversationStream.tsx](../../../app/frontend/src/features/conversation/ConversationStream.tsx) 只渲染 reasoning 文本、正文和等待模型响应；没有步骤、当前动作、耗时/tokens 状态条。
 - [Sidebar.tsx](../../../app/frontend/src/app/Sidebar.tsx) 与 [WorkspaceGroup.tsx](../../../app/frontend/src/features/workspace/WorkspaceGroup.tsx) 已支持按工作区分组、chevron 折叠、折叠持久化和搜索时自动展开；当前缺口主要是 affordance 不够明显。
 - `events` 只保存在 [conversationStore.ts](../../../app/frontend/src/app/conversationStore.ts) 的当前会话内存中；快照恢复不会重新加载历史 trace。
@@ -445,7 +455,7 @@ type RunTraceDTO = {
 
 ### 前端
 
-- 路由：`#/settings/providers` 进入全屏设置、工作区/检查器不挂载；浏览器后退恢复。
+- 路由：`#/settings/providers` 在统一桌面壳内显示 Provider 页面；全局导航保持可用，浏览器后退恢复。
 - 侧栏：全部工作区分组、chevron 折叠、持久化、搜索自动展开后恢复。
 - 顶栏：无模型 chip/主题图标；状态胶囊随运行状态切换；无 Run 时隐藏。
 - Provider：服务预设锁定协议并填 URL；自定义解锁协议；图标回退。
@@ -466,7 +476,7 @@ type RunTraceDTO = {
 ### 契约与 E2E
 
 - OpenAPI 快照与 TS 生成物一致。
-- Playwright：设置全屏路由、无工作区、预设填 Key、获取并保存模型、输入区显示可用 level、RunTrace live→settled、刷新后 trace 仍在、侧栏折叠。
+- Playwright：统一设置路由与全局导航、预设填 Key、获取并保存模型、输入区显示可用 level、RunTrace live→settled、刷新后 trace 仍在、侧栏折叠。
 - 不测费用，除非价格来源落地。
 
 ## 10. 实施顺序
@@ -482,8 +492,8 @@ type RunTraceDTO = {
 
 ## 11. 验收标准
 
-- 从任意对话点「设置」，工作区侧栏、消息流和检查器都不再可见；返回后恢复原会话。
-- 顶栏只有左/右面板开关、通知和运行状态胶囊；没有模型 chip、没有主题图标。
+- 从任意对话进入任一设置页，全局导航保持可用且当前项明确；返回对话后恢复原会话，不出现重复设置导航。
+- 顶栏提供页面标题、会话搜索、通知、检查器开关和运行状态；没有模型 chip、没有重复主题图标。
 - 助手不显示具名专家；未绑定专家/专家团的会话是一等状态，界面不提示“请选择专家”。
 - 全部工作区下可按工作区折叠；折叠状态刷新后保留；搜索时匹配结果自动展开。
 - 选择服务预设后只填 API Key 即可保存；协议只读；URL 可改；自定义服务才出现协议选择。
@@ -491,7 +501,7 @@ type RunTraceDTO = {
 - 模型支持 8 档 Reasoning 的完整枚举；对话只展示该模型勾选的档位；默认档合法。
 - 运行中状态条贴底且始终可见；开始答复后状态汇总条在答复上方；历史 Run 可读 trace，reasoning 不伪造。
 - 后端不存在“UI 显示 8 档、运行时仍发 bool”的假实现；gate 未通过时明确阻塞而非静默降级。
-- 设置导航只显示本切片已启用的「模型与供应商」「外观」，不出现未实现的空白入口。
+- 全局导航只显示已实现的工作台、Expert、长期记忆、Workspace 配置、模型与供应商、外观与交互，不出现未实现的空白入口。
 - 左下本地信息显示当前对话模型；检查器无真实费用来源时整行不展示费用，不出现假金额或“费用未知”占位。
 
 ## 12. 待决与风险

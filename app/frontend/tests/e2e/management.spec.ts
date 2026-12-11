@@ -29,7 +29,7 @@ test('creates, renames, switches, archives and permanently deletes a workspace w
   await scope.selectOption(workspace.id);
   await expect(scope.locator('option:checked')).toHaveText(name);
   await expect(page.getByText('这个工作区还没有对话')).toHaveCount(0);
-  await expect(page.getByText('新的会话')).toBeVisible();
+  await expect(page.locator('.navigation-panel').getByText('新的会话', {exact: true})).toBeVisible();
 
   await sidebar.getByRole('button', {name: '「' + name + '」更多操作'}).click();
   await page.getByRole('menuitem', {name: '重命名工作区'}).click();
@@ -105,7 +105,7 @@ test('configures a local provider with write-only credential and binds a model',
   const beforeBind = await request.get('/api/workbench/bootstrap').then(response => response.json());
   const originalConversation = beforeBind.snapshot.conversation;
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
   const settings = page.getByRole('region', {name: '模型与密钥'});
   await expect(settings).toBeVisible();
 
@@ -131,7 +131,7 @@ test('configures a local provider with write-only credential and binds a model',
   const providerList = await request.get('/api/workbench/providers').then(response => response.text());
   expect(providerList).not.toContain('sk-e2e-secret');
 
-  await page.getByRole('button', {name: '返回对话', exact: true}).click();
+  await page.getByRole('navigation', {name: '工作空间导航'}).getByRole('button', {name: '对话', exact: true}).click();
   await expect(settings).toBeHidden();
   await page.locator('.model-picker-trigger').click();
   const picker = page.getByRole('dialog', {name: '选择模型'});
@@ -151,11 +151,10 @@ test('configures a local provider with write-only credential and binds a model',
     },
   });
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
-  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '外观'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '外观与交互'}).click();
   await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
   await expect(settings).toBeVisible();
   await page.screenshot({path: output + '/provider-light.png', fullPage: true, animations: 'disabled'});
 });
@@ -179,8 +178,7 @@ test('edits ordinary Workspace runtime config through settings', async ({page, r
   const original = await request.get(configPath).then(response => response.json());
   const nextPrompt = 'E2E Workspace 提示词 ' + Date.now();
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
-  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '工作区运行配置'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '工作区配置'}).click();
   const panel = page.getByRole('region', {name: 'Workspace 运行配置'});
   await expect(panel).toBeVisible();
   await panel.getByLabel('Workspace 提示词').fill(nextPrompt);
@@ -223,14 +221,14 @@ test('deletes an idle provider, clears the current selection and preserves conve
   const runId = (await run.json()).run.id;
   await expect.poll(async () => (await (await request.get('/api/workbench/runs/' + runId)).json()).status).toBe('succeeded');
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
   const settings = page.getByRole('region', {name: '模型与密钥'});
   const card = settings.locator('li.provider-card').filter({hasText: 'E2E Delete Provider'});
   await card.getByRole('button', {name: '删除'}).click();
   await expect(card).toHaveCount(0);
   await expect(settings.getByRole('alert')).toHaveCount(0);
 
-  await page.getByRole('button', {name: '返回对话', exact: true}).click();
+  await page.getByRole('navigation', {name: '工作空间导航'}).getByRole('button', {name: '对话', exact: true}).click();
   await expect(page.locator('.model-picker-trigger')).not.toContainText('E2E Delete Provider');
   const afterDelete = await request.get('/api/workbench/bootstrap').then(response => response.json());
   expect(afterDelete.snapshot.conversation.provider_id).toBeNull();

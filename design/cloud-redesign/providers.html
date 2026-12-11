@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>模型与供应商 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="providers"></c-nav>
+  <main class="main">
+    <c-topbar title="模型与供应商" subtitle="连接、凭据引用与模型能力"></c-topbar>
+    <div class="content"><div class="page">
+      <div class="page-heading"><div><h1>模型与供应商</h1><p>在一个页面完成服务配置、凭据写入与模型验证。密钥不会回显或写入日志。</p></div><div class="page-actions"><button class="run-button" type="button"><svg class="icon"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>添加 Provider</button></div></div>
+      <div class="settings-layout">
+        <aside class="settings-list" aria-label="供应商列表">
+          <a class="settings-list-item active" href="providers.html"><strong>OpenAI 兼容服务<small>3 个模型 · 已启用</small></strong></a>
+          <a class="settings-list-item" href="providers.html"><strong>DeepSeek<small>2 个模型 · 已启用</small></strong></a>
+          <a class="settings-list-item" href="providers.html"><strong>内部测试服务<small>未配置凭据</small></strong></a>
+        </aside>
+        <section class="form-card" aria-label="供应商编辑">
+          <div class="form-section"><h2>OpenAI 兼容服务</h2><p>连接配置与凭据分开保存；修改后创建新的运行配置版本，不改变历史 Attempt。</p></div>
+          <div class="form-section form-grid">
+            <div class="field"><label for="provider-name">显示名称</label><input id="provider-name" value="OpenAI 兼容服务"></div>
+            <div class="field"><label for="provider-protocol">协议</label><select id="provider-protocol"><option>OpenAI Chat Completions</option></select></div>
+            <div class="field full"><label for="provider-url">Base URL</label><input id="provider-url" value="https://api.example.internal/v1"><small>仅允许用户明确配置的地址；不会继承宿主代理凭据。</small></div>
+            <div class="field full"><label for="provider-key">API Key</label><input id="provider-key" type="password" placeholder="输入后只写不回显" autocomplete="off"><small>当前状态：凭据已保存到本机 SecretStore。</small></div>
+          </div>
+          <div class="form-section"><h2>模型目录</h2><div class="metric"><span>deepseek-chat</span><strong>已启用</strong></div><div class="metric"><span>deepseek-reasoner</span><strong>已启用</strong></div><div class="metric"><span>gpt-4o-mini</span><strong>未验证</strong></div><div class="form-actions"><button class="secondary-button" type="button">重新获取模型</button><button class="secondary-button" type="button">测试连接</button></div></div>
+          <div class="form-actions"><button class="run-button" type="button">保存并验证</button><a class="ghost-button" href="providers.html">取消更改</a></div>
+        </section>
+      </div>
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

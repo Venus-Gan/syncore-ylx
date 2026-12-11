@@ -7,7 +7,7 @@ test.beforeEach(async ({page, request}) => {
   expect(response.ok()).toBeTruthy();
   await page.goto('/');
   await page.locator('.conversation-item', {hasText: title}).click();
-  await expect(page.getByText('让想法')).toBeVisible();
+  await expect(page.getByText('从当前工作区开始')).toBeVisible();
 });
 
 test('streams a real fake-runtime response and restores it after refresh', async ({page}) => {
@@ -96,18 +96,16 @@ test('persists the Workspace A2UI switch and stops rendering when disabled', asy
 });
 
 test('switches themes', async ({page}) => {
-  const rail = page.getByRole('navigation', {name: '一级导航'});
-  const settingsNav = page.getByRole('complementary', {name: '设置导航'});
+  const settingsNav = page.getByRole('navigation', {name: '系统设置导航'});
+  const workspaceNav = page.getByRole('navigation', {name: '工作空间导航'});
 
-  await rail.getByRole('button', {name: '设置'}).click();
-  await settingsNav.getByRole('button', {name: '外观'}).click();
+  await settingsNav.getByRole('button', {name: '外观与交互'}).click();
   await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('button', {name: '返回对话'}).click();
+  await workspaceNav.getByRole('button', {name: '对话', exact: true}).click();
   await expect(page.getByPlaceholder(/描述一个任务/)).toBeVisible();
 
-  await rail.getByRole('button', {name: '设置'}).click();
-  await settingsNav.getByRole('button', {name: '外观'}).click();
+  await settingsNav.getByRole('button', {name: '外观与交互'}).click();
   await page.getByRole('radio', {name: /深色/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>工作区配置 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="workspace"></c-nav>
+  <main class="main">
+    <c-topbar title="工作区配置" subtitle="默认工作区 · 普通主 Agent 默认值"></c-topbar>
+    <div class="content"><div class="page">
+      <div class="page-heading"><div><h1>工作区配置</h1><p>设置普通 Workspace 主 Agent 的默认执行行为；Expert 与实例覆盖在各自页面管理。</p></div><div class="page-actions"><span class="run-chip good">配置版本 r12</span></div></div>
+      <section class="form-card">
+        <div class="form-section form-grid">
+          <div class="field full"><label for="workspace-root">工作区目录</label><input id="workspace-root" value="/Users/local/syncore-workspace" readonly><small>用户目录与文件永远不属于 runtime 私有状态；永久删除 Workspace 也不会删除此目录。</small></div>
+          <div class="field"><label for="workspace-model">默认模型</label><select id="workspace-model"><option>deepseek-chat</option><option>deepseek-reasoner</option></select></div>
+          <div class="field"><label for="workspace-thinking">默认思考档位</label><select id="workspace-thinking"><option>标准</option><option>关闭</option><option>高</option></select></div>
+          <div class="field full"><label for="workspace-prompt">默认系统提示词</label><textarea id="workspace-prompt">你是云灵汐的本地工作伙伴。先核对事实和当前代码，再提出或执行修改；保留用户工作区中的现有内容。</textarea><small>保存后递增 runtime_revision；新 Run 使用新快照，历史 Snapshot 不变。</small></div>
+          <div class="field full"><label>执行能力</label><div class="choice-grid"><div class="choice active"><strong>本地文件工具</strong><small>写入前需要人工确认</small></div><div class="choice"><strong>A2UI 富内容</strong><small>受信 Catalog 与条件渲染</small></div><div class="choice"><strong>外部网络</strong><small>默认关闭，不在本阶段开放</small></div></div></div>
+        </div>
+        <div class="form-actions"><button class="run-button" type="button">保存配置</button><a class="ghost-button" href="workspace.html">放弃更改</a><a class="ghost-button" href="run.html">查看当前执行快照</a></div>
+      </section>
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

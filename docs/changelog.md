@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-11 — 落地云灵汐专业科技桌面壳层重构
+
+- Agent 工作台移除宣传 hero/玻璃光斑/ambient 背景/双重设置导航，落地"侧栏 + 顶栏 + 会话与检查器栅格"桌面壳层（`GlobalNav`/`GlobalTopbar`/`redesign.css`）；检查器由绝对定位改为网格列，修复遮挡顶栏控件导致的 E2E 超时；品牌副标题、检查器页签、顶栏字体的旧样式冲突逐项修正。
+- 前端启动脚本 Vite watcher 增加 `.pytest_tmp` 等排除，修复从仓库根启动时单进程约 3.5 万 inotify watcher 导致的 ENOSPC。
+- 前端 145 项单测、Playwright 42 passed / 1 skipped、tsc 与文档检查通过；详见[工作台历史](history/agent-workbench/2026-12.md)。
+
 ## 2026-12-11 — 启动云灵汐整体 UI/UX redesign 与工作流统一
 
 - 产品品牌统一为“云灵汐”，明确 Agent 工作台、本地 Harness、Python Host、octop-harness 与 Desktop Shell 的术语层级。

@@ -306,10 +306,9 @@ describe('App', () => {
   it('loads the real empty state and fills a suggested operation', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
-    expect(await screen.findByText('让想法')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: /生成 A2UI 表格/}));
-    expect(screen.getByText('本地 Harness')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/描述一个任务/)).toHaveValue('展示本次运行指标表格');
+    expect(await screen.findByText('从当前工作区开始')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /梳理当前项目/}));
+    expect(screen.getByPlaceholderText(/描述一个任务/)).toHaveValue('梳理当前项目的模块职责、最近变更和主要风险');
   });
 
   it('defaults to the light theme and switches in the appearance settings', async () => {
@@ -317,8 +316,7 @@ describe('App', () => {
     render(<App />);
     // 没有本地保存的偏好时默认明亮主题；主题入口只在设置页。
     expect(document.documentElement.dataset.theme).toBe('light');
-    fireEvent.click(await screen.findByRole('button', {name: '设置'}));
-    fireEvent.click(await screen.findByRole('button', {name: '外观'}));
+    fireEvent.click(await screen.findByRole('button', {name: '外观与交互'}));
     fireEvent.click(await screen.findByRole('radio', {name: /深色/}));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('syncore-theme')).toBe('dark');
@@ -330,7 +328,6 @@ describe('App', () => {
   it('opens the Expert management entry from settings', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', {name: '设置'}));
     fireEvent.click(await screen.findByRole('button', {name: '专家'}));
     expect(await screen.findByText(/用户专家拥有独立 Home 与记忆/)).toBeInTheDocument();
     expect(screen.getByText(/还没有用户 Expert/)).toBeInTheDocument();
@@ -403,7 +400,7 @@ describe('App', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: '新建对话'}));
 
-    await waitFor(() => expect(screen.getByText('未命名探索')).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('.topbar-title')).toHaveTextContent('未命名探索'));
     const createCall = fetchMock.mock.calls[1];
     expect(fetchMock.mock.calls[2][0]).toBe('/api/workbench/bootstrap');
     expect(createCall[0]).toBe('/api/workbench/conversations');
@@ -616,22 +613,19 @@ describe('App', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('resizes and collapses panels with persisted layout state', async () => {
+  it('collapses and expands the inspector with persisted layout state', async () => {
     stubFetch(vi.fn().mockResolvedValue(jsonResponse(bootstrapWith())));
     render(<App />);
-    const handle = await screen.findByRole('separator', {name: '调整左栏宽度'});
-    expect(handle).toHaveAttribute('aria-valuenow', '238');
+    await waitFor(() => expect(document.getElementById('workbench-inspector')).not.toBeNull());
 
-    fireEvent.keyDown(handle, {key: 'ArrowRight'});
-    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '252'));
-    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').left).toBe(252);
+    fireEvent.click(screen.getByRole('button', {name: '收起检查'}));
+    expect(screen.getByRole('button', {name: '展开检查'})).toHaveAttribute('aria-pressed', 'false');
+    expect(document.getElementById('workbench-inspector')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').rightCollapsed).toBe(true);
 
-    fireEvent.doubleClick(handle);
-    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '238'));
-
-    fireEvent.click(screen.getByRole('button', {name: '收起左栏'}));
-    expect(screen.getByRole('button', {name: '展开左栏'})).toHaveAttribute('aria-pressed', 'false');
-    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').leftCollapsed).toBe(true);
+    fireEvent.click(screen.getByRole('button', {name: '展开检查'}));
+    expect(screen.getByRole('button', {name: '收起检查'})).toHaveAttribute('aria-pressed', 'true');
+    expect(JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').rightCollapsed).toBe(false);
   });
 
   it('creates a workspace from the native directory picker and makes it current with an empty stage', async () => {
@@ -673,7 +667,7 @@ describe('App', () => {
     expect(seededRow).toHaveTextContent('新的会话');
     expect(seededRow).toHaveAttribute('aria-current', 'true');
     expect(screen.getByText('CONVERSATION / SEEDED-C')).toBeInTheDocument();
-    expect(screen.getByText('让想法')).toBeInTheDocument();
+    expect(screen.getByText('从当前工作区开始')).toBeInTheDocument();
   });
 
   it('does nothing when the native directory picker is cancelled', async () => {
@@ -868,7 +862,7 @@ describe('App', () => {
     expect(rows[0]).toHaveTextContent('新的会话');
     expect(rows[0]).toHaveAttribute('aria-current', 'true');
     expect(screen.getByText('CONVERSATION / SEEDED-2')).toBeInTheDocument();
-    expect(screen.getByText('让想法')).toBeInTheDocument();
+    expect(screen.getByText('从当前工作区开始')).toBeInTheDocument();
   });
 
   it('ignores a late SSE delta from the conversation that was active before switching', async () => {
@@ -1295,7 +1289,7 @@ describe('App', () => {
     const fetchMock = vi.fn((_input: RequestInfo | URL) => Promise.resolve(jsonResponse(bootstrapWith())));
     stubFetch(fetchMock);
     render(<StrictMode><App /></StrictMode>);
-    expect(await screen.findByText('让想法')).toBeInTheDocument();
+    expect(await screen.findByText('从当前工作区开始')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/bootstrap'))).toHaveLength(1);
   });
 

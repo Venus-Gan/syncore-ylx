@@ -1,0 +1,12 @@
+<form class="composer" action="run.html">
+  <div class="composer-inner">
+    <textarea aria-label="任务描述" placeholder="描述一个任务，或继续推进…">{{prompt | }}</textarea>
+    <div class="composer-toolbar">
+      <button class="tool-chip" type="button">默认工作区</button>
+      <button class="tool-chip" type="button">deepseek-chat ⌄</button>
+      <button class="tool-chip" type="button">思考：标准 ⌄</button>
+      <button class="run-button" type="submit"><svg class="icon"><use href="icons.svg#ic-tabler-player-play-outline"></use></svg>发起运行</button>
+    </div>
+  </div>
+  <div class="composer-note"><span>Enter 发送 · Shift + Enter 换行</span><span>普通对话 · 本地执行</span></div>
+</form>

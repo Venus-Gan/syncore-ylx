@@ -114,6 +114,7 @@ interface SidebarProps {
   onOpenProviderSettings: () => void;
   onOpenRuntimeSettings: () => void;
   actions: SidebarActions;
+  embedded?: boolean;
 }
 
 type WorkspaceDialogState =
@@ -136,6 +137,7 @@ export function Sidebar({
   onOpenProviderSettings,
   onOpenRuntimeSettings,
   actions,
+  embedded = false,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
   const [query, setQuery] = useState('');
@@ -649,16 +651,18 @@ export function Sidebar({
             onClose={() => setWorkspaceMenu(null)}
           />
         )}
-        <button
-          type="button"
-          className="nav-primary"
-          onClick={() => void create(createTargetId, 'top')}
-          disabled={creating !== null || !createTargetId}
-          aria-busy={creating === 'top'}
-        >
-          {creating === 'top' ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
-          <span>新建对话</span>
-        </button>
+        {!embedded && (
+          <button
+            type="button"
+            className="nav-primary"
+            onClick={() => void create(createTargetId, 'top')}
+            disabled={creating !== null || !createTargetId}
+            aria-busy={creating === 'top'}
+          >
+            {creating === 'top' ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
+            <span>新建对话</span>
+          </button>
+        )}
       </div>
       {(createError || activateError) && (
         <p className="nav-error" role="alert">{createError || activateError}</p>

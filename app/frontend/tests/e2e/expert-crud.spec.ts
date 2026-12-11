@@ -12,7 +12,7 @@ test('设置页可创建 Expert 并打开新的直属会话', async ({page, requ
     await page.getByRole('button', {name: '创建 Expert'}).click();
 
     await expect(page.locator('.expert-card', {hasText: name})).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Expert 已创建');
+    await expect(page.locator('.runtime-save-success')).toContainText('Expert 已创建');
     const experts = await request.get('/api/workbench/experts').then(response => response.json());
     expertId = experts.find((item: {name: string}) => item.name === name).id;
 
@@ -25,8 +25,8 @@ test('设置页可创建 Expert 并打开新的直属会话', async ({page, requ
 
     await page.goto('/#/settings/experts');
     await page.locator('.expert-card', {hasText: name}).locator('.expert-card-main').click();
-    await page.getByRole('button', {name: '归档'}).click();
-    await expect(page.getByRole('status')).toContainText('Expert 已归档');
+    await page.getByRole('button', {name: '归档', exact: true}).click();
+    await expect(page.locator('.runtime-save-success')).toContainText('Expert 已归档');
     const card = page.locator('.expert-card', {hasText: name});
     await expect(card).toContainText('已归档');
     await expect(page.getByRole('button', {name: '新建直属会话'})).toBeDisabled();
@@ -119,7 +119,7 @@ test('设置页可添加、同步并归档 WorkspaceExpert', async ({page, reque
     await expect(selector).toBeEnabled();
     await selector.selectOption(expertId);
     await page.getByRole('button', {name: '加入当前工作区'}).click();
-    await expect(page.getByRole('status')).toContainText('专家实例已加入当前 Workspace');
+    await expect(page.locator('.runtime-save-success')).toContainText('专家实例已加入当前 Workspace');
 
     const row = page.locator('.workspace-expert-row', {hasText: name});
     await expect(row).toContainText('Expert revision 1');
@@ -130,11 +130,11 @@ test('设置页可添加、同步并归档 WorkspaceExpert', async ({page, reque
     expect(updated.ok()).toBeTruthy();
     const revision = (await updated.json()).runtime_revision as number;
     await row.getByRole('button', {name: '同步 revision'}).click();
-    await expect(page.getByRole('status')).toContainText('实例已显式同步到 Expert 最新 revision');
+    await expect(page.locator('.runtime-save-success')).toContainText('实例已显式同步到 Expert 最新 revision');
     await expect(row).toContainText('Expert revision ' + revision);
 
     await row.getByRole('button', {name: '归档实例'}).click();
-    await expect(page.getByRole('status')).toContainText('实例已归档');
+    await expect(page.locator('.runtime-save-success')).toContainText('实例已归档');
     await expect(page.getByText(name + ' · 已归档实例')).toBeVisible();
   } finally {
     if (expertId) {

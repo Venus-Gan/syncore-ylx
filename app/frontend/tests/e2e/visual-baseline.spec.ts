@@ -133,7 +133,7 @@ test('captures a deterministic, isolated F0/F1a/F2a scene', async ({page, reques
   await expect(groupA.locator('.conversation-copy strong')).toHaveText(titlesA);
   await expect(groupB.locator('.conversation-copy strong')).toHaveText([titleB]);
   await page.locator('.conversation-item', {hasText: longTitle}).click();
-  await expect(page.getByText('让想法')).toBeVisible();
+  await expect(page.getByText('从当前工作区开始')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   const search = sidebar.getByRole('searchbox', {name: '搜索工作区或会话'});
@@ -187,11 +187,10 @@ test('captures a deterministic, isolated F0/F1a/F2a scene', async ({page, reques
     await page.setViewportSize({width: 1440, height: 1000});
   }
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
-  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '外观'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '外观与交互'}).click();
   await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('button', {name: '返回对话'}).click();
+  await page.getByRole('navigation', {name: '工作空间导航'}).getByRole('button', {name: '对话', exact: true}).click();
   await page.screenshot({path: folder + '/desktop-light.png', animations: 'disabled'});
 
   if (phase === 'after') {
@@ -224,7 +223,7 @@ test('captures a deterministic, isolated F0/F1a/F2a scene', async ({page, reques
     await page.emulateMedia({reducedMotion: 'reduce'});
     reducedMotion = await page.evaluate(() => ({
       prefersReduce: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      animationDuration: getComputedStyle(document.querySelector('.ambient-orb-one') as HTMLElement).animationDuration,
+      animationDuration: getComputedStyle(document.querySelector('.global-nav') as HTMLElement).animationDuration,
       transitionDuration: getComputedStyle(document.querySelector('.app-shell') as HTMLElement).transitionDuration,
     }));
     expect(reducedMotion.prefersReduce).toBeTruthy();

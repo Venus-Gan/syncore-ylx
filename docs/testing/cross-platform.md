@@ -25,7 +25,7 @@
 | 子进程输出 | 依赖系统默认编码（Windows 为 cp936） | `encoding="utf-8"`，必要时 `PYTHONIOENCODING=utf-8` |
 | 进程控制 | `os.fork`、假设 `SIGTERM` 立即终止 | `subprocess`/spawn，按平台处理终止与等待 |
 | 路径比较 | 直接字符串比较 `/` 拼接结果 | `Path.resolve()` / `os.path.normcase`；两端都 `realpathSync` 后再比 |
-| Windows 短路径 | 直接比较临时目录返回值 | Windows 可能返回 `RUNNER~1`，比较前 `realpathSync` |
+| Windows 短路径 | 直接比较临时目录返回值 | Windows 可能返回 `RUNNER~1`；Node 必须用 `realpathSync.native`，普通 `realpathSync` 不会展开 8.3 名 |
 | 删除被占用 | 一次失败就 500 | 有限重试（`SYNCORE_DELETE_RETRY_SECONDS`），仍失败返回可重试 409，调用方轮询重试 |
 | 换行 | 手写 `\r\n` 或按字节断言换行 | 文本模式由平台处理，断言用解析后的值 |
 | 端口/网络 | 假定端口立即可用 | 随机高位端口 + 就绪轮询 |

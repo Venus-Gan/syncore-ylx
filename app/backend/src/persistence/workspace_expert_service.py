@@ -43,8 +43,8 @@ from runtime_homes import (
 logger = logging.getLogger("syncore.workbench.workspace_experts")
 
 # Windows 上目录可能被运行中的 SQLite 或杀毒扫描短暂占用；重命名前做有限等待。
-# 默认 Windows 10s、其他平台 1s，可用 SYNCORE_DELETE_RETRY_SECONDS 覆盖；仍失败则返回可重试 409。
-_RENAME_RETRY_SECONDS = float(os.environ.get("SYNCORE_DELETE_RETRY_SECONDS") or ("10" if os.name == "nt" else "1"))
+# 默认 Windows 30s、其他平台 1s，可用 SYNCORE_DELETE_RETRY_SECONDS 覆盖；仍失败则返回可重试 409。
+_RENAME_RETRY_SECONDS = float(os.environ.get("SYNCORE_DELETE_RETRY_SECONDS") or ("30" if os.name == "nt" else "1"))
 _RENAME_RETRY_INTERVAL = 0.05
 
 
@@ -281,9 +281,20 @@ class WorkspaceExpertService:
                 return quarantine
             except PermissionError as exc:
                 if time.monotonic() >= deadline:
+                    logger.warning(
+                        "workspace expert runtime delete blocked",
+                        extra={
+                            "event": "workspace_expert.runtime_busy",
+                            "context": {
+                                "workspace_expert_id": workspace_expert_id,
+                                "home": str(home),
+                                "error": str(exc),
+                            },
+                        },
+                    )
                     raise WorkbenchError(
                         "workspace_expert_runtime_busy",
-                        "WorkspaceExpert runtime 目录仍被占用，未执行删除；请稍后重试",
+                        f"WorkspaceExpert runtime 目录仍被占用，未执行删除；请稍后重试: {exc}",
                         409,
                     ) from exc
                 time.sleep(_RENAME_RETRY_INTERVAL)

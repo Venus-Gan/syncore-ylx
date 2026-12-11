@@ -829,13 +829,16 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
   // 是可重试契约，轮询到 204 或稳定失败，不弱化断言。
   let deletedStatus = 0;
   let deletedBody = '';
-  await expect.poll(async () => {
-    const response = await request.delete('/api/workbench/workspace-experts/' + instance.id);
-    deletedStatus = response.status();
-    deletedBody = response.ok() ? '' : await response.text();
-    return deletedStatus;
-  }, {timeout: 30000, intervals: [200, 500, 1000, 2000]}).toBe(204);
-  expect(deletedStatus, deletedBody).toBe(204);
+  try {
+    await expect.poll(async () => {
+      const response = await request.delete('/api/workbench/workspace-experts/' + instance.id);
+      deletedStatus = response.status();
+      deletedBody = response.ok() ? '' : await response.text();
+      return deletedStatus;
+    }, {timeout: 40000, intervals: [200, 500, 1000, 2000]}).toBe(204);
+  } catch (error) {
+    throw new Error('删除 WorkspaceExpert 失败，最后状态 ' + deletedStatus + ' 响应 ' + deletedBody);
+  }
 
   expect(existsSync(instance.runtime_home)).toBe(false);
   expect(existsSync(checkpointPath)).toBe(false);

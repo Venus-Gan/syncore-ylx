@@ -63,7 +63,7 @@ test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async
   );
   expect(seeded.revision).toBe('0017_h2_rewrite_history_ownership');
   // Windows 会返回 8.3 短路径（RUNNER~1），必须 realpath 后才与 Node 侧路径可比。
-  expect(realpathSync(seeded.restore_db)).toBe(realpathSync(join(restoreData, 'workbench.db')));
+  expect(realpathSync.native(seeded.restore_db)).toBe(realpathSync.native(join(restoreData, 'workbench.db')));
 
   const sourceDb = seeded.source_database as string;
   const sourceHomes = seeded.source_homes as Record<string, string>;
@@ -154,12 +154,12 @@ test('0017 pre-contract 副本从快照恢复并在隔离数据根验收', async
         + "UNION ALL SELECT 'workspace.root_path', root_path FROM workspaces",
       ).all() as Array<{field: string; path: string}>;
       expect(paths.length).toBeGreaterThan(0);
-      const restoreRoot = realpathSync(restoreData);
-      const sourceData = realpathSync(seeded.source_data);
-      const sourceWorkspace = realpathSync(seeded.source_workspace);
+      const restoreRoot = realpathSync.native(restoreData);
+      const sourceData = realpathSync.native(seeded.source_data);
+      const sourceWorkspace = realpathSync.native(seeded.source_workspace);
       for (const item of paths) {
         // 统一 realpath 归一化，避免 Windows 8.3 短路径与长路径前缀比较误判。
-        const actual = realpathSync(item.path);
+        const actual = realpathSync.native(item.path);
         expect(actual.startsWith(restoreRoot), `${item.field} 必须位于恢复目录: ${item.path}`).toBe(true);
         expect(actual.includes(sourceData), `${item.field} 残留生产数据根`).toBe(false);
         expect(actual.includes(sourceWorkspace), `${item.field} 残留生产 Workspace`).toBe(false);

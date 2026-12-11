@@ -86,6 +86,17 @@ jobs:
           mise exec -- uv run --extra dev ylx --version
           mise exec -- uv run --extra dev ylx --help
 
+  registry:
+    name: 跨平台门禁注册表
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 校验跨平台规格注册表
+        run: python3 scripts/verify_cross_platform_registry.py
+
   workbench:
     name: Agent 工作台契约、后端与 Web
     runs-on: ${{ matrix.os }}

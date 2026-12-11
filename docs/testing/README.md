@@ -31,7 +31,7 @@
 
 **回归测试可以落在任何层级**。缺陷发生在外部边界时，只在内部函数补测试不足以防止同类问题再次发生。
 
-新模块与新测试开写前，先过[跨平台兼容前置清单](cross-platform.md)：路径、解释器、权限位、文件句柄、编码、进程与换行必须在提交前想完，而不是等 Windows CI 变红。
+新模块与新测试开写前，先过[跨平台兼容前置清单](cross-platform.md)：路径、解释器、权限位、文件句柄、编码、进程与换行必须在提交前想完，而不是等 Windows CI 变红。每类风险还必须登记到[跨平台风险登记表](cross-platform-risk-registry/README.md)（`manifest.json` 为事实源），由 `scripts/verify_cross_platform_registry.py` 校验，未登记就代表该风险还没被认真对待。
 
 后端内部架构门禁使用 `uv run --directory apps/cli --extra dev python ../../scripts/check_internal_architecture.py`，由 `ylx test` 与 CI 的 CLI 作业共同执行。它复用 `scripts/boundary_ast.py` 的单一 import 解析能力，覆盖绝对、相对、别名、`from pkg import submodule`、`__init__` 与深层 import；hard deny 不可登记基线，legacy 基线逐项记录 source、归一化 target 与 import 语句数，新增同 target、条目消失或计数下降都失败。CI 在 PR base 或 push before 可用时额外传 `--baseline-base-ref`，按 (source,target) 逐项新增/增长拒绝扩张基线；同 target source rekey 也按新增拒绝，删除/下调允许收缩；本地无 base 时仍执行当前扫描。
 

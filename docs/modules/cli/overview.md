@@ -110,7 +110,7 @@ flowchart LR
 - 单元测试：版本回调、命令帮助、根目录查找、工具检查成功与缺失。
 - 安装 Smoke：隔离环境安装后执行 `ylx --version` 和 `ylx --help`。
 - P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`、`ylx install-hooks`；均调用真实工程命令并传播非零退出码。
-- `ylx test` 启动前清理旧固定 `.pytest_tmp`，随后依次调用 `scripts/check_cross_platform_paths.py`、`scripts/check_boundaries.py` 与 `scripts/check_internal_architecture.py`；路径检查拒绝测试中的 POSIX 绝对路径，后两者检查交付根边界、后端 layer、hard deny、重复 port 与 legacy baseline 漂移。
+- `ylx test` 启动前清理旧固定 `.pytest_tmp`，随后依次调用 `scripts/check_cross_platform_paths.py`、`scripts/verify_cross_platform_registry.py`、`scripts/check_boundaries.py` 与 `scripts/check_internal_architecture.py`；路径检查拒绝测试中的 POSIX 绝对路径，后两者检查交付根边界、后端 layer、hard deny、重复 port 与 legacy baseline 漂移。
 - 后续新增命令：补参数、成功、失败和退出码测试；跨工程命令增加契约或集成测试。
 - 安装、升级和排障见[CLI 使用手册](../../runbooks/cli.md)。
 

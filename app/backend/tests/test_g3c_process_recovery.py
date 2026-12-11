@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
 import pytest
-from conftest import authorized_client
+from conftest import authorized_client, runtime_sqlite
 from sqlalchemy import select
 
 from config import Settings
@@ -83,9 +82,7 @@ def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
     config = store.runtime_config_for_workspace(conversation.workspace_id)
     octop = Path(config.runtime_home) / ".octop"
     octop.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # 显式 close：Windows 上 with sqlite3.connect 不关闭连接，会阻塞后续删除 runtime Home。
-    connection = sqlite3.connect(octop / "memory.sqlite")
-    try:
+    with runtime_sqlite(octop / "memory.sqlite") as connection:
         connection.execute(
             "CREATE TABLE checkpoints ("
             "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
@@ -98,8 +95,6 @@ def _database(tmp_path: Path, url: str, workspace: Path) -> WorkbenchStore:
             (conversation.id, b"{}"),
         )
         connection.commit()
-    finally:
-        connection.close()
     return store
 
 

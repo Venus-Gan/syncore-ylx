@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import stat
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,16 @@ LOCAL_CLIENT = ("127.0.0.1", 50000)
 TOKEN_HEADER_NAME = TOKEN_HEADER.decode("ascii")
 
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX 权限位在 Windows 无对应语义")
+
+
+@contextmanager
+def runtime_sqlite(path):
+    """写入 runtime Home 的 SQLite 必须显式关闭，否则 Windows 删除目录会 WinError 32。
+
+    用法：with runtime_sqlite(db) as connection: ...
+    """
+    with closing(sqlite3.connect(path)) as connection:
+        yield connection
 
 
 def assert_private_mode(path) -> None:

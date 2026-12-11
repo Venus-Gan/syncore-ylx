@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "description": "跨平台兼容风险登记表：每类风险先登记，再实现自动检查或转为人工核对项。",
+  "risks": [
+    {
+      "id": "posix-absolute-path",
+      "status": "implemented",
+      "spec": "POSIX-absolute-paths.md",
+      "check": "Path(\"/...\")",
+      "scope": "Python tests"
+    },
+    {
+      "id": "venv-interpreter",
+      "status": "implemented",
+      "spec": "venv-interpreter.md",
+      "check": ".venv/bin hardcoding",
+      "scope": "Python tests + TS E2E"
+    },
+    {
+      "id": "runtime-sqlite-handle",
+      "status": "implemented",
+      "spec": "runtime-sqlite-handle.md",
+      "check": "with sqlite3.connect without close",
+      "scope": "runtime Home SQLite"
+    },
+    {
+      "id": "posix-mode-assert",
+      "status": "implemented",
+      "spec": "posix-mode.md",
+      "check": "raw st_mode assertions",
+      "scope": "Python tests"
+    },
+    {
+      "id": "subprocess-encoding",
+      "status": "planned",
+      "spec": "subprocess-encoding.md",
+      "check": "manual review",
+      "scope": "subprocess output"
+    }
+  ]
+}

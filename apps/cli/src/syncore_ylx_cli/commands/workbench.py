@@ -100,6 +100,7 @@ def test() -> None:
         [sys.executable, "scripts/check_docs.py"],
         [sys.executable, "scripts/check_toolchain.py"],
         [sys.executable, "scripts/check_cross_platform_paths.py"],
+        [sys.executable, "scripts/verify_cross_platform_registry.py"],
         [sys.executable, "scripts/check_boundaries.py"],
         [sys.executable, "scripts/check_internal_architecture.py"],
     ], root))

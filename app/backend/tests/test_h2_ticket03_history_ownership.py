@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import apply_contract_upgrade_for_test, authorized_client
+from conftest import apply_contract_upgrade_for_test, authorized_client, runtime_sqlite
 
 from config import Settings
 from db_models import RunRecord
@@ -104,9 +104,7 @@ def _seed_runtime_checkpoint(home: Path, thread_id: str, content: str) -> None:
     artifact.write_text(content, encoding="utf-8")
     octop = home / ".octop"
     octop.mkdir(mode=0o700, exist_ok=True)
-    # 显式 close：Windows 上 with sqlite3.connect 不关闭连接，会阻塞后续删除 runtime Home。
-    connection = sqlite3.connect(octop / "memory.sqlite")
-    try:
+    with runtime_sqlite(octop / "memory.sqlite") as connection:
         connection.execute(
             "CREATE TABLE checkpoints ("
             "thread_id TEXT NOT NULL, checkpoint_ns TEXT NOT NULL DEFAULT '', "
@@ -119,8 +117,6 @@ def _seed_runtime_checkpoint(home: Path, thread_id: str, content: str) -> None:
             (thread_id, b"{}"),
         )
         connection.commit()
-    finally:
-        connection.close()
 
 
 def _seed_legacy_two_workspaces(tmp_path: Path, database: Path, database_url: str) -> dict[str, Path]:

@@ -1,5 +1,6 @@
-import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import type {APIRequestContext, Page} from '@playwright/test';
 import {expect, test as base} from './fixtures';
@@ -197,13 +198,22 @@ async function waitForRunStatus(
 function checkpointRows(runtimeHome: string) {
   const path = join(runtimeHome, '.octop', 'checkpoints.sqlite');
   expect(existsSync(path), 'fake checkpoint 文件必须存在: ' + path).toBe(true);
-  const database = new DatabaseSync(path);
+  // 在临时副本上查询，绝不在 runtime Home 内留下 SQLite 句柄。
+  // Windows 上 node:sqlite 的 DatabaseSync 关闭后句柄释放慢，若直接读原文件，
+  // 随后删除该 runtime Home 会持续 [WinError 5] Access is denied。
+  const copy = join(mkdtempSync(join(tmpdir(), 'syncore-ckpt-')), 'checkpoints.sqlite');
   try {
-    return database.prepare(
-      'SELECT run_id, conversation_id, runtime_id, attempt_id FROM fake_checkpoints ORDER BY created_at',
-    ).all() as Array<{run_id: string; conversation_id: string; runtime_id: string; attempt_id: string}>;
+    copyFileSync(path, copy);
+    const database = new DatabaseSync(copy);
+    try {
+      return database.prepare(
+        'SELECT run_id, conversation_id, runtime_id, attempt_id FROM fake_checkpoints ORDER BY created_at',
+      ).all() as Array<{run_id: string; conversation_id: string; runtime_id: string; attempt_id: string}>;
+    } finally {
+      database.close();
+    }
   } finally {
-    database.close();
+    rmSync(dirname(copy), {recursive: true, force: true});
   }
 }
 

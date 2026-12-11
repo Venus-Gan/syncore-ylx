@@ -51,7 +51,7 @@
 | Headless CLI 与 SDK | 当前只有 Workbench HTTP，缺少无人值守输入输出和退出契约 | headless/api | H7 |
 | 本地专家团与 AgentInvocation 树 | team/subagents 当前禁用，ADR 只保留目标 seam | runtime/application | H7 |
 | 媒体生成、Computer Use、IM 通道 | 上游或参考实现存在，当前禁用且非首要主线 | content/integration | H7 按需 |
-| 桌面打包、签名、更新 | Tauri 工程未初始化 | apps/desktop | H8 |
+| Desktop Shell、打包、签名、更新 | Linux X11 开发态 D0 已验证；Windows/macOS、生产打包、签名与更新未验证 | apps/desktop | D0 / H8 |
 | 多用户、云同步、市场、Kafka/Worker | 平台能力 | services | 暂停 |
 
 ## 4. Web Search、Fetch 与 Browser

@@ -63,7 +63,7 @@
 - 统一云灵汐产品品牌、工作台模块、本地 Harness 架构、Python Host 与 octop-harness 的术语层级。
 - 建立覆盖导航、会话、Composer、检查器、设置、HITL、空态/加载/失败态的统一设计系统和可访问性规则。
 - 用隔离 fake runtime 验证核心流程、键盘操作、响应式布局与错误恢复，不以截图或单页视觉稿代替真实交互验收。
-- redesign 验证后进入 Desktop D0：Linux X11 开发态 PoC 已通过，下一步为 Windows，再到 macOS；签名、公证和 Updater 后置。
+- redesign 验证后进入 Desktop D0：Linux X11 开发态 PoC 已通过。当前没有 Windows/macOS 验收环境，两项平台验证顺延，不阻塞本轮收尾；签名、公证和 Updater 后置。
 - D0 当前边界：Tauri 复用前端构建产物与 Python Host sidecar，未新增 IPC；生产打包、强杀/崩溃回收、Wayland 和跨平台结果不得由 Linux 结果推导。
 
 ## 文档冗长与重复清理
@@ -76,7 +76,7 @@
 - 每个事实只保留一个当前入口；必要历史保留在模块 history，不为了缩短删除兼容与恢复约束。
 - 用文档检查和受影响模块的针对性回归验证链接与事实一致性，不追求全文重写。
 
-**退出条件**：核心 UI 流程与前端/浏览器回归通过，设计稿和实现一致，未解决体验问题明确登记；Desktop D0 不在本阶段内冒充完成。
+**redesign 退出条件**：核心 UI 流程与前端/浏览器回归通过，设计稿和实现一致，未解决体验问题明确登记；Desktop D0 不在 redesign 内冒充完成。
 
 ## H3 安全 Shell 与编码验证闭环
 

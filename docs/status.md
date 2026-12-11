@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-11
-> 当前阶段：Desktop D0 Linux PoC 已验证，Windows 待推进
+> 当前阶段：Linux D0 已验证；文档冗长清理，跨平台桌面验证顺延
 > FUNCTIONAL_HEAD：`0028_h2_snapshot_prompt`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：Desktop D0 Windows 准备；文档只清理过度冗长、重复和过时内容
+> 活动业务工作：清理过度冗长、重复和过时文档；Windows/macOS 因环境不具备顺延
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)。
 
@@ -59,7 +59,7 @@
 
 ## 5. 活动工作
 
-云灵汐整体 UI/UX redesign 已完成：工作流与术语基线、真实 UI 审计、设计系统与核心交互验证均收口。Desktop D0 Linux X11 PoC 已通过，下一步为 Windows；随后处理 macOS 与生产打包前置。文档阶段只清理过度冗长、重复和过时内容，不做严格篇幅验收或 A/B/C 消融。
+云灵汐整体 UI/UX redesign 已完成，Desktop D0 Linux X11 PoC 已通过。当前清理过度冗长、重复和过时文档，不做严格篇幅验收或 A/B/C 消融。Windows/macOS 因当前没有验收环境而顺延；不阻塞本轮交付，也不得视为已验证。
 
 ## 6. 维护规则
 

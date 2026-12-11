@@ -1,4 +1,4 @@
-# Agent 工作台前端设置与供应商改造 spec
+# Agent 工作台前端设置与供应商 spec
 
 > 状态：已实现（壳层、设置页、供应商元数据、RunTrace 与会话级 Reasoning 档位；off/low/high 已通过真实矩阵）
 > 最后核对：2026-12-11
@@ -6,93 +6,35 @@
 > 关联模块：`agent-workbench`、`contracts`
 > 非目标：云端、用户体系、手机布局、费用计价模型、工具/MCP 设置页、权限设置页；Expert 与长期记忆的既有业务语义见 H2 spec
 
-## 0. 实现进度（2026-12-08）
+## 0. 当前实现与边界
 
-已落地：
+- `GlobalNav` 统一承载工作台、Expert、长期记忆、Workspace 配置、Provider 和外观；`GlobalTopbar` 提供页面标题、会话搜索、待处理提醒、检查器开关和运行状态。旧“对话/设置”导轨、设置二级导航、全屏设置和宣传式玻璃视觉已移除。
+- Provider 使用服务列表与详情编辑器；服务预设锁定协议，自定义服务可选择协议。模型能力、Reasoning 档位和逐字段来源由 Host 与适配层落地，不依赖 Octop 原生档位字段；off/low/high 已通过真实矩阵，见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
+- RunTrace 保留运行中吸底、终态汇总上移和历史读取；没有真实费用来源时不渲染金额。
+- 保留 `#/settings/*` 路由、Provider/Reasoning/RunTrace 契约和业务行为；重构不改变 Run/Attempt/Snapshot、HITL、所有权或权限语义。
+- 桌面验收尺寸为 1024×768、1280×800、1440×900，不实现手机导航。设计事实源为 `design/cloud-redesign/`；React 共享样式为 `app/frontend/src/redesign.css`。
 
-- 云灵汐全局导航、统一 `#/settings/*` 路由、工作台顶栏与外观页。
-- 顶栏移除模型 chip / 主题按钮，中央只显示当前 Run 状态；模型仍在输入区和设置页。
-- 服务预设（含本地厂商图标）、预设锁定协议、自定义协议入口、模型目录图标回退。
-- `ProviderModel` 的 Reasoning 档位、默认档、逐字段来源；0013 迁移；发现默认值与逐字段合并；设置页模型编辑。
-- `RunTrace` 双态组件：运行中吸底、终态汇总上移；历史 trace 读取接口。
-- 费用无来源时完全不渲染；不再出现假的“费用未知”占位。
-
-仍待完成：
-
-- 对话级 `reasoning_level` 选择与 Runtime 请求映射已由 Host 的受控 adapter 落地；不依赖 Octop 原生档位字段，off/low/high 已通过真实矩阵。详见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
-- Provider 页面已按左侧服务列表、右侧详情/编辑器的主从布局落地；「添加 Provider」在同一个创建视图展示自定义与全部服务模板，选择模板后在右侧修改字段。
-- 工具/MCP、权限、快捷键、专家/专家团不在本切片。
-
-## 0.1 2026-12-11 云灵汐整体壳层修订
-
-- `GlobalNav` 统一承载工作台、Expert、长期记忆、Workspace 配置、Provider 和外观；`GlobalTopbar` 提供页面标题、会话搜索、待处理提醒、检查器开关和运行状态。
-- 设置页仍在统一桌面壳内，不再使用“对话/设置”一级导轨、设置二级导航或全屏设置布局；会话列表仅在工作台和 Expert 直属会话流程中呈现。
-- 保留既有 hash 路由、Provider/Reasoning/RunTrace 契约和业务行为；重构不改变 Run/Attempt/Snapshot、HITL、所有权或权限语义。
-- 桌面验收尺寸为 1024×768、1280×800、1440×900；不实现手机导航或 390px 手机布局。
-- 设计事实源为 `design/cloud-redesign/` 的 8 个页面、共享 token 与组件；React 侧共享样式为 `app/frontend/src/redesign.css`。
-
-下文原切片的“一级导轨、全屏设置、设置二级导航、玻璃视觉”描述仅用于解释当时改造背景；当前壳层以本节为准。
+本 spec 只描述当前稳定行为与约束，不再重复改造前的实现盘点和逐项实施顺序；历史方案见[工作台历史](../../history/agent-workbench/README.md)。
 
 ## 1. 目标
 
-这次改造只解决五类问题，不重做产品视觉：
+统一云灵汐的设置、供应商、模型能力和运行轨迹交互，同时保持既有业务契约：
 
-1. 把「设置」从对话上的 Provider 弹窗提升为独立全屏路由，进入设置后工作区、会话侧栏和检查器退出视图。
-2. 左侧增加唯一的「对话 / 设置」导轨；设置固定在左下角。设置页也保留可收起二级导航的开关。
-3. Provider 设置改成“服务列表 + 详情”的主从页面：预设服务只填协议、Base URL 和模型列表路径，用户只需填 Key；自定义服务才需要选择协议。
-4. 模型能力下沉到模型行：8 档 Reasoning、输入模态、上下文、最大输出；一键获取上游元数据，缺失时写入默认值并标记来源，用户可改。
-5. 对话内增加双态 `RunTrace`：运行中状态条贴底，开始答复后状态上移成汇总条；顶栏只显示当前 Run 状态，不显示费用。
-
-2026-12-11 整体 redesign 后，视觉采用冷灰蓝、高信息密度、明确主操作和克制边框；不再使用宣传 hero、玻璃光斑或装饰性 ambient 背景。
-
-## 2. 当前实现盘点
-
-### 2.1 改造前前端盘点（2026-12-08）
-
-- [App.tsx](../../../app/frontend/src/app/App.tsx) 没有路由，使用 `providerSettingsOpen: boolean` 控制 Provider 弹窗；设置不是独立页面。
-- [ProviderSettings.tsx](../../../app/frontend/src/features/provider/ProviderSettings.tsx) 通过 portal 渲染抽屉，背后工作区仍然可见。
-- [ProviderForm.tsx](../../../app/frontend/src/features/provider/ProviderForm.tsx) 已经有协议选择、Base URL、API Key、模型发现和模型目录，但预设是协议预设且没有服务品牌图标。
-- [ModelEditor.tsx](../../../app/frontend/src/features/provider/ModelEditor.tsx) 已有 `context_window`、`max_output_tokens`、`thinking: boolean` 和 `input_modalities`；没有 8 档 Reasoning，也没有逐字段来源。
-- [GlobalTopbar.tsx](../../../app/frontend/src/app/GlobalTopbar.tsx) 仍显示模型 chip 和主题按钮，中央是运行时标语。
-- [ConversationStream.tsx](../../../app/frontend/src/features/conversation/ConversationStream.tsx) 只渲染 reasoning 文本、正文和等待模型响应；没有步骤、当前动作、耗时/tokens 状态条。
-- [Sidebar.tsx](../../../app/frontend/src/app/Sidebar.tsx) 与 [WorkspaceGroup.tsx](../../../app/frontend/src/features/workspace/WorkspaceGroup.tsx) 已支持按工作区分组、chevron 折叠、折叠持久化和搜索时自动展开；当前缺口主要是 affordance 不够明显。
-- `events` 只保存在 [conversationStore.ts](../../../app/frontend/src/app/conversationStore.ts) 的当前会话内存中；快照恢复不会重新加载历史 trace。
-- 样式已有明确的玻璃 token：`--glass-strong`、`--glass-light`、`--glass-blur: 22px`、`--shadow`。
-
-### 2.2 后端与契约
-
-- [providers.py](../../../app/backend/src/providers.py) 的 `PRESETS` 只有 DeepSeek、OpenAI Chat、OpenAI Responses、Anthropic 四项，其中后三项本质是协议；它不能表达“MiniMax / Kimi / 通义 / 智谱”等服务预设。
-- [schemas.py](../../../app/backend/src/schemas.py) 的 `ProviderModelDTO` 只有 `thinking: bool | None`；`metadata_source` 是模型级单值（`preset | discovered | manual`）。
-- [db_models.py](../../../app/backend/src/db_models.py) 的 `provider_models` 明确注释“0/null/空列表表示上游未提供，不使用伪造默认值”；这与本次“缺失时给默认值并标记来源”的要求冲突，需要显式改政策。
-- `_discovered_model()` 只解析上下文、最大输出、模态和 bool thinking；没有 Reasoning 档位，也没有逐字段来源。
-- [runtime_adapter.py](../../../app/backend/src/runtime_adapter.py) 的 `_model_config()` 把 `thinking` 传给 Octop；`RuntimeRequest`、`ConversationRecord`、`RunRecord` 也仍是 bool。
-- `octop-harness==1.0.14` 的 `ModelConfig` 只有 `thinking: bool | None`，没有 reasoning level / effort 字段。**这是 8 档 Reasoning 的硬阻塞**，不能只改 UI 和数据库就假装生效。
-- [schemas.py](../../../app/backend/src/schemas.py) 的 `UsageDTO` 只有 token 字段，`RunDTO` 没有 cost。当前后端没有可用计价来源；费用不能在没有价格表的情况下伪造。
-- `run_events` 表已持久化，[coordinator.py](../../../app/backend/src/coordinator.py) 只排除 `message.delta` 和 `message.reasoning`；工具、审批、产物和 Run 生命周期事件可回读。前端目前没有 trace 读取接口。
-- `GET /api/workbench/runs/{run_id}/events` 是 SSE 长连接，不是给历史 trace 读取的稳定快照接口。
+1. 设置页在统一桌面壳内提供 Provider 与外观配置，不叠加第二套设置导航。
+2. Provider 使用服务列表与详情编辑器；预设服务简化协议和端点配置，自定义服务保留协议选择。
+3. 模型行提供 Reasoning 档位、输入模态、上下文和最大输出；上游缺失值可以应用有来源标记的产品默认值，用户修改不被合并覆盖。
+4. 对话内 RunTrace 区分运行中与终态；顶栏只显示当前 Run 状态，没有真实费用来源时不显示金额。
+5. 当前视觉采用冷灰蓝、高信息密度和克制边框，不使用宣传 hero、玻璃光斑或装饰性 ambient 背景。
 
 ## 3. 目标信息架构
 
 ```text
-Topbar
-├── 左栏开关（常驻）
-├── 品牌 / 面包屑
-├── 当前 Run 状态胶囊（只显示状态）
-└── 检查器开关 / 通知
-
-工作台
-├── 56px 一级导轨：对话 / 设置（设置贴底）
-├── 会话侧栏：全部工作区 → 按工作区分组 → 可折叠
-├── 主对话：消息流 + RunTrace + Composer
-└── 检查器：产物 / 文件 / 运行 / 计划
-
-设置（全屏路由）
-├── 一级导轨：设置 active
-├── 设置导航：模型与供应商 / 外观（本切片启用）
-└── 主区：Provider 主从页面
+GlobalTopbar：页面标题 / 会话搜索 / 通知 / 检查器 / Run 状态
+工作台：GlobalNav + 会话列表 + 消息流 / RunTrace + Composer + 可收起检查器
+设置：GlobalNav + Provider / 外观主区（同一桌面壳）
 ```
 
-本切片只启用 `模型与供应商` 和 `外观`。工具与 MCP、权限与沙箱、快捷键、关于等入口在未实现前不渲染，避免死按钮。
+只显示已实现的导航项。工具与 MCP、权限与沙箱、快捷键和关于等未实现入口不渲染为死按钮。
 
 ## 4. 前端逻辑
 
@@ -102,28 +44,20 @@ Topbar
   - `#/`：对话工作台
   - `#/settings/providers`：模型与供应商
   - `#/settings/appearance`：外观
-- `App` 新增 `activeView: 'workbench' | 'settings'` 和 `settingsSection`；监听 `hashchange` 和 `popstate`，浏览器前进/后退可恢复。
+- `App` 通过 hash 路由与 `popstate` 恢复工作台、设置页及当前分区，支持浏览器前进/后退。
 - 进入设置时：
   - 工作区侧栏、检查器、消息流不挂载；
-  - 一级导轨保留，设置项 active；
-  - 设置二级导航显示；左栏开关控制设置导航的显隐；
-  - 顶栏显示「返回对话」。
-- 删除 `providerSettingsOpen` 弹窗路径；`ProviderSettings` 从 portal drawer 重构为页面组件。
+  - GlobalNav 保留并标记当前设置项；不叠加设置二级导航；
+  - 顶栏保持页面标题、搜索和全局操作，工作台导航可返回原会话。
+- `ProviderSettings` 是统一壳内的页面组件，不使用 portal drawer 或独立设置壳。
 - 主题状态继续存 `localStorage`；顶栏主题按钮移除，`#/settings/appearance` 提供明亮/深色切换。
 
 #### 助手身份与专家绑定
 
-- 本切片不实现专家、专家团及其管理页面；设计稿不得出现具名专家、专家头像、专家 chip 或专家选择器。
-- 助手消息统一显示「云灵汐」，Composer 明示本地 Harness 普通对话；不显示具名专家、专家角色或模型名片。会话侧栏只显示状态、时间和 token，不显示专家名。
-- 普通 Workspace 的运行时配置不是用户可选择或管理的 Expert；不得把 WRC 当作专家功能展示。
-- 对话的专家绑定从模型层开始就是可选的，未来使用 `expert_id` / `expert_team_id` 两个 nullable 字段：
-  - 两者都为 null：不绑定专家，正常对话；
-  - 只设置 `expert_id`：绑定单个专家；
-  - 只设置 `expert_team_id`：绑定专家团；
-  - 两者不能同时设置。
-- 本切片不新增这两个字段和选择器，只固定语义与 UI 约束，避免后续把“不绑定”当成异常状态。
-- 专家/专家团落地后，入口应放在会话级，可随时清空；未绑定时不得自动回填默认专家。
-- Composer 占位、空状态和错误文案不得出现“专家”作为默认路径；当前输入区只展示普通对话提示。
+- 普通 Workspace 会话不强制绑定专家，界面不得把“未绑定”显示为异常。
+- Expert、WorkspaceExpert、RunComposition 与团队编排的所有权和执行语义遵循 [H2 spec](../local-harness/h2-expert-scopes.md)，本 spec 不另建字段或第二套规则。
+- 助手普通消息统一显示「云灵汐」；专家名称只在真实的专家会话、参与者或调用关系中展示，不伪造默认专家。
+- 历史 Profile 已删除，不再引入 `expert_id` / `expert_team_id` 的未来字段假设；新需求必须先更新对应业务 spec 与契约。
 
 ### 4.2 顶栏
 
@@ -282,7 +216,7 @@ type RunTraceStep = {
 
 ### 6.1 服务预设
 
-保留 `GET /api/workbench/providers/presets`，但语义从“协议预设”改为“服务预设”：
+`GET /api/workbench/providers/presets` 返回服务预设：
 
 ```json
 {
@@ -295,14 +229,14 @@ type RunTraceStep = {
 }
 ```
 
-- `ProviderPresetDTO` 增加 `icon: str`；协议枚举不变。
+- `ProviderPresetDTO` 包含 `icon: str`；协议枚举固定为上述三种。
 - 首批服务预设：DeepSeek、MiniMax、Kimi、阿里云百炼、智谱 GLM、火山方舟、硅基流动。
 - 每个 Base URL 必须在实现时用真实端点验证；未验证的厂商不进入预设表，避免“看起来能选、实际不可用”。
 - 自定义服务仍走 `ProviderCreate`，协议由用户选择。
 
 ### 6.2 ProviderModel 契约
 
-`ProviderModelDTO` 增加：
+`ProviderModelDTO` 包含：
 
 ```ts
 reasoning_levels: string[];            // ordered, unique
@@ -310,7 +244,7 @@ default_reasoning_level: string | null;
 metadata_sources: Record<string, 'preset' | 'discovered' | 'default' | 'manual'>;
 ```
 
-保留 `thinking: boolean | null` 作为兼容字段，但新 UI 以 `reasoning_levels` 为准。
+`thinking: boolean | null` 仅作兼容字段，UI 以 `reasoning_levels` 为准。
 
 数据库迁移 `0013`：
 
@@ -331,13 +265,13 @@ metadata_sources: Record<string, 'preset' | 'discovered' | 'default' | 'manual'>
 
 ### 6.3 发现与合并
 
-扩展 `_discovered_model()`：
+模型发现与合并遵循以下规则：
 
 - Reasoning 档位读取顺序：`reasoning_levels` → `reasoning_efforts`（数组或对象 key 集）→ `capabilities.reasoning_levels` → `thinking.levels`；
 - 默认档读取：`default_reasoning_level` → `default_reasoning_effort` → `reasoning.default`；
 - 模态读取 `input_modalities` / `capabilities.input_modalities` / `modalities.input`；
 - 缺失字段统一写入默认值并记录 `metadata_sources`；
-- `merge_discovered_models()` 改为逐字段合并，不能因为任意一处 manual 就整行冻结。
+- `merge_discovered_models()` 逐字段合并，不能因任意一处 manual 就整行冻结。
 
 保存模型时：
 
@@ -353,27 +287,18 @@ metadata_sources: Record<string, 'preset' | 'discovered' | 'default' | 'manual'>
 - 空值回退模型默认档，再回退到旧 `thinking`；
 - 运行快照和 `RuntimeRequest` 增加 `reasoning_level`。
 
-### 6.5 运行时阻塞项（P0）
+### 6.5 运行时 Reasoning 映射
 
-**当前 `octop-harness==1.0.14` 只接受 `thinking: bool | None`，无法把 8 档 Reasoning 下发到模型请求。**
+Octop 1.0.14 原生只接受 `thinking: bool | None`。当前由 Host 的受控 adapter 完成三协议 Reasoning 映射与独立 Runtime 配置，不使用全局 monkey patch；决策和实测范围见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
 
-实现前必须先完成一个运行时 spike，三选一：
-
-1. 升级 `octop-harness` 到提供 reasoning level/effort 的版本；
-2. 在本地适配层扩展 `ModelConfig` 和 Provider 请求映射（需要上游代码或可注入的 provider options）；
-3. 在 Octop 上游增加字段与三协议映射。
-
-三协议至少要有明确映射：
-
-- OpenAI Chat / Responses：reasoning effort 的 wire 字段；
-- Anthropic Messages：thinking budget / effort；
-- DeepSeek 等 OpenAI 兼容服务：thinking type 与 reasoning effort 的组合。
-
-**在 spike 通过前，不允许把 8 档选择器接到真实对话。** 可以先把 Provider 元数据与设置页做好，但对话级 level 选择必须 gated。
+- OpenAI Chat / Responses：映射 reasoning effort 的 wire 字段。
+- Anthropic Messages：映射 thinking budget / effort。
+- DeepSeek 等 OpenAI 兼容服务：按协议映射 thinking type 与 reasoning effort。
+- 对话只展示模型声明支持的档位；未知档位明确拒绝，不静默降级为布尔值。
 
 ### 6.6 RunTrace 读取
 
-新增：
+历史轨迹接口：
 
 ```http
 GET /api/workbench/runs/{run_id}/trace
@@ -479,16 +404,12 @@ type RunTraceDTO = {
 - Playwright：统一设置路由与全局导航、预设填 Key、获取并保存模型、输入区显示可用 level、RunTrace live→settled、刷新后 trace 仍在、侧栏折叠。
 - 不测费用，除非价格来源落地。
 
-## 10. 实施顺序
+## 10. 维护与变更要求
 
-1. **S0 运行时 gate**：验证/扩展 `octop-harness` 的 reasoning level 支持；产出结论和 ADR/升级说明。未通过前不做对话级 8 档选择。
-2. **S1 契约与数据**：0013 迁移、DTO、服务预设、发现默认值与来源、OpenAPI/TS 生成。
-3. **S2 壳层与设置路由**：导轨、`#/settings/*`、全屏设置、外观页、顶栏清理、侧栏 affordance。
-4. **S3 Provider 页面**：主从列表/详情、预设/自定义、图标资产、模型表。
-5. **S4 模型能力**：8 档编辑、模态、默认/Manual/Upstream、保存校验。
-6. **S5 会话级 level**：Composer 选择器、Expert/Conversation/Run 快照、Runtime 请求。（依赖 S0/S1）
-7. **S6 RunTrace 与顶栏状态**：trace 接口、双态组件、历史回读。
-8. **S7 验证与文档**：单测、契约、E2E、模块 overview/history、变更记录。
+- 修改 Reasoning 映射时，先更新 ADR-0025 对应约束，并重跑三协议针对性测试与真实矩阵。
+- 修改 Provider、Conversation 或 Run DTO 时，以 FastAPI/Pydantic 为事实源，更新 OpenAPI 和 TypeScript 生成物。
+- 修改壳层、设置路由或 RunTrace 时，保持全局导航和桌面窗口行为，按 §9 选择回归；不得以旧导轨、全屏设置或玻璃视觉作为当前设计依据。
+- 模块历史记录具体变更；当前实现与未验证范围以[项目当前状态](../../status.md)为准。
 
 ## 11. 验收标准
 
@@ -506,7 +427,7 @@ type RunTraceDTO = {
 
 ## 12. 待决与风险
 
-- **已解决**：Octop 1.0.14 缺少原生档位字段，已改由 Host 的受控 adapter 完成三协议映射和独立 Runtime 配置，不再等待上游；不采用全局 monkey patch。决策与剩余实测范围见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
+- Reasoning 映射由 Host 受控 adapter 实现，不等待 Octop 原生档位字段，也不使用全局 monkey patch；剩余实测范围见 [ADR-0025](../../adr/0025-reasoning-level-adapter.md)。
 - 默认 512K/128K 是产品兜底，不是上游事实；需确认它不会绕过现有 `application_*` 安全预算。建议运行时只用已确认或 Manual 值，Default 仅作为 UI 元数据；若要参与运行时，必须单独评审。
 - 历史 reasoning 不持久化；如果要求刷新后仍看到思考原文，需要新增持久化与敏感内容策略，目前不在本 spec。
 - 费用没有价格表；不实现金额，避免猜测。

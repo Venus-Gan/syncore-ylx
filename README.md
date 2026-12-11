@@ -33,7 +33,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 ![syncore-ylx 目标总体架构](docs/assets/architecture-overview.svg)
 
-图中平台层是目标架构，仍处于规划状态；当前本地工作台链路 `app/frontend/src → app/backend → 进程内 octop-harness` 已实现。浏览器端和桌面前端后续通过统一 API 接入层访问服务端，桌面前端还通过 IPC 使用 `src-tauri` 的本地能力。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
+图中平台层是目标架构，仍处于规划状态；当前本地工作台链路 `app/frontend/src → app/backend → 进程内 octop-harness` 已实现。浏览器端与 Desktop Shell 复用 Host HTTP/SSE；只有未来确需独立原生能力时才单独定义 IPC 契约。平台层规划包含网关、缓存、消息和可观测性，具体部署形态及引入顺序以架构文档和后续架构决策为准。
 
 阅读说明和可编辑图源见[架构与模块图示规范](docs/diagrams.md)。
 
@@ -304,7 +304,7 @@ mise exec -- uv run --directory apps/cli --extra dev ylx dev
 - Web：`http://127.0.0.1:5173`
 - 后端：`http://127.0.0.1:8000/api/health`
 
-`mise exec` 只影响当前命令及其子进程，不做全局 Node/Python 版本切换。工具版本由 `mise.toml` 锁定（语言 runtime 固定 minor、允许 patch 更新，具体规则见[工具链版本治理](docs/architecture/toolchain-versioning.md)），项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
+`mise exec` 只影响当前命令及其子进程，不做全局版本切换。Python/Node 固定 minor、Rust 使用 stable channel，具体规则见[工具链版本治理](docs/architecture/toolchain-versioning.md)；项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
 
 项目专属 CLI 使用 Python + Typer，当前提供版本查询和环境诊断：
 

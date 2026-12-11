@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-11 — 清理冗长、重复和过时文档
+
+- 修正工具链与能力地图的过期状态，收敛工作台总览、前端 spec 和 Desktop 文档中的历史流水、重复约束与过时设计；迁移恢复细节保留在专门 Runbook。
+- 文档链接与差异检查通过，前端 17 文件 / 145 项测试通过；本轮不设置严格篇幅指标或 A/B/C 消融。详见[工作台历史](history/agent-workbench/2026-12.md)。
+
 ## 2026-12-11 — Desktop D0 Linux 开发态 PoC
 
 - 初始化 Tauri 2 Desktop Shell，复用工作台前端与 Python Host sidecar；实现动态回环端口、隔离数据根、窗口加载、健康检查、正常与信号退出回收，未新增业务 IPC 或数据库迁移。
@@ -19,7 +24,7 @@
 
 - 产品品牌统一为“云灵汐”，明确 Agent 工作台、本地 Harness、Python Host、octop-harness 与 Desktop Shell 的术语层级。
 - 创建个人 `agent.local.md`（忽略提交）并前移读取规则；共享 Issue tracker 当前采用 GitHub Issues，保留 GitLab 迁移适配；triage 暂缓并登记手动触发 checklist。
-- 当前先完成整体 UI/UX redesign，再进入 Desktop D0；完整文档消融和发布加固后置。
+- 当时的推进顺序为先完成整体 UI/UX redesign，再进入 Desktop D0；文档后续改为清理冗长、重复和过时内容。
 
 ## 2026-12-11 — 修复 PR #6 Windows E2E 失败并加运行时 SQLite 句柄门禁
 

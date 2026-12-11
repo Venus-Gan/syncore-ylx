@@ -1,3 +1,4 @@
+import {spawnSync} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -215,6 +216,33 @@ function checkpointRows(runtimeHome: string) {
   } finally {
     rmSync(dirname(copy), {recursive: true, force: true});
   }
+}
+
+function diagnoseWindowsRuntimeLock(runtimeHome: string) {
+  if (process.platform !== 'win32') return;
+  const prefix = '[DEBUG-h2-win-lock]';
+  const handleExe = process.env.SYNCore_E2E_HANDLE_EXE;
+  if (handleExe) {
+    const result = spawnSync(handleExe, ['-accepteula', '-nobanner', '-a', runtimeHome], {
+      encoding: 'utf8',
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    console.log(`${prefix} handle exit=${result.status} error=${result.error?.message ?? ''}\n${result.stdout}\n${result.stderr}`);
+  } else {
+    console.log(`${prefix} SYNCore_E2E_HANDLE_EXE 未设置`);
+  }
+  const script = [
+    "$targetHome = $env:SYNCore_DEBUG_RUNTIME_HOME",
+    "Write-Output ('RUNTIME_HOME=' + $targetHome)",
+    "Get-ChildItem -LiteralPath $targetHome -Recurse -Force | ForEach-Object { Write-Output ($_.Attributes.ToString() + ' ' + $_.FullName) }",
+    "Get-Acl -LiteralPath $targetHome | Format-List | Out-String | Write-Output",
+  ].join('; ');
+  const result = spawnSync('pwsh', ['-NoProfile', '-Command', script], {
+    encoding: 'utf8',
+    env: {...process.env, SYNCore_DEBUG_RUNTIME_HOME: runtimeHome},
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  console.log(`${prefix} metadata exit=${result.status} error=${result.error?.message ?? ''}\n${result.stdout}\n${result.stderr}`);
 }
 
 function workspaceRuntimeHome(workspaceId: string) {
@@ -847,6 +875,7 @@ test('永久删除 WorkspaceExpert 清理 runtime/checkpoint 但保留 Expert �
       return deletedStatus;
     }, {timeout: 60000, intervals: [200, 500, 1000, 2000]}).toBe(204);
   } catch (error) {
+    diagnoseWindowsRuntimeLock(instance.runtime_home);
     throw new Error('删除 WorkspaceExpert 失败，最后状态 ' + deletedStatus + ' 响应 ' + deletedBody);
   }
 

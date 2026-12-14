@@ -47,7 +47,7 @@ class _Resolver:
     def __init__(self, grant: ToolchainGrant | None):
         self.grant = grant
 
-    def resolve(self):
+    def resolve(self, *, working_root, readable_roots, writable_roots):
         return self.grant
 
 
@@ -86,6 +86,7 @@ async def test_admission_persists_toolchain_grant_and_config_hash(tmp_path):
     assert snapshot.toolchain == grant.to_dict()
     assert snapshot.config_hash == run.config_hash
     assert context["toolchain"].to_dict() == grant.to_dict()
+    assert snapshot.policy["additional_toolchain_roots"] == [root.host_realpath.as_posix() for root in grant.roots]
 
     expert = store.get_runtime_identity(
         run.runtime_id,
@@ -196,14 +197,19 @@ def test_explicit_manifest_resolver_and_missing_manifest(tmp_path):
         ),
         encoding="utf-8",
     )
-    grant = ExplicitToolchainGrantResolver(manifest).resolve()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    scope = {"working_root": workspace, "readable_roots": (workspace,), "writable_roots": (workspace,)}
+    grant = ExplicitToolchainGrantResolver(manifest).resolve(**scope)
     assert grant is not None
     assert grant.manifest_hash
 
     settings = Settings(data_dir=tmp_path, toolchain_manifest=manifest)
-    assert build_toolchain_resolver(settings).resolve().manifest_hash == grant.manifest_hash
+    assert build_toolchain_resolver(settings).resolve(**scope).manifest_hash == grant.manifest_hash
     with pytest.raises(ToolchainUnavailable):
-        ExplicitToolchainGrantResolver(tmp_path / "missing.json").resolve()
+        ExplicitToolchainGrantResolver(tmp_path / "missing.json").resolve(**scope)
+    with pytest.raises(ToolchainUnavailable):
+        ExplicitToolchainGrantResolver(Path("~/toolchain.json"))
     alias = tmp_path / "toolchain-alias.json"
     alias.symlink_to(manifest)
     with pytest.raises(ToolchainUnavailable):
@@ -235,7 +241,13 @@ def test_run_api_exposes_snapshot_toolchain_manifest_hash(settings, tmp_path):
         ),
         encoding="utf-8",
     )
-    expected = ExplicitToolchainGrantResolver(manifest).resolve()
+    workspace = Path(settings.workspace_dir)
+    workspace.mkdir(parents=True, exist_ok=True)
+    expected = ExplicitToolchainGrantResolver(manifest).resolve(
+        working_root=workspace,
+        readable_roots=(workspace,),
+        writable_roots=(workspace,),
+    )
     assert expected is not None
     app = create_test_app(settings.model_copy(update={"toolchain_manifest": manifest}))
     with authorized_client(app) as client:
@@ -259,6 +271,112 @@ def test_run_api_rejects_missing_manifest(settings, tmp_path):
         )
         assert response.status_code == 503, response.text
         assert response.json()["error"]["code"] == "toolchain_unavailable"
+
+
+def test_run_api_projects_old_snapshot_toolchain_hash_as_null(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
+        response = client.post(
+            f"/api/workbench/conversations/{conversation['id']}/runs",
+            json={"message": "short", "operation_id": operation_id("b2-api-old-null")},
+        )
+        assert response.status_code == 202, response.text
+        snapshot = response.json()["run"]["attempts"][0]["snapshot"]
+        assert snapshot["toolchain_manifest_hash"] is None
+
+
+def test_admission_rejects_manifest_tool_inside_workspace_before_attempt(tmp_path):
+    from composition.toolchain import ExplicitToolchainGrantResolver
+    from errors import WorkbenchError
+
+    store = _store(tmp_path)
+    conversation = store.list_conversations()[0]
+    workspace = Path(store.get_workspace(conversation.workspace_id).root_path)
+    tool_root = workspace / "declared-toolchain"
+    executable = tool_root / "bin" / "python"
+    executable.parent.mkdir(parents=True)
+    executable.write_text("#!/bin/sh\nprintf 'Python 3.13.18\\n'\n", encoding="utf-8")
+    executable.chmod(0o755)
+    manifest = tmp_path / "workspace-toolchain.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "toolchain_version": "workspace-reject",
+                "requirements": [
+                    {
+                        "name": "python",
+                        "executable": str(executable),
+                        "root": str(tool_root),
+                        "declared_version": "3.13.18",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    runtime = FakeRuntime(Settings(data_dir=tmp_path, runtime="fake", stream_delay=0))
+    coordinator = RunCoordinator(
+        store,
+        runtime,
+        toolchain_resolver=ExplicitToolchainGrantResolver(manifest),
+    )
+
+    with pytest.raises(WorkbenchError) as caught:
+        import asyncio
+
+        asyncio.run(coordinator.admit_run(conversation.id, operation_id("b2-workspace-reject"), "hello"))
+
+    assert caught.value.code == "toolchain_unavailable"
+    assert store.find_run_by_operation(conversation.id, operation_id("b2-workspace-reject")) is None
+
+
+def test_snapshot_dto_normalizes_empty_toolchain_hash_to_none():
+    from schemas import ExecutionSnapshotDTO
+
+    dto = ExecutionSnapshotDTO.model_validate(
+        {
+            "id": "snapshot-dto",
+            "scope_kind": "workspace",
+            "scope_id": "workspace-dto",
+            "workspace_id": "workspace-dto",
+            "runtime_id": "runtime-dto",
+            "provider_id": None,
+            "model": "model-dto",
+            "thinking": None,
+            "reasoning_level": None,
+            "runtime_revision": 1,
+            "config_hash": "a" * 64,
+            "prompt_hash": "b" * 64,
+            "policy_hash": "c" * 64,
+            "toolchain_manifest_hash": "",
+            "working_root": "/workspace",
+            "runtime_home": "/runtime-home",
+            "memory_namespace": "workspace:workspace-dto",
+            "a2ui_enabled": False,
+            "created_at": "2026-12-15T00:00:00+00:00",
+        }
+    )
+
+    assert dto.toolchain_manifest_hash is None
+
+
+def test_grant_from_dict_requires_schema_version_and_manifest_hash(tmp_path):
+    grant = _grant(tmp_path)
+    for field in ("schema_version", "manifest_hash"):
+        payload = grant.to_dict()
+        payload.pop(field)
+        with pytest.raises((KeyError, ValueError)):
+            ToolchainGrant.from_dict(payload)
+
+    empty_hash = grant.to_dict()
+    empty_hash["manifest_hash"] = ""
+    with pytest.raises(ValueError, match="manifest_hash"):
+        ToolchainGrant.from_dict(empty_hash)
+    unsupported_schema = grant.to_dict()
+    unsupported_schema["schema_version"] = 2
+    with pytest.raises(ValueError, match="schema_version"):
+        ToolchainGrant.from_dict(unsupported_schema)
 
 
 def test_octop_config_hash_binds_toolchain_manifest_hash(tmp_path):

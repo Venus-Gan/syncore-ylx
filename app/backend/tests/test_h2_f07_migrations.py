@@ -310,3 +310,57 @@ def test_0031_backfills_old_snapshots_and_downgrade_requires_review(tmp_path: Pa
 
     with pytest.raises(RuntimeError, match="0031_downgrade_requires_review"):
         downgrade_migrations(database_url, REVISION_0030)
+
+
+def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    database_url, database = _database(tmp_path, "toolchain-0031-recovery")
+    run_migrations(database_url, REVISION_0030)
+    store = WorkbenchStore(database_url, tmp_path)
+    try:
+        store.ensure_default("model", tmp_path / "workspace")
+        conversation = store.list_conversations()[0]
+        owner = conversation.id
+    finally:
+        store.engine.dispose()
+
+    backup = backup_host_database(database, tmp_path / "backups")
+    verify_backup(backup.backup_dir)
+    # 模拟 0031 第一条 ADD COLUMN 已生效、alembic_version 仍停在 0030 的失败库。
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE execution_snapshots ADD COLUMN toolchain JSON")
+        connection.commit()
+    with pytest.raises(OperationalError, match="duplicate column name"):
+        run_migrations(database_url, "head")
+
+    recovered = restore_backup(backup.backup_dir, target_dir=tmp_path / "recovered")
+    assert recovered.integrity_check == "ok" and recovered.foreign_key_violations == 0
+    copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
+    assert current_migration_revision(copy_url) == REVISION_0030
+    with sqlite3.connect(recovered.database_path) as connection:
+        connection.execute(
+            "INSERT INTO runs (id, conversation_id, operation_id, status, seq, created_at, updated_at) "
+            "VALUES ('run-0031-recovery', ?, 'operation-0031-recovery', 'failed', 0, ?, ?)",
+            (owner, NOW, NOW),
+        )
+        connection.execute(
+            "INSERT INTO execution_snapshots (id, run_id, scope_kind, scope_id, runtime_id, model, created_at) "
+            "VALUES ('snapshot-0031-recovery', 'run-0031-recovery', 'workspace', ?, "
+            "'runtime-0031-recovery', 'model-0031-recovery', ?)",
+            (conversation.workspace_id, NOW),
+        )
+        connection.commit()
+    for _ in range(2):
+        run_migrations(copy_url, "head")
+        assert current_migration_revision(copy_url) == REVISION_0031
+        with sqlite3.connect(recovered.database_path) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            row = connection.execute(
+                "SELECT toolchain, toolchain_manifest_hash FROM execution_snapshots WHERE id='snapshot-0031-recovery'"
+            ).fetchone()
+            assert row == (None, "")
+    assert current_migration_revision(database_url) == REVISION_0030

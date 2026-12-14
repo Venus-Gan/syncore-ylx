@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,13 @@ from execution.toolchain import ToolchainDeclaration, ToolchainDoctor
 class NoToolchainGrantResolver:
     """未配置显式 Host manifest 时的兼容 resolver；Shell 仍由工具白名单关闭。"""
 
-    def resolve(self) -> ToolchainGrant | None:
+    def resolve(
+        self,
+        *,
+        working_root: Path,
+        readable_roots: Sequence[Path],
+        writable_roots: Sequence[Path],
+    ) -> ToolchainGrant | None:
         return None
 
 
@@ -27,7 +34,8 @@ class ExplicitToolchainGrantResolver:
     """从显式 Host manifest 解析声明，再交给受控 doctor 冻结。"""
 
     def __init__(self, manifest_path: Path, *, doctor: ToolchainDoctor | None = None):
-        path = Path(manifest_path).expanduser()
+        # 不对配置做 HOME 展开：manifest 只能由 Host 配置提供字面绝对路径。
+        path = Path(manifest_path)
         if not path.is_absolute():
             raise ToolchainUnavailable("Toolchain manifest 必须是绝对路径")
         current = Path(path.anchor)
@@ -38,7 +46,13 @@ class ExplicitToolchainGrantResolver:
         self._path = path
         self._doctor = doctor or ToolchainDoctor()
 
-    def resolve(self) -> ToolchainGrant | None:
+    def resolve(
+        self,
+        *,
+        working_root: Path,
+        readable_roots: Sequence[Path],
+        writable_roots: Sequence[Path],
+    ) -> ToolchainGrant | None:
         try:
             payload: Any = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -49,7 +63,12 @@ class ExplicitToolchainGrantResolver:
             declaration = ToolchainDeclaration.from_dict(payload)
         except (KeyError, TypeError, ValueError) as exc:
             raise ToolchainUnavailable("Toolchain manifest 声明无效") from exc
-        return self._doctor.doctor(declaration)
+        workspace_roots = tuple(dict.fromkeys((Path(working_root), *(Path(item) for item in readable_roots))))
+        return self._doctor.doctor(
+            declaration,
+            workspace_roots=workspace_roots,
+            writable_roots=tuple(Path(item) for item in writable_roots),
+        )
 
 
 def build_toolchain_resolver(settings: Settings) -> ToolchainGrantResolver:

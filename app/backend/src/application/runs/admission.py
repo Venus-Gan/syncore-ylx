@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Protocol
 
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
+from domain.policy import workspace_sandbox_policy
 from domain.toolchain import ToolchainUnavailable
 from errors import ConflictError, WorkbenchError
 
@@ -85,12 +87,16 @@ class RunAdmission:
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
 
-    def _resolve_toolchain(self):
+    def _resolve_toolchain(self, *, working_root: Path, readable_roots, writable_roots):
         """resolver 显式失败关闭；解析失败不得回退到无 grant 的系统模式。"""
         if self.toolchain_resolver is None:
             return None
         try:
-            return self.toolchain_resolver.resolve()
+            return self.toolchain_resolver.resolve(
+                working_root=working_root,
+                readable_roots=readable_roots,
+                writable_roots=writable_roots,
+            )
         except ToolchainUnavailable as exc:
             raise WorkbenchError("toolchain_unavailable", "工具链不可用，拒绝创建 RunAttempt", 503) from exc
 
@@ -133,7 +139,12 @@ class RunAdmission:
                     raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
-            toolchain = self._resolve_toolchain()
+            execution_policy = workspace_sandbox_policy(identity.workspace)
+            toolchain = self._resolve_toolchain(
+                working_root=Path(identity.workspace),
+                readable_roots=execution_policy.readable_roots,
+                writable_roots=execution_policy.writable_roots,
+            )
             if toolchain is None:
                 runtime_request = await self.runtime.prepare_request(expert)
             else:

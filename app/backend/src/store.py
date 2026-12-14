@@ -763,7 +763,14 @@ class WorkbenchStore:
         snapshot["system_prompt"] = system_prompt
         snapshot["prompt_hash"] = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()
         composition_payload = composition.to_dict()
-        policy = workspace_sandbox_policy(identity.workspace)
+        # Host 在冻结 Snapshot 前把 grant roots 纳入同一策略，确保持久化的
+        # policy_hash 可被原样恢复并交给 bwrap；模型与请求不能扩大该集合。
+        policy = workspace_sandbox_policy(
+            identity.workspace,
+            additional_toolchain_roots=(
+                tuple(root.host_realpath for root in toolchain.roots) if toolchain is not None else ()
+            ),
+        )
         attempt_snapshot = {
             **snapshot,
             "policy_hash": policy_hash(policy),

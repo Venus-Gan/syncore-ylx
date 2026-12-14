@@ -249,6 +249,10 @@ class ToolchainGrant:
         executables = tuple(ToolchainExecutable.from_dict(item) for item in payload.get("executables", ()))
         roots = tuple(ToolchainRoot.from_dict(item) for item in payload.get("roots", ()))
         path = tuple(Path(str(item)) for item in payload.get("path", ()))
+        # schema_version 与 manifest_hash 是失败关闭契约的一部分，不能从
+        # 当前常量或内容重新推导；缺失/空值时直接拒绝持久化事实。
+        schema_version = payload["schema_version"]
+        manifest_hash = _sha256(str(payload["manifest_hash"]), "manifest_hash")
         return cls(
             grant_id=str(payload["grant_id"]),
             created_at=str(payload["created_at"]),
@@ -258,8 +262,8 @@ class ToolchainGrant:
             roots=roots,
             path=path,
             env={str(key): str(value) for key, value in dict(payload.get("env") or {}).items()},
-            schema_version=int(payload.get("schema_version", SCHEMA_VERSION)),
-            manifest_hash=str(payload.get("manifest_hash") or ""),
+            schema_version=int(schema_version),
+            manifest_hash=manifest_hash,
         )
 
 

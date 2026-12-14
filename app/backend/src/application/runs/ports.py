@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 from domain.toolchain import ToolchainGrant
@@ -74,7 +75,13 @@ class RuntimeRunView(Protocol):
 class ToolchainGrantResolver(Protocol):
     """Host 显式解析 ToolchainGrant；不读取模型提供的路径、env 或 hash。"""
 
-    def resolve(self) -> ToolchainGrant | None: ...
+    def resolve(
+        self,
+        *,
+        working_root: Path,
+        readable_roots: Sequence[Path],
+        writable_roots: Sequence[Path],
+    ) -> ToolchainGrant | None: ...
 
 
 class RuntimeAdapter(Protocol):

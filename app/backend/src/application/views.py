@@ -258,7 +258,7 @@ class ExecutionSnapshotView:
     config_hash: str
     prompt_hash: str
     policy_hash: str
-    toolchain_manifest_hash: str
+    toolchain_manifest_hash: str | None
     resolved_capabilities: dict[str, Any]
     working_root: str
     runtime_home: str

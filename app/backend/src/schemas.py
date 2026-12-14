@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from domain.execution import RunStatus
 
@@ -446,6 +446,13 @@ class ExecutionSnapshotDTO(BaseModel):
     policy_hash: str
     toolchain_manifest_hash: str | None = None
     resolved_capabilities: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("toolchain_manifest_hash", mode="before")
+    @classmethod
+    def _empty_toolchain_manifest_hash_is_none(cls, value: Any) -> Any:
+        """旧 Snapshot 的 DB 空串在 API 读模型统一归一为 null。"""
+        return None if value == "" else value
+
     working_root: str
     runtime_home: str
     memory_namespace: str

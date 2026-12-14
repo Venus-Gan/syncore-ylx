@@ -189,7 +189,11 @@ class RunCoordinator:
     def apply_snapshot(self, snapshot: dict) -> dict:
         run_id = snapshot.get("active_run_id")
         snapshot["draft"] = self.loop.drafts.get(run_id, "") if run_id else ""
-        snapshot["approval"] = self.store.pending_approval_payload(run_id) if run_id else None
+        snapshot["approval"] = (
+            (self.store.pending_shell_approval_payload(run_id) or self.store.pending_approval_payload(run_id))
+            if run_id
+            else None
+        )
         return snapshot
 
     def public_snapshot(self, conversation_id: str) -> dict:

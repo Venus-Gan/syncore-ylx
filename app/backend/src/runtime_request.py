@@ -32,6 +32,8 @@ class RuntimeRequest:
     memory_namespace: str | None = None
     # 只有 Workspace 主 Agent 的 Run 可以挂载受控 ask_expert。
     allow_ask_expert: bool = False
+    # B2 显式测试接缝；生产 from_run 保持 False，不进入 ALLOWED_TOOL_NAMES。
+    allow_shell: bool = False
 
     @property
     def resolved_memory_namespace(self) -> str:

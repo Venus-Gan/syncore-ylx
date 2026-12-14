@@ -329,7 +329,11 @@ class ExecutionLoop:
                         "run waiting for approval",
                         extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
                     )
-                    await self.journal.emit(run, "approval.required", approval)
+                    await self.journal.emit(
+                        run,
+                        "approval.required",
+                        self.store.pending_shell_approval_payload(run.id) or approval,
+                    )
                     # 等待审批时执行任务退出，仅保留取消结算所需的请求关联。
                     if not self.closing:
                         self._approval_request_ids[run.id] = current_request_ids()

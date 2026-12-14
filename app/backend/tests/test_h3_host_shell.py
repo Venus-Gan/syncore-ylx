@@ -1,22 +1,29 @@
 from __future__ import annotations
 
+import json
 import platform
 import shutil
 import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from langchain_core.tools import ToolException
 
+from api.routes.runs import approval as approval_route
 from application.runs.journal import EventJournal
 from composition.host_shell import HostShellError, HostShellExecutor
 from domain.execution import ExecutionSnapshot
 from domain.ownership import RuntimeScope
-from domain.policy import workspace_sandbox_policy
+from domain.policy import ALLOWED_TOOL_NAMES, workspace_sandbox_policy
 from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest
 from execution.bwrap import BwrapExecutionBackend
 from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
+from runtime.octop.shell import run_shell_arguments
+from runtime_request import RuntimeRequest
+from schemas import ApprovalDTO, ApprovalRequest
 from store import WorkbenchStore
 
 pytestmark = pytest.mark.skipif(
@@ -419,5 +426,188 @@ async def test_execution_events_and_artifacts_keep_correlation_ids(tmp_path):
         assert set(result["artifact_ids"]) == artifact_ids
         exited = [event for event in events if event.type == "execution.exited"]
         assert exited and set(exited[-1].payload["artifact_ids"]) == artifact_ids
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_agent_shell_tool_standing_consecutive_and_args_are_strict(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    try:
+        first = _context(store, run, tool_call_id="agent-standing-1")
+        second = _context(store, run, tool_call_id="agent-standing-2")
+        first_result = json.loads(
+            await run_shell_arguments(
+                host, {"command": "touch agent-one-marker", "description": "连续命令一", "timeout_ms": 5000}, first
+            )
+        )
+        second_result = json.loads(
+            await run_shell_arguments(
+                host, {"command": "touch agent-two-marker", "description": "连续命令二", "timeout_ms": 5000}, second
+            )
+        )
+        assert first_result["exit_code"] == second_result["exit_code"] == 0
+        assert (root / "agent-one-marker").exists()
+        assert (root / "agent-two-marker").exists()
+        assert set(first_result) <= {
+            "exit_code",
+            "timed_out",
+            "cancelled",
+            "unknown_side_effects",
+            "output_truncated",
+            "stdout_preview",
+            "stderr_preview",
+            "artifact_ids",
+            "error",
+        }
+        with pytest.raises(ToolException) as caught:
+            await run_shell_arguments(host, {"command": "true", "description": "越权", "decision": "approve"}, first)
+        assert "shell_input_unknown_field" in str(caught.value)
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_agent_shell_tool_escalation_requires_real_human_decision(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    try:
+        approved = _context(store, run, tool_call_id="agent-human-approve")
+
+        def human_approve(_payload):
+            pending = store.pending_shell_approval(run.id)
+            store.decide_shell_approval_human(run.id, pending["tool_call_id"], "approve", pending["action_hash"])
+            return {"decisions": [{"type": "approve"}]}
+
+        result = json.loads(
+            await run_shell_arguments(
+                host,
+                {
+                    "command": "touch agent-approved-marker",
+                    "description": "需要人类批准",
+                    "timeout_ms": 5000,
+                    "sandbox_permissions": "git_write",
+                    "justification": "写入 .git 标记",
+                },
+                approved,
+                interrupt_fn=human_approve,
+            )
+        )
+        assert result["exit_code"] == 0
+        assert (root / "agent-approved-marker").exists()
+
+        self_approved = _context(store, run, tool_call_id="agent-self-approve")
+        with pytest.raises(ToolException) as caught:
+            await run_shell_arguments(
+                host,
+                {
+                    "command": "touch agent-self-approved-marker",
+                    "description": "模型自我批准",
+                    "timeout_ms": 5000,
+                    "sandbox_permissions": "git_write",
+                    "justification": "不应执行",
+                },
+                self_approved,
+                interrupt_fn=lambda _payload: {"decisions": [{"type": "approve"}]},
+            )
+        assert "shell_approval_not_claimed" in str(caught.value)
+        assert not (root / "agent-self-approved-marker").exists()
+
+        rejected = _context(store, run, tool_call_id="agent-human-reject")
+
+        def human_reject(_payload):
+            pending = store.pending_shell_approval(run.id)
+            store.decide_shell_approval_human(run.id, pending["tool_call_id"], "reject", pending["action_hash"])
+            return {"decisions": [{"type": "reject"}]}
+
+        with pytest.raises(ToolException) as rejected_error:
+            await run_shell_arguments(
+                host,
+                {
+                    "command": "touch agent-rejected-marker",
+                    "description": "人类拒绝",
+                    "timeout_ms": 5000,
+                    "sandbox_permissions": "git_write",
+                    "justification": "不应执行",
+                },
+                rejected,
+                interrupt_fn=human_reject,
+            )
+        assert "shell_approval_rejected" in str(rejected_error.value)
+        assert not (root / "agent-rejected-marker").exists()
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_shell_approval_projects_to_existing_approval_dto(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    try:
+        context = _context(store, run, tool_call_id="projected-shell")
+        request = _request(context, "touch projected-marker", git_write=True)
+        host.request_approval(request, context)
+        dto = store.pending_shell_approval_payload(run.id)
+        assert dto["action"] == dto["tool_name"] == "shell"
+        assert dto["kind"] == "approval"
+        assert dto["tool_call_id"] == "projected-shell"
+        assert dto["allowed_decisions"] == ["approve", "reject"]
+        assert dto["action_hash"] == store.shell_approval(run.id, "projected-shell")["action_hash"]
+        assert dto["parameters"]["command_display"] == "touch projected-marker"
+        assert dto["parameters"]["sandbox_permissions"] == "git_write"
+        assert ApprovalDTO.model_validate(dto).action_hash == dto["action_hash"]
+    finally:
+        store.engine.dispose()
+
+
+def test_shell_tool_is_not_in_production_allowlist():
+    assert "shell" not in ALLOWED_TOOL_NAMES
+    assert RuntimeRequest.__dataclass_fields__["allow_shell"].default is False
+
+
+@pytest.mark.asyncio
+async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    context = _context(store, run, tool_call_id="route-shell")
+    request = _request(context, "touch route-marker", git_write=True)
+    created = host.request_approval(request, context)
+    calls = []
+
+    class Commands:
+        async def approve(self, run_id, decision, **kwargs):
+            calls.append((run_id, decision, kwargs))
+
+    services = SimpleNamespace(
+        store=store,
+        run_commands=Commands(),
+        runs=SimpleNamespace(get=lambda run_id: {"id": run_id}),
+    )
+    fake_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
+    try:
+        with pytest.raises(Exception) as missing:
+            await approval_route(run.id, ApprovalRequest(decision="approve"), fake_request)
+        assert getattr(missing.value, "code", "") == "shell_approval_hash_required"
+        assert store.shell_approval(run.id, "route-shell")["status"] == "pending"
+
+        with pytest.raises(Exception) as forbidden:
+            await approval_route(
+                run.id,
+                ApprovalRequest(decision="respond", answer="x", expected_action_hash=created["action_hash"]),
+                fake_request,
+            )
+        assert getattr(forbidden.value, "code", "") == "shell_approval_decision_invalid"
+
+        result = await approval_route(
+            run.id,
+            ApprovalRequest(decision="approve", expected_action_hash=created["action_hash"]),
+            fake_request,
+        )
+        assert result == {"id": run.id}
+        assert calls and calls[0][1] == "approve"
+        assert store.shell_approval(run.id, "route-shell")["status"] == "claimed"
     finally:
         store.engine.dispose()

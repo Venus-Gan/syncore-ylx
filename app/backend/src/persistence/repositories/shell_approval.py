@@ -49,6 +49,10 @@ def _public(record: ShellApprovalRecord) -> dict:
 class ShellApprovalRepository:
     """只允许一次 claim 与一次 spawn 消费；所有比较在同一事务内完成。"""
 
+    @staticmethod
+    def public(record) -> dict:
+        return _public(record)
+
     def create(
         self,
         session: Session,
@@ -101,7 +105,7 @@ class ShellApprovalRepository:
     def claim(
         self,
         session: Session,
-        request: ShellToolRequest,
+        request: ShellToolRequest | None,
         context: ShellToolContext,
         *,
         expected_action_hash: str | None = None,
@@ -149,7 +153,7 @@ class ShellApprovalRepository:
     def consume_for_spawn(
         self,
         session: Session,
-        request: ShellToolRequest,
+        request: ShellToolRequest | None,
         context: ShellToolContext,
         *,
         expected_action_hash: str | None = None,
@@ -195,7 +199,7 @@ class ShellApprovalRepository:
     def reject(
         self,
         session: Session,
-        request: ShellToolRequest,
+        request: ShellToolRequest | None,
         context: ShellToolContext,
         *,
         expected_action_hash: str | None = None,
@@ -235,6 +239,17 @@ class ShellApprovalRepository:
         session.expire(record)
         session.refresh(record)
         return _public(record)
+
+    def pending_for_run(self, session: Session, run_id: str):
+        return session.scalar(
+            select(ShellApprovalRecord)
+            .where(
+                ShellApprovalRecord.run_id == run_id,
+                ShellApprovalRecord.status == "pending",
+            )
+            .order_by(ShellApprovalRecord.created_at.desc())
+            .limit(1)
+        )
 
     def cancel_one(self, session: Session, run_id: str, tool_call_id: str) -> int:
         current = datetime.now(UTC).isoformat()

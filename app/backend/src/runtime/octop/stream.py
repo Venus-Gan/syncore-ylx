@@ -54,6 +54,13 @@ class StreamProjector:
             chunks = manager.resume_hitl(entry.agent_id, conversation_id, decisions)
         else:
             configurable: dict[str, Any] = {}
+            if request.allow_shell and request.run_context:
+                configurable["host_shell"] = {
+                    "run_id": str(request.run_context.get("run_id") or ""),
+                    "attempt_id": str(request.event_attempt_id or ""),
+                    "conversation_id": str(request.run_context.get("conversation_id") or ""),
+                    "workspace_id": request.workspace_id,
+                }
             if request.allow_ask_expert:
                 configurable["host_ask_expert"] = {
                     "run_id": run_id,
@@ -71,7 +78,7 @@ class StreamProjector:
                 user="local-user",
                 source="workbench",
                 model=request.model_ref,
-                allowed_tools=list(ALLOWED_TOOL_NAMES),
+                allowed_tools=[*ALLOWED_TOOL_NAMES, *(["shell"] if request.allow_shell else [])],
                 configurable=configurable or None,
             )
             chat_request = self.observability.annotate(

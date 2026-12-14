@@ -369,7 +369,7 @@ class ShellApprovalRequest:
 def verify_approval_context(
     payload: Mapping[str, Any],
     action_hash: str,
-    request: ShellToolRequest,
+    request: ShellToolRequest | None,
     context: ShellToolContext,
     *,
     now: datetime | None = None,
@@ -383,8 +383,22 @@ def verify_approval_context(
     expires_at = _parse_iso(stored_payload.get("expires_at"))
     if _aware(now or datetime.now(UTC), "now") >= expires_at:
         raise ShellApprovalError("shell_approval_expired", "审批已过期")
-    if not request.requires_approval:
-        raise ShellApprovalError("shell_approval_not_required", "standing sandbox 命令不需要升级审批")
-    expected = request.approval_payload(context, expires_at=expires_at)
-    if expected != stored_payload:
+    if request is not None:
+        if not request.requires_approval:
+            raise ShellApprovalError("shell_approval_not_required", "standing sandbox 命令不需要升级审批")
+        expected = request.approval_payload(context, expires_at=expires_at)
+        if expected != stored_payload:
+            raise ShellApprovalError("shell_approval_context_changed", "命令、策略、快照或执行上下文已变化")
+        return
+    context_fields = {
+        "run_id": context.run_id,
+        "attempt_id": context.attempt_id,
+        "tool_call_id": context.tool_call_id,
+        "scope_kind": context.scope.kind,
+        "scope_id": context.scope.id,
+        "execution_snapshot_id": context.snapshot.execution_snapshot_id,
+        "standing_policy_hash": context.snapshot.policy_hash,
+        "toolchain_grant_hash": context.snapshot.toolchain_manifest_hash,
+    }
+    if any(stored_payload.get(name) != value for name, value in context_fields.items()):
         raise ShellApprovalError("shell_approval_context_changed", "命令、策略、快照或执行上下文已变化")

@@ -41,6 +41,9 @@ class HostShellExecutor:
         except ShellApprovalError as exc:
             raise HostShellError(exc.code, str(exc)) from exc
 
+    def context_for_run(self, run_id: str, tool_call_id: str) -> ShellToolContext:
+        return self.store.shell_context_for_approval(run_id, tool_call_id)
+
     def request_approval(
         self,
         request: ShellToolRequest,
@@ -123,6 +126,7 @@ class HostShellExecutor:
         context: ShellToolContext,
         *,
         expected_action_hash: str | None = None,
+        include_preview: bool = False,
     ) -> dict:
         """standing 直接执行；升级命令只接受已 claim 的审批，并在 spawn 前 consume。"""
         self._validate_context(context)
@@ -155,6 +159,25 @@ class HostShellExecutor:
                     )
                 except ShellApprovalError as exc:
                     raise HostShellError(exc.code, str(exc)) from exc
-            return await execute_tool(execution, backend=backend, journal=self.journal)
+            return await execute_tool(
+                execution,
+                backend=backend,
+                journal=self.journal,
+                include_preview=include_preview,
+            )
         finally:
             await backend.close()
+
+    async def execute_for_agent(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
+        return await self.execute(
+            request,
+            context,
+            expected_action_hash=expected_action_hash,
+            include_preview=True,
+        )

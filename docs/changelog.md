@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3-S6 B2 Agent Shell 工具与人类审批接线
+
+- 新增默认关闭的 Agent `shell` 工具，模型参数统一经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停，只有携带 expected_action_hash 的真实人类 HTTP 决策才能 claim/cancel shell 审批并恢复执行。shell_approvals 复用既有 ApprovalDTO/SSE/UI，旧 Approval 兼容；工具结果只返回脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭，真实模型留给 #15。详见[B2 证据](work/h3/s6-b2-agent-tool.md)。
+
 ## 2026-12-15 — H3-S6 B1 Host Shell 与真实 standing sandbox
 
 - 新增 HostShellExecutor，standing 命令从冻结快照/策略/ToolchainGrant 构造 ExecutionRequest 并走真实 bwrap；backend 工厂必须返回与冻结 manifest hash 一致的 grant，standing build/execute 统一校验 Store 上下文；approve/reject 仅由真实人类 UI/HTTP 决策调用、绑定同一 request/context/action_hash，execute 只消费 claimed 审批。git_write 仅单次开放 working_root/.git，普通 .git 仍只读，gitfile fail closed；取消/过期/篡改/上下文变化/二次消费在 spawn 前失败。完整脱敏 command_display、env allowlist 和请求级短超时已纳入契约。

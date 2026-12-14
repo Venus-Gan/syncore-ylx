@@ -34,12 +34,13 @@ from domain.execution import (
     RUN_TRANSITIONS,
     TERMINAL_STATUSES,
     ExecutionRequest,
+    ExecutionSnapshot,
     ProcessResult,
     run_transition_sources,
 )
 from domain.execution_events import check_execution_event, check_execution_ids
-from domain.ownership import WorkspaceExpertExecution
-from domain.policy import policy_hash, workspace_sandbox_policy
+from domain.ownership import RuntimeScope, WorkspaceExpertExecution
+from domain.policy import ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
 from domain.run_composition import (
     CompositionParticipant,
@@ -1147,6 +1148,107 @@ class WorkbenchStore:
                 context,
                 expected_action_hash=expected_action_hash,
             )
+
+    def pending_shell_approval(self, run_id: str) -> dict | None:
+        with self.sessions() as session:
+            record = self._shell_approvals.pending_for_run(session, run_id)
+            return self._shell_approvals.public(record) if record is not None else None
+
+    def pending_shell_approval_payload(self, run_id: str) -> dict | None:
+        record = self.pending_shell_approval(run_id)
+        if record is None:
+            return None
+        payload = dict(record["payload"])
+        return {
+            "approval_id": record["approval_id"],
+            "attempt_id": record["attempt_id"],
+            "tool_call_id": record["tool_call_id"],
+            "title": "允许执行 Shell 命令？",
+            "description": "请审查完整脱敏命令后决定是否执行。",
+            "action": "shell",
+            "kind": "approval",
+            "tool_name": "shell",
+            "parameters": {
+                "command_display": payload.get("command_display"),
+                "description": payload.get("description"),
+                "justification": payload.get("justification"),
+                "timeout_ms": payload.get("timeout_ms"),
+                "sandbox_permissions": payload.get("sandbox_permissions"),
+            },
+            "paths": [],
+            "allowed_decisions": ["approve", "reject"],
+            "action_hash": record["action_hash"],
+            "expires_at": record["expires_at"],
+        }
+
+    def shell_context_for_approval(self, run_id: str, tool_call_id: str) -> ShellToolContext:
+        context = self.execution_context_for_run(run_id)
+        snapshot = context["snapshot"]
+        data = dict(snapshot.policy or {})
+        policy = SandboxPolicy(
+            mode=data["mode"],
+            readable_roots=tuple(Path(value) for value in data.get("readable_roots", [])),
+            writable_roots=tuple(Path(value) for value in data.get("writable_roots", [])),
+            network=data.get("network", "disabled"),
+            env_allowlist=frozenset(data.get("env_allowlist", [])),
+            additional_toolchain_roots=tuple(Path(value) for value in data.get("additional_toolchain_roots", [])),
+            limits=ExecutionLimits(**dict(data.get("limits") or {})),
+        )
+        scope_values = {
+            "working_root": Path(snapshot.working_root),
+            "runtime_home": Path(snapshot.runtime_home),
+            "policy": policy,
+        }
+        if snapshot.scope_kind == "workspace":
+            scope = RuntimeScope.workspace(workspace_id=snapshot.scope_id, **scope_values)
+        elif snapshot.scope_kind == "workspace_expert":
+            scope = RuntimeScope.workspace_expert(
+                workspace_expert_id=snapshot.scope_id,
+                workspace_id=snapshot.workspace_id,
+                **scope_values,
+            )
+        else:
+            scope = RuntimeScope.expert(expert_id=snapshot.scope_id, **scope_values)
+        frozen = ExecutionSnapshot.create(
+            execution_snapshot_id=snapshot.id,
+            scope=scope,
+            runtime_revision=snapshot.runtime_revision,
+            config_hash=snapshot.config_hash or "0" * 64,
+            toolchain=context["toolchain"],
+        )
+        return ShellToolContext(
+            run_id=run_id,
+            attempt_id=context["attempt"].id,
+            tool_call_id=tool_call_id,
+            scope=scope,
+            snapshot=frozen,
+        )
+
+    def decide_shell_approval_human(
+        self,
+        run_id: str,
+        tool_call_id: str,
+        decision: str,
+        expected_action_hash: str,
+    ) -> dict:
+        context = self.shell_context_for_approval(run_id, tool_call_id)
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            if decision == "approve":
+                return self._shell_approvals.claim(
+                    session,
+                    None,
+                    context,
+                    expected_action_hash=expected_action_hash,
+                )
+            if decision == "reject":
+                return self._shell_approvals.reject(
+                    session,
+                    None,
+                    context,
+                    expected_action_hash=expected_action_hash,
+                )
+            raise ShellApprovalError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
 
     def claim_shell_approval(
         self,

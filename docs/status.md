@@ -33,6 +33,10 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ## 3. 验证结果与适用范围
 
+### 2026-12-15 H3-S6 B2 Agent Shell 工具与人类审批接线
+
+[H3-S6 B2](work/h3/s6-b2-agent-tool.md)：新增最小 Agent `shell` 工具，参数必须经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停并由 HTTP 人类决策携带 expected_action_hash 后 claim/cancel，再恢复执行。shell_approvals 投影为现有 ApprovalDTO，快照/SSE 优先展示完整脱敏命令；旧 Approval 兼容。工具只返回 preview、Artifact ID/摘要与稳定错误码，preview 替换 Host 路径并脱敏 token。生产 allow_shell 默认 False，bash/execute 白名单不变；未接真实模型，真实闭环属于 #15。
+
 ### 2026-12-15 H3-S6 B1 Host Shell 执行器隔离验证
 
 [H3-S6 B1](work/h3/s6-b1-host-shell.md)：新增 HostShellExecutor，从冻结 Context/Request 构造 ExecutionRequest，standing 命令走 execute_tool + BwrapExecutionBackend(require_toolchain=True)。升级命令在用户批准后 claim，spawn 前 consume；取消、过期、篡改、上下文变化和二次消费均在真实 bwrap 启动前失败。git_write 只在 workspace_write 基础下把 working_root/.git 加入单次有效策略，普通 .git 仍只读，gitfile/linked worktree fail closed。真实 bwrap 验证连续命令、Git 读写、Artifact/RunEvent 关联和失败路径；network/danger 仍拒绝。未接 Agent/模型，未开放生产白名单。

@@ -354,7 +354,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
 - H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；生产 Shell 白名单仍关闭，#14 未验收。
 - H3-S6 阶段 A 只开放模型输入与审批 seam：模型只能提供 command、description、相对 workdir、timeout_ms、sandbox_permissions 与 justification；`shell_approvals` 以一次性状态绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL，claim 与 spawn 前复核。network/danger 不可升级，`git_write` 需显式策略和逐次审批。
-- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed；尚未注册 Agent 工具或开放生产白名单。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)。
+- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed。B2 新增默认关闭的 Agent shell 工具：模型参数经 ShellToolRequest 校验，standing 连续执行，升级通过 interrupt 暂停并由携带 expected_action_hash 的人类 HTTP 决策 claim/cancel 后恢复；shell_approvals 复用 ApprovalDTO/SSE/UI，工具结果只含脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)、[B2](../../work/h3/s6-b2-agent-tool.md)。
 - [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close(*, grace_seconds=0.1)`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
@@ -391,9 +391,3 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - repository 集成测试固定事务归属、事件序号、审批一次性领取、消息归档与 Artifact 元数据。
 - 浏览器验收覆盖 Workspace/Conversation/Run 主链路、专家双作用域、恢复与响应式关键路径。
 - 工具链、OpenAPI/TS 生成一致性与内部 AST 门禁在 CI 与 `ylx test` 中执行。
-
-当前已验证结果、未验证边界和生产 revision 见[项目当前状态](../../status.md)；H2 的具体数字、证据索引和复现命令见[H2 收尾](../../work/h2/closeout.md)与[H2 证据](../../work/h2/evidence/README.md)；历史专项记录见[Agent 工作台历史](../../history/agent-workbench/README.md)。启动、配置和恢复按[Agent 工作台使用手册](../../runbooks/agent-workbench.md)执行。
-
-## 11. 历史
-
-参见[Agent 工作台历史](../../history/agent-workbench/README.md)的月度索引。功能、接口、数据、状态或依赖变化时，在对应月份历史中追加条目并同步更新本总览与相关图；当前实现状态和缺口统一见[项目当前状态](../../status.md)与[项目路线图](../../roadmap.md)。

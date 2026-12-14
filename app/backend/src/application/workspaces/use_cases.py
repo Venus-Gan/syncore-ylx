@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from application.artifacts.ports import ArtifactSpoolCleanup
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
@@ -45,6 +46,7 @@ class WorkspaceCommands:
         writer: WorkspaceWriter,
         directory: WorkspaceDirectory,
         deletion: WorkspaceDeletionStore,
+        spools: ArtifactSpoolCleanup,
         locks: RuntimeLocks,
         bindings: ProviderBindings,
         default_model: str,
@@ -53,6 +55,7 @@ class WorkspaceCommands:
         self.writer = writer
         self.directory = directory
         self.deletion = deletion
+        self.spools = spools
         self.locks = locks
         self.bindings = bindings
         self.default_model = default_model
@@ -163,6 +166,8 @@ class WorkspaceCommands:
             for conversation_id in conversation_ids:
                 if store.active_run_for_conversation(conversation_id) is not None:
                     raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，删除已中止")
+            # 先按 Run/Attempt 清理受管 spool；失败时保留 DB 与 Home，允许幂等重试。
+            self.spools.delete_workspace(workspace_id)
             # 工作区永久删除会移除整个 Agent Home，checkpoint 无需逐个加载 runtime；
             # 这也避免在 Provider 凭据缺失时把删除错误地依赖为模型可用。
             homes = store.delete_host(

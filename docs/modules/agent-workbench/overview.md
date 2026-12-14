@@ -60,7 +60,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 校验历史快照及已发布流摘要后，按会话提供二进制分页或完整附件，不使用普通下载路径。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
+| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 校验历史快照及已发布流摘要后，按会话提供二进制分页或完整附件，不使用普通下载路径。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner、Run 和 Attempt 清理受管 spool，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |

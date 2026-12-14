@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；S1、S2、S3、S4 已完成集成验收，S5 已完成分支实现与列明隔离验证。本文不提前宣告 S5 整票验收，后续边界见各票。
+> 状态：设计已闭环，8 张实施票已发布；S1、S2、S3、S4 已完成集成验收，S5 已完成分支实现、授权读取与删除生命周期隔离验证，待 Lead 验收。本文不提前宣告 S5 整票验收，后续边界见各票。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -21,7 +21,7 @@
 | H3-S2 | [#9 Linux bwrap 最小真实执行](https://github.com/Venus-Gan/syncore-ylx/issues/9) | #8 | 宿主路径镜像、安全隔离、无 Host fallback |
 | H3-S3 | [#10 ToolchainGrant 锁定工具链](https://github.com/Venus-Gan/syncore-ylx/issues/10) | #9 | 显式清单、doctor、只读工具链、Snapshot/config_hash 与失败关闭；[证据](s3-toolchain.md) |
 | H3-S4 | [#11 进程身份与统一生命周期](https://github.com/Venus-Gan/syncore-ylx/issues/11) | #9 | 超时/取消/关闭、后代回收、PID 复用保护 |
-| H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取与三层事件 |
+| H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取、删除生命周期与三层事件 |
 | H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | standing sandbox 自主执行、精确 hash/TTL；白名单仍关闭 |
 | H3-S7 | [#14 ChangeSet 与编码验证报告](https://github.com/Venus-Gan/syncore-ylx/issues/14) | #13 | 脏工作区、多 Attempt、非 Git 限制、patch 与 RunTrace |
 | H3-S8 | [#15 真实编码闭环验收与生产开放](https://github.com/Venus-Gan/syncore-ylx/issues/15) | #14 | 真实模型、多任务采样，通过后才开放生产 Shell |
@@ -34,7 +34,7 @@
           #11 → #12 ─┴→ #13 → #14 → #15
 ~~~
 
-当前 frontier 为 #12；S5 验收后释放 #13，再进入共享集成链。S3 已完成集成验收，不提前并行修改同一接缝。
+当前 frontier 为 #12；S5 已实现并完成隔离验证，待 Lead 验收后释放 #13，再进入共享集成链。S3 已完成集成验收，不提前并行修改同一接缝。
 
 ## 3. 固定边界
 
@@ -45,4 +45,4 @@
 
 ## 4. 验证边界
 
-当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收。S5 已完成分支内输出/spool 证据，仍不是整票验收：S5 的授权下载与删除编排等边界未覆盖；生产 Shell、审批、ChangeSet 和真实模型成功率仍待后续票验证。不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。
+当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收。S5 已完成分支内输出/spool、授权读取与 Workspace/Run 删除生命周期证据，仍待 Lead 验收，生产 Shell、审批、ChangeSet 和真实模型成功率仍待后续票验证。不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。

@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3-S5 B2b Workspace/Run 受管输出删除
+
+- Conversation 与 Workspace 永久删除在既有 DB/Home 清理前，按会话 owner、Run/Attempt 和历史 Snapshot 清理受管 execution_spool；覆盖已发布文件与未登记孤儿，保留其他 Attempt、Expert、Workspace 与普通附件。
+- 清理失败返回 artifact_spool_delete_failed（409），数据库与 Home 保留供幂等重试；错误不泄露路径。无全局 GC。见[删除测试](../app/backend/tests/test_h3_spool_deletion.py)与[阶段记录](work/h3/s5-spool-artifact.md)。
+
 ## 2026-12-15 — H3-S5 B2a 受管输出授权下载复审修复
 
 - 普通附件保留原 Content-Type；OpenAPI 同时声明 `*/*` 与 `application/octet-stream`，受管输出仍按二进制附件消费。仅精确的 `execution_spool/<64hex>/<32hex>` 受管布局被保留，普通 Home 中的其他同名目录继续登记和下载。

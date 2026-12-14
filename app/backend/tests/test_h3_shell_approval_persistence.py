@@ -12,7 +12,7 @@ from contract_gate import initialize_empty_contract
 from domain.execution import ExecutionSnapshot
 from domain.ownership import RuntimeScope
 from domain.policy import workspace_sandbox_policy
-from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest
+from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest, shell_action_hash
 from domain.toolchain import ToolchainExecutable, ToolchainGrant, ToolchainRoot
 from migration_revisions import FUNCTIONAL_HEAD, REVISION_0031
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
@@ -170,6 +170,32 @@ def test_claim_rejects_tampered_payload_and_duplicate_pending(tmp_path):
     with pytest.raises(ShellApprovalError) as caught:
         store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
     assert caught.value.code == "shell_approval_hash_mismatch"
+    assert store.shell_approval(run.id, context.tool_call_id)["status"] == "pending"
+
+
+@pytest.mark.parametrize("mode", ["column", "payload_rehash"])
+def test_expiry_column_and_payload_must_match_even_with_recomputed_hash(tmp_path, mode):
+    from db_models import ShellApprovalRecord
+
+    store, run, _grant_value = _store_run(tmp_path)
+    context = _context(store, run)
+    request = _request(context)
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    created = store.create_shell_approval(request, context, now=now)
+    changed_expiry = (now + timedelta(seconds=600)).isoformat()
+
+    with store.sessions.begin() as session:
+        record = session.get(ShellApprovalRecord, created["approval_id"])
+        if mode == "column":
+            record.expires_at = changed_expiry
+        else:
+            payload = {**record.action_payload, "expires_at": changed_expiry}
+            record.action_payload = payload
+            record.action_hash = shell_action_hash(payload)
+
+    with pytest.raises(ShellApprovalError) as caught:
+        store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
+    assert caught.value.code == "shell_approval_expiry_mismatch"
     assert store.shell_approval(run.id, context.tool_call_id)["status"] == "pending"
 
 
@@ -376,6 +402,27 @@ def test_conversation_delete_removes_shell_approval_rows(tmp_path):
 
     with store.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
+
+
+def test_cancelled_shell_approval_does_not_block_0032_downgrade(tmp_path):
+    url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
+    initialize_empty_contract(url, tmp_path)
+    run_migrations(url, "head")
+    store = WorkbenchStore(url, tmp_path)
+    try:
+        store.ensure_default("deepseek-chat", tmp_path / "workspace")
+        conversation = store.list_conversations()[0]
+        run, _ = store.create_run(conversation.id, "shell-downgrade-operation-12345678", "hello")
+        context = _context(store, run)
+        store.create_shell_approval(_request(context), context)
+        store.transition(run.id, "pending", "failed")
+        store.cancel_shell_approvals(run.id)
+        assert store.shell_approval(run.id, context.tool_call_id)["status"] == "cancelled"
+
+        downgrade_migrations(url, REVISION_0031)
+        assert "shell_approvals" not in inspect(store.engine).get_table_names()
+    finally:
+        store.engine.dispose()
 
 
 def test_0032_shell_approval_migration_is_additive_and_downgrade_guarded(tmp_path):

@@ -1,7 +1,8 @@
 """0032：新增一次性 Shell 升级审批；旧库不自动生成任何 pending 授权。
 
 本表与 HITL approvals 分离：Shell 审批只绑定精确命令摘要与执行上下文，
-不形成命令前缀或 session 授权。存在任何审批行时拒绝降级，避免丢失一次性状态。
+不形成命令前缀或 session 授权。存在 pending/claimed 审批时拒绝降级，避免留下
+可继续消费的授权；cancelled/expired 审计行不阻塞降级。
 """
 
 import sqlalchemy as sa
@@ -46,8 +47,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if op.get_bind().exec_driver_sql("SELECT 1 FROM shell_approvals LIMIT 1").first():
-        raise RuntimeError("0032_downgrade_requires_review: 旧版本无法保留 Shell 审批状态")
+    if (
+        op.get_bind()
+        .exec_driver_sql("SELECT 1 FROM shell_approvals WHERE status IN ('pending', 'claimed') LIMIT 1")
+        .first()
+    ):
+        raise RuntimeError("0032_downgrade_requires_review: 旧版本无法保留活动 Shell 审批")
     op.drop_index("ix_shell_approvals_pending_run", table_name="shell_approvals")
     op.drop_index("ix_shell_approvals_status", table_name="shell_approvals")
     op.drop_index("ix_shell_approvals_conversation_id", table_name="shell_approvals")

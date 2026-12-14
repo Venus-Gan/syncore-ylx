@@ -205,6 +205,10 @@ class ShellApprovalRepository:
     @staticmethod
     def _verify_stored(record: ShellApprovalRecord) -> None:
         payload = record.action_payload if isinstance(record.action_payload, dict) else {}
+        # expires_at 列与 payload 是同一事实的两份持久化；即使 hash 被同步重算，
+        # 两者不一致也不能成为可领取审批。
+        if payload.get("expires_at") != record.expires_at:
+            raise ShellApprovalError("shell_approval_expiry_mismatch", "审批有效期列与动作快照不一致")
         if shell_action_hash(payload) != record.action_hash:
             raise ShellApprovalError("shell_approval_hash_mismatch", "审批动作快照已被篡改")
 

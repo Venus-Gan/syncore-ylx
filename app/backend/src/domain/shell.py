@@ -35,6 +35,15 @@ _FORBIDDEN_ESCALATIONS = frozenset(
 )
 _MODEL_FIELDS = frozenset({"command", "description", "workdir", "timeout_ms", "sandbox_permissions", "justification"})
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+# curl/sshpass/mysql 的短选项无法仅靠值形状可靠识别，命中时整段显示脱敏。
+_SENSITIVE_INVOCATION = re.compile(
+    r"""(?i)(?:^|[\s;&|])(?:
+        curl\b[^\n]*?\s(?:-u\S*|--user(?:=|\s))|
+        sshpass\b[^\n]*?\s-p\S*|
+        mysql\b[^\n]*?\s(?:-p\S*|--password(?:=|\s))
+    )""",
+    re.VERBOSE,
+)
 _SECRET_TEXT = (
     # URL userinfo（用户名和密码）整体移除，保留 scheme 与 host。
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
@@ -96,6 +105,8 @@ def _canonical_json(value: Any) -> str:
 
 
 def _display(value: str) -> str:
+    if _SENSITIVE_INVOCATION.search(value):
+        return "[redacted]"
     text = value
     for pattern, replacement in _SECRET_TEXT:
         text = pattern.sub(replacement, text)

@@ -23,7 +23,7 @@
 | --- | --- | --- | --- |
 | ShellToolRequest | 未来 Agent 工具适配器 | Store 输入校验、future execution adapter | 纯领域，无 DB/API 变化 |
 | ShellApprovalRequest | Store.create_shell_approval | shell_approvals.action_payload/action_hash | payload 不保存完整命令；旧库无行 |
-| shell_approvals | Store.create_shell_approval | Store.claim/consume；Conversation/Workspace/Expert 删除；备份/恢复 | 0032 新增表；旧库为空，不生成 pending 授权；有行时拒绝降级 |
+| shell_approvals | Store.create_shell_approval | Store.claim/consume；Conversation/Workspace/Expert 删除；备份/恢复 | 0032 新增表；旧库为空，不生成 pending 授权；pending/claimed 行拒绝降级，cancelled 不阻塞 |
 | Store 审批方法 | 未来 Agent 工具循环 | 未来 B 阶段 spawn 入口 | 无 HTTP/OpenAPI/TypeScript 契约变化 |
 
 已同步的删除与恢复消费者：conversations.py、workspaces.py、persistence/expert_service.py 在删除 owner 前清理本表；backup.py 在 0032 后要求该表并随活动 Run 恢复取消 pending/claimed 审批。
@@ -38,9 +38,9 @@
 
 ## 4. 测试与验收证据
 
-- tests/test_h3_shell_approval.py：模型字段白名单、相对 workdir、timeout 上限、network/danger 拒绝、workspace_write/git_write 语义、action_hash 全字段绑定；复审补 AWS_SECRET_ACCESS_KEY、Cookie、URL userinfo、CLI --api-key/--password、Bearer 与前后缀键名的脱敏回归。
-- tests/test_h3_shell_approval_persistence.py：一次性 claim/consume、重复领取、篡改 payload、过期状态；复审补 cancelling 与四类终态下 create/claim/consume 全拒绝、领取后过期、cwd/snapshot/grant/policy 变化拒绝、Workspace/Expert 删除清理、0032 索引与空 pending 行断言。
-- 定向回归同时覆盖 loop 取消同步、备份恢复取消审批、现有 HITL Approval、spool 生命周期、Toolchain Snapshot、H1 Shell disabled 与 H2 Attempt 回填。
+- tests/test_h3_shell_approval.py：模型字段白名单、相对 workdir、timeout 上限、network/danger 拒绝、workspace_write/git_write 语义、action_hash 全字段绑定；复审补 AWS_SECRET_ACCESS_KEY、Cookie、URL userinfo、CLI --api-key/--password、Bearer、前后缀键名，以及 curl -u/--user、sshpass -p、mysql -p 的整段脱敏回归。
+- tests/test_h3_shell_approval_persistence.py：一次性 claim/consume、重复领取、篡改 payload、过期状态；复审补 cancelling 与四类终态下 create/claim/consume 全拒绝、领取后过期、cwd/snapshot/grant/policy 变化拒绝、expires_at 列/payload 精确一致（含重算 hash）、cancelled 行降级、Workspace/Expert 删除清理、0032 索引与空 pending 行断言。
+- 定向回归同时覆盖 loop 取消与 failed/interrupted 终态取消、备份恢复取消审批、现有 HITL Approval、spool 生命周期、Toolchain Snapshot、H1 Shell disabled 与 H2 Attempt 回填。
 
 ## 5. 后续 B 阶段接缝
 

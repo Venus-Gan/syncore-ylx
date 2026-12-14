@@ -236,6 +236,28 @@ async def test_cancel_after_tool_completed_is_cancelled_and_hitl_cancel_clears_a
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["failed", "interrupted"])
+async def test_settle_terminal_cancels_shell_approval(tmp_path, target):
+    from test_h3_shell_approval_persistence import _context, _request
+
+    from db_models import ShellApprovalRecord
+
+    store, coordinator = make_coordinator(tmp_path)
+    _, run = new_run(store, f"terminal-shell-{target}-12345678", "hello")
+    context = _context(store, run)
+    store.create_shell_approval(_request(context), context)
+
+    payload = {"status": target}
+    if target == "interrupted":
+        payload["unknown_side_effects"] = True
+    assert await coordinator.loop._settle_terminal(run, target, None, payload)
+    with store.sessions() as session:
+        approval = session.scalar(select(ShellApprovalRecord).where(ShellApprovalRecord.run_id == run.id))
+    assert approval is not None and approval.status == "cancelled"
+    await coordinator.close()
+
+
+@pytest.mark.asyncio
 async def test_host_close_interrupts_blocked_run_without_hanging_task(tmp_path):
     runtime = ControlledRuntime(Settings(data_dir=tmp_path, runtime="fake", stream_delay=0), "streaming")
     store, coordinator = make_coordinator(tmp_path, runtime)

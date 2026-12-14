@@ -449,6 +449,8 @@ class ExecutionLoop:
         if target != "succeeded":
             self.store.cancel_pending_approvals(run.id)
             self.store.resolve_approval(run.id, success=False)
+        # 所有终态都不能保留可消费的 Shell 升级审批。
+        self.store.cancel_shell_approvals(run.id)
         if target == "failed":
             logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
         await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)

@@ -28,7 +28,7 @@
 
 ## 验证与可观察性
 
-- 测试覆盖 0031 → 0032、表/索引存在、旧库无 pending 行、存在审批行时拒绝降级、空表可降级。
+- 测试覆盖 0031 → 0032、表/索引存在、旧库无 pending 行、存在 pending/claimed 行时拒绝降级、cancelled 行不阻塞降级。
 - 审批消费者测试覆盖重复 claim、重复 spawn、篡改、过期、终态 Run、上下文变化和 Conversation 删除清理。
 - 迁移 ID 记录在 alembic_version；审批记录保留 action_hash 和状态用于审计，不保存完整命令。
 
@@ -36,7 +36,7 @@
 
 - 迁移前按现有 Host DB 备份流程备份；备份 manifest 在 0032 后要求 shell_approvals。
 - DDL 失败保留原数据库；按既有迁移恢复手册从备份恢复到新目录，不直接重放部分 DDL。
-- 降级在存在任何 shell_approvals 行时以 0032_downgrade_requires_review 拒绝，避免丢失一次性状态。
+- 降级在存在 pending/claimed shell_approvals 行时以 0032_downgrade_requires_review 拒绝；cancelled/expired 审计行允许随表降级，不保留可消费授权。
 - 恢复活动 Run 时，临时副本把 pending/claimed Shell 审批置为 cancelled；不自动重放。
 
 ## 历史链接

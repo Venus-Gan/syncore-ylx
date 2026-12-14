@@ -210,6 +210,37 @@ def test_display_redacts_review_secret_forms_before_persisting_payload(tmp_path,
     assert "[redacted]" in serialized, fragment
 
 
+@pytest.mark.parametrize(
+    ("fragment", "secret"),
+    [
+        ("curl -u deploy:curl-pass-111 https://example.test", "curl-pass-111"),
+        ("curl --user deploy:curl-pass-222 https://example.test", "curl-pass-222"),
+        ("sshpass -p ssh-pass-333 ssh host", "ssh-pass-333"),
+        ("mysql -pmysql-pass-444 -h db", "mysql-pass-444"),
+        ("mysql -p mysql-pass-555 -h db", "mysql-pass-555"),
+    ],
+)
+def test_short_option_sensitive_invocations_redact_entire_display(tmp_path, fragment, secret):
+    context = _context(tmp_path)
+    request = ShellToolRequest.from_model_arguments(
+        {
+            "command": "true && " + fragment,
+            "description": f"运行 {fragment}",
+            "timeout_ms": 10_000,
+            "sandbox_permissions": "git_write",
+            "justification": f"需要检查 {fragment}",
+        },
+        context,
+    )
+    approval = ShellApprovalRequest.create(request, context)
+
+    assert approval.payload["command_display"] == "[redacted]"
+    assert approval.payload["description"] == "[redacted]"
+    assert approval.payload["justification"] == "[redacted]"
+    serialized = json.dumps(dict(approval.payload), ensure_ascii=False)
+    assert secret not in serialized, fragment
+
+
 def test_action_hash_binds_exact_command_cwd_scope_snapshot_policy_toolchain_ids_and_ttl(tmp_path):
     base_context = _context(tmp_path)
     request = ShellToolRequest.from_model_arguments(

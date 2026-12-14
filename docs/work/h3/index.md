@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；S1、S2 已集成验收，S3–S8 未开始。
+> 状态：设计已闭环，8 张实施票已发布；S1、S2 已集成验收，S4 已有切片验证记录，后续验收见各票。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -10,6 +10,7 @@
 - [一手源码调研](reference-research.md)：Octop、ZCode、Codex、DeepSeek Harness 的固定 commit 与源码证据。
 - [S1 Fake 输出契约证据](s1-fake-output.md)：preview/spool、事件身份、close 与测试边界。
 - [S2 Linux bwrap 证据](s2-linux-bwrap.md)：真实 jail、安全矩阵、无 Host fallback 与后续边界。
+- [S4 进程身份与生命周期证据](s4-process-lifecycle.md)：真实进程树、身份复核、并发关闭及故障注入。
 - [交付计划](../../specs/local-harness/delivery-plan.md)与[需求追踪](../../specs/local-harness/traceability.md)：跨阶段顺序与目标测试入口。
 
 ## 2. 实施票与依赖
@@ -44,4 +45,4 @@
 
 ## 4. 验证边界
 
-当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约和 S2 真实 bwrap 集成验收。完整进程回收、Artifact 持久化、审批、ChangeSet 和真实模型成功率仍未实施验证，不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。
+当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约和 S2 真实 bwrap 集成验收。S4 的 Linux 进程回收证据仅覆盖 adapter；Artifact 持久化、审批、ChangeSet 和真实模型成功率仍待验证，不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。

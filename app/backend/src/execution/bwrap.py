@@ -1,7 +1,7 @@
 """Linux bubblewrap 执行适配器。
 
-唯一 Host 进程入口是 bwrap 本身；命令只在 jail 内执行。本模块实现 S2 的
-路径镜像与最小隔离，完整进程身份和持久 Artifact 分属后续切片。
+唯一 Host 进程入口是 bwrap 本身；命令只在 jail 内执行。进程身份复核和
+命名空间回收由 execution.process 负责，不在此实现持久 Artifact。
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Literal
 from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
 from execution.fake import _bounded_preview
+from execution.process import ProcessRef
 
 _LOGGER = logging.getLogger(__name__)
 _DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -254,7 +255,9 @@ class _BwrapExecutionHandle:
         on_settled: Callable[[], None],
     ) -> None:
         self._request = request
+        self._policy_hash = request.policy_hash
         self._process = process
+        self._launcher = ProcessRef(request.execution_id, process.pid)
         self._policy = policy
         self._on_settled = on_settled
         self._events: asyncio.Queue[ProcessEvent | None] = asyncio.Queue()
@@ -289,7 +292,7 @@ class _BwrapExecutionHandle:
                 self._emit(event_type(sequence=self._next_sequence(), data=data))
 
     async def _run(self) -> None:
-        self._emit(ProcessEvent.started(sequence=self._next_sequence()))
+        self._emit(ProcessEvent.started(sequence=self._next_sequence(), identity=self._launcher.identity))
         assert self._process.stdout is not None and self._process.stderr is not None
         readers = [
             asyncio.create_task(self._read_stream(self._process.stdout, self._stdout)),
@@ -298,33 +301,48 @@ class _BwrapExecutionHandle:
         wait_task = asyncio.create_task(self._process.wait())
         cancel_task = asyncio.create_task(self._cancel_requested.wait())
         timeout = self._request.policy.limits.wall_seconds
+        unknown = False
         timed_out = False
         cancelled = False
         try:
             done, _ = await asyncio.wait({wait_task, cancel_task}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-            if wait_task not in done:
+            if wait_task in done:
+                unknown = wait_task.result() < 0
+            else:
                 timed_out = cancel_task not in done
                 cancelled = not timed_out
-                self._process.terminate()
-                try:
-                    await asyncio.wait_for(asyncio.shield(wait_task), self._grace_seconds)
-                except TimeoutError:
-                    self._process.kill()
-                    await wait_task
-            await asyncio.gather(*readers)
-            cancelled = cancelled or self._output_limit_reached
-            await self._settle(
-                wait_task.result(),
-                timed_out=timed_out,
-                cancelled=cancelled,
-                output_limit_reached=self._output_limit_reached,
-            )
+                unknown = await self._launcher.stop(wait_task, self._grace_seconds)
+            # 身份失配或内核拒绝信号时不能无限等 EOF，也不能关闭整个
+            # subprocess transport（其 close 会再次向数字 PID 发送 KILL）。
+            _, pending = await asyncio.wait({wait_task, *readers}, timeout=0.5)
+            if pending:
+                unknown = True
+                for reader in (self._process.stdout, self._process.stderr):
+                    # CPython asyncio 的 StreamReader 没有公共 close；仅关闭本端读管道。
+                    reader._transport.close()
+            unknown |= any(task.done() and task.exception() is not None for task in readers)
         finally:
-            cancel_task.cancel()
-            await asyncio.gather(cancel_task, *readers, wait_task, return_exceptions=True)
+            tasks = [cancel_task, *readers, wait_task]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self._launcher.close()
+        await self._settle(
+            self._process.returncode,
+            timed_out=timed_out and not self._output_limit_reached,
+            cancelled=cancelled or self._output_limit_reached,
+            output_limit_reached=self._output_limit_reached,
+            unknown_side_effects=unknown,
+        )
 
     async def _settle(
-        self, returncode: int, *, timed_out: bool, cancelled: bool, output_limit_reached: bool = False
+        self,
+        returncode: int | None,
+        *,
+        timed_out: bool,
+        cancelled: bool,
+        output_limit_reached: bool,
+        unknown_side_effects: bool,
     ) -> None:
         stdout_raw = bytes(self._stdout.raw)
         stderr_raw = bytes(self._stderr.raw)
@@ -374,6 +392,7 @@ class _BwrapExecutionHandle:
             stderr_spool=stderr_spool,
             output_truncated=truncated,
             output_limit_reached=output_limit_reached,
+            unknown_side_effects=unknown_side_effects,
         )
         if self._result is not None:
             return
@@ -394,6 +413,8 @@ class _BwrapExecutionHandle:
                 "execution_id": self._request.execution_id,
                 "tool_call_id": self._request.tool_call_id,
                 "exit_code": result.exit_code,
+                "unknown_side_effects": result.unknown_side_effects,
+                "policy_hash": self._policy_hash,
             },
         )
         self._result = result
@@ -403,9 +424,8 @@ class _BwrapExecutionHandle:
             )
         )
         self._events.put_nowait(None)
-        if not self._done.done():
-            self._done.set_result(result)
         self._on_settled()
+        self._done.set_result(result)
 
     async def events(self) -> AsyncIterator[ProcessEvent]:
         while True:
@@ -420,8 +440,9 @@ class _BwrapExecutionHandle:
     async def cancel(self, *, grace_seconds: float) -> ProcessResult:
         if self._result is not None:
             return self._result
-        self._grace_seconds = max(0.0, grace_seconds)
-        self._cancel_requested.set()
+        if not self._cancel_requested.is_set():
+            self._grace_seconds = min(5.0, max(0.0, grace_seconds))
+            self._cancel_requested.set()
         return await self.wait()
 
 
@@ -431,11 +452,25 @@ class BwrapExecutionBackend:
         self._output_policy = output_policy
         self._active: set[_BwrapExecutionHandle] = set()
         self._closed = False
+        self._startup = asyncio.Lock()
 
     async def start(self, request: ExecutionRequest) -> ExecutionHandle:
-        if self._closed:
-            raise RuntimeError("ExecutionBackend is closed")
+        async with self._startup:
+            if self._closed:
+                raise RuntimeError("ExecutionBackend is closed")
+            # 调用方在 spawn 中途取消也不能绕过登记和统一回收。
+            launching = asyncio.create_task(self._launch(request))
+            try:
+                return await asyncio.shield(launching)
+            except asyncio.CancelledError:
+                handle = await launching
+                await handle.cancel(grace_seconds=0.1)
+                raise
+
+    async def _launch(self, request: ExecutionRequest) -> ExecutionHandle:
         plan = build_bwrap_plan(request, executable=self._executable)
+        if not ProcessRef.supported():
+            raise SandboxExecutionError("sandbox_unavailable", "bwrap 生命周期需要 Linux pidfd 和可读的 procfs")
         try:
             process = await asyncio.create_subprocess_exec(
                 *plan.argv,
@@ -443,6 +478,7 @@ class BwrapExecutionBackend:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env={},
+                start_new_session=True,
             )
         except (FileNotFoundError, PermissionError, OSError) as exc:
             raise SandboxExecutionError("sandbox_start_failed", "bwrap 启动失败；未执行 Host 命令") from exc
@@ -456,9 +492,12 @@ class BwrapExecutionBackend:
         limit = request.policy.limits.output_bytes
         return 64 * 1024 if limit is None else max(1, min(limit, 64 * 1024))
 
-    async def close(self) -> None:
+    async def close(self, *, grace_seconds: float = 0.1) -> None:
         self._closed = True
-        await asyncio.gather(*(handle.cancel(grace_seconds=0.1) for handle in tuple(self._active)))
+        # 先关闭准入，等已启动的进程完成登记，再在锁外并发结算。
+        async with self._startup:
+            active = tuple(self._active)
+        await asyncio.gather(*(handle.cancel(grace_seconds=grace_seconds) for handle in active))
 
     @property
     def active_execution_count(self) -> int:

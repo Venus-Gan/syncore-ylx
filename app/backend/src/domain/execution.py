@@ -263,6 +263,18 @@ class SpoolMetadata:
             raise ValueError("SpoolMetadata.sha256 必须是小写 SHA-256")
 
 
+@dataclass(frozen=True, slots=True)
+class ProcessIdentity:
+    """Host 观察到的进程身份；不把可操作的文件描述符放入事件。"""
+
+    execution_id: str
+    pid: int
+    pgid: int | None
+    start_ticks: int | None
+    boot_id: str | None
+    pidfd_available: bool
+
+
 ProcessEventType = Literal["started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"]
 _PROCESS_EVENT_TYPES = frozenset({"started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"})
 
@@ -281,6 +293,7 @@ class ProcessEvent:
     artifact_id: str | None = None
     execution_id: str | None = None
     tool_call_id: str | None = None
+    identity: ProcessIdentity | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sequence, int) or self.sequence < 1:
@@ -301,8 +314,8 @@ class ProcessEvent:
                 raise ValueError(f"ProcessEvent.{field_name} 必须是非空关联 ID")
 
     @classmethod
-    def started(cls, *, sequence: int) -> ProcessEvent:
-        return cls(sequence=sequence, type="started")
+    def started(cls, *, sequence: int, identity: ProcessIdentity | None = None) -> ProcessEvent:
+        return cls(sequence=sequence, type="started", identity=identity)
 
     @classmethod
     def stdout(cls, *, sequence: int, data: str) -> ProcessEvent:

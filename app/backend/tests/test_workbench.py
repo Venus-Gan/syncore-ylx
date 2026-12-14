@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client, create_test_app, operation_id
+from fastapi.testclient import TestClient
 
 from config import Settings
 from runtime_adapter import FakeRuntime
@@ -58,6 +59,20 @@ def test_health_and_bootstrap(client):
     assert data["snapshot"]["owner"]["kind"] == "workspace"
     assert data["snapshot"]["owner"]["workspace_id"] == data["current_workspace_id"]
     assert Path(data["workspaces"][0]["root_path"]).parts[-1] == "workspace"
+
+
+def test_explicit_web_dist_serves_staged_frontend(settings, tmp_path):
+    web_dist = tmp_path / "staged-web"
+    web_dist.mkdir()
+    (web_dist / "index.html").write_text("<html><body>portable staging</body></html>", encoding="utf-8")
+    settings.web_dist = web_dist
+
+    app = create_test_app(settings)
+    with TestClient(app, base_url=LOCAL_BASE_URL, client=LOCAL_CLIENT) as test_client:
+        response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert "portable staging" in response.text
 
 
 def test_create_conversation_uses_current_workspace_or_explicit_workspace(client):

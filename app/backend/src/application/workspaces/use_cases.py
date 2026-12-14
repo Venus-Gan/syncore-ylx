@@ -66,7 +66,7 @@ class WorkspaceCommands:
         except OSError as exc:
             logger.warning(
                 "workspace directory picker failed",
-                extra={"event": "workspace.directory_picker_failed", "context": {"error": type(exc).__name__}},
+                extra={"event": "workspace.directory_picker_failed", "context": {"error_type": type(exc).__name__}},
             )
             raise WorkbenchError(
                 "workspace_picker_failed",

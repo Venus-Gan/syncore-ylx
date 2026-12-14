@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     runtime: str = "octop"
     bind_host: str = "127.0.0.1"
     web_origin: str = "http://127.0.0.1:5173"
+    web_dist: Path | None = None
     max_request_body_bytes: int = Field(default=1024 * 1024, gt=0)
     request_timeout_seconds: float = Field(default=60.0, gt=0)
     ask_expert_timeout_seconds: float = Field(default=300.0, gt=0)

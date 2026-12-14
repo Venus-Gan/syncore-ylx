@@ -192,10 +192,13 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
 
     @app.middleware("http")
     async def correlation(request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
-        trace_id = request.headers.get("x-trace-id") or uuid.uuid4().hex
+        from logging_setup import http_correlation_ids, http_log_path
+
+        request_id, operation_id, trace_id = http_correlation_ids(request.headers)
+        request_id = request_id or "req_" + uuid.uuid4().hex
+        trace_id = trace_id or uuid.uuid4().hex
         started = time.perf_counter()
-        with log_context(request_id=request_id, trace_id=trace_id):
+        with log_context(request_id=request_id, operation_id=operation_id, trace_id=trace_id):
             try:
                 path = request.url.path
                 # 目录选择器等待用户交互，不受普通 API 请求超时约束；其余 /api 请求保持原超时。
@@ -210,7 +213,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                     extra={
                         "event": "http.request_timeout",
                         "duration_ms": (time.perf_counter() - started) * 1000,
-                        "context": {"method": request.method, "path": request.url.path},
+                        "context": {"method": request.method, "path": http_log_path(request.scope)},
                     },
                 )
                 response = JSONResponse(
@@ -223,7 +226,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                     extra={
                         "event": "http.request_failed",
                         "duration_ms": (time.perf_counter() - started) * 1000,
-                        "context": {"method": request.method, "path": request.url.path},
+                        "context": {"method": request.method, "path": http_log_path(request.scope)},
                     },
                 )
                 raise
@@ -236,7 +239,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                     "duration_ms": (time.perf_counter() - started) * 1000,
                     "context": {
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": http_log_path(request.scope),
                         "status": response.status_code,
                     },
                 },
@@ -269,7 +272,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         )
 
     app.include_router(router, prefix="/api")
-    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    dist = settings.web_dist or Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if dist.exists():
         app.mount("/", StaticFiles(directory=dist, html=True), name="workbench-web")
     return app

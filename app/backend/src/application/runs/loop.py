@@ -17,7 +17,7 @@ from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from errors import WorkbenchError
-from logging_setup import log_context
+from logging_setup import current_request_ids, log_context, request_log_context
 from runtime_request import runtime_memory_namespace
 
 HitlNormalizer = Callable[[dict], dict]
@@ -102,6 +102,15 @@ def safe_error(exc: Exception) -> str:
     return message[:500]
 
 
+def _run_ids(run, attempt_id: str | None) -> dict[str, str | None]:
+    return {
+        "run_id": run.id,
+        "attempt_id": attempt_id,
+        "conversation_id": run.conversation_id,
+        "operation_id": run.operation_id,
+    }
+
+
 class ExecutionLoop:
     """一次 Run 的流消费、draft、取消和终态结算；不拥有事件缓冲或 HTTP。"""
 
@@ -123,6 +132,7 @@ class ExecutionLoop:
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
+        self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
 
     def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
@@ -130,6 +140,7 @@ class ExecutionLoop:
             raise WorkbenchError("run_already_active", "Run 已在执行")
         task = asyncio.create_task(self._execute(run_id, message, resume_decision))
         self.tasks[run_id] = task
+        self._approval_request_ids.pop(run_id, None)
 
     async def _fail_snapshot(self, run, code: str, detail: str) -> None:
         """Snapshot 事实不完整或 hash 不符时结算 failed，禁止回退 live 配置。"""
@@ -148,7 +159,10 @@ class ExecutionLoop:
         context = self.store.execution_context_for_run(run_id)
         run = context["run"]
         attempt = context["attempt"]
-        snapshot = context["snapshot"]
+        with log_context(**_run_ids(run, attempt.id)):
+            await self._execute_snapshot(run, attempt, context["snapshot"], message, resume_decision)
+
+    async def _execute_snapshot(self, run, attempt, snapshot, message: str | None, resume_decision: str | None) -> None:
         expert = self.store.get_runtime_identity(
             snapshot.runtime_id,
             scope_kind=snapshot.scope_kind,
@@ -213,12 +227,7 @@ class ExecutionLoop:
             memory_namespace=memory_namespace,
             allow_ask_expert=snapshot.scope_kind == "workspace",
         )
-        with log_context(
-            run_id=run.id,
-            conversation_id=run.conversation_id,
-            operation_id=run.operation_id,
-        ):
-            await self._execute_run(run, runtime_request, message, resume_decision)
+        await self._execute_run(run, runtime_request, message, resume_decision)
 
     async def _execute_run(self, run, runtime_request, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
@@ -319,6 +328,9 @@ class ExecutionLoop:
                         extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
                     )
                     await self.journal.emit(run, "approval.required", approval)
+                    # 等待审批时执行任务退出，仅保留取消结算所需的请求关联。
+                    if not self.closing:
+                        self._approval_request_ids[run.id] = current_request_ids()
                     return
                 elif event_type == "artifact":
                     saved = self.store.save_artifact(
@@ -410,10 +422,7 @@ class ExecutionLoop:
                 )
             else:
                 await self._settle_terminal(run, "failed", message, {"status": "failed", "message": message})
-            logger.error(
-                "run failed",
-                extra={"event": "run.failed", "error_code": "RUN_FAILED", "context": {"error": message}},
-            )
+
         finally:
             self.tasks.pop(run.id, None)
             self.pending_tool_calls.pop(run.id, None)
@@ -438,6 +447,8 @@ class ExecutionLoop:
         if target != "succeeded":
             self.store.cancel_pending_approvals(run.id)
             self.store.resolve_approval(run.id, success=False)
+        if target == "failed":
+            logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
         await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
         return True
 
@@ -491,16 +502,13 @@ class ExecutionLoop:
                 run = self.store.get_run(run_id)
                 if run.status in TERMINAL_STATUSES:
                     return
+        with log_context(**_run_ids(run, self.store.current_attempt_id(run_id))):
+            await self._cancel_runtime(run)
+
+    async def _cancel_runtime(self, run) -> None:
+        run_id = run.id
         self.store.cancel_pending_approvals(run_id)
-        logger.info(
-            "run cancellation requested",
-            extra={
-                "event": "run.cancel_requested",
-                "run_id": run_id,
-                "conversation_id": run.conversation_id,
-                "operation_id": run.operation_id,
-            },
-        )
+        logger.info("run cancellation requested", extra={"event": "run.cancel_requested"})
         conversation = self.store.get_conversation(run.conversation_id)
         expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
         try:
@@ -515,27 +523,34 @@ class ExecutionLoop:
             except TimeoutError:
                 logger.warning(
                     "runtime cancel exceeded grace; cancelling host task",
-                    extra={"event": "run.cancel_timeout", "run_id": run_id},
+                    extra={"event": "run.cancel_timeout"},
                 )
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         current = self.store.get_run(run_id)
+        request_ids = self._approval_request_ids.pop(run_id, (None, None))
         if current.status in ACTIVE_STATUSES:
-            await self._settle_cancel(run, "cancel_without_executor")
+            with request_log_context(*request_ids):
+                await self._settle_cancel(run, "cancel_without_executor")
 
     async def close(self) -> None:
         self.closing = True
+        self._approval_request_ids.clear()
         run_ids = list(self.tasks)
         tasks = list(self.tasks.values())
         for run_id in run_ids:
+            ids = {"run_id": run_id}
             try:
                 run = self.store.get_run(run_id)
+                ids = _run_ids(run, self.store.current_attempt_id(run_id))
                 conversation = self.store.get_conversation(run.conversation_id)
                 expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
                 self.runtime.cancel(expert, run.conversation_id)
             except Exception:
-                logger.exception("runtime cancel failed during close", extra={"event": "run.cancel_runtime_failed"})
+                logger.exception(
+                    "runtime cancel failed during close", extra={"event": "run.cancel_runtime_failed", **ids}
+                )
         for task in tasks:
             task.cancel()
         if tasks:
@@ -551,5 +566,6 @@ class ExecutionLoop:
             except WorkbenchError:
                 continue
             if run.status in ACTIVE_STATUSES:
-                await self._settle_cancel(run, "host_closing", "interrupted")
+                with log_context(**_run_ids(run, self.store.current_attempt_id(run_id))):
+                    await self._settle_cancel(run, "host_closing", "interrupted")
         await self.runtime.close()

@@ -444,6 +444,7 @@ class ExecutionSnapshotDTO(BaseModel):
     config_hash: str
     prompt_hash: str
     policy_hash: str
+    toolchain_manifest_hash: str | None = None
     resolved_capabilities: dict[str, Any] = Field(default_factory=dict)
     working_root: str
     runtime_home: str

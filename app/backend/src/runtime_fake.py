@@ -15,31 +15,32 @@ from errors import WorkbenchError
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
 
 
-def _fake_request(expert) -> RuntimeRequest:
+def _fake_request(expert, *, toolchain_manifest_hash: str | None = None) -> RuntimeRequest:
     if isinstance(expert, RuntimeRequest):
         return expert
     workspace = str(Path(expert.workspace).resolve())
     agent_home = str(Path(expert.agent_home).resolve())
     runtime_id = str(expert.id)
     memory_namespace = str(getattr(expert, "memory_namespace", "") or runtime_memory_namespace(runtime_id))
-    digest = config_hash(
-        {
-            "runtime_id": runtime_id,
-            "workspace_id": getattr(expert, "workspace_id", runtime_id),
-            "scope_kind": str(getattr(expert, "scope_kind", "workspace")),
-            "scope_id": str(getattr(expert, "scope_id", runtime_id)),
-            "workspace": workspace,
-            "agent_home": agent_home,
-            "prompt": getattr(expert, "prompt", ""),
-            "provider_id": getattr(expert, "provider_id", None),
-            "model": getattr(expert, "model", ""),
-            "thinking": getattr(expert, "thinking", None),
-            "runtime_revision": max(1, int(getattr(expert, "runtime_revision", 1) or 1)),
-            "a2ui_enabled": bool(getattr(expert, "a2ui_enabled", True)),
-            "reasoning_level": getattr(expert, "reasoning_level", None),
-            "memory_namespace": memory_namespace,
-        }
-    )
+    payload = {
+        "runtime_id": runtime_id,
+        "workspace_id": getattr(expert, "workspace_id", runtime_id),
+        "scope_kind": str(getattr(expert, "scope_kind", "workspace")),
+        "scope_id": str(getattr(expert, "scope_id", runtime_id)),
+        "workspace": workspace,
+        "agent_home": agent_home,
+        "prompt": getattr(expert, "prompt", ""),
+        "provider_id": getattr(expert, "provider_id", None),
+        "model": getattr(expert, "model", ""),
+        "thinking": getattr(expert, "thinking", None),
+        "runtime_revision": max(1, int(getattr(expert, "runtime_revision", 1) or 1)),
+        "a2ui_enabled": bool(getattr(expert, "a2ui_enabled", True)),
+        "reasoning_level": getattr(expert, "reasoning_level", None),
+        "memory_namespace": memory_namespace,
+    }
+    if toolchain_manifest_hash:
+        payload["toolchain_manifest_hash"] = toolchain_manifest_hash
+    digest = config_hash(payload)
     return RuntimeRequest(
         runtime_id=runtime_id,
         workspace_id=getattr(expert, "workspace_id", runtime_id),
@@ -66,8 +67,13 @@ class FakeRuntime:
     def bind_ask_expert_backend(self, backend) -> None:
         self.ask_expert_backend = backend
 
-    async def prepare_request(self, expert) -> RuntimeRequest:
-        return _fake_request(expert)
+    async def prepare_request(
+        self,
+        expert,
+        *,
+        toolchain_manifest_hash: str | None = None,
+    ) -> RuntimeRequest:
+        return _fake_request(expert, toolchain_manifest_hash=toolchain_manifest_hash)
 
     def request_from_run(self, run, expert, system_prompt: str | None = None) -> RuntimeRequest:
         if system_prompt is None:

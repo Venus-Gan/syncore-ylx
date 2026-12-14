@@ -526,10 +526,12 @@ class BwrapExecutionBackend:
         output_policy: OutputPolicy | None = None,
         spool_root: Path | None = None,
         toolchain: ToolchainGrant | None = None,
+        require_toolchain: bool = False,
     ) -> None:
         self._spool_root = spool_root
         self._executable = executable
         self._toolchain = toolchain
+        self._require_toolchain = require_toolchain
         self._output_policy = output_policy
         self._active: set[_BwrapExecutionHandle] = set()
         self._closed = False
@@ -559,6 +561,8 @@ class BwrapExecutionBackend:
         await handle.cancel(grace_seconds=0.1)
 
     async def _launch(self, request: ExecutionRequest) -> ExecutionHandle:
+        if self._require_toolchain and self._toolchain is None:
+            raise SandboxExecutionError("toolchain_unavailable", "生产 Shell 必须显式提供 ToolchainGrant")
         if self._toolchain is not None:
             try:
                 ToolchainDoctor().verify(

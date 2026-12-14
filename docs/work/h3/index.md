@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；S1、S2、S4 已集成验收，后续验收见各票。
+> 状态：设计已闭环，8 张实施票已发布；S1、S2、S3、S4、S5 已集成验收，后续验收见各票。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | H3-S1 | [#8 Fake 执行输出与结果契约](https://github.com/Venus-Gan/syncore-ylx/issues/8) | 无 | 有界 preview、分流、spool 元数据、一次性结算与 close |
 | H3-S2 | [#9 Linux bwrap 最小真实执行](https://github.com/Venus-Gan/syncore-ylx/issues/9) | #8 | 宿主路径镜像、安全隔离、无 Host fallback |
-| H3-S3 | [#10 ToolchainGrant 锁定工具链](https://github.com/Venus-Gan/syncore-ylx/issues/10) | #9 | 显式清单、doctor、只读工具链与失败关闭 |
+| H3-S3 | [#10 ToolchainGrant 锁定工具链](https://github.com/Venus-Gan/syncore-ylx/issues/10) | #9 | 显式清单、doctor、只读工具链、Snapshot/config_hash 与失败关闭；[证据](s3-toolchain.md) |
 | H3-S4 | [#11 进程身份与统一生命周期](https://github.com/Venus-Gan/syncore-ylx/issues/11) | #9 | 超时/取消/关闭、后代回收、PID 复用保护 |
 | H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取与三层事件 |
 | H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | standing sandbox 自主执行、精确 hash/TTL；白名单仍关闭 |

@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
 from application.runs.expert import effective_expert
-from application.runs.ports import RuntimeAdapter
-from errors import ConflictError
+from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
+from domain.toolchain import ToolchainUnavailable
+from errors import ConflictError, WorkbenchError
 
 
 class AdmissionStore(Protocol):
@@ -35,15 +36,23 @@ class AdmissionStore(Protocol):
         operation_id: str,
         message: str,
         runtime_request: Any = None,
+        *,
+        toolchain: Any = None,
     ) -> tuple[Any, bool]: ...
 
 
 class RunAdmission:
     """Run 准入：在运行身份临界区内解析执行配置并持久化 Run。"""
 
-    def __init__(self, store: AdmissionStore, runtime: RuntimeAdapter):
+    def __init__(
+        self,
+        store: AdmissionStore,
+        runtime: RuntimeAdapter,
+        toolchain_resolver: ToolchainGrantResolver | None = None,
+    ):
         self.store = store
         self.runtime = runtime
+        self.toolchain_resolver = toolchain_resolver
         self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.conversation_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
@@ -75,6 +84,15 @@ class RunAdmission:
         """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    def _resolve_toolchain(self):
+        """resolver 显式失败关闭；解析失败不得回退到无 grant 的系统模式。"""
+        if self.toolchain_resolver is None:
+            return None
+        try:
+            return self.toolchain_resolver.resolve()
+        except ToolchainUnavailable as exc:
+            raise WorkbenchError("toolchain_unavailable", "工具链不可用，拒绝创建 RunAttempt", 503) from exc
 
     async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         conversation = self.store.get_conversation(conversation_id)
@@ -115,7 +133,14 @@ class RunAdmission:
                     raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
-            runtime_request = await self.runtime.prepare_request(expert)
+            toolchain = self._resolve_toolchain()
+            if toolchain is None:
+                runtime_request = await self.runtime.prepare_request(expert)
+            else:
+                runtime_request = await self.runtime.prepare_request(
+                    expert,
+                    toolchain_manifest_hash=toolchain.manifest_hash,
+                )
             return self.store.create_run(
                 conversation_id,
                 operation_id,
@@ -123,4 +148,5 @@ class RunAdmission:
                 runtime_request=runtime_request,
                 composition=composition,
                 identity=identity,
+                toolchain=toolchain,
             )

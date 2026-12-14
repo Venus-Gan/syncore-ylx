@@ -4285,6 +4285,17 @@
             "type": "string",
             "title": "Policy Hash"
           },
+          "toolchain_manifest_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toolchain Manifest Hash"
+          },
           "resolved_capabilities": {
             "additionalProperties": true,
             "type": "object",

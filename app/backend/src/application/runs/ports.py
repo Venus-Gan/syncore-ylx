@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from domain.toolchain import ToolchainGrant
 from runtime_request import RuntimeRequest
 
 
@@ -70,10 +71,21 @@ class RuntimeRunView(Protocol):
     a2ui_enabled: bool
 
 
+class ToolchainGrantResolver(Protocol):
+    """Host 显式解析 ToolchainGrant；不读取模型提供的路径、env 或 hash。"""
+
+    def resolve(self) -> ToolchainGrant | None: ...
+
+
 class RuntimeAdapter(Protocol):
     """由 application/runs 拥有的 runtime port，adapter 只实现该接口。"""
 
-    async def prepare_request(self, expert: RuntimeExpertView) -> RuntimeRequest: ...
+    async def prepare_request(
+        self,
+        expert: RuntimeExpertView,
+        *,
+        toolchain_manifest_hash: str | None = None,
+    ) -> RuntimeRequest: ...
 
     def request_from_run(
         self,

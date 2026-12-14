@@ -123,6 +123,26 @@ class ExecutionSpool:
     def delete(self, artifact_id: str) -> None:
         self._delete(artifact_id, expected=None)
 
+    def delete_attempt(self) -> None:
+        """删除该 Attempt 的全部受管文件；不存在或已清理视为成功。"""
+        try:
+            with self._directory() as directory, os.scandir(directory) as entries:
+                names = [entry.name for entry in entries if re.fullmatch(r"[0-9a-f]{32}", entry.name) is not None]
+        except FileNotFoundError:
+            return
+        for name in names:
+            try:
+                self.delete(name)
+            except FileNotFoundError:
+                continue
+        try:
+            os.rmdir(self.root / self._attempt)
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            if exc.errno != errno.ENOTEMPTY:
+                raise
+
     def _delete(self, artifact_id: str, expected: os.stat_result | None) -> None:
         self._check_id(artifact_id)
         with self._directory(lock=True) as directory:

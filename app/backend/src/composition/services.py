@@ -35,6 +35,7 @@ from composition.adapters import (
     RunEventStreamAdapter,
     RunReaderAdapter,
     RunTraceAdapter,
+    SpoolCleanupAdapter,
     WorkspaceDirectoryAdapter,
     WorkspaceExpertRuntimeAdapter,
     WorkspaceExpertStoreAdapter,
@@ -79,6 +80,7 @@ def build_services(
     workspace_expert_lifecycle: WorkspaceExpertService | None = None,
 ) -> ApplicationServices:
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
+    spool_cleanup = SpoolCleanupAdapter(store)
     lifecycle = expert_lifecycle or ExpertService(store.sessions, settings.data_dir, settings.openai_model)
     expert_store = ExpertStoreAdapter(store, lifecycle)
     instance_lifecycle = workspace_expert_lifecycle or WorkspaceExpertService(
@@ -114,6 +116,7 @@ def build_services(
             workspace_store,
             WorkspaceDirectoryAdapter(),
             workspace_store,
+            spool_cleanup,
             coordinator,
             binding,
             settings.openai_model,
@@ -142,6 +145,7 @@ def build_services(
             conversation_experts,
             conversation_runtime,
             binding,
+            spool_cleanup,
             coordinator,
         ),
         providers=ProviderQueries(provider_catalog),

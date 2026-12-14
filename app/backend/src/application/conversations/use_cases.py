@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from application.artifacts.ports import ArtifactSpoolCleanup
 from application.conversations.ports import (
     ConversationExperts,
     ConversationReader,
@@ -80,6 +81,7 @@ class ConversationCommands:
         experts: ConversationExperts,
         runtime: ConversationRuntime,
         providers: ProviderBindings,
+        spools: ArtifactSpoolCleanup,
         locks: RuntimeLocks,
     ):
         self.conversations = conversations
@@ -87,6 +89,7 @@ class ConversationCommands:
         self.experts = experts
         self.runtime = runtime
         self.providers = providers
+        self.spools = spools
         self.locks = locks
 
     async def create(
@@ -178,4 +181,6 @@ class ConversationCommands:
         async with self.locks.locked_runtimes({expert.id}):
             self.writer.ensure_deletable(conversation_id)
             await self.runtime.delete_conversation(expert, conversation_id)
+            # runtime 清理成功后再按 Run/Attempt 删除受管 spool；任一步失败都保留 DB 供重试。
+            self.spools.delete_conversation(conversation_id)
             self.writer.delete(conversation_id)

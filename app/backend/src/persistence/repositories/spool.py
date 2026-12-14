@@ -56,6 +56,47 @@ def _check_publication(session: Session, run: RunRecord, item: ArtifactRecord) -
         raise ValueError("执行流不符")
 
 
+def _authorized_spool_root(
+    session: Session,
+    data_dir: Path,
+    run: RunRecord,
+    owner: ConversationRecord,
+    snapshot: ExecutionSnapshotRecord,
+) -> Path:
+    if (
+        owner is None
+        or (owner.workspace_id is None) == (owner.expert_owner_id is None)
+        or snapshot.run_id != run.id
+        or snapshot.runtime_id != run.runtime_id
+        or snapshot.scope_kind != run.scope_kind
+        or snapshot.scope_id != run.scope_id
+        or snapshot.workspace_id != run.workspace_id
+    ):
+        raise ValueError("执行快照不符")
+    # Expert 的来源 Workspace 不是 owner；WorkspaceExpert 则必须属于该 Workspace。
+    if snapshot.scope_kind == "expert" and snapshot.scope_id == owner.expert_owner_id:
+        home = expert_runtime_home(data_dir, snapshot.scope_id)
+    elif owner.workspace_id and owner.workspace_id == snapshot.workspace_id == run.workspace_id:
+        if snapshot.scope_kind == "workspace" and snapshot.scope_id == owner.workspace_id:
+            home = workspace_runtime_home(data_dir, owner.workspace_id)
+        elif snapshot.scope_kind == "workspace_expert":
+            home = workspace_expert_runtime_home(data_dir, owner.workspace_id, snapshot.scope_id)
+        else:
+            raise ValueError("Workspace 执行身份不符")
+    else:
+        raise ValueError("执行身份不符")
+    identity = resolve_runtime_identity(
+        session,
+        snapshot.runtime_id,
+        scope_kind=snapshot.scope_kind,
+        scope_id=snapshot.scope_id,
+        workspace_id=run.workspace_id,
+    )
+    if snapshot.runtime_home != str(home) or identity.agent_home != str(home):
+        raise ValueError("运行根不符")
+    return home / "execution_spool"
+
+
 def authorized_spool_root(session: Session, data_dir: Path, item: ArtifactRecord, conversation_id: str | None) -> Path:
     check_execution_ids(conversation_id, item.attempt_id, item.execution_id, item.tool_call_id)
     if item.root_kind != "execution_spool" or item.relative_path != "" or not item.content_hash or not item.size:
@@ -85,25 +126,67 @@ def authorized_spool_root(session: Session, data_dir: Path, item: ArtifactRecord
     if snapshot is None:
         raise ValueError("执行快照不符")
     _check_publication(session, run, item)
-    # Expert 的来源 Workspace 不是 owner；WorkspaceExpert 则必须属于该 Workspace。
-    if snapshot.scope_kind == "expert" and snapshot.scope_id == owner.expert_owner_id:
-        home = expert_runtime_home(data_dir, snapshot.scope_id)
-    elif owner.workspace_id and owner.workspace_id == snapshot.workspace_id == run.workspace_id:
-        if snapshot.scope_kind == "workspace" and snapshot.scope_id == owner.workspace_id:
-            home = workspace_runtime_home(data_dir, owner.workspace_id)
-        elif snapshot.scope_kind == "workspace_expert":
-            home = workspace_expert_runtime_home(data_dir, owner.workspace_id, snapshot.scope_id)
-        else:
-            raise ValueError("Workspace 执行身份不符")
-    else:
-        raise ValueError("执行身份不符")
-    identity = resolve_runtime_identity(
-        session,
-        snapshot.runtime_id,
-        scope_kind=snapshot.scope_kind,
-        scope_id=snapshot.scope_id,
-        workspace_id=run.workspace_id,
+    return _authorized_spool_root(session, data_dir, run, owner, snapshot)
+
+
+def authorized_spool_root_for_attempt(
+    session: Session,
+    data_dir: Path,
+    run_id: str,
+    attempt_id: str,
+    conversation_id: str,
+) -> Path:
+    """删除专用：按 Run/Attempt 和会话 owner 解析受管根，不要求已发布 Artifact。"""
+    run = session.get(RunRecord, run_id)
+    if run is None or run.conversation_id != conversation_id:
+        raise ValueError("Run 归属不符")
+    owner = session.get(ConversationRecord, conversation_id)
+    attempt = session.get(RunAttemptRecord, attempt_id)
+    if attempt is None or attempt.run_id != run.id:
+        raise ValueError("Attempt 归属不符")
+    snapshot = session.get(ExecutionSnapshotRecord, attempt.execution_snapshot_id)
+    if snapshot is None:
+        raise ValueError("执行快照不存在")
+    return _authorized_spool_root(session, data_dir, run, owner, snapshot)
+
+
+def authorized_spool_roots_for_conversation(
+    session: Session,
+    data_dir: Path,
+    conversation_id: str,
+) -> list[tuple[Path, str]]:
+    run_ids = list(session.scalars(select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)))
+    if not run_ids:
+        return []
+    attempts = session.execute(
+        select(
+            RunAttemptRecord.id,
+            RunAttemptRecord.run_id,
+            ExecutionSnapshotRecord.runtime_home,
+        )
+        .join(ExecutionSnapshotRecord, ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id)
+        .where(RunAttemptRecord.run_id.in_(run_ids))
+    ).all()
+    targets: list[tuple[Path, str]] = []
+    for attempt_id, run_id, runtime_home in attempts:
+        # 旧 Run 回填的 Attempt 没有真实运行根，也就没有受管 spool 可清理。
+        if not runtime_home:
+            continue
+        targets.append(
+            (authorized_spool_root_for_attempt(session, data_dir, run_id, attempt_id, conversation_id), attempt_id)
+        )
+    return targets
+
+
+def authorized_spool_roots_for_workspace(
+    session: Session,
+    data_dir: Path,
+    workspace_id: str,
+) -> list[tuple[Path, str]]:
+    conversation_ids = list(
+        session.scalars(select(ConversationRecord.id).where(ConversationRecord.workspace_id == workspace_id))
     )
-    if snapshot.runtime_home != str(home) or identity.agent_home != str(home):
-        raise ValueError("运行根不符")
-    return home / "execution_spool"
+    targets: list[tuple[Path, str]] = []
+    for conversation_id in conversation_ids:
+        targets.extend(authorized_spool_roots_for_conversation(session, data_dir, conversation_id))
+    return targets

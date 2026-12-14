@@ -8,12 +8,14 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from db_models import ShellApprovalRecord
+from domain.execution import ExecutionRequest, ExecutionSnapshot
 from domain.shell import (
     ShellApprovalError,
     ShellApprovalRequest,
     ShellToolContext,
     ShellToolRequest,
     shell_action_hash,
+    shell_command_sha256,
     verify_approval_context,
 )
 
@@ -190,6 +192,19 @@ class ShellApprovalRepository:
         session.refresh(record)
         return _public(record)
 
+    def cancel_one(self, session: Session, run_id: str, tool_call_id: str) -> int:
+        current = datetime.now(UTC).isoformat()
+        result = session.execute(
+            ShellApprovalRecord.__table__.update()
+            .where(
+                ShellApprovalRecord.run_id == run_id,
+                ShellApprovalRecord.tool_call_id == tool_call_id,
+                ShellApprovalRecord.status.in_(_ACTIVE_STATUSES),
+            )
+            .values(status="cancelled", resolved_at=current, updated_at=current, error_code="approval_rejected")
+        )
+        return int(result.rowcount or 0)
+
     def cancel(self, session: Session, run_id: str) -> int:
         current = datetime.now(UTC).isoformat()
         result = session.execute(
@@ -201,6 +216,47 @@ class ShellApprovalRepository:
             .values(status="cancelled", resolved_at=current, updated_at=current, error_code="run_cancelled")
         )
         return int(result.rowcount or 0)
+
+    def authorizes_execution(
+        self,
+        session: Session,
+        request: ExecutionRequest,
+        snapshot: ExecutionSnapshot,
+        *,
+        require_unexpired: bool,
+    ) -> bool:
+        """允许且仅允许已消费的精确审批把有效策略带入同一次执行。"""
+        record = self.get(session, request.run_id, request.tool_call_id)
+        if record is None or record.status != "consumed":
+            return False
+        try:
+            self._verify_stored(record)
+        except ShellApprovalError:
+            return False
+        if require_unexpired and _now(None) >= self._expiry(record):
+            return False
+        payload = record.action_payload or {}
+        if not isinstance(request.command, str):
+            return False
+        timeout_ms = int(round(request.timeout_seconds * 1000)) if request.timeout_seconds is not None else None
+        return (
+            payload.get("command_sha256") == shell_command_sha256(request.command)
+            and payload.get("cwd") == request.cwd
+            and payload.get("scope_kind") == request.scope.kind
+            and payload.get("scope_id") == request.scope.id
+            and payload.get("execution_snapshot_id") == request.execution_snapshot_id
+            and payload.get("standing_policy_hash") == snapshot.policy_hash
+            and payload.get("policy_hash") == request.policy_hash
+            and payload.get("network") == request.policy.network
+            and payload.get("env_names") == sorted(request.env)
+            and payload.get("readable_roots") == [root.as_posix() for root in request.policy.readable_roots]
+            and payload.get("writable_roots") == [root.as_posix() for root in request.policy.writable_roots]
+            and payload.get("toolchain_grant_hash") == snapshot.toolchain_manifest_hash
+            and payload.get("timeout_ms") == timeout_ms
+            and payload.get("run_id") == request.run_id
+            and payload.get("attempt_id") == request.attempt_id
+            and payload.get("tool_call_id") == request.tool_call_id
+        )
 
     @staticmethod
     def _verify_stored(record: ShellApprovalRecord) -> None:

@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0032_h3_shell_approvals`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S6 阶段 A 的最小 Shell 输入与一次性精确审批已完成隔离验证，待 Lead 验收；S5 与 S3 已完成隔离验收，生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S6 B1 Host Shell 执行器与真实 standing sandbox 已完成定向验证，待 Lead 验收；S5、S3 与 S6-A 已完成隔离验收，生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -32,6 +32,10 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S6 B1 Host Shell 执行器隔离验证
+
+[H3-S6 B1](work/h3/s6-b1-host-shell.md)：新增 HostShellExecutor，从冻结 Context/Request 构造 ExecutionRequest，standing 命令走 execute_tool + BwrapExecutionBackend(require_toolchain=True)。升级命令在用户批准后 claim，spawn 前 consume；取消、过期、篡改、上下文变化和二次消费均在真实 bwrap 启动前失败。git_write 只在 workspace_write 基础下把 working_root/.git 加入单次有效策略，普通 .git 仍只读，gitfile/linked worktree fail closed。真实 bwrap 验证连续命令、Git 读写、Artifact/RunEvent 关联和失败路径；network/danger 仍拒绝。未接 Agent/模型，未开放生产白名单。
 
 ### 2026-12-15 H3-S6 阶段 A 隔离验证
 
@@ -94,7 +98,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，S6 阶段 A 已完成隔离验证并等待 Lead 验收；依赖与验收见[H3 工作区](work/h3/index.md)。
+H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，S6-A 已完成双轴清账，S6-B1 等待 Lead 验收；依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

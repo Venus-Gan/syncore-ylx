@@ -152,6 +152,7 @@ class ExecutionRequest:
     run_id: str
     attempt_id: str
     tool_call_id: str
+    timeout_seconds: float | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -165,6 +166,12 @@ class ExecutionRequest:
             object.__setattr__(self, field_name, _required_identity(getattr(self, field_name), field_name))
         if not isinstance(self.scope, RuntimeScope):
             raise TypeError("ExecutionRequest.scope 必须是 RuntimeScope")
+        if self.timeout_seconds is not None and (
+            isinstance(self.timeout_seconds, bool)
+            or not isinstance(self.timeout_seconds, (int, float))
+            or self.timeout_seconds <= 0
+        ):
+            raise ValueError("ExecutionRequest.timeout_seconds 必须是正数或 None")
 
         if isinstance(self.command, str):
             if not self.command.strip():

@@ -139,6 +139,13 @@ def shell_action_hash(payload: Mapping[str, Any]) -> str:
     return _sha256(_canonical_json(dict(payload)))
 
 
+def shell_command_sha256(command: str) -> str:
+    """审批与 ExecutionRequest 必须用同一 command 摘要复核。"""
+    if not isinstance(command, str) or not command:
+        raise ValueError("command 必须是非空字符串")
+    return _sha256(command)
+
+
 @dataclass(frozen=True, slots=True)
 class ShellToolContext:
     """Host 注入的执行上下文；模型永远不能构造或覆盖这些字段。"""

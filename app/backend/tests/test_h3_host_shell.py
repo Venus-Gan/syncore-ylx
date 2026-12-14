@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import platform
+import shutil
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from application.runs.journal import EventJournal
+from composition.host_shell import HostShellError, HostShellExecutor
+from domain.execution import ExecutionSnapshot
+from domain.ownership import RuntimeScope
+from domain.policy import workspace_sandbox_policy
+from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest
+from execution.bwrap import BwrapExecutionBackend
+from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
+from store import WorkbenchStore
+
+pytestmark = pytest.mark.skipif(
+    platform.system() != "Linux" or shutil.which("bwrap") is None or shutil.which("git") is None,
+    reason="需要 Linux bwrap 与 git",
+)
+
+
+def _grant(tmp_path: Path):
+    git = Path(shutil.which("git")).resolve()
+    version = subprocess.check_output([str(git), "--version"], text=True).strip().removeprefix("git version ")
+    root = git.parent.parent
+    declaration = ToolchainDeclaration(
+        toolchain_version="b1-host-shell",
+        requirements=(ToolRequirement(name="git", executable=git, root=root, declared_version=version),),
+    )
+    return ToolchainDoctor().doctor(declaration)
+
+
+def _host(tmp_path: Path, grant):
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}")
+    store.create_all()
+    store.ensure_default("deepseek-chat", tmp_path / "workspace")
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(
+        conversation.id,
+        "host-shell-operation-12345678",
+        "hello",
+        toolchain=grant,
+    )
+    journal = EventJournal(store, snapshot_provider=store.snapshot)
+    backend = BwrapExecutionBackend(toolchain=grant, require_toolchain=True)
+    return store, run, journal, backend, HostShellExecutor(store, backend, journal)
+
+
+def _context(store: WorkbenchStore, run, *, tool_call_id: str) -> ShellToolContext:
+    record = store.execution_context_for_run(run.id)
+    snapshot_record = record["snapshot"]
+    grant = record["toolchain"]
+    policy = workspace_sandbox_policy(
+        Path(snapshot_record.working_root),
+        additional_toolchain_roots=tuple(root.host_realpath for root in grant.roots),
+    )
+    scope = RuntimeScope.workspace(
+        workspace_id=snapshot_record.scope_id,
+        working_root=Path(snapshot_record.working_root),
+        runtime_home=Path(snapshot_record.runtime_home),
+        policy=policy,
+    )
+    snapshot = ExecutionSnapshot.create(
+        execution_snapshot_id=snapshot_record.id,
+        scope=scope,
+        runtime_revision=snapshot_record.runtime_revision,
+        config_hash=snapshot_record.config_hash or "c" * 64,
+        toolchain=grant,
+    )
+    return ShellToolContext(
+        run_id=run.id,
+        attempt_id=record["attempt"].id,
+        tool_call_id=tool_call_id,
+        scope=scope,
+        snapshot=snapshot,
+    )
+
+
+def _request(context: ShellToolContext, command: str, *, git_write: bool = False) -> ShellToolRequest:
+    values = {
+        "command": command,
+        "description": "B1 shell",
+        "workdir": ".",
+        "timeout_ms": 30_000,
+    }
+    if git_write:
+        values["sandbox_permissions"] = "git_write"
+        values["justification"] = "需要写 .git 目录"
+    return ShellToolRequest.from_model_arguments(values, context)
+
+
+def _init_git(root: Path) -> None:
+    (root / "tracked.txt").write_text("initial\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "B1 Test"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "b1@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", "initial"], check=True)
+
+
+@pytest.mark.asyncio
+async def test_standing_sandbox_executes_consecutive_commands_without_approval(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    try:
+        first = _request(_context(store, run, tool_call_id="call-1"), "printf one > first.txt")
+        second = _request(
+            _context(store, run, tool_call_id="call-2"),
+            'test "$(cat first.txt)" = one && printf two >> first.txt',
+        )
+        assert (await host.execute(first, _context(store, run, tool_call_id="call-1")))["exit_code"] == 0
+        assert (await host.execute(second, _context(store, run, tool_call_id="call-2")))["exit_code"] == 0
+        assert (root / "first.txt").read_text(encoding="utf-8") == "onetwo"
+        assert store.shell_approval(run.id, "call-1") is None
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_git_read_only_standing_and_single_approved_git_write(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    _init_git(root)
+    try:
+        standing_context = _context(store, run, tool_call_id="git-read")
+        standing = _request(standing_context, "git status --short && ! touch .git/standing-forbidden")
+        assert (await host.execute(standing, standing_context))["exit_code"] == 0
+        assert not (root / ".git" / "standing-forbidden").exists()
+
+        write_context = _context(store, run, tool_call_id="git-write")
+        write_request = _request(write_context, "touch .git/approved-marker && git status --short", git_write=True)
+        effective = write_request.effective_policy(write_context)
+        assert set(effective.writable_roots) == {root, root / ".git"}
+        host.request_approval(write_request, write_context)
+        result = await host.execute(write_request, write_context, approval_decision="approve")
+        assert result["exit_code"] == 0
+        assert (root / ".git" / "approved-marker").is_file()
+        assert store.shell_approval(run.id, "git-write")["status"] == "consumed"
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_approval_failures_happen_before_spawn(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    try:
+        required_context = _context(store, run, tool_call_id="approval-required")
+        required_request = _request(required_context, "touch required-marker", git_write=True)
+        host.request_approval(required_request, required_context)
+        with pytest.raises(HostShellError) as required:
+            await host.execute(required_request, required_context)
+        assert required.value.code == "shell_approval_required"
+        assert store.shell_approval(run.id, "approval-required")["status"] == "pending"
+        assert not (root / "required-marker").exists()
+
+        reject_context = _context(store, run, tool_call_id="rejected")
+        reject_request = _request(reject_context, "touch rejected-marker", git_write=True)
+        host.request_approval(reject_request, reject_context)
+        with pytest.raises(HostShellError) as rejected:
+            await host.execute(reject_request, reject_context, approval_decision="reject")
+        assert rejected.value.code == "shell_approval_rejected"
+        assert store.shell_approval(run.id, "rejected")["status"] == "cancelled"
+        assert not (root / "rejected-marker").exists()
+
+        expired_context = _context(store, run, tool_call_id="expired")
+        expired_request = _request(expired_context, "touch expired-marker", git_write=True)
+        host.request_approval(
+            expired_request,
+            expired_context,
+            now=datetime.now(UTC) - timedelta(seconds=600),
+        )
+        with pytest.raises(HostShellError) as expired:
+            await host.execute(expired_request, expired_context, approval_decision="approve")
+        assert expired.value.code == "shell_approval_expired"
+        assert not (root / "expired-marker").exists()
+
+        changed_context = _context(store, run, tool_call_id="changed")
+        original = _request(changed_context, "touch original-marker", git_write=True)
+        host.request_approval(original, changed_context)
+        changed = _request(changed_context, "touch changed-marker", git_write=True)
+        with pytest.raises(HostShellError) as context_changed:
+            await host.execute(changed, changed_context, approval_decision="approve")
+        assert context_changed.value.code == "shell_approval_context_changed"
+        assert not (root / "changed-marker").exists()
+        assert not (root / "original-marker").exists()
+
+        cancelled_context = _context(store, run, tool_call_id="cancelled")
+        cancelled_request = _request(cancelled_context, "touch cancelled-marker", git_write=True)
+        host.request_approval(cancelled_request, cancelled_context)
+        store.cancel_shell_approvals(run.id)
+        with pytest.raises(HostShellError) as cancelled:
+            await host.execute(cancelled_request, cancelled_context, approval_decision="approve")
+        assert cancelled.value.code == "shell_approval_unavailable"
+        assert not (root / "cancelled-marker").exists()
+
+        tampered_context = _context(store, run, tool_call_id="tampered")
+        tampered_request = _request(tampered_context, "touch tampered-marker", git_write=True)
+        created = host.request_approval(tampered_request, tampered_context)
+        from db_models import ShellApprovalRecord
+
+        with store.sessions.begin() as session:
+            record = session.get(ShellApprovalRecord, created["approval_id"])
+            record.action_payload = {**record.action_payload, "cwd": str(root / "other")}
+        with pytest.raises(HostShellError) as tampered:
+            await host.execute(tampered_request, tampered_context, approval_decision="approve")
+        assert tampered.value.code == "shell_approval_hash_mismatch"
+        assert not (root / "tampered-marker").exists()
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_consumed_approval_cannot_be_reused_for_second_spawn(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    try:
+        context = _context(store, run, tool_call_id="double-spawn")
+        request = _request(context, "touch double-marker", git_write=True)
+        host.request_approval(request, context)
+        assert (await host.execute(request, context, approval_decision="approve"))["exit_code"] == 0
+        (root / "double-marker").unlink()
+
+        with pytest.raises(HostShellError) as caught:
+            await host.execute(request, context, approval_decision="approve")
+        assert caught.value.code == "shell_approval_unavailable"
+        assert not (root / "double-marker").exists()
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_gitfile_worktree_fails_closed_before_spawn(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    (root / ".git").write_text("gitdir: /tmp/other-worktree\n", encoding="utf-8")
+    try:
+        context = _context(store, run, tool_call_id="gitfile")
+        request = _request(context, "touch gitfile-marker", git_write=True)
+        host.request_approval(request, context)
+        result = await host.execute(request, context, approval_decision="approve")
+        assert result["error"] == "execution_start_failed"
+        assert not (root / "gitfile-marker").exists()
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+
+@pytest.mark.parametrize("forbidden", ["env", "roots", "snapshot", "policy", "action_hash"])
+def test_host_shell_input_rejects_model_supplied_host_context(tmp_path, forbidden):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, _host_executor = _host(tmp_path, grant)
+    try:
+        context = _context(store, run, tool_call_id=f"input-{forbidden}")
+        with pytest.raises(ShellApprovalError) as caught:
+            ShellToolRequest.from_model_arguments(
+                {
+                    "command": "true",
+                    "description": "越权输入",
+                    "timeout_ms": 1000,
+                    forbidden: "x",
+                },
+                context,
+            )
+        assert caught.value.code == "shell_input_unknown_field"
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_execution_events_and_artifacts_keep_correlation_ids(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, backend, host = _host(tmp_path, grant)
+    conversation = store.list_conversations()[0]
+    try:
+        context = _context(store, run, tool_call_id="artifact-call")
+        large = _request(context, "head -c 100000 /dev/zero")
+        result = await host.execute(large, context)
+        assert result["exit_code"] == 0
+        events = list(store.durable_events(run.id, 0))
+        completed = [event for event in events if event.type == "tool.completed"]
+        assert completed
+        payload = completed[-1].payload
+        assert payload["execution_id"] and payload["tool_call_id"] == "artifact-call"
+        assert payload["artifact_ids"]
+        artifacts = store.snapshot(conversation.id)["artifacts"]
+        assert artifacts
+        artifact = artifacts[0]
+        assert artifact.attempt_id == context.attempt_id
+        assert artifact.execution_id == payload["execution_id"]
+        assert artifact.tool_call_id == "artifact-call"
+    finally:
+        await backend.close()
+        store.engine.dispose()

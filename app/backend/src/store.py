@@ -957,10 +957,19 @@ class WorkbenchStore:
             raise ValueError("执行不属于当前 Attempt")
         snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
         scope = request.scope
+        policy_authorized = snapshot is not None and (
+            snapshot.policy_hash == request.policy_hash
+            or self._shell_approvals.authorizes_execution(
+                session,
+                request,
+                snapshot,
+                require_unexpired=starting,
+            )
+        )
         if (
             snapshot is None
             or snapshot.run_id != run.id
-            or snapshot.policy_hash != request.policy_hash
+            or not policy_authorized
             or (scope.kind, scope.id) != (snapshot.scope_kind, snapshot.scope_id)
             or (scope.kind != "expert" and scope.workspace_id != snapshot.workspace_id)
             or scope.working_root != Path(snapshot.working_root)
@@ -1177,6 +1186,10 @@ class WorkbenchStore:
                 "consumed_at": record.consumed_at,
                 "error_code": record.error_code,
             }
+
+    def cancel_shell_approval(self, run_id: str, tool_call_id: str) -> int:
+        with self.sessions.begin() as session:
+            return self._shell_approvals.cancel_one(session, run_id, tool_call_id)
 
     def cancel_shell_approvals(self, run_id: str) -> int:
         with self.sessions.begin() as session:

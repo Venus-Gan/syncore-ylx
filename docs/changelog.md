@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3-S6 B1 Host Shell 与真实 standing sandbox
+
+- 新增 HostShellExecutor，standing 命令从冻结快照/策略/ToolchainGrant 构造 ExecutionRequest 并走真实 bwrap；升级命令用户批准后 claim、spawn 前 consume。git_write 仅单次开放 working_root/.git，普通 .git 仍只读，gitfile fail closed；取消/过期/篡改/上下文变化/二次消费在 spawn 前失败。
+- 真实 jail 覆盖连续命令、Git 读写、Artifact/RunEvent 关联与越权输入；未接 Agent/模型，生产 bash/execute 白名单仍关闭。详见[B1 证据](work/h3/s6-b1-host-shell.md)。
+
 ## 2026-12-15 — H3-S6 阶段 A Shell 输入与一次性审批
 
 - 新增最小 Shell 输入与独立的一次性升级审批：0032 `shell_approvals` 绑定精确命令摘要、cwd、scope、ExecutionSnapshot、policy、ToolchainGrant、Run/Attempt/tool_call 与 TTL；claim 和 spawn 前双重复核，篡改、过期、重复领取、终态 Run 和上下文变化拒绝。

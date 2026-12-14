@@ -1,5 +1,7 @@
 # H3-S5：Host 磁盘输出、Artifact 登记与执行事件
 
+> 状态：已集成验收；基线 632e697。
+
 [Issue #12](https://github.com/Venus-Gan/syncore-ylx/issues/12) · [H3 规范 §2.3、§6](../../specs/local-harness/h3-execution-sandbox.md) · [S4 进程生命周期](s4-process-lifecycle.md)
 
 ## 阶段 A：范围和接缝

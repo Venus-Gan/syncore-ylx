@@ -13,9 +13,10 @@
 ## 阶段 B1：持久化与三层事件
 
 - 已准入的 Host 可通过 [execute_tool](../../../app/backend/src/application/runs/record_execution.py) 注入同一 Run 的 EventJournal 与 ExecutionBackend。启动前校验 Operation、活动 Attempt、Snapshot、scope、工作根、运行目录和策略指纹；登记时重新核对，迟到输出不能落到新 Attempt。此入口不注册生产 Shell。
-- [0030 迁移](../../../app/backend/migrations/versions/0030_h3_execution_spool.py) 为 Artifact 加可空扩展列，既有行不回填。两个流的非空文件同事务登记；沿用已有 size 和 content_hash 表示已存字节和 SHA-256，完整性由存储截断标记派生，与模型预览截断无关。归属只读 Conversation，不以 Expert 的来源 Workspace 代替 owner。已有执行产物时拒绝降级；普通 Artifact 只插入原有公共列。
+- [0030 迁移计划与恢复演练](../../runbooks/0030-execution-spool.md)涵盖版本、独占窗口、备份与降级约束。[0030 迁移](../../../app/backend/migrations/versions/0030_h3_execution_spool.py) 为 Artifact 加可空扩展列，既有行不回填。两个流的非空文件同事务登记；沿用已有 size 和 content_hash 表示已存字节和 SHA-256，完整性由存储截断标记派生，与模型预览截断无关。归属只读 Conversation，不以 Expert 的来源 Workspace 代替 owner。已有执行产物时拒绝降级；普通 Artifact 只插入原有公共列。
 - 工具和执行生命周期持久化；stdout/stderr 只进有界 live buffer，共用 Run 序号，断线缺口沿用 run.reset。工具摘要仅含脱敏命令种类、相对位置类别、沙箱类型、预览字节数、流统计、ID 和结算事实，不把命令、原始输出、异常文本或本机路径写入 durable 事件。详见 [RunEvent 契约](../../contracts/README.md)。
-- 启动失败不捏造进程；错关联流会触发取消并标记未知副作用。文件存在但元数据登记失败时不发布 ID，也不在错误处理器删除来源未确认的文件。数据库与磁盘不是一个事务，遗留文件可能继续占用配额。B2 需先授权再解析文件、处理删除与遗留文件；B1 不提供下载接口，不执行清理编排或全局 GC。
+- `tool.started` 与 Run 序号在同一 SQLite 写事务中占用 execution_id；相同 ID 在并发、重启或上次启动未结算时均返回 `execution_already_started`，不重放命令。旧的无执行 ID 事件不参与占用。
+- 取消时保留同一事件消费者，在后端结算后限时收齐磁盘故障诊断；登记失败只撤回文件 ID，保留每流统计与实际退出事实。启动失败不捏造进程；错关联流会触发取消并标记未知副作用。文件存在但元数据登记失败时不发布 ID，也不在错误处理器删除来源未确认的文件。数据库与磁盘不是一个事务，遗留文件可能继续占用配额。B2 需先授权再解析文件、处理删除与遗留文件；B1 不提供下载接口，不执行清理编排或全局 GC。
 
 ## 验证证据
 

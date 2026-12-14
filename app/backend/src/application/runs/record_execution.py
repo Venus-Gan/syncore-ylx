@@ -53,9 +53,9 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
     started = False
     terminal = None
     sequence = 0
-    failure_code = None
-    cancellation = None
-    try:
+
+    async def consume_events() -> None:
+        nonlocal started, terminal, sequence
         async for event in handle.events():
             if (
                 event.execution_id != request.execution_id
@@ -82,6 +82,13 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
                     errors.add("execution_backend_failed")
             elif event.type == "exited":
                 terminal = event
+
+    failure_code = None
+    cancellation = None
+    # cancel() 结算时才发布磁盘错误和 exited。外层取消不应关闭唯一事件迭代器。
+    consumer = asyncio.create_task(consume_events())
+    try:
+        await asyncio.shield(consumer)
         result = await handle.wait()
         if terminal is None or (terminal.exit_code, terminal.timed_out, terminal.cancelled) != (
             result.exit_code,
@@ -95,12 +102,24 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
         try:
             result = await handle.cancel(grace_seconds=0.1)
         except Exception:
+            consumer.cancel()
+            await asyncio.gather(consumer, return_exceptions=True)
             failure = {"error": "execution_unsettled", "artifact_ids": [], "unknown_side_effects": True}
             await emit("tool.failed", name="shell", **failure)
             if cancellation:
                 raise cancellation from None
             return failure
-        if not cancellation:
+        if cancellation:
+            # 读取器自身被取消时，已关闭的异步生成器不能续读；从同一 handle 的队列接续原序号。
+            if consumer.cancelled():
+                consumer = asyncio.create_task(consume_events())
+            try:
+                # 正常后端在 cancel 返回前已入队结束标志；异常后端不能阻塞 Host 关闭。
+                await asyncio.wait_for(consumer, timeout=1)
+            except (Exception, asyncio.CancelledError):
+                errors.add("execution_backend_failed")
+                result = replace(result, stdout_spool=None, stderr_spool=None, unknown_side_effects=True)
+        else:
             # 不信任关联错误的输出，不能将其归到这个 Attempt。
             result = replace(result, stdout_spool=None, stderr_spool=None, unknown_side_effects=True)
 
@@ -108,7 +127,11 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
         journal.store.save_execution_spools(request, result)
     except Exception:
         # 文件写入不等于 Host 登记成功；拒绝暴露未登记 ID，孤立文件留给生命周期编排处理。
-        result = replace(result, stdout_spool=None, stderr_spool=None)
+        result = replace(
+            result,
+            stdout_spool=replace(result.stdout_spool, artifact_id=None) if result.stdout_spool else None,
+            stderr_spool=replace(result.stderr_spool, artifact_id=None) if result.stderr_spool else None,
+        )
         failure_code = "execution_artifact_failed"
     summary = _exit_summary(result)
     if started:

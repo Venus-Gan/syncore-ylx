@@ -49,6 +49,44 @@ def test_spool_migration_extends_0029_without_reclassifying_legacy_artifacts(tmp
         store.engine.dispose()
 
 
+def test_0030_partial_ddl_recovers_only_to_new_directory_and_reupgrade_is_noop(tmp_path):
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    database = tmp_path / "host.db"
+    url = f"sqlite:///{database.as_posix()}"
+    initialize_empty_contract(url, tmp_path)
+    run_migrations(url, REVISION_0029)
+    store = WorkbenchStore(url, tmp_path)
+    try:
+        store.ensure_default("model", tmp_path / "workspace")
+        owner = store.list_conversations()[0].id
+    finally:
+        store.engine.dispose()
+    backup = backup_host_database(database, tmp_path / "backups")
+    verify_backup(backup.backup_dir)
+    # 模拟 DDL 已部分应用、alembic_version 尚未推进的副本；不得直接重放。
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE artifacts ADD COLUMN execution_id VARCHAR(128)")
+    with pytest.raises(OperationalError, match="duplicate column name"):
+        run_migrations(url, "head")
+    recovered = restore_backup(backup.backup_dir, target_dir=tmp_path / "recovered")
+    assert recovered.integrity_check == "ok" and recovered.foreign_key_violations == 0
+    copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
+    assert current_migration_revision(copy_url) == REVISION_0029
+    for _ in range(2):
+        run_migrations(copy_url, "head")
+        assert current_migration_revision(copy_url) == FUNCTIONAL_HEAD
+        with sqlite3.connect(recovered.database_path) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            assert connection.execute("SELECT id FROM conversations").fetchall() == [(owner,)]
+    assert current_migration_revision(url) == REVISION_0029
+
+
 def run_event_validator():
     schema = Path(__file__).resolve().parents[3] / "packages/contracts/workbench/run-event.schema.json"
     return Draft202012Validator(json.loads(schema.read_text(encoding="utf-8")))
@@ -211,6 +249,183 @@ def test_execution_artifacts_follow_conversation_and_survive_restart(host, exper
         assert current_migration_revision(url) == FUNCTIONAL_HEAD
     finally:
         restored.engine.dispose()
+
+
+def test_execution_is_reserved_across_concurrent_stores_and_restart(host):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from application.runs.record_execution import execute_tool
+    from errors import ConflictError
+    from execution.fake import FakeExecutionBackend
+
+    request = make_request(host)
+    url = str(host.engine.url)
+    barrier = Barrier(2, timeout=10)
+    starts = []
+
+    class CountingBackend(FakeExecutionBackend):
+        async def start(self, req):
+            starts.append(req.execution_id)
+            return await super().start(req)
+
+    def submit(req, *, concurrent=False):
+        store = WorkbenchStore(url, host.data_dir)
+        try:
+            journal = EventJournal(store, snapshot_provider=lambda _: {})
+            if concurrent:
+                barrier.wait()
+            return asyncio.run(execute_tool(req, backend=CountingBackend(), journal=journal))
+        except ConflictError as exc:
+            return exc.code
+        finally:
+            store.engine.dispose()
+
+    # 旧版没有 execution_id 的工具调用不参与占用。
+    host.append_event(request.run_id, "tool.started", {"tool_call_id": "legacy"})
+    original_seq = host.get_run(request.run_id).seq
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(submit, request, concurrent=True) for _ in range(2)]
+        results = [job.result(timeout=15) for job in jobs]
+    assert results.count("execution_already_started") == 1
+    assert next(value for value in results if isinstance(value, dict))["exit_code"] == 0
+    host.engine.dispose()
+    assert submit(replace(request, tool_call_id="retry")) == "execution_already_started"
+    assert starts == [request.execution_id]
+    assert host.get_run(request.run_id).seq == original_seq + 4
+    assert [e.type for e in host.durable_events(request.run_id, original_seq)] == [
+        "tool.started",
+        "execution.started",
+        "execution.exited",
+        "tool.completed",
+    ]
+
+
+async def test_crash_after_tool_reservation_never_replays_an_unsettled_execution(host):
+    from application.runs.record_execution import execute_tool
+    from errors import ConflictError
+    from execution.fake import FakeExecutionBackend
+
+    request = make_request(host)
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    await journal.emit(
+        host.get_run(request.run_id),
+        "tool.started",
+        {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id},
+        attempt_id=request.attempt_id,
+    )
+    url = str(host.engine.url)
+    host.engine.dispose()
+    restored = WorkbenchStore(url, host.data_dir)
+    try:
+        restarted = EventJournal(restored, snapshot_provider=lambda _: {})
+        with pytest.raises(ConflictError) as rejected:
+            await execute_tool(request, backend=FakeExecutionBackend(), journal=restarted)
+        assert rejected.value.code == "execution_already_started"
+        assert not restarted.buffers[request.run_id]
+        # 新的、明确授权的另一次执行不受影响。
+        another = replace(request, execution_id="execution-2", tool_call_id="tool-2")
+        assert (await execute_tool(another, backend=FakeExecutionBackend(), journal=restarted))["exit_code"] == 0
+    finally:
+        restored.engine.dispose()
+
+
+@pytest.mark.parametrize("cancel_reader", [False, True])
+async def test_cancel_drains_late_spool_failures_and_preserves_unknown(host, cancel_reader):
+    import asyncio
+
+    from application.runs.record_execution import execute_tool
+    from domain.execution import ProcessEvent
+
+    request = make_request(host)
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    suspended = asyncio.Event()
+    queue = asyncio.Queue()
+    ids = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
+    result = ProcessResult(None, 1, cancelled=True, unknown_side_effects=True)
+
+    class ControlledHandle:
+        async def start(self, req):
+            queue.put_nowait(ProcessEvent(1, "started", **ids))
+            return self
+
+        async def events(self):
+            while True:
+                if queue.empty():
+                    suspended.set()
+                    if cancel_reader:
+                        raise asyncio.CancelledError()
+                event = await queue.get()
+                if event is None:
+                    return
+                yield event
+
+        async def cancel(self, *, grace_seconds):
+            queue.put_nowait(ProcessEvent(2, "failed", data="spool_no_space:stdout", **ids))
+            queue.put_nowait(ProcessEvent(3, "failed", data="spool_io_error:stderr", **ids))
+            queue.put_nowait(ProcessEvent(4, "exited", cancelled=True, **ids))
+            queue.put_nowait(None)
+            return result
+
+        async def wait(self):
+            return result
+
+    task = asyncio.create_task(execute_tool(request, backend=ControlledHandle(), journal=journal))
+    await asyncio.wait_for(suspended.wait(), timeout=2)
+    if not cancel_reader:
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=2)
+    exited, failed = host.durable_events(request.run_id, 0)[-2:]
+    assert failed.type == "tool.failed" and failed.payload["error"] == "execution_cancelled"
+    assert failed.payload["spool_errors"] == ["spool_io_error:stderr", "spool_no_space:stdout"]
+    assert exited.type == "execution.exited" and exited.payload["cancelled"]
+    assert exited.payload["unknown_side_effects"] and failed.payload["unknown_side_effects"]
+    assert queue.empty()
+
+
+async def test_registration_failure_retains_stream_statistics_without_publishing_ids(host, monkeypatch):
+    from application.runs.record_execution import execute_tool
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    request = make_request(host)
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    private_id = "d" * 32
+    backend = FakeExecutionBackend(
+        FakeExecutionScenario(
+            stdout="abc",
+            stderr="wxyz",
+            exit_code=7,
+            spool_artifact=private_id,
+        )
+    )
+
+    def fail_registration(*args):
+        raise RuntimeError("/private")
+
+    monkeypatch.setattr(host, "save_execution_spools", fail_registration)
+    summary = await execute_tool(request, backend=backend, journal=journal)
+    exited, failed = host.durable_events(request.run_id, 0)[-2:]
+    assert failed.type == "tool.failed" and failed.payload["error"] == "execution_artifact_failed"
+    assert exited.payload["exit_code"] == summary["exit_code"] == failed.payload["exit_code"] == 7
+    assert summary["artifact_ids"] == exited.payload["artifact_ids"] == failed.payload["artifact_ids"] == []
+    assert private_id not in json.dumps([summary, exited.payload, failed.payload])
+    assert (
+        summary["streams"]
+        == failed.payload["streams"]
+        == [
+            {
+                "stream": stream,
+                "observed_bytes": len(raw),
+                "stored_bytes": len(raw),
+                "artifact_truncated": False,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "artifact_id": None,
+            }
+            for stream, raw in (("stdout", b"abc"), ("stderr", b"wxyz"))
+        ]
+    )
 
 
 @pytest.mark.parametrize("fault", ["success", "launch", "stream", "storage", "cancel", "spool"])

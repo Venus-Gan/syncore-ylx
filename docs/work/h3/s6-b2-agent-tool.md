@@ -17,8 +17,8 @@
 - \`POST /api/workbench/runs/{id}/approval\` 检测 pending shell approval：
   - 只接受 approve/reject；
   - 必须携带 expected_action_hash；
-  - 先由 Store 复核当前 Attempt/Snapshot/context 并 claim 或 cancel；
-  - 再由通用 Approval 恢复 Run。
+  - `RunCommands.approve` 经 application 拥有的 `ShellApprovalDecisions` port 复核当前 Attempt/Snapshot/context 并 claim 或 cancel；
+  - 再由通用 Approval 恢复 Run；路由不再直接持有 Store。
 - 前端沿用现有 ApprovalCard，完整命令通过 parameters.command_display 显示；无布局或样式变化。OpenAPI/TS 仅新增可选 \`tool_call_id\`。
 
 ## 3. 工具结果
@@ -27,7 +27,7 @@
 
 ## 4. 验证
 
-- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 800 项通过。
+- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 811 项通过。
 - 真实 bwrap、审批/persistence、Artifact/RunEvent、快照投影与生产白名单不变；前端 147 项、契约 30 项、typecheck 与生成一致性通过。
 - 旧 Approval 路由无 shell 行时行为不变；前端生成类型通过。
 

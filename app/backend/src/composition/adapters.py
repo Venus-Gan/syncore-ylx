@@ -839,6 +839,30 @@ class ProviderRuntimeAdapter:
         await self.coordinator.runtime.invalidate_runtimes(runtime_ids)
 
 
+class ShellApprovalAdapter:
+    """把 WorkbenchStore 的 Shell 审批决策暴露为 application port。"""
+
+    def __init__(self, store: Any):
+        self.store = store
+
+    def pending(self, run_id: str) -> dict | None:
+        return self.store.pending_shell_approval(run_id)
+
+    def decide(
+        self,
+        run_id: str,
+        tool_call_id: str,
+        decision: str,
+        expected_action_hash: str,
+    ) -> dict:
+        return self.store.decide_shell_approval_human(
+            run_id,
+            tool_call_id,
+            decision,
+            expected_action_hash,
+        )
+
+
 class RunAdmissionAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator

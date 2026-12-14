@@ -1,8 +1,8 @@
 """Shell 工具的最小模型输入与精确一次性升级审批。
 
-阶段 A 只建立纯领域 seam：模型参数在这里收窄，Host 上下文只能由调用方注入；
-审批载荷保存完整脱敏 command_display 与可复核哈希，不保存原始秘密。真正 spawn 仍由后续 adapter
-在消费审批后执行，本模块不导入 app、persistence 或 execution。
+模型参数在这里收窄，Host 上下文只能由调用方注入；审批载荷保存完整脱敏
+command_display 与可复核哈希，不保存原始秘密。B1/B2 的 Host 执行与 Agent 接线在 composition/
+runtime adapter 中消费审批后执行，本模块仍不导入 app、persistence 或 execution。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from domain.ownership import RuntimeScope
 from domain.policy import SandboxPolicy, policy_hash
 from domain.toolchain import ToolchainUnavailable
 
-SHELL_TOOL_NAME = "bash"
+SHELL_TOOL_NAME = "shell"
 SHELL_APPROVAL_TTL = timedelta(minutes=5)
 MAX_COMMAND_CHARS = 64 * 1024
 MAX_DESCRIPTION_CHARS = 500
@@ -40,14 +40,21 @@ _SENSITIVE_INVOCATION = re.compile(
     r"""(?i)(?:^|[\s;&|])(?:
         curl\b[^\n]*?\s(?:-u\S*|--user(?:=|\s))|
         sshpass\b[^\n]*?\s-p\S*|
-        mysql\b[^\n]*?\s(?:-p\S*|--password(?:=|\s))
+        mysql\b[^\n]*?\s(?:-p\S*|--password(?:=|\s))|
+        redis-cli\b[^\n]*?\s(?:-a\S*|--pass(?:=|\s))|
+        openssl\b[^\n]*?\s(?:-passin|--passin)(?:=|\s)
     )""",
     re.VERBOSE,
 )
 _SECRET_TEXT = (
-    # URL userinfo（用户名和密码）整体移除，保留 scheme 与 host。
+    # URL userinfo（含 token-only 与 username:password）整体移除，保留 scheme 与 host。
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+@"), r"\1[redacted]@"),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
-    # HTTP 敏感头先整段覆盖，避免只匹配到 Bearer 或 Cookie 的首个键值。
+    # 自定义认证头与已知 HTTP 敏感头整段覆盖。
+    (
+        re.compile(r"""(?i)\b(x-(?:[a-z0-9-]+-)?(?:auth|authorization|token|key|secret)[a-z0-9-]*\s*:\s*)[^\r\n'"]*"""),
+        r"\1[redacted]",
+    ),
     (
         re.compile(r"""(?i)\b((?:authorization|proxy-authorization|cookie|set-cookie)\s*:\s*)[^\r\n'"]*"""),
         r"\1[redacted]",
@@ -55,7 +62,7 @@ _SECRET_TEXT = (
     # CLI 敏感参数支持 --key value、--key=value 与引号值。
     (
         re.compile(
-            r"""(?i)(--(?:api[-_]?key|access[-_]?key|client[-_]?secret|private[-_]?key|token|secret|password|passwd|authorization|cookie)(?:=|\s+))(?:"[^"]*"|'[^']*'|\S+)"""
+            r"""(?i)((?:--?)(?:api[-_]?key|access[-_]?key|client[-_]?secret|private[-_]?key|token|secret|password|passwd|authorization|cookie|passin)(?:=|\s+))(?:"[^"]*"|'[^']*'|\S+)"""
         ),
         r"\1[redacted]",
     ),

@@ -11,10 +11,12 @@ from types import SimpleNamespace
 
 import pytest
 from langchain_core.tools import ToolException
+from test_h3_shell_approval_persistence import _grant as _synthetic_grant
 
 from api.routes.runs import approval as approval_route
 from application.runs.api_use_cases import RunCommands
 from application.runs.journal import EventJournal
+from composition.adapters import ShellApprovalAdapter
 from composition.host_shell import HostShellError, HostShellExecutor
 from domain.execution import ExecutionSnapshot
 from domain.ownership import RuntimeScope
@@ -27,7 +29,7 @@ from runtime_request import RuntimeRequest
 from schemas import ApprovalDTO, ApprovalRequest
 from store import WorkbenchStore
 
-pytestmark = pytest.mark.skipif(
+needs_bwrap = pytest.mark.skipif(
     platform.system() != "Linux" or shutil.which("bwrap") is None or shutil.which("git") is None,
     reason="需要 Linux bwrap 与 git",
 )
@@ -116,6 +118,7 @@ def _init_git(root: Path) -> None:
     subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", "initial"], check=True)
 
 
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_standing_sandbox_executes_consecutive_commands_without_approval(tmp_path):
     grant = _grant(tmp_path)
@@ -601,7 +604,7 @@ def test_shell_tool_is_not_in_production_allowlist():
 
 @pytest.mark.asyncio
 async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_path):
-    grant = _grant(tmp_path)
+    grant = _synthetic_grant(tmp_path)
     store, run, _journal, host = _host(tmp_path, grant)
     context = _context(store, run, tool_call_id="route-shell")
     request = _request(context, "touch route-marker", git_write=True)
@@ -613,8 +616,7 @@ async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_
             calls.append((run_id, decision, answer, expected_action_hash, expected_interrupt_id))
 
     services = SimpleNamespace(
-        store=store,
-        run_commands=RunCommands(object(), Control()),
+        run_commands=RunCommands(object(), Control(), ShellApprovalAdapter(store)),
         runs=SimpleNamespace(get=lambda run_id: {"id": run_id}),
     )
     fake_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))

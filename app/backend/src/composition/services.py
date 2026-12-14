@@ -35,6 +35,7 @@ from composition.adapters import (
     RunEventStreamAdapter,
     RunReaderAdapter,
     RunTraceAdapter,
+    ShellApprovalAdapter,
     SpoolCleanupAdapter,
     WorkspaceDirectoryAdapter,
     WorkspaceExpertRuntimeAdapter,
@@ -67,8 +68,6 @@ class ApplicationServices:
     runs: RunQueries
     run_commands: RunCommands
     artifacts: ArtifactDownloads
-    store: Any
-    shell: HostShellExecutor
 
 
 def build_services(
@@ -176,8 +175,7 @@ def build_services(
         run_commands=RunCommands(
             RunAdmissionAdapter(coordinator),
             RunControlAdapter(coordinator),
+            ShellApprovalAdapter(store),
         ),
         artifacts=ArtifactDownloads(ArtifactAdapter(store)),
-        store=store,
-        shell=shell,
     )

@@ -189,6 +189,9 @@ def test_workspace_write_escalation_is_only_wider_from_read_only(tmp_path):
         ("tool --password 'cli-pass-777'", "cli-pass-777"),
         ("curl -H 'Authorization: Bearer bearer-token-888' https://example.test", "bearer-token-888"),
         ("env MY_APP_CLIENT_SECRET=prefix-secret-999 tool", "prefix-secret-999"),
+        ("git clone https://ghp_1234567890abcdef@github.com/org/repo.git", "ghp_1234567890abcdef"),
+        ("curl -H 'X-Custom-Auth: custom-secret-456' https://example.test", "custom-secret-456"),
+        ("openssl rsa -passin pass:openssl-pass-789", "openssl-pass-789"),
     ],
 )
 def test_display_redacts_review_secret_forms_before_persisting_payload(tmp_path, fragment, secret):
@@ -218,6 +221,7 @@ def test_display_redacts_review_secret_forms_before_persisting_payload(tmp_path,
         ("sshpass -p ssh-pass-333 ssh host", "ssh-pass-333"),
         ("mysql -pmysql-pass-444 -h db", "mysql-pass-444"),
         ("mysql -p mysql-pass-555 -h db", "mysql-pass-555"),
+        ("redis-cli -a redis-pass-123 ping", "redis-pass-123"),
     ],
 )
 def test_short_option_sensitive_invocations_redact_entire_display(tmp_path, fragment, secret):

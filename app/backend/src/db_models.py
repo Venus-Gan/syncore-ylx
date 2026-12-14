@@ -665,7 +665,7 @@ class ApprovalRecord(Base):
 
 
 class ShellApprovalRecord(Base):
-    """一次性 Shell 升级审批；payload 只保存哈希事实，不保存完整命令。"""
+    """一次性 Shell 升级审批；payload 保存完整脱敏命令与哈希事实，原始秘密不入库。"""
 
     __tablename__ = "shell_approvals"
     __table_args__ = (

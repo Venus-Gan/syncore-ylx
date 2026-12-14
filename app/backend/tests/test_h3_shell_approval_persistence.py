@@ -19,13 +19,13 @@ from migrations_runner import current_migration_revision, downgrade_migrations, 
 from store import WorkbenchStore
 
 
-def _grant(tmp_path: Path) -> ToolchainGrant:
-    tool_root = tmp_path / "toolchain"
+def _grant(tmp_path: Path, *, marker: str = "persist") -> ToolchainGrant:
+    tool_root = tmp_path / f"toolchain-{marker}"
     executable = tool_root / "bin" / "python"
     return ToolchainGrant.create(
-        grant_id="grant-persist",
+        grant_id=f"grant-persist-{marker}",
         created_at="2026-12-15T00:00:00Z",
-        toolchain_version="persist-test",
+        toolchain_version=f"persist-test-{marker}",
         declared={"python": "3.13.18"},
         executables=(
             ToolchainExecutable(
@@ -33,7 +33,7 @@ def _grant(tmp_path: Path) -> ToolchainGrant:
                 host_realpath=executable,
                 mount_path=executable,
                 version="3.13.18",
-                sha256=hashlib.sha256(b"python").hexdigest(),
+                sha256=hashlib.sha256(marker.encode("utf-8")).hexdigest(),
             ),
         ),
         roots=(ToolchainRoot(host_realpath=tool_root, mount_path=tool_root),),
@@ -62,6 +62,7 @@ def _context(
     run,
     *,
     tool_call_id: str = "tool-call-shell",
+    snapshot_id: str | None = None,
     policy=None,
     grant: ToolchainGrant | None = None,
 ) -> ShellToolContext:
@@ -71,16 +72,27 @@ def _context(
     selected_grant = context["toolchain"] if grant is None else grant
     selected_policy = policy or workspace_sandbox_policy(
         Path(record.working_root),
-        additional_toolchain_roots=tuple(root.host_realpath for root in selected_grant.roots),
+        additional_toolchain_roots=(
+            tuple(root.host_realpath for root in selected_grant.roots) if selected_grant is not None else ()
+        ),
     )
-    scope = RuntimeScope.workspace(
-        workspace_id=record.scope_id,
-        working_root=Path(record.working_root),
-        runtime_home=Path(record.runtime_home),
-        policy=selected_policy,
-    )
+    scope_values = {
+        "working_root": Path(record.working_root),
+        "runtime_home": Path(record.runtime_home),
+        "policy": selected_policy,
+    }
+    if record.scope_kind == "workspace":
+        scope = RuntimeScope.workspace(workspace_id=record.scope_id, **scope_values)
+    elif record.scope_kind == "workspace_expert":
+        scope = RuntimeScope.workspace_expert(
+            workspace_expert_id=record.scope_id,
+            workspace_id=record.workspace_id,
+            **scope_values,
+        )
+    else:
+        scope = RuntimeScope.expert(expert_id=record.scope_id, **scope_values)
     snapshot = ExecutionSnapshot.create(
-        execution_snapshot_id=record.id,
+        execution_snapshot_id=snapshot_id or record.id,
         scope=scope,
         runtime_revision=record.runtime_revision,
         config_hash=record.config_hash or "b" * 64,
@@ -95,12 +107,17 @@ def _context(
     )
 
 
-def _request(context: ShellToolContext, *, command: str = "git add app/backend") -> ShellToolRequest:
+def _request(
+    context: ShellToolContext,
+    *,
+    command: str = "git add app/backend",
+    workdir: str = ".",
+) -> ShellToolRequest:
     return ShellToolRequest.from_model_arguments(
         {
             "command": command,
             "description": "更新 Git 索引",
-            "workdir": ".",
+            "workdir": workdir,
             "timeout_ms": 60_000,
             "sandbox_permissions": "git_write",
             "justification": "需要写入 .git 索引后运行检查",
@@ -132,8 +149,6 @@ def test_shell_approval_is_claimed_and_consumed_exactly_once(tmp_path):
     with pytest.raises(ShellApprovalError) as caught:
         store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=8))
     assert caught.value.code == "shell_approval_consumed"
-
-
 
 
 def test_claim_rejects_tampered_payload_and_duplicate_pending(tmp_path):
@@ -196,9 +211,9 @@ def test_spawn_recheck_rejects_context_change_and_keeps_one_time_state(tmp_path)
         )
     assert caught.value.code == "shell_approval_context_changed"
 
-    assert store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=8))[
-        "status"
-    ] == "consumed"
+    assert (
+        store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=8))["status"] == "consumed"
+    )
 
 
 def test_standing_sandbox_command_never_creates_approval(tmp_path):
@@ -213,6 +228,126 @@ def test_standing_sandbox_command_never_creates_approval(tmp_path):
     assert caught.value.code == "shell_approval_not_required"
     assert store.shell_approval(run.id, context.tool_call_id) is None
 
+
+def test_claim_rejects_changed_cwd_snapshot_grant_and_policy(tmp_path):
+    variants = [
+        ("cwd", "shell_approval_context_changed"),
+        ("snapshot", "shell_context_invalid"),
+        ("grant", "shell_context_invalid"),
+        ("policy", "shell_context_invalid"),
+    ]
+    for variant, code in variants:
+        case = tmp_path / variant
+        case.mkdir()
+        store, run, _grant_value = _store_run(case)
+        context = _context(store, run)
+        request = _request(context)
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+        store.create_shell_approval(request, context, now=now)
+
+        changed_request = request
+        changed_context = context
+        if variant == "cwd":
+            changed_request = _request(context, workdir="app")
+        elif variant == "snapshot":
+            changed_context = _context(store, run, snapshot_id="snapshot-other")
+        elif variant == "grant":
+            changed_context = _context(store, run, grant=_grant(case, marker="other"))
+        elif variant == "policy":
+            changed_policy = replace(
+                context.scope.policy,
+                limits=replace(context.scope.policy.limits, wall_seconds=299.0),
+            )
+            changed_context = _context(store, run, policy=changed_policy)
+
+        with pytest.raises(ShellApprovalError) as caught:
+            store.claim_shell_approval(changed_request, changed_context, now=now + timedelta(seconds=5))
+        assert caught.value.code == code, variant
+
+
+def test_consume_after_claim_rejects_expiry_and_marks_approval_expired(tmp_path):
+    store, run, _grant_value = _store_run(tmp_path)
+    context = _context(store, run)
+    request = _request(context)
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    store.create_shell_approval(request, context, now=now)
+    store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
+
+    with pytest.raises(ShellApprovalError) as caught:
+        store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=301))
+    assert caught.value.code == "shell_approval_expired"
+    assert store.shell_approval(run.id, context.tool_call_id)["status"] == "expired"
+
+
+def test_ineligible_run_state_rejects_create_claim_and_consume(tmp_path):
+    from db_models import RunRecord
+
+    states = ["cancelling", "succeeded", "failed", "cancelled", "interrupted"]
+    for state in states:
+        for operation in ("create", "claim", "consume"):
+            case = tmp_path / f"{state}-{operation}"
+            case.mkdir()
+            store, run, _grant_value = _store_run(case)
+            context = _context(store, run)
+            request = _request(context)
+            now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+            if operation in {"claim", "consume"}:
+                store.create_shell_approval(request, context, now=now)
+            if operation == "consume":
+                store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
+            with store.sessions.begin() as session:
+                session.get(RunRecord, run.id).status = state
+
+            with pytest.raises(ShellApprovalError) as caught:
+                if operation == "create":
+                    store.create_shell_approval(request, context, now=now)
+                elif operation == "claim":
+                    store.claim_shell_approval(request, context, now=now + timedelta(seconds=6))
+                else:
+                    store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=6))
+            assert caught.value.code == "shell_context_invalid", (state, operation)
+
+
+def test_workspace_and_expert_delete_remove_shell_approval_rows(tmp_path):
+    from test_h2_ticket07_expert_api import _seed_expert_conversation
+
+    from persistence.expert_service import ExpertService
+    from workspaces import WorkspaceService
+
+    store, _run, _grant_value = _store_run(tmp_path)
+
+    app_data = tmp_path / "agent"
+    app_data.mkdir()
+    workspaces = WorkspaceService(store.sessions, app_data, "deepseek-chat")
+    workspace = workspaces.create(str(tmp_path / "workspace-delete"), "Delete")
+    workspace_conversation = store.create_conversation(workspace.id, "Workspace delete")
+    workspace_run, _ = store.create_run(
+        workspace_conversation.id,
+        "workspace-shell-delete-12345678",
+        "hello",
+    )
+    workspace_context = _context(store, workspace_run)
+    store.create_shell_approval(_request(workspace_context), workspace_context)
+    store.transition(workspace_run.id, "pending", "failed")
+    workspaces.archive(workspace.id)
+    workspaces.delete_host(workspace.id, retain_agent_homes=True)
+
+    workspace_id = store.list_conversations()[0].workspace_id
+    expert_id, _, expert_conversation_id = _seed_expert_conversation(store, workspace_id)
+    expert_run, _ = store.create_run(
+        expert_conversation_id,
+        "expert-shell-delete-12345678",
+        "hello",
+    )
+    expert_context = _context(store, expert_run)
+    store.create_shell_approval(_request(expert_context), expert_context)
+    store.transition(expert_run.id, "pending", "failed")
+    experts = ExpertService(store.sessions, app_data, "deepseek-chat")
+    experts.archive(expert_id)
+    experts.delete(expert_id, confirm=True)
+
+    with store.engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
 
 
 def test_terminal_run_cannot_claim_or_consume_pending_approval(tmp_path):
@@ -242,6 +377,7 @@ def test_conversation_delete_removes_shell_approval_rows(tmp_path):
     with store.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
 
+
 def test_0032_shell_approval_migration_is_additive_and_downgrade_guarded(tmp_path):
     url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
     initialize_empty_contract(url, tmp_path)
@@ -268,6 +404,16 @@ def test_0032_shell_approval_migration_is_additive_and_downgrade_guarded(tmp_pat
             "claimed_at",
             "consumed_at",
         } <= columns
+        indexes = {item["name"] for item in inspect(store.engine).get_indexes("shell_approvals")}
+        assert {
+            "ix_shell_approvals_run_id",
+            "ix_shell_approvals_attempt_id",
+            "ix_shell_approvals_conversation_id",
+            "ix_shell_approvals_status",
+            "ix_shell_approvals_pending_run",
+        } <= indexes
+        with store.engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
         with store.engine.begin() as connection:
             connection.exec_driver_sql(
                 "INSERT INTO shell_approvals (id, run_id, conversation_id, tool_call_id, status, "

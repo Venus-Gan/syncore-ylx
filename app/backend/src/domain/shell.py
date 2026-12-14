@@ -33,17 +33,32 @@ _ALLOWED_ESCALATIONS = frozenset({"workspace_write", "git_write"})
 _FORBIDDEN_ESCALATIONS = frozenset(
     {"network", "network_enabled", "enabled", "danger_full_access", "danger-full-access", "root"}
 )
-_MODEL_FIELDS = frozenset(
-    {"command", "description", "workdir", "timeout_ms", "sandbox_permissions", "justification"}
-)
+_MODEL_FIELDS = frozenset({"command", "description", "workdir", "timeout_ms", "sandbox_permissions", "justification"})
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SECRET_TEXT = (
-    (re.compile(r"sk-[A-Za-z0-9_-]{4,}"), "[redacted]"),
-    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[redacted]"),
+    # URL userinfo（用户名和密码）整体移除，保留 scheme 与 host。
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
+    # HTTP 敏感头先整段覆盖，避免只匹配到 Bearer 或 Cookie 的首个键值。
     (
-        re.compile(r"(?i)((?:api[_-]?key|authorization|token|secret|password)\s*[:=]\s*)[^\s,;]+"),
+        re.compile(r"""(?i)\b((?:authorization|proxy-authorization|cookie|set-cookie)\s*:\s*)[^\r\n'"]*"""),
         r"\1[redacted]",
     ),
+    # CLI 敏感参数支持 --key value、--key=value 与引号值。
+    (
+        re.compile(
+            r"""(?i)(--(?:api[-_]?key|access[-_]?key|client[-_]?secret|private[-_]?key|token|secret|password|passwd|authorization|cookie)(?:=|\s+))(?:"[^"]*"|'[^']*'|\S+)"""
+        ),
+        r"\1[redacted]",
+    ),
+    # 通用敏感键名允许前缀/后缀（AWS_SECRET_ACCESS_KEY、MY_APP_TOKEN 等）。
+    (
+        re.compile(
+            r"""(?i)\b([A-Za-z0-9_.-]*(?:secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential|authorization|cookie|session)[A-Za-z0-9_.-]*)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
+        ),
+        r"\1=[redacted]",
+    ),
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[redacted]"),
+    (re.compile(r"sk-[A-Za-z0-9_-]{4,}"), "[redacted]"),
 )
 
 

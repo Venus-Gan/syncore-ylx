@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -176,6 +177,37 @@ def test_workspace_write_escalation_is_only_wider_from_read_only(tmp_path):
             _context(tmp_path),
         )
     assert caught.value.code == "shell_escalation_not_wider"
+
+
+@pytest.mark.parametrize(
+    ("fragment", "secret"),
+    [
+        ("export AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
+        ("curl -H 'Cookie: session=cookie-secret-123' https://example.test", "cookie-secret-123"),
+        ("git clone https://deploy:url-pass-987@example.test/repo.git", "url-pass-987"),
+        ("tool --api-key=cli-api-555", "cli-api-555"),
+        ("tool --password 'cli-pass-777'", "cli-pass-777"),
+        ("curl -H 'Authorization: Bearer bearer-token-888' https://example.test", "bearer-token-888"),
+        ("env MY_APP_CLIENT_SECRET=prefix-secret-999 tool", "prefix-secret-999"),
+    ],
+)
+def test_display_redacts_review_secret_forms_before_persisting_payload(tmp_path, fragment, secret):
+    context = _context(tmp_path)
+    request = ShellToolRequest.from_model_arguments(
+        {
+            "command": "true && " + fragment,
+            "description": f"运行命令 {fragment}",
+            "timeout_ms": 10_000,
+            "sandbox_permissions": "git_write",
+            "justification": f"需要检查 {fragment}",
+        },
+        context,
+    )
+    approval = ShellApprovalRequest.create(request, context)
+
+    serialized = json.dumps(dict(approval.payload), ensure_ascii=False)
+    assert secret not in serialized, fragment
+    assert "[redacted]" in serialized, fragment
 
 
 def test_action_hash_binds_exact_command_cwd_scope_snapshot_policy_toolchain_ids_and_ttl(tmp_path):

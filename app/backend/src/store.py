@@ -1096,8 +1096,10 @@ class WorkbenchStore:
             )
 
     def _validate_shell_context(self, session, context: ShellToolContext):
-        """审批各阶段都从 Store 复核活动 Attempt 与冻结 Snapshot。"""
+        """审批各阶段都从 Store 复核活动 Attempt、Run 状态与冻结 Snapshot。"""
         run = self._runs.get(session, context.run_id)
+        if run.status not in {"pending", "running", "waiting_for_approval"}:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于可执行的 Run 状态")
         active = self._attempts.active(session, run.id)
         if active is None or active.id != context.attempt_id:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于当前活动 Attempt")

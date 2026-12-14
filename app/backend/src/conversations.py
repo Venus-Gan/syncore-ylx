@@ -404,9 +404,9 @@ class ConversationService:
             if conversation is None:
                 raise NotFoundError("conversation_not_found", "Conversation 不存在")
             run_ids = list(session.scalars(select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)))
-            session.query(ShellApprovalRecord).filter(
-                ShellApprovalRecord.conversation_id == conversation_id
-            ).delete(synchronize_session=False)
+            session.query(ShellApprovalRecord).filter(ShellApprovalRecord.conversation_id == conversation_id).delete(
+                synchronize_session=False
+            )
             session.query(ApprovalRecord).filter(ApprovalRecord.conversation_id == conversation_id).delete(
                 synchronize_session=False
             )

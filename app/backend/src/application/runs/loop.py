@@ -85,6 +85,8 @@ class ExecutionLoopStore(Protocol):
 
     def cancel_pending_approvals(self, run_id: str) -> None: ...
 
+    def cancel_shell_approvals(self, run_id: str) -> int: ...
+
     def resolve_approval(self, run_id: str, success: bool) -> None: ...
 
 
@@ -483,6 +485,7 @@ class ExecutionLoop:
                 return False
             raise
         self.store.cancel_pending_approvals(run.id)
+        self.store.cancel_shell_approvals(run.id)
         self.store.resolve_approval(run.id, success=False)
         self.drafts.pop(run.id, None)
         logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
@@ -508,6 +511,7 @@ class ExecutionLoop:
     async def _cancel_runtime(self, run) -> None:
         run_id = run.id
         self.store.cancel_pending_approvals(run_id)
+        self.store.cancel_shell_approvals(run_id)
         logger.info("run cancellation requested", extra={"event": "run.cancel_requested"})
         conversation = self.store.get_conversation(run.conversation_id)
         expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)

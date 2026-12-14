@@ -219,11 +219,19 @@ async def test_cancel_after_tool_completed_is_cancelled_and_hitl_cancel_clears_a
     hitl_coordinator.start_run(hitl_run.id, "请求审批")
     await asyncio.gather(*list(hitl_coordinator.tasks.values()))
     assert hitl_store.get_run(hitl_run.id).status == "waiting_for_approval"
+    from test_h3_shell_approval_persistence import _context, _request
+
+    from db_models import ShellApprovalRecord
+
+    shell_context = _context(hitl_store, hitl_run)
+    hitl_store.create_shell_approval(_request(shell_context), shell_context)
     await hitl_coordinator.cancel(hitl_run.id)
     assert hitl_store.get_run(hitl_run.id).status == "cancelled"
     with hitl_store.sessions() as session:
         approval = session.scalar(select(ApprovalRecord).where(ApprovalRecord.run_id == hitl_run.id))
+        shell_approval = session.scalar(select(ShellApprovalRecord).where(ShellApprovalRecord.run_id == hitl_run.id))
     assert approval is not None and approval.status == "cancelled"
+    assert shell_approval is not None and shell_approval.status == "cancelled"
     await hitl_coordinator.close()
 
 

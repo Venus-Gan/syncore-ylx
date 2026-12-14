@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import os
 import shutil
 import signal
@@ -44,7 +45,7 @@ async def test_started_identifies_the_isolated_launcher_and_releases_pidfd(tmp_p
     assert backend.active_execution_count == 0
 
 
-async def test_abnormal_launcher_death_is_unknown_and_releases_host_descriptors(tmp_path, caplog):
+async def test_abnormal_launcher_death_is_unknown_and_releases_host_descriptors(tmp_path, caplog, monkeypatch):
     def resources():
         targets = []
         for fd in (PROC / "self/fd").iterdir():
@@ -56,7 +57,10 @@ async def test_abnormal_launcher_death_is_unknown_and_releases_host_descriptors(
                 targets.append(target)
         return sorted(targets)
 
-    caplog.set_level("INFO", logger="execution.bwrap")
+    logger = logging.getLogger("syncore.workbench.execution")
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    caplog.set_level("INFO", logger=logger.name)
     backend = BwrapExecutionBackend()
     before = resources()
     request = _request(tmp_path, command="printf ready; sleep 5")
@@ -74,9 +78,9 @@ async def test_abnormal_launcher_death_is_unknown_and_releases_host_descriptors(
     assert result.exit_code == -signal.SIGKILL
     assert result.unknown_side_effects
     assert [event.type async for event in events] == ["exited"]
-    (record,) = [entry for entry in caplog.records if entry.name == "execution.bwrap"]
-    assert record.unknown_side_effects and record.policy_hash == request.policy_hash
-    assert record.execution_id == request.execution_id and record.operation_id == request.operation_id
+    (record,) = [entry for entry in caplog.records if entry.name == "syncore.workbench.execution"]
+    assert record.context["unknown_side_effects"] and record.context["policy_hash"] == request.policy_hash
+    assert record.context["execution_id"] == request.execution_id and record.operation_id == request.operation_id
     assert "ready" not in caplog.text
     await backend.close()
 
@@ -114,7 +118,8 @@ async def test_host_close_waits_for_inflight_start_and_all_active_handles(tmp_pa
         await backend.close()
 
 
-async def test_cancelled_start_cannot_leave_an_unregistered_launcher(tmp_path, monkeypatch):
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_cancelled_start_cannot_leave_an_unregistered_launcher(tmp_path, monkeypatch, repeat):
     backend = BwrapExecutionBackend()
     launched, resume = asyncio.Event(), asyncio.Event()
     spawn = asyncio.create_subprocess_exec
@@ -133,11 +138,21 @@ async def test_cancelled_start_cannot_leave_an_unregistered_launcher(tmp_path, m
     fd = os.pidfd_open(process.pid)
     try:
         starting.cancel()
-        resume.set()
+        if repeat:
+            # 排到首次取消处理之后；第二次取消不应传给在途 spawn。
+            asyncio.get_running_loop().call_soon(starting.cancel)
+            closing = asyncio.create_task(backend.close())
+            asyncio.get_running_loop().call_soon(resume.set)
+        else:
+            resume.set()
         with pytest.raises(asyncio.CancelledError):
             await starting
-        await backend.close()
+        if repeat:
+            await asyncio.wait_for(closing, 2)
+        else:
+            await backend.close()
         assert process.returncode is not None and backend.active_execution_count == 0
+        assert not (PROC / str(process.pid)).exists()
     finally:
         if process.returncode is None:
             signal.pidfd_send_signal(fd, signal.SIGKILL)
@@ -267,6 +282,26 @@ if not os.fork():
 while True:
     signal.pause()
 """
+
+
+async def test_launcher_killed_during_cancel_grace_is_unknown(tmp_path):
+    backend = BwrapExecutionBackend()
+    handle = await backend.start(_request(tmp_path, command=("/usr/bin/python3", "-c", _TREE)))
+    events = handle.events()
+    launcher = (await anext(events)).identity.pid
+    fd = os.pidfd_open(launcher)
+    try:
+        assert (await anext(events)).data == "ready"
+        cancelling = asyncio.create_task(handle.cancel(grace_seconds=3.0))
+        assert (await asyncio.wait_for(anext(events), 1)).data == "term"
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+        result = await asyncio.wait_for(cancelling, 2)
+        assert result.cancelled and not result.timed_out and result.exit_code is None
+        assert result.unknown_side_effects
+        assert await handle.wait() is result
+    finally:
+        os.close(fd)
+        await backend.close()
 
 
 @pytest.mark.parametrize("action", ["cancel", "timeout", "close"])

@@ -1,14 +1,38 @@
 from __future__ import annotations
 
+import logging
 import platform
 import shutil
 from pathlib import Path
 
 import pytest
 
-from domain.execution import ExecutionRequest
+from domain.execution import ExecutionRequest, ProcessEvent, ProcessIdentity
 from domain.ownership import RuntimeScope
 from domain.policy import ExecutionLimits, SandboxPolicy
+
+
+def test_process_identity_rejects_invalid_fields_and_mismatched_events():
+    from dataclasses import replace
+
+    identity = ProcessIdentity("exec-1", 12, 12, 0, "boot", True)
+    for invalid in (
+        {"execution_id": " "},
+        {"pid": 0},
+        {"pid": True},
+        {"pgid": -1},
+        {"start_ticks": -1},
+        {"start_ticks": 1.5},
+        {"boot_id": ""},
+        {"pidfd_available": 1},
+    ):
+        with pytest.raises(ValueError):
+            replace(identity, **invalid)
+    started = ProcessEvent.started(sequence=1, identity=identity)
+    assert started.execution_id == identity.execution_id
+    with pytest.raises(ValueError, match="execution_id"):
+        replace(started, execution_id="exec-2")
+    assert ProcessIdentity("exec-2", 22, None, None, None, False).boot_id is None
 
 
 def _request(tmp_path: Path, *, command: str | tuple[str, ...] = ("/bin/sh", "-c", "printf hello")) -> ExecutionRequest:
@@ -218,12 +242,15 @@ async def test_bwrap_reuses_s1_contract_for_timeout_and_output_terminate(tmp_pat
 
 
 @pytest.mark.skipif(platform.system() != "Linux" or shutil.which("bwrap") is None, reason="需要 Linux bwrap")
-async def test_bwrap_logs_lifecycle_with_correlation_and_no_sensitive_payload(tmp_path, caplog):
+async def test_bwrap_logs_lifecycle_with_correlation_and_no_sensitive_payload(tmp_path, caplog, monkeypatch):
     from dataclasses import replace
 
     from execution.bwrap import BwrapExecutionBackend
 
-    caplog.set_level("INFO", logger="execution.bwrap")
+    logger = logging.getLogger("syncore.workbench.execution")
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    caplog.set_level("INFO", logger=logger.name)
     normal = BwrapExecutionBackend()
     handle = await normal.start(_request(tmp_path, command=("printf", "finished")))
     await handle.wait()
@@ -258,6 +285,6 @@ async def test_bwrap_logs_lifecycle_with_correlation_and_no_sensitive_payload(tm
         assert record.operation_id == "op-1"
         assert record.run_id == "run-1"
         assert record.attempt_id == "attempt-1"
-        assert record.execution_id == "exec-1"
-        assert record.tool_call_id == "tool-call-1"
+        assert record.context["execution_id"] == "exec-1"
+        assert record.context["tool_call_id"] == "tool-call-1"
     assert "finished" not in caplog.text

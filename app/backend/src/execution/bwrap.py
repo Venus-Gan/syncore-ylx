@@ -21,7 +21,7 @@ from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, Proce
 from execution.fake import _bounded_preview
 from execution.process import ProcessRef
 
-_LOGGER = logging.getLogger(__name__)
+_LOGGER = logging.getLogger("syncore.workbench.execution")
 _DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 _READ_CHUNK_BYTES = 64 * 1024
 
@@ -306,9 +306,7 @@ class _BwrapExecutionHandle:
         cancelled = False
         try:
             done, _ = await asyncio.wait({wait_task, cancel_task}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-            if wait_task in done:
-                unknown = wait_task.result() < 0
-            else:
+            if wait_task not in done:
                 timed_out = cancel_task not in done
                 cancelled = not timed_out
                 unknown = await self._launcher.stop(wait_task, self._grace_seconds)
@@ -327,12 +325,13 @@ class _BwrapExecutionHandle:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self._launcher.close()
+        returncode = self._process.returncode
         await self._settle(
-            self._process.returncode,
+            returncode,
             timed_out=timed_out and not self._output_limit_reached,
             cancelled=cancelled or self._output_limit_reached,
             output_limit_reached=self._output_limit_reached,
-            unknown_side_effects=unknown,
+            unknown_side_effects=unknown or returncode is None or returncode < 0,
         )
 
     async def _settle(
@@ -410,11 +409,14 @@ class _BwrapExecutionHandle:
                 "operation_id": self._request.operation_id,
                 "run_id": self._request.run_id,
                 "attempt_id": self._request.attempt_id,
-                "execution_id": self._request.execution_id,
-                "tool_call_id": self._request.tool_call_id,
-                "exit_code": result.exit_code,
-                "unknown_side_effects": result.unknown_side_effects,
-                "policy_hash": self._policy_hash,
+                "event": event_name,
+                "context": {
+                    "execution_id": self._request.execution_id,
+                    "tool_call_id": self._request.tool_call_id,
+                    "exit_code": result.exit_code,
+                    "unknown_side_effects": result.unknown_side_effects,
+                    "policy_hash": self._policy_hash,
+                },
             },
         )
         self._result = result
@@ -452,20 +454,30 @@ class BwrapExecutionBackend:
         self._output_policy = output_policy
         self._active: set[_BwrapExecutionHandle] = set()
         self._closed = False
-        self._startup = asyncio.Lock()
+        self._starting: set[asyncio.Task] = set()
 
     async def start(self, request: ExecutionRequest) -> ExecutionHandle:
-        async with self._startup:
-            if self._closed:
-                raise RuntimeError("ExecutionBackend is closed")
-            # 调用方在 spawn 中途取消也不能绕过登记和统一回收。
-            launching = asyncio.create_task(self._launch(request))
-            try:
-                return await asyncio.shield(launching)
-            except asyncio.CancelledError:
-                handle = await launching
-                await handle.cancel(grace_seconds=0.1)
-                raise
+        if self._closed:
+            raise RuntimeError("ExecutionBackend is closed")
+        # 准入和登记之间没有 await；调用方连续取消也不能取消 backend 的启动或回收。
+        launching = asyncio.create_task(self._launch(request))
+        self._starting.add(launching)
+        launching.add_done_callback(self._starting.discard)
+        try:
+            return await asyncio.shield(launching)
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(self._cancel_start(launching))
+            self._starting.add(cleanup)
+            cleanup.add_done_callback(self._starting.discard)
+            await asyncio.shield(cleanup)
+            raise
+
+    async def _cancel_start(self, launching: asyncio.Task[ExecutionHandle]) -> None:
+        try:
+            handle = await launching
+        except SandboxExecutionError:
+            return
+        await handle.cancel(grace_seconds=0.1)
 
     async def _launch(self, request: ExecutionRequest) -> ExecutionHandle:
         plan = build_bwrap_plan(request, executable=self._executable)
@@ -494,10 +506,10 @@ class BwrapExecutionBackend:
 
     async def close(self, *, grace_seconds: float = 0.1) -> None:
         self._closed = True
-        # 先关闭准入，等已启动的进程完成登记，再在锁外并发结算。
-        async with self._startup:
-            active = tuple(self._active)
-        await asyncio.gather(*(handle.cancel(grace_seconds=grace_seconds) for handle in active))
+        # wait 不向 backend 持有的任务传播 close 调用方的取消。
+        if self._starting:
+            await asyncio.wait(tuple(self._starting))
+        await asyncio.gather(*(handle.cancel(grace_seconds=grace_seconds) for handle in tuple(self._active)))
 
     @property
     def active_execution_count(self) -> int:

@@ -31,6 +31,6 @@ class ExecutionBackend(Protocol):
 
     async def start(self, request: ExecutionRequest) -> ExecutionHandle: ...
 
-    async def close(self) -> None:
+    async def close(self, *, grace_seconds: float = 0.1) -> None:
         """结算全部活动执行；重复调用安全，关闭后拒绝新执行。"""
         ...

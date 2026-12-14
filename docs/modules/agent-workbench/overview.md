@@ -350,7 +350,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。上述为目标设计，当前 Shell 仍未开放，真实 adapter 与验收由 H3 实施票完成。
 - H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
 - H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。生产 Shell 白名单仍关闭，ToolchainGrant 和磁盘 Spool Artifact 分属后续票。
-- [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close()`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
+- [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close(*, grace_seconds=0.1)`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。
@@ -364,7 +364,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
-- Linux bwrap 复用 Host logger，终态记录关联 operation/run/attempt/execution/tool call、策略摘要与未知副作用标志，不记录命令、环境值或输出。
+- Linux bwrap 通过 `syncore.workbench.execution` 写入 Host JSONL：终态关联 operation/run/attempt，`context` 白名单保留 execution/tool call、策略摘要、退出码与未知副作用标志，不记录命令、环境值或输出。
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。
 - backend 在数据根 `logs/workbench.jsonl` 写结构化 JSONL（10 MB 轮转、权限 `0600`），字段遵循 `packages/contracts/logging/log-event.schema.json`；HTTP 请求传播 `x-request-id` 与 `x-trace-id`，Run 日志携带 `run_id`、`conversation_id` 和 `operation_id`。

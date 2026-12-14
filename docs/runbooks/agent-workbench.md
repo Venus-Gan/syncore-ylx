@@ -53,6 +53,32 @@ OPENAI_API_KEY=
 
 `SYNCore_DATA_DIR` 缺省为 `~/.syncore-ylx`，覆盖值必须指向完整数据根；`SYNCore_WORKSPACE_DIR` 缺省为 `~/syncore-workspace`，是首次启动时创建的默认用户 Workspace。测试和嵌入式宿主应显式指向临时目录。`.env` 已被 Git 忽略。密钥不写入 Agent workspace、SQLite、前端、日志或文档。开发和 CI 的功能测试使用显式 `SYNCore_RUNTIME=fake`，不会静默替代真实模型 Smoke。
 
+### 3.1 可选 Toolchain manifest
+
+`SYNCore_TOOLCHAIN_MANIFEST` 未配置时保持无 grant 的既有配置，Shell 继续关闭。需要冻结 Host 工具链时，把它设为 manifest 的字面绝对路径；配置不支持 `~`、相对路径或 symlink，必须使用仓库外的受控绝对路径，且 manifest 中的工具与 root 不能位于 workspace/writable root、敏感目录或 world-writable 目录。
+
+```dotenv
+SYNCore_TOOLCHAIN_MANIFEST=/srv/syncore/toolchain.json
+```
+
+最小 manifest 示例（路径和版本必须替换为已在 Host 上逐项核验的事实，不能从 `PATH` 或登录 profile 推导）：
+
+```json
+{
+  "toolchain_version": "host-2026-12",
+  "requirements": [
+    {
+      "name": "python",
+      "executable": "/srv/syncore/toolchain/python/3.13.18/bin/python",
+      "root": "/srv/syncore/toolchain/python/3.13.18",
+      "declared_version": "3.13.18"
+    }
+  ]
+}
+```
+
+`requirements` 至少一项，工具名不得重复；可选 `version_args`、`mount_path`、`root_mount_path` 和 `env`。manifest 路径不是字面绝对路径、经过 symlink，或无法在 Host 启动期构造 resolver 时，Host 启动失败，不开始接收 Run。文件缺失/不可读、JSON 无效、声明越界或 doctor 校验发现的工具版本/内容不符，才在 Run 准入时失败关闭，HTTP 返回 `503` 与 `toolchain_unavailable`，不会回退到系统 Shell 或宿主默认工具链。完整 grant 只保存在 Host SQLite，API 只暴露 manifest hash。
+
 也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，上下文、最大输出、thinking 和输入能力保持未知；应用安全预算独立，不伪装成模型真实上限。Provider 权威配置位于 Host SQLite 的 `provider_accounts/provider_models`，0012 启动迁移会校验、去重并备份旧 `providers.yaml`，验证所有引用后写成功标记，YAML/JSON 仅作导入导出。密钥由独立 SecretStore 管理：优先 OS Keychain，显式选择时使用 `0600`、加锁、原子替换和备份的受限文件回退，开发期可用 Env；SQLite 只保存 `secret_ref`，界面只显示 `secret_configured`，不回显密钥或末四位。敏感 header 同样只保存引用。
 
 左栏工作区旁的文件夹加号不再打开手填路径弹窗，而是直接调用宿主系统目录选择器。确认目录后按目录名创建并切换工作区，取消不产生记录；重命名、打开目录、查看路径和删除仍在工作区“更多操作”菜单中。Windows、macOS 和 Linux 分别使用系统对话框或平台目录选择器，Linux 无 Zenity/KDialog 时回退 Tk。

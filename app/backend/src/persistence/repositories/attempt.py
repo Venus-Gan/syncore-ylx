@@ -21,6 +21,7 @@ from domain.run_attempts import (
     checked_attempt_status,
     run_status_to_attempt_status,
 )
+from domain.toolchain import ToolchainGrant
 
 SNAPSHOT_FIELDS = (
     "scope_kind",
@@ -43,6 +44,8 @@ SNAPSHOT_FIELDS = (
     "memory_namespace",
     "a2ui_enabled",
     "composition_json",
+    "toolchain",
+    "toolchain_manifest_hash",
 )
 
 
@@ -97,6 +100,8 @@ class AttemptRepository:
             a2ui_enabled=bool(data.get("a2ui_enabled", True)),
             created_at=iso_now(),
         )
+        record.toolchain = dict(data.get("toolchain") or {}) or None
+        record.toolchain_manifest_hash = str(data.get("toolchain_manifest_hash") or "")
         composition_json = dict(data["composition_json"]) if data.get("composition_json") else None
         session.add(record)
         session.flush()
@@ -134,6 +139,8 @@ class AttemptRepository:
             "memory_namespace": "",
             "a2ui_enabled": bool(run.a2ui_enabled),
             "composition_json": getattr(run, "_composition_json", None),
+            "toolchain": None,
+            "toolchain_manifest_hash": "",
         }
 
     def create_retry(self, session: Session, run: RunRecord) -> RunAttemptRecord:
@@ -144,6 +151,7 @@ class AttemptRepository:
         if previous_snapshot is None:
             raise ValueError("Attempt 缺少 ExecutionSnapshot")
         values = {field: getattr(previous_snapshot, field) for field in SNAPSHOT_FIELDS}
+        self._validate_frozen_toolchain(values)
         snapshot_record = self._create_snapshot(session, run.id, values)
         attempt = RunAttemptRecord(
             run_id=run.id,
@@ -157,6 +165,17 @@ class AttemptRepository:
         session.add(attempt)
         session.flush()
         return attempt
+
+    @staticmethod
+    def _validate_frozen_toolchain(values: dict[str, Any]) -> None:
+        raw = values.get("toolchain")
+        if not raw:
+            if values.get("toolchain_manifest_hash"):
+                raise ValueError("Snapshot 声明 toolchain hash 但缺少 grant")
+            return
+        grant = ToolchainGrant.from_dict(raw)
+        if grant.manifest_hash != values.get("toolchain_manifest_hash"):
+            raise ValueError("Snapshot ToolchainGrant hash 不一致")
 
     def latest(self, session: Session, run_id: str) -> RunAttemptRecord | None:
         return session.scalar(

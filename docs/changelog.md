@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3-S3 ToolchainGrant 接入执行快照
+
+- Host 显式 manifest resolver 进入 composition/admission；完整 ToolchainGrant 与 manifest hash 固化到 ExecutionSnapshot，并纳入 runtime config_hash。0031 迁移旧行不回填，存在 grant 时拒绝降级。
+- API 仅新增可空 `toolchain_manifest_hash`；OpenAPI/TS 生成物同步。生产 Shell、#13 审批和 #14 ChangeSet 仍未开放。详见[阶段证据](work/h3/s3-toolchain.md)。
+
 ## 2026-12-14 — H2 合入主线、修复合并后 Windows E2E 并清理分支
 
 - [PR #6](https://github.com/Venus-Gan/syncore-ylx/pull/6) 合并 H2 专家双作用域、云灵汐 UI/UX redesign、Linux D0 与便携 staging，合并提交 `239b862`。生产数据根仍为 `0028_h2_snapshot_prompt`，0029 生产升级未执行。

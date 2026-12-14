@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import WORKSPACE_PICK_PATH, router
-from composition import build_services
+from composition import build_services, build_toolchain_resolver
 from config import Settings, get_settings
 from contract_gate import (
     ContractGateError,
@@ -142,6 +142,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             adapter,
             settings.event_buffer_size,
             ask_expert_timeout_seconds=settings.ask_expert_timeout_seconds,
+            toolchain_resolver=build_toolchain_resolver(settings),
         )
         app.state.services = build_services(
             store=store,

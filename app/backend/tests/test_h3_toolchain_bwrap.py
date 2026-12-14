@@ -210,3 +210,69 @@ async def test_bwrap_real_jail_accepts_temporary_toolchain_root(tmp_path):
 
     assert result.exit_code == 0, result.stderr_preview
     assert grant.executables[0].version in result.stdout_preview
+
+
+@pytest.mark.skipif(
+    platform.system() != "Linux" or shutil.which("bwrap") is None,
+    reason="需要 Linux bwrap",
+)
+async def test_persisted_snapshot_policy_and_grant_drive_real_jail(tmp_path):
+    from domain.execution import ExecutionRequest
+    from domain.ownership import RuntimeScope
+    from domain.policy import ExecutionLimits, SandboxPolicy, policy_hash
+    from execution.bwrap import BwrapExecutionBackend
+    from store import WorkbenchStore
+
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'host.db').as_posix()}")
+    store.create_all()
+    store.ensure_default("model", tmp_path / "workspace")
+    grant = _grant(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "operation-persisted-policy", "hello", toolchain=grant)
+    context = store.execution_context_for_run(run.id)
+    snapshot = context["snapshot"]
+    payload = snapshot.policy
+
+    # 只从持久化 Snapshot 重建，不读取默认策略或另造 roots。
+    policy = SandboxPolicy(
+        mode=payload["mode"],
+        readable_roots=tuple(Path(item) for item in payload["readable_roots"]),
+        writable_roots=tuple(Path(item) for item in payload["writable_roots"]),
+        network=payload["network"],
+        env_allowlist=frozenset(payload["env_allowlist"]),
+        additional_toolchain_roots=tuple(Path(item) for item in payload["additional_toolchain_roots"]),
+        limits=ExecutionLimits(**payload["limits"]),
+    )
+    assert policy.additional_toolchain_roots == tuple(root.host_realpath for root in grant.roots)
+    assert policy_hash(policy) == snapshot.policy_hash
+    restored_grant = context["toolchain"]
+    assert restored_grant is not None and restored_grant.manifest_hash == snapshot.toolchain_manifest_hash
+    scope = RuntimeScope.workspace(
+        workspace_id=snapshot.workspace_id,
+        working_root=snapshot.working_root,
+        runtime_home=snapshot.runtime_home,
+        policy=policy,
+    )
+    request = ExecutionRequest(
+        execution_id="execution-persisted-policy",
+        execution_snapshot_id=snapshot.id,
+        scope=scope,
+        command=(str(restored_grant.executables[0].mount_path), "--version"),
+        cwd=snapshot.working_root,
+        env={},
+        operation_id=run.operation_id,
+        run_id=run.id,
+        attempt_id=context["attempt"].id,
+        tool_call_id="tool-persisted-policy",
+    )
+
+    backend = BwrapExecutionBackend(toolchain=restored_grant)
+    try:
+        handle = await backend.start(request)
+        result = await handle.wait()
+    finally:
+        await backend.close()
+        store.engine.dispose()
+
+    assert result.exit_code == 0, result.stderr_preview
+    assert restored_grant.executables[0].version in result.stdout_preview

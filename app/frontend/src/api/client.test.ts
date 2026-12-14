@@ -106,6 +106,36 @@ describe('local token authorization', () => {
     expect(String(fetchMock.mock.calls[2][0])).not.toContain('local-secret');
   });
 
+  it('preserves execution IDs and sequence across split SSE chunks', async () => {
+    const ids = {execution_id: 'execution-1', attempt_id: 'attempt-1', tool_call_id: 'tool-1'};
+    const envelope = {
+      version: '1' as const,
+      run_id: 'run-1',
+      operation_id: 'operation-12345678',
+      conversation_id: 'conversation-1',
+      attempt_id: ids.attempt_id,
+    };
+    const events: RunEvent[] = [
+      {...envelope, seq: 2, type: 'execution.started', payload: {...ids, identity: null}},
+      {...envelope, seq: 3, type: 'execution.stdout', payload: {...ids, sequence: 2, data: 'ok'}},
+      {...envelope, seq: 4, type: 'execution.stderr', payload: {...ids, sequence: 3, data: 'warning'}},
+      {
+        ...envelope,
+        seq: 5,
+        type: 'execution.exited',
+        payload: {
+          ...ids, exit_code: 0, duration_ms: 10, timed_out: false, cancelled: false,
+          unknown_side_effects: false, output_limit_reached: false, output_truncated: false, artifact_ids: [],
+        },
+      },
+    ];
+    const wire = events.map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n').join('');
+    installFetch(async () => sseResponse([wire.slice(0, 72), wire.slice(72)]));
+    const received: RunEvent[] = [];
+    await streamRun('run-1', 1, item => received.push(item), new AbortController().signal);
+    expect(received).toEqual(events);
+  });
+
   it('refreshes an invalid token exactly once after a 401', async () => {
     let tokenReads = 0;
     let apiCalls = 0;

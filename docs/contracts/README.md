@@ -18,6 +18,12 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 工作台执行事件
+
+[RunEvent v1](../../packages/contracts/workbench/run-event.schema.json) 的执行事件由 Host EventJournal 生产，经 Run SSE 交给 Web API 消费。四类新事件都要求关联当前 Attempt、Execution 和工具调用，外层与载荷中的 Attempt 必须相同；Host 还会校验实际归属。启动与退出是持久事实；标准输出和错误输出是有界实时块，不能从历史事件还原文件。块内 sequence 是执行内顺序，重连仍使用外层 Run seq，缺口按 run.reset 处理。
+
+旧事件形状不变。严格穷举类型的客户端应先更新[生成的类型](../../packages/typescript/types/workbench-events.ts)再接收新事件。载荷约束以 JSON Schema 为准，TypeScript 的事件名联合不替代运行时校验。无新增 HTTP 接口；Artifact ID 不是下载授权。
+
 ## 草案到采用
 
 1. `draft`：结构和校验测试存在，可以评审和试验，不承诺长期兼容。

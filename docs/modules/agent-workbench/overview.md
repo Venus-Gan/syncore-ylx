@@ -4,7 +4,7 @@
 > 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-14
+> 最后核对：2026-12-15
 > 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
 > 当前实施状态：[项目当前状态](../../status.md)；H2 过程材料与证据：[H2 工作区](../../work/h2/index.md)。本总览只维护稳定设计与模块边界，不重复当前 head、生产 revision 或验证清单。
 
@@ -60,7 +60,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 已实现 | 元数据、真实 runtime Workspace 投影、root_kind/hash、授权下载与路径逃逸防护已验证；外部网络/浏览器工具仍按安全策略禁用 |
+| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 受管文件不使用普通下载路径。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
@@ -307,6 +307,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 | RunAdmission | 运行身份临界区、归档/幂等校验、RuntimeRequest 装配与 Run 持久化；只依赖 AdmissionStore Protocol |
 | ExecutionLoop | 后台任务、runtime 流消费、draft、pending tool、取消/HITL 恢复、终态结算与 Host 关闭；只依赖 ExecutionLoopStore Protocol，重放规范化由 coordinator 注入 Callable |
 | EventJournal | durable event 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 与终态 replay；只依赖 JournalStore Protocol |
+| execute_tool | 已准入 Host 经 ExecutionBackend 和 EventJournal 记录工具与执行生命周期；输出块只在 live buffer，完整原始字节与流摘要由受管 Artifact 关联 |
 | domain/execution.py | RunStatus、ACTIVE/TERMINAL、默认状态与合法迁移；ExecutionSnapshot/ExecutionRequest/ProcessIdentity/ProcessEvent/ProcessResult 执行值对象 |
 | domain/run_attempts.py | AttemptStatus、ACTIVE/TERMINAL、合法迁移、Run 重开来源与按 Attempt 汇总 Run 状态；不依赖持久化或 runtime |
 | domain/ownership.py | RuntimeScope 的 Workspace/WorkspaceExpert/Expert 稳定身份、受控路径与 memory namespace |

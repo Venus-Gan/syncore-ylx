@@ -7,9 +7,10 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any, Protocol
 
-from domain.execution import TERMINAL_STATUSES
+from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
+from domain.execution_events import OUTPUT_EVENTS
 
-DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning"}
+DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning", *OUTPUT_EVENTS}
 TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
 SUBSCRIBER_CLOSED = object()
 logger = logging.getLogger("syncore.workbench.coordinator")
@@ -22,12 +23,17 @@ class JournalStore(Protocol):
 
     def current_attempt_id(self, run_id: str) -> str | None: ...
 
+    def run_for_execution(self, request: ExecutionRequest) -> Any: ...
+
+    def save_execution_spools(self, request: ExecutionRequest, result: ProcessResult) -> None: ...
+
     def append_event(
         self,
         run_id: str,
         event_type: str,
         payload: dict,
         durable: bool = True,
+        attempt_id: str | None = None,
     ) -> tuple[int, str, str]: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
@@ -37,7 +43,7 @@ class EventJournal:
     """持久事件、有界 live buffer 与 SSE 订阅者边界的唯一所有者。
 
     `store.append_event` 仍是 durable event 的事实源；本类在提交后广播，
-    并只把 delta/reasoning 放入有界 buffer。SSE 生成器通过同一游标读取
+    delta/reasoning 和执行输出块只进入有界 buffer。SSE 生成器通过同一游标读取
     durable、buffer 与 live 事件，缺口生成 run.reset。
     """
 
@@ -56,9 +62,12 @@ class EventJournal:
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.snapshot_provider = snapshot_provider
 
-    async def emit(self, run, event_type: str, payload: dict) -> dict:
+    async def emit(self, run, event_type: str, payload: dict, *, attempt_id: str | None = None) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
-        attempt_id = self.store.current_attempt_id(run.id)
+        current = self.store.current_attempt_id(run.id)
+        if attempt_id is not None and attempt_id != current:
+            raise ValueError("执行事件不属于当前 Attempt")
+        attempt_id = current
         seq, conversation_id, operation_id = self.store.append_event(
             run.id,
             event_type,
@@ -76,7 +85,7 @@ class EventJournal:
             "type": event_type,
             "payload": {**payload, **({"attempt_id": attempt_id} if attempt_id else {})},
         }
-        # 持久事件已提交后再进入 buffer/广播；delta 只进入有界 buffer。
+        # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
         self.buffers[run.id].append(event)
         for queue in list(self.subscribers[run.id]):
             if not self._offer(queue, event):

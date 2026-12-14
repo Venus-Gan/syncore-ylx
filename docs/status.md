@@ -1,10 +1,10 @@
 # 项目当前状态
 
-> 更新日期：2026-12-14
-> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，main CI 全绿，H3 设计已闭环、实施未开始
-> FUNCTIONAL_HEAD：`0029_h2_workspace_expert_config`
+> 更新日期：2026-12-15
+> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
+> FUNCTIONAL_HEAD：`0030_h3_execution_spool`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：无；H3 设计闭环与 8 张实施票已完成，实施未开始。合并后分支清理与文档收口已完成
+> 活动业务工作：H3 分支验证；本次同步 S5 执行输出登记和事件，非整票验收
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -15,7 +15,7 @@
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
-| H3 安全 Shell 与编码验证闭环 | 设计已闭环，实施未开始 | 目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)，未进入当前实现或验收 |
+| H3 安全 Shell 与编码验证闭环 | 分支实施中 | 目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)，未完成整阶段验收 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -24,14 +24,18 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0029_h2_workspace_expert_config` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级，未升级到 0029 |
+| 功能迁移 head | `0030_h3_execution_spool` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级，未升级到 0029 或 0030 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S5 分支验证
+
+[执行输出与事件](work/h3/s5-spool-artifact.md)：仅在隔离 SQLite 库验证 0029 → 0030、旧产物兼容、降级保护和重启读取；Linux 真实 bwrap 覆盖双流原始字节与事件分层。后端 655 项、公共契约 29 项、Web API 7 项及类型检查通过。未验证生产副本，未执行生产迁移，未开放生产 Shell；授权下载与删除编排不在本次验证范围。
 
 ### 2026-12-14 本地集成复验
 
@@ -82,7 +86,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，当前 frontier 为 #8；尚未开始实现，依赖与验收见[H3 工作区](work/h3/index.md)。
+H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

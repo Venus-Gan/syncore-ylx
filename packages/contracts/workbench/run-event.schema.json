@@ -52,6 +52,10 @@
         "tool.started",
         "tool.completed",
         "tool.failed",
+        "execution.started",
+        "execution.exited",
+        "execution.stdout",
+        "execution.stderr",
         "approval.required",
         "a2ui.message",
         "a2ui.error",
@@ -81,6 +85,88 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/runResetPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "execution.started"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "attempt_id"
+        ],
+        "properties": {
+          "attempt_id": {
+            "$ref": "#/$defs/executionCorrelationId"
+          },
+          "payload": {
+            "$ref": "#/$defs/executionStartedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "execution.exited"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "attempt_id"
+        ],
+        "properties": {
+          "attempt_id": {
+            "$ref": "#/$defs/executionCorrelationId"
+          },
+          "payload": {
+            "$ref": "#/$defs/executionExitedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "execution.stdout",
+              "execution.stderr"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "attempt_id"
+        ],
+        "properties": {
+          "attempt_id": {
+            "$ref": "#/$defs/executionCorrelationId"
+          },
+          "payload": {
+            "$ref": "#/$defs/executionOutputPayload"
           }
         }
       }
@@ -136,6 +222,224 @@
               ]
             }
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "executionCorrelationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9_.:-]+$"
+    },
+    "executionStartedPayload": {
+      "type": "object",
+      "required": [
+        "execution_id",
+        "attempt_id",
+        "tool_call_id",
+        "identity"
+      ],
+      "properties": {
+        "execution_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "tool_call_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "identity": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "pid",
+            "pgid",
+            "start_ticks",
+            "boot_id",
+            "pidfd_available"
+          ],
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pgid": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "start_ticks": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "boot_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "pidfd_available": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "executionExitedPayload": {
+      "type": "object",
+      "required": [
+        "execution_id",
+        "attempt_id",
+        "tool_call_id",
+        "exit_code",
+        "duration_ms",
+        "timed_out",
+        "cancelled",
+        "unknown_side_effects",
+        "output_limit_reached",
+        "output_truncated",
+        "artifact_ids"
+      ],
+      "properties": {
+        "execution_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "tool_call_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "unknown_side_effects": {
+          "type": "boolean"
+        },
+        "output_limit_reached": {
+          "type": "boolean"
+        },
+        "output_truncated": {
+          "type": "boolean"
+        },
+        "artifact_ids": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "timed_out": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cancelled": {
+                "const": false
+              },
+              "exit_code": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "cancelled": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "output_limit_reached": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cancelled": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "executionOutputPayload": {
+      "type": "object",
+      "required": [
+        "execution_id",
+        "attempt_id",
+        "tool_call_id",
+        "sequence",
+        "data"
+      ],
+      "properties": {
+        "execution_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "tool_call_id": {
+          "$ref": "#/$defs/executionCorrelationId"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 65536,
+          "minLength": 1
         }
       },
       "additionalProperties": false

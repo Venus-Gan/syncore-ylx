@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；实现与验收未开始。
+> 状态：设计已闭环，8 张实施票已发布；S1 实现候选待集成验收，S2–S8 未开始。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -8,6 +8,7 @@
 - [H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)：目标 interface、安全、输出、审批、ChangeSet 与验收。
 - [ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)：宿主路径镜像、沙箱内自主执行、非 Git 分级证据、输出配额和 ToolchainGrant 的决策。
 - [一手源码调研](reference-research.md)：Octop、ZCode、Codex、DeepSeek Harness 的固定 commit 与源码证据。
+- [S1 Fake 输出契约证据](s1-fake-output.md)：preview/spool、事件身份、close 与测试边界。
 - [交付计划](../../specs/local-harness/delivery-plan.md)与[需求追踪](../../specs/local-harness/traceability.md)：跨阶段顺序与目标测试入口。
 
 ## 2. 实施票与依赖
@@ -42,4 +43,4 @@
 
 ## 4. 验证边界
 
-当前只完成源码调研、设计评审、文档检查和 Issue 回读。真实 bwrap、进程回收、输出配额、审批、ChangeSet 和真实模型成功率均未实施验证，不能以 Spec、ADR 或 Issue 状态代替完成证据。
+当前已完成源码调研、设计评审、Issue 回读和 S1 Fake 契约验证；S1 尚待 Lead 集成验收。真实 bwrap、进程回收、Artifact 持久化、审批、ChangeSet 和真实模型成功率均未实施验证，不能以 Fake、Spec、ADR 或 Issue 状态代替完成证据。

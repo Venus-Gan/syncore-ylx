@@ -24,6 +24,9 @@ class _Backend:
     async def start(self, request: ExecutionRequest) -> _Handle:
         return _Handle()
 
+    async def close(self) -> None:
+        pass
+
 
 def test_execution_port_is_owned_by_application_and_satisfied_structurally():
     from application.runs.execution import ExecutionBackend, ExecutionHandle

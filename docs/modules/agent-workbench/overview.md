@@ -347,6 +347,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 进入 RuntimeRequest.config_hash 与审批 action_hash，只覆盖结构字段与 env allowlist 名称，不包含环境变量值；`ExecutionRequest.env` 必须是 scope.policy.env_allowlist 子集，越界键明确失败；H1 未把 Shell 加入工具白名单。
 - H1 只定义执行值对象、application port 与 Fake，不新增 Host ExecutionBackend；Fake 不调用宿主进程 API，输出受 policy `output_bytes` 与内部硬上限约束，取消宽限期后仍未退出才强制回收并显式标记未知副作用。
 - H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。上述为目标设计，当前 Shell 仍未开放，真实 adapter 与验收由 H3 实施票完成。
+- H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。

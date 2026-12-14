@@ -202,6 +202,67 @@ class ExecutionRequest:
         return _policy_hash(self.scope.policy)
 
 
+@dataclass(frozen=True, slots=True)
+class OutputPolicy:
+    """模型预览与持久 spool 的独立字节预算。"""
+
+    preview_bytes_per_stream: int = 64 * 1024
+    preview_bytes_total: int = 64 * 1024
+    spool_bytes_per_stream: int = 8 * 1024 * 1024
+    spool_bytes_total_per_attempt: int = 16 * 1024 * 1024
+    on_spool_limit: Literal["truncate", "terminate"] = "truncate"
+    preview_strategy: Literal["head_tail"] = "head_tail"
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "preview_bytes_per_stream",
+            "preview_bytes_total",
+            "spool_bytes_per_stream",
+            "spool_bytes_total_per_attempt",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"OutputPolicy.{field_name} 必须是正整数")
+        if self.on_spool_limit not in {"truncate", "terminate"}:
+            raise ValueError("OutputPolicy.on_spool_limit 必须是 truncate 或 terminate")
+        if self.preview_strategy != "head_tail":
+            raise ValueError("OutputPolicy.preview_strategy 只支持 head_tail")
+
+    @classmethod
+    def from_legacy_limit(cls, preview_bytes: int) -> OutputPolicy:
+        """把 H1 单一 output_bytes 仅映射为 preview 预算，spool 保持独立。"""
+        return cls(
+            preview_bytes_per_stream=preview_bytes,
+            preview_bytes_total=preview_bytes,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SpoolMetadata:
+    """单流 spool 的观察量、实际存储量与存储内容摘要。"""
+
+    stream: Literal["stdout", "stderr"]
+    observed_bytes: int
+    stored_bytes: int
+    artifact_truncated: bool
+    sha256: str
+    artifact_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.stream not in {"stdout", "stderr"}:
+            raise ValueError("SpoolMetadata.stream 必须是 stdout 或 stderr")
+        for field_name in ("observed_bytes", "stored_bytes"):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"SpoolMetadata.{field_name} 必须是非负整数")
+        if self.stored_bytes > self.observed_bytes:
+            raise ValueError("SpoolMetadata.stored_bytes 不能大于 observed_bytes")
+        if self.artifact_truncated is not (self.stored_bytes < self.observed_bytes):
+            raise ValueError("SpoolMetadata.artifact_truncated 与字节统计不一致")
+        if len(self.sha256) != 64 or any(char not in "0123456789abcdef" for char in self.sha256):
+            raise ValueError("SpoolMetadata.sha256 必须是小写 SHA-256")
+
+
 ProcessEventType = Literal["started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"]
 _PROCESS_EVENT_TYPES = frozenset({"started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"})
 
@@ -218,6 +279,8 @@ class ProcessEvent:
     timed_out: bool = False
     cancelled: bool = False
     artifact_id: str | None = None
+    execution_id: str | None = None
+    tool_call_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sequence, int) or self.sequence < 1:
@@ -232,6 +295,10 @@ class ProcessEvent:
             raise ValueError("只有 stdout/stderr 事件可以声明 stream")
         if self.type == "artifact" and (not isinstance(self.artifact_id, str) or not self.artifact_id.strip()):
             raise ValueError("artifact 事件必须带非空 artifact_id")
+        for field_name in ("execution_id", "tool_call_id"):
+            value = getattr(self, field_name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"ProcessEvent.{field_name} 必须是非空关联 ID")
 
     @classmethod
     def started(cls, *, sequence: int) -> ProcessEvent:
@@ -284,14 +351,30 @@ class ProcessResult:
     timed_out: bool = False
     cancelled: bool = False
     output_preview: str = ""
+    stdout_preview: str = ""
+    stderr_preview: str = ""
+    stdout_omitted_bytes: int = 0
+    stderr_omitted_bytes: int = 0
+    stdout_spool: SpoolMetadata | None = None
+    stderr_spool: SpoolMetadata | None = None
     spool_artifact: str | None = None
     unknown_side_effects: bool = False
     output_truncated: bool = False
+    output_limit_reached: bool = False
 
     def __post_init__(self) -> None:
         if self.duration_seconds < 0:
             raise ValueError("ProcessResult.duration_seconds 必须大于等于 0")
         if self.timed_out and self.cancelled:
             raise ValueError("ProcessResult.timed_out 与 cancelled 不能同时为真")
+        if self.output_limit_reached and not self.cancelled:
+            raise ValueError("ProcessResult.output_limit_reached 必须按取消路径结算")
         if not isinstance(self.output_preview, str):
             raise TypeError("ProcessResult.output_preview 必须是字符串")
+        for field_name in ("stdout_preview", "stderr_preview"):
+            if not isinstance(getattr(self, field_name), str):
+                raise TypeError(f"ProcessResult.{field_name} 必须是字符串")
+        for field_name in ("stdout_omitted_bytes", "stderr_omitted_bytes"):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"ProcessResult.{field_name} 必须是非负整数")

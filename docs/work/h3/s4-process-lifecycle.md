@@ -1,5 +1,7 @@
 # H3-S4 进程身份与统一生命周期
 
+> 状态：已集成验收；基线 83046a9。
+
 [Issue #11](https://github.com/Venus-Gan/syncore-ylx/issues/11) · [H3 Spec](../../specs/local-harness/h3-execution-sandbox.md) · [ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md) · 基线 83046a9。
 
 ## 契约与边界

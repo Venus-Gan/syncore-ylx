@@ -18,9 +18,11 @@ from typing import Literal
 
 from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
+from domain.policy import SandboxPolicy
 from execution.fake import _bounded_preview
 from execution.process import ProcessRef
 from execution.spool import ExecutionSpool, SpoolStream
+from execution.toolchain import ToolchainDoctor, ToolchainGrant, ToolchainUnavailable
 
 _LOGGER = logging.getLogger("syncore.workbench.execution")
 _DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -63,6 +65,41 @@ def _sensitive_name(name: str, *, directory: bool) -> bool:
     )
 
 
+def _reject_sensitive_env(name: str) -> None:
+    upper = name.upper()
+    if (
+        upper.endswith(("_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))
+        or upper
+        in {
+            "AUTHORIZATION",
+            "COOKIE",
+            "SSH_AUTH_SOCK",
+            "ALL_PROXY",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "FTP_PROXY",
+            "NO_PROXY",
+        }
+        or upper.startswith(("AWS_", "AZURE_", "GOOGLE_CLOUD_"))
+    ):
+        raise SandboxExecutionError("sandbox_unavailable", f"敏感环境变量不允许进入 jail: {name}")
+
+
+def _validate_toolchain(toolchain: ToolchainGrant, policy: SandboxPolicy) -> None:
+    try:
+        toolchain.verify_integrity()
+    except ToolchainUnavailable as exc:
+        raise SandboxExecutionError("toolchain_unavailable", "ToolchainGrant manifest 已变化") from exc
+    if not toolchain.executables or not toolchain.roots or not toolchain.path:
+        raise SandboxExecutionError("toolchain_unavailable", "ToolchainGrant 为空")
+    if any(root.read_only is not True for root in toolchain.roots):
+        raise SandboxExecutionError("toolchain_unavailable", "ToolchainGrant root 必须只读")
+    declared_roots = {root.host_realpath for root in toolchain.roots}
+    policy_roots = set(policy.additional_toolchain_roots)
+    if declared_roots != policy_roots:
+        raise SandboxExecutionError("toolchain_unavailable", "policy 与 ToolchainGrant roots 不一致")
+
+
 def _find_sensitive_paths(root: Path) -> list[Path]:
     found: list[Path] = []
 
@@ -91,8 +128,17 @@ def _find_sensitive_paths(root: Path) -> list[Path]:
     return sorted(found)
 
 
-def build_bwrap_plan(request: ExecutionRequest, *, executable: str | Path = "/usr/bin/bwrap") -> BwrapPlan:
-    """从唯一 ExecutionRequest 构建 fail-closed 的 bwrap 参数。"""
+def build_bwrap_plan(
+    request: ExecutionRequest,
+    *,
+    executable: str | Path = "/usr/bin/bwrap",
+    toolchain: ToolchainGrant | None = None,
+) -> BwrapPlan:
+    """从唯一 ExecutionRequest 构建 fail-closed 的 bwrap 参数。
+
+    toolchain=None 保留 S2 的显式系统模式；提供 grant 时，policy 必须声明
+    完全相同的 roots，且 PATH/env 只来自 grant。生产 Shell 仍由工具白名单关闭。
+    """
     policy = request.policy
     if policy.network != "disabled":
         raise SandboxExecutionError("sandbox_unavailable", "H3 首发不开放 network=enabled")
@@ -120,8 +166,11 @@ def build_bwrap_plan(request: ExecutionRequest, *, executable: str | Path = "/us
         raise SandboxExecutionError("sandbox_unrepresentable", "S2 只支持 working_root 可写")
     if policy.mode == "read_only" and policy.writable_roots:
         raise SandboxExecutionError("sandbox_unrepresentable", "只读策略不能包含可写根")
-    if policy.additional_toolchain_roots:
-        raise SandboxExecutionError("toolchain_unavailable", "ToolchainGrant 由 H3-S3 提供")
+    if toolchain is None:
+        if policy.additional_toolchain_roots:
+            raise SandboxExecutionError("toolchain_unavailable", "未提供 ToolchainGrant")
+    else:
+        _validate_toolchain(toolchain, policy)
     if any(not item.is_relative_to(root) for item in policy.readable_roots):
         raise SandboxExecutionError("sandbox_unrepresentable", "S2 不挂载未表示的额外 readable root")
 
@@ -169,6 +218,14 @@ def build_bwrap_plan(request: ExecutionRequest, *, executable: str | Path = "/us
             "/tmp/home/tmp",
         )
     )
+    if toolchain is not None:
+        created_dirs: set[Path] = set()
+        for toolchain_root in toolchain.roots:
+            for parent in _parent_chain(toolchain_root.mount_path):
+                if parent not in created_dirs:
+                    argv.extend(("--dir", str(parent)))
+                    created_dirs.add(parent)
+            argv.extend(("--ro-bind", str(toolchain_root.host_realpath), str(toolchain_root.mount_path)))
     for parent in _parent_chain(root):
         argv.extend(("--dir", str(parent)))
     argv.extend(("--bind" if root in policy.writable_roots else "--ro-bind", str(root), str(root)))
@@ -190,34 +247,32 @@ def build_bwrap_plan(request: ExecutionRequest, *, executable: str | Path = "/us
     argv.extend(("--remount-ro", "/tmp", "--remount-ro", "/"))
 
     for name in request.env:
-        upper = name.upper()
-        if (
-            upper.endswith(("_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))
-            or upper
-            in {
-                "AUTHORIZATION",
-                "COOKIE",
-                "SSH_AUTH_SOCK",
-                "ALL_PROXY",
-                "HTTP_PROXY",
-                "HTTPS_PROXY",
-                "FTP_PROXY",
-                "NO_PROXY",
-            }
-            or upper.startswith(("AWS_", "AZURE_", "GOOGLE_CLOUD_"))
-        ):
-            raise SandboxExecutionError("sandbox_unavailable", f"敏感环境变量不允许进入 jail: {name}")
+        _reject_sensitive_env(name)
 
-    env = {
-        "PATH": _DEFAULT_PATH,
-        "HOME": "/tmp/home",
-        "TMPDIR": "/tmp/home/tmp",
-        "USER": "nobody",
-        "LANG": "C.UTF-8",
-        "GIT_OPTIONAL_LOCKS": "0",
-    }
-    env.update(request.env)
-    env.update({"PATH": _DEFAULT_PATH, "HOME": "/tmp/home", "TMPDIR": "/tmp/home/tmp"})
+    if toolchain is None:
+        env = {
+            "PATH": _DEFAULT_PATH,
+            "HOME": "/tmp/home",
+            "TMPDIR": "/tmp/home/tmp",
+            "USER": "nobody",
+            "LANG": "C.UTF-8",
+            "GIT_OPTIONAL_LOCKS": "0",
+        }
+        env.update(request.env)
+        env.update({"PATH": _DEFAULT_PATH, "HOME": "/tmp/home", "TMPDIR": "/tmp/home/tmp"})
+    else:
+        for name in toolchain.env:
+            _reject_sensitive_env(name)
+            if name.upper() in {"PATH", "HOME", "TMPDIR", "USER"}:
+                raise SandboxExecutionError("toolchain_unavailable", f"grant env 不能覆盖保留变量: {name}")
+        env = {
+            "HOME": "/tmp/home",
+            "TMPDIR": "/tmp/home/tmp",
+            "USER": "nobody",
+            "GIT_OPTIONAL_LOCKS": "0",
+        }
+        env.update(toolchain.env)
+        env["PATH"] = os.pathsep.join(item.as_posix() for item in toolchain.path)
     for name, value in sorted(env.items()):
         argv.extend(("--setenv", name, value))
     argv.extend(("--chdir", str(cwd), "--"))
@@ -470,9 +525,11 @@ class BwrapExecutionBackend:
         executable: str | Path = "/usr/bin/bwrap",
         output_policy: OutputPolicy | None = None,
         spool_root: Path | None = None,
+        toolchain: ToolchainGrant | None = None,
     ) -> None:
         self._spool_root = spool_root
         self._executable = executable
+        self._toolchain = toolchain
         self._output_policy = output_policy
         self._active: set[_BwrapExecutionHandle] = set()
         self._closed = False
@@ -502,7 +559,16 @@ class BwrapExecutionBackend:
         await handle.cancel(grace_seconds=0.1)
 
     async def _launch(self, request: ExecutionRequest) -> ExecutionHandle:
-        plan = build_bwrap_plan(request, executable=self._executable)
+        if self._toolchain is not None:
+            try:
+                ToolchainDoctor().verify(
+                    self._toolchain,
+                    workspace_roots=(request.scope.working_root,),
+                    writable_roots=request.policy.writable_roots,
+                )
+            except ToolchainUnavailable as exc:
+                raise SandboxExecutionError("toolchain_unavailable", "ToolchainGrant spawn 前复核失败") from exc
+        plan = build_bwrap_plan(request, executable=self._executable, toolchain=self._toolchain)
         if not ProcessRef.supported():
             raise SandboxExecutionError("sandbox_unavailable", "bwrap 生命周期需要 Linux pidfd 和可读的 procfs")
         root = self._spool_root or request.scope.runtime_home / "execution_spool"

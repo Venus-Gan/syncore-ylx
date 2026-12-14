@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from application.artifacts.ports import ArtifactFile
 from application.artifacts.use_cases import ArtifactDownloads
 from application.experts.use_cases import ExpertCommands
 from application.providers.use_cases import ProviderCommands
 from application.runs.api_use_cases import RunCommands
 from application.views import (
-    ArtifactDownload,
     ExpertView,
     ProviderView,
     RunAdmissionResult,
@@ -140,13 +140,14 @@ class _ArtifactResolver:
         return self.result
 
 
-def test_artifact_download_returns_resolver_view_and_propagates_errors(tmp_path):
+def test_artifact_download_returns_resolver_file_and_propagates_errors(tmp_path):
     path = tmp_path / "report.md"
     path.write_text("body", encoding="utf-8")
-    download = ArtifactDownload(path=path, content_type="text/markdown", filename="report.md")
-    service = ArtifactDownloads(_ArtifactResolver(download))
+    with path.open("rb") as file:
+        download = ArtifactFile(file=file, info=path.stat(), content_type="text/markdown", filename="report.md")
+        service = ArtifactDownloads(_ArtifactResolver(download))
 
-    assert service.download("artifact-1") == download
+        assert service.download("artifact-1") == download
 
     denied = ArtifactDownloads(_ArtifactResolver(error=WorkbenchError("artifact_forbidden", "不可读取", 403)))
     with pytest.raises(WorkbenchError) as exc:

@@ -175,6 +175,40 @@ def test_ordinary_download_rejects_hard_link_to_managed_output(client):
         assert "private-output" not in denied.text and str(alias) not in denied.text
 
 
+def test_ordinary_download_rejects_hard_link_to_unregistered_managed_spool(client):
+    store = client.app.state.store
+    request, owner, _, _ = _execute(client)
+    run = store.get_run(request.run_id)
+    attempt = hashlib.sha256(b"unregistered-attempt").hexdigest()
+    spool = request.scope.runtime_home / "execution_spool" / attempt / ("c" * 32)
+    spool.parent.mkdir(parents=True, exist_ok=True)
+    spool.write_bytes(b"orphan")
+    alias = request.scope.working_root / "orphan.txt"
+    os.link(spool, alias)
+    item = store.save_artifact(run, run.runtime_id, alias.name, alias.name, "text/plain", 6, root_kind="workspace")
+    for conversation_id in (None, owner):
+        denied = _get(client, item.id, conversation_id)
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "artifact_forbidden"
+        assert "orphan" not in denied.text and str(alias) not in denied.text
+
+
+def test_ordinary_hard_link_is_not_matched_by_symlinked_spool(client):
+    store = client.app.state.store
+    request, _, _, _ = _execute(client)
+    run = store.get_run(request.run_id)
+    normal = request.scope.working_root / "report.txt"
+    normal.write_bytes(b"body")
+    alias = request.scope.working_root / "report-link.txt"
+    os.link(normal, alias)
+    attempt = hashlib.sha256(b"symlinked-spool").hexdigest()
+    symlink = request.scope.runtime_home / "execution_spool" / attempt / ("d" * 32)
+    symlink.parent.mkdir(parents=True, exist_ok=True)
+    symlink.symlink_to(normal)
+    item = store.save_artifact(run, run.runtime_id, alias.name, alias.name, "text/plain", 4, root_kind="workspace")
+    response = _get(client, item.id)
+    assert response.status_code == 200 and response.content == b"body"
+
+
 def test_durable_correlation_and_immutable_runtime_root_are_required(client):
     store = client.app.state.store
     request, owner, stdout, _ = _execute(client)

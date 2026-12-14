@@ -31,6 +31,8 @@ _SENSITIVE_NAMES = (
 _SENSITIVE_DIRS = (".aws", ".git", ".gnupg", ".octop", ".ssh")
 _SENSITIVE_SUFFIXES = (".key", ".pem", ".p12", ".pfx")
 _SENSITIVE_PREFIXES = ("providers.yaml.import-", "providers.yml.import-")
+_SPOOL_ATTEMPT = re.compile(r"[0-9a-f]{64}\Z")
+_SPOOL_ARTIFACT = re.compile(r"[0-9a-f]{32}\Z")
 
 
 def _relative_parts(raw: str) -> tuple[str, ...]:
@@ -59,8 +61,8 @@ def _spool_file(parts: tuple[str, ...]) -> bool:
     return (
         len(parts) == 3
         and parts[0] == "execution_spool"
-        and re.fullmatch(r"[0-9a-f]{64}", parts[1]) is not None
-        and re.fullmatch(r"[0-9a-f]{32}", parts[2]) is not None
+        and _SPOOL_ATTEMPT.fullmatch(parts[1]) is not None
+        and _SPOOL_ARTIFACT.fullmatch(parts[2]) is not None
     )
 
 
@@ -74,6 +76,61 @@ def _managed_spool(path: Path, data_dir: Path) -> bool:
             return _spool_file(parts[-3:])
         case _:
             return False
+
+
+def _iter_child_dirs(parent: Path, pattern: re.Pattern[str] | None = None) -> Iterable[Path]:
+    """逐级用 scandir 扫描；任一层 symlink 都视为不存在。"""
+    try:
+        parent_info = parent.lstat()
+    except OSError:
+        return
+    if not stat.S_ISDIR(parent_info.st_mode):
+        return
+    try:
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                if pattern is not None and pattern.fullmatch(entry.name) is None:
+                    continue
+                yield Path(entry.path)
+    except OSError:
+        return
+
+
+def _iter_spool_files(spool_root: Path) -> Iterable[os.stat_result]:
+    for attempt in _iter_child_dirs(spool_root, _SPOOL_ATTEMPT):
+        try:
+            with os.scandir(attempt) as entries:
+                for entry in entries:
+                    if _SPOOL_ARTIFACT.fullmatch(entry.name) is None or not entry.is_file(follow_symlinks=False):
+                        continue
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(info.st_mode):
+                        yield info
+        except OSError:
+            continue
+
+
+def _iter_managed_spool_files(data_dir: Path) -> Iterable[os.stat_result]:
+    """只读扫描三种受管 Home 的精确 spool；未登记的孤儿也包括在内。"""
+    for expert in _iter_child_dirs(data_dir / "experts"):
+        yield from _iter_spool_files(expert / "execution_spool")
+    for workspace in _iter_child_dirs(data_dir / "workspaces"):
+        runtime = workspace / "runtime"
+        yield from _iter_spool_files(runtime / "execution_spool")
+        for participant in _iter_child_dirs(runtime / "participants"):
+            yield from _iter_spool_files(participant / "execution_spool")
+
+
+def _managed_spool_alias(info: os.stat_result, data_dir: Path) -> bool:
+    # 普通合法硬链接允许下载；只有 dev+ino 命中真实受管 spool 文件才拒绝。
+    if info.st_nlink <= 1:
+        return False
+    return any(os.path.samestat(info, candidate) for candidate in _iter_managed_spool_files(data_dir))
 
 
 def _classify(raw: str, workspace: Path, agent_home: Path) -> tuple[str, tuple[str, ...]] | None:
@@ -185,10 +242,13 @@ def _resolve_artifact(store, record) -> tuple[Path, os.stat_result]:
         raise WorkbenchError("artifact_not_found", "Artifact 文件不存在", 404) from exc
     except (OSError, ValueError) as exc:
         raise WorkbenchError("artifact_forbidden", "Artifact 路径越界", 403) from exc
-    if _managed_spool(resolved, store.data_dir.resolve()):
+    data_dir = store.data_dir.resolve()
+    if _managed_spool(resolved, data_dir):
         raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
-    if not stat.S_ISREG(expected.st_mode) or expected.st_nlink != 1 or not expected.st_ino:
+    if not stat.S_ISREG(expected.st_mode) or expected.st_nlink < 1 or not expected.st_ino:
         raise WorkbenchError("artifact_forbidden", "Artifact 文件身份不可验证", 403)
+    if _managed_spool_alias(expected, data_dir):
+        raise WorkbenchError("artifact_forbidden", "Artifact 指向受管输出", 403)
     return resolved, expected
 
 
@@ -200,7 +260,8 @@ def resolve_artifact_path(store, record) -> Path:
 def open_artifact(store, record) -> tuple[BinaryIO, os.stat_result]:
     """返回唯一已核对的普通文件描述符；响应结束（含取消）时由传输层关闭。"""
     path, expected = _resolve_artifact(store, record)
-    # Windows 没有 O_NOFOLLOW；同样要求打开前后目录项与描述符是同一单链接常规文件。
+    data_dir = store.data_dir.resolve()
+    # Windows 没有 O_NOFOLLOW；同样要求打开前后目录项与描述符是同一常规文件。
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
@@ -209,9 +270,9 @@ def open_artifact(store, record) -> tuple[BinaryIO, os.stat_result]:
             for info in (opened, path.lstat()):
                 if (
                     not stat.S_ISREG(info.st_mode)
-                    or info.st_nlink != 1
                     or not os.path.samestat(expected, info)
                     or info.st_ctime_ns != expected.st_ctime_ns
+                    or _managed_spool_alias(info, data_dir)
                 ):
                     raise PermissionError("Artifact 文件身份发生变化")
             return os.fdopen(fd, "rb"), opened

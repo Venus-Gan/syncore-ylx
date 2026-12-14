@@ -341,6 +341,22 @@ def test_home_spool_names_only_reserve_the_managed_layout(client):
         assert partial.headers["content-range"] == "bytes 1-2/4"
 
 
+def test_ordinary_hard_link_without_managed_target_is_downloadable(client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "ordinary-link-12345678", "ordinary")
+    target = Path(store.get_workspace(conversation.workspace_id).root_path) / "report.txt"
+    target.write_bytes(b"body")
+    alias = target.with_name("report-link.txt")
+    try:
+        os.link(target, alias)
+    except OSError:
+        pytest.skip("当前文件系统不支持硬链接")
+    item = store.save_artifact(run, run.runtime_id, alias.name, alias.name, "text/plain", 4, root_kind="workspace")
+    response = client.get(f"/api/workbench/artifacts/{item.id}")
+    assert response.status_code == 200 and response.content == b"body"
+
+
 def test_ordinary_file_replaced_just_before_open_is_denied(client, monkeypatch):
     store = client.app.state.store
     conversation = store.list_conversations()[0]

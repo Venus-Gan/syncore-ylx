@@ -1,6 +1,6 @@
-# H3-S3 ToolchainGrant 阶段 A：不可变 manifest 与受控 doctor
+# H3-S3 ToolchainGrant 阶段 A/B1：manifest、doctor 与 bwrap 消费
 
-> 状态：阶段 A 实现完成；Issue #10 整票未完成。阶段 A 不接 bwrap、ExecutionSnapshot、config_hash、HTTP 或生产 Shell，也未操作 Issue。
+> 状态：阶段 A 与 B1 实现完成；Issue #10 整票未完成。B1 只让 bwrap 消费显式 grant；仍未接 ExecutionSnapshot、config_hash、composition、HTTP 或生产 Shell，也未操作 Issue。
 >
 > 依据：[Issue #10](https://github.com/Venus-Gan/syncore-ylx/issues/10)、[H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
@@ -15,7 +15,7 @@
 - `ToolchainDoctor`：逐项解析 canonical 路径、探测版本、计算 sha256、校验 roots，并生成 grant；`verify()` 可在 spawn 前复核 hash 与文件事实。
 - `ToolchainUnavailable`：统一 `toolchain_unavailable` 错误码。
 
-这是阶段 A 的独立 seam。没有把 doctor 塞进 CLI 开发诊断，也没有修改 S2 的 bwrap PATH 或 S4 的进程生命周期。
+阶段 A 是独立 seam；B1 由 [bwrap.py](../../../app/backend/src/execution/bwrap.py) 的可选 `toolchain` 参数消费。没有把 doctor 塞进 CLI 开发诊断，也没有改变无 grant 时既有 S2 的显式系统模式；S4/S5 生命周期与 spool 行为保持不变。
 
 ## 2. Manifest 与 hash
 
@@ -52,32 +52,43 @@
 
 本机验证证明 manifest/doctor 可在真实主机工具链上工作；实际绝对路径、机器相关 sha256 与 manifest hash 不写入仓库，避免把机器事实变成项目版本承诺。单元测试使用临时可执行文件和真实 argv 探测，不硬编码本机 patch。
 
-**不可生成 grant 的范围**：阶段 A 没有 composition resolver、RunAdmission 注入、ExecutionSnapshot 字段、config_hash 输入、数据库列或 bwrap mount。因此产品 HTTP/API/Run 路径目前不能生成或消费 grant；`execution/bwrap.py` 对 `additional_toolchain_roots` 仍按原 S2 规则失败关闭。grant 为空或宿主未显式提供声明时，不得回退到宿主 PATH。上述接线属于阶段 B，不是本阶段已实现能力。
+**不可生成 grant 的范围**：仍没有 composition resolver、RunAdmission 注入、ExecutionSnapshot 字段、config_hash 输入或数据库列。产品 HTTP/API/Run 路径不能自行生成 grant；B1 只提供 backend 级显式注入 seam。未提供 grant 时保留 S2 显式系统模式；提供 grant 时必须与 policy roots 精确一致，grant 缺失或为空时不得回退宿主 PATH。生产 Shell 仍由工具白名单关闭。
 
 ## 5. 验证
 
 ~~~bash
 cd app/backend
-uv run --no-sync pytest -q tests/test_h3_toolchain.py
-uv run --no-sync ruff check src/execution/toolchain.py tests/test_h3_toolchain.py
-uv run --no-sync ruff format --check src/execution/toolchain.py tests/test_h3_toolchain.py
+uv run --no-sync pytest -q tests/test_h3_toolchain.py tests/test_h3_toolchain_bwrap.py
+uv run --no-sync ruff check src/execution/{toolchain,bwrap}.py tests/test_h3_toolchain*.py
+uv run --no-sync ruff format --check src/execution/{toolchain,bwrap}.py tests/test_h3_toolchain*.py
 ~~~
 
-阶段 A 定向结果：12 项 pytest 通过；其中真实超限输出回归使用 5 秒超时预算，断言在 2 秒内拒绝，证明不会等待完整超大输出。Ruff check/format 通过；后端全量 pytest 通过。真实本机 doctor 另以临时 Python 脚本跑通四个工具并输出 manifest hash。
+阶段 A 定向结果：12 项 pytest 通过；其中真实超限输出回归使用 5 秒超时预算，断言在 2 秒内拒绝，证明不会等待完整超大输出。
+
+B1 定向结果：7 项 `test_h3_toolchain_bwrap.py` 通过，包括真实 jail 内 Python/Node/uv/pnpm 版本与声明一致、四个 grant root 不可写、临时 `/tmp` toolchain root、篡改 executable 与 roots 不一致均在 spawn 前拒绝；S2/S4/S5 相关回归 97 项通过。Ruff check/format 通过。
 
 既有 `tests/test_h1_execution_values.py::test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap` 对 `execution/*.py` 使用精确文件白名单；本阶段已按 Lead 扩展 Boundary，仅把 `toolchain.py` 加入预期清单，bash/execute 关闭、Fake 禁止 Host API 与其他安全断言保持不变。
 
-## 6. 阶段 B 接缝
+## 6. B1 实现与后续接缝
 
-1. 在 application/composition 注入显式 `ToolchainDeclaration` 的安全解析器，生成 grant；不得从 PATH 或登录环境反推。
+B1 已实现：
+
+1. `BwrapExecutionBackend(toolchain=...)` 显式接收 grant；`build_bwrap_plan(..., toolchain=...)` 校验 manifest hash、非空 roots/executables/PATH，以及 policy `additional_toolchain_roots` 与 grant roots 的精确集合一致。
+2. grant 的每个 root 以 `--ro-bind host mount` 挂载，不挂载完整 HOME；PATH 只由 `grant.path` 以 `os.pathsep` 连接；非敏感 env 只取 `grant.env`，保留固定的私有 HOME/TMPDIR/USER/GIT_OPTIONAL_LOCKS，忽略 request env，并拒绝 grant 覆盖 PATH/HOME/TMPDIR/USER。
+3. `_launch` 在构建计划、创建 spool 和 spawn 前调用 `ToolchainDoctor.verify(grant, workspace_roots=..., writable_roots=...)`，复核 hash、roots、文件内容与 symlink；失败映射为 `toolchain_unavailable`。
+4. 无 grant 时保留 S2 的 `_DEFAULT_PATH` 显式系统模式；这仍不是生产 Shell 能力，生产工具白名单继续关闭 bash/execute。
+
+后续（不计入 B1）：
+
+1. application/composition 注入显式 `ToolchainDeclaration` 的安全解析器，生成 grant；不得从 PATH 或登录环境反推。
 2. 把 grant 的 manifest hash 纳入 `config_hash`，并随 `ExecutionSnapshot` 不可变持久化；空 grant 对 Shell 继续 `toolchain_unavailable`。
-3. bwrap 只挂载 grant roots（只读），PATH 只来自 grant.path；在 `create_subprocess_exec` 前调用 `ToolchainDoctor.verify(grant, workspace_roots=..., writable_roots=...)`。
-4. 集成测试需要覆盖：grant 与 policy roots 不一致、活动 Attempt 冻结、retry 语义、旧 Snapshot 无 grant、真实 jail 内四工具版本与 root 只读。
+3. 补活动 Attempt 冻结、retry 语义、旧 Snapshot 无 grant 与 API/DB 接线测试。
+4. 当前 B1 仍由 backend 构造参数注入 grant；尚未提供 HTTP/Run 入口。
 
 ## 7. 未验证与风险
 
-- 未运行真实 jail 内四工具版本；阶段 A 只验证 host doctor 与 manifest。
+- B1 已运行真实 jail 内四工具版本与 root 只读；未做 Snapshot/config_hash/HTTP 接线。
 - 未验证 Windows/macOS；doctor 在非 POSIX 直接 `toolchain_unavailable`。
 - 版本输出仅解析首行唯一完整 semver；若工具改变输出格式需新增显式解析规则，不能放宽为 startswith。
-- doctor 与 spawn 之间仍有理论 TOCTOU 窗口；阶段 B 必须在 spawn 前调用 verify，不能把 doctor 结果当作永久文件保证。
-- 未接入 mise 版本解析；调用方需提供 canonical 实际路径。该边界是阶段 A 的明确限制，不是 fallback。
+- doctor 与 spawn 之间仍有理论 TOCTOU 窗口；B1 在 spawn 前调用 verify，但仍不能把 doctor 结果当作永久文件保证；最终 mount/spawn 语义仍需后续审查。
+- 未接入 mise 版本解析；调用方需提供 canonical 实际路径。该边界是阶段 A/B1 的明确限制，不是 fallback。

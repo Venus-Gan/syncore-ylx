@@ -5,7 +5,7 @@
 
 ## 1. 范围与接缝
 
-B1 新增 Host 侧一次性执行编排 [host_shell.py](../../../app/backend/src/composition/host_shell.py)，不注册 Agent 工具，不修改生产白名单：
+B1 新增 Host 侧一次性执行编排 [host_shell.py](../../../app/backend/src/composition/host_shell.py)，不注册 Agent 工具，不修改生产白名单。backend 由冻结 ToolchainGrant 工厂构造，并强制返回的 manifest hash 与 Snapshot 相等，调用方不能另换 grant：
 
 | 接缝 | 行为 |
 | --- | --- |
@@ -20,9 +20,9 @@ B1 新增 Host 侧一次性执行编排 [host_shell.py](../../../app/backend/src
 ExecutionRequest 仍从 ExecutionSnapshot、RuntimeScope、SandboxPolicy 与 ToolchainGrant 构造。timeout_seconds 只收窄本次执行，不改变 Snapshot；策略升级只通过已消费的精确审批进入同一次执行：
 
 1. request_approval 写入绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL 的 pending 审批。
-2. 用户批准后 claim_shell_approval；无决策或拒绝不领取。
-3. consume_shell_approval_for_spawn 在 bwrap 启动前完成最后复核并原子置为 consumed。
-4. Store 复核 ExecutionRequest 时只接受 Snapshot 原策略，或与同 tool_call 的 consumed 审批 payload 完全一致的有效策略。
+2. 独立 approve 方法只 claim，不执行；pending 直接 execute 拒绝。reject 对 pending/claimed 都持久化 cancelled，后续 execute 不再启动。
+3. execute 只接受 claimed 审批；冻结 grant 与 backend 工厂返回的 manifest hash 一致后，在 spawn 前 consume。
+4. Store 复核 ExecutionRequest 时只接受 Snapshot 原策略，或与同 tool_call 的 consumed 审批 payload 完全一致的有效策略；runtime_home、config_hash 与 env allowlist 也在 claim/consume 前校验。
 
 ## 3. Git 挂载
 
@@ -33,9 +33,9 @@ ExecutionRequest 仍从 ExecutionSnapshot、RuntimeScope、SandboxPolicy 与 Too
 
 ## 4. 测试证据
 
-- tests/test_h3_host_shell.py 使用真实 bwrap 与真实 git：连续 standing 命令、standing .git 只读、单次 git_write、审批无决策/取消/过期/篡改/上下文变化/二次消费、gitfile fail closed、越权输入、Artifact 与 RunEvent 关联。
-- tests/test_h3_execution_bwrap*.py 与 test_h3_toolchain_bwrap.py 覆盖既有 mount、网络、env、ToolchainGrant 和 bwrap 失败关闭回归。
-- 审批仍由 tests/test_h3_shell_approval*.py 覆盖持久状态、TTL 与列/payload 一致性。
+- tests/test_h3_host_shell.py 使用真实 bwrap 与真实 git：连续 standing 命令、standing .git 只读、单次 git_write、pending/claimed 拒绝、取消/过期/篡改/上下文变化/二次消费、toolchain A/B hash 不一致、gitfile fail closed、越权输入、Artifact 与 RunEvent ID 集合关联。
+- tests/test_h3_shell_approval*.py 覆盖完整脱敏 command_display、runtime_home/config_hash 漂移、env allowlist、持久状态、TTL 与列/payload 一致性。
+- tests/test_h3_request_timeout.py 与 bwrap/toolchain 回归覆盖 Fake/真实 adapter 的请求级短超时、mount、网络、env 和失败关闭。
 
 ## 5. B2 接缝
 

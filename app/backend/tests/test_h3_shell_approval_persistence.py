@@ -54,6 +54,11 @@ def _store_run(tmp_path: Path):
         "hello",
         toolchain=grant,
     )
+    from db_models import ExecutionSnapshotRecord
+
+    context = store.execution_context_for_run(run.id)
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, context["snapshot"].id).config_hash = "c" * 64
     return store, run, grant
 
 
@@ -63,6 +68,8 @@ def _context(
     *,
     tool_call_id: str = "tool-call-shell",
     snapshot_id: str | None = None,
+    runtime_home: Path | None = None,
+    config_hash: str | None = None,
     policy=None,
     grant: ToolchainGrant | None = None,
 ) -> ShellToolContext:
@@ -78,7 +85,7 @@ def _context(
     )
     scope_values = {
         "working_root": Path(record.working_root),
-        "runtime_home": Path(record.runtime_home),
+        "runtime_home": runtime_home or Path(record.runtime_home),
         "policy": selected_policy,
     }
     if record.scope_kind == "workspace":
@@ -95,7 +102,7 @@ def _context(
         execution_snapshot_id=snapshot_id or record.id,
         scope=scope,
         runtime_revision=record.runtime_revision,
-        config_hash=record.config_hash or "b" * 64,
+        config_hash=config_hash or record.config_hash or "b" * 64,
         toolchain=selected_grant,
     )
     return ShellToolContext(
@@ -253,6 +260,61 @@ def test_standing_sandbox_command_never_creates_approval(tmp_path):
         store.create_shell_approval(standing, context)
     assert caught.value.code == "shell_approval_not_required"
     assert store.shell_approval(run.id, context.tool_call_id) is None
+
+
+def test_claim_rejects_runtime_home_and_config_hash_drift(tmp_path):
+    store, run, _grant_value = _store_run(tmp_path)
+    context = _context(store, run)
+    request = _request(context)
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    store.create_shell_approval(request, context, now=now)
+
+    for changed_context in (
+        _context(store, run, runtime_home=tmp_path / "other-home"),
+        _context(store, run, config_hash="d" * 64),
+    ):
+        with pytest.raises(ShellApprovalError) as caught:
+            store.claim_shell_approval(request, changed_context, now=now + timedelta(seconds=5))
+        assert caught.value.code == "shell_context_invalid"
+    assert store.shell_approval(run.id, context.tool_call_id)["status"] == "pending"
+
+
+def test_nonempty_env_allowlist_is_bound_and_authorizes_execution(tmp_path):
+    from db_models import ExecutionSnapshotRecord
+    from domain.execution import ExecutionRequest
+    from domain.policy import policy_hash
+
+    store, run, _grant_value = _store_run(tmp_path)
+    context = _context(store, run)
+    policy = replace(context.scope.policy, env_allowlist=frozenset({"LANG"}))
+    scope = replace(context.scope, policy=policy)
+    snapshot = replace(
+        context.snapshot,
+        scope=scope,
+        policy_hash=policy_hash(policy),
+    )
+    context = replace(context, scope=scope, snapshot=snapshot)
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, context.snapshot.execution_snapshot_id).policy_hash = policy_hash(policy)
+    request = _request(context)
+    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    store.create_shell_approval(request, context, now=now)
+    store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
+    store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=6))
+    execution = ExecutionRequest(
+        execution_id="exec-env-allowlist",
+        execution_snapshot_id=context.snapshot.execution_snapshot_id,
+        scope=replace(context.scope, policy=request.effective_policy(context)),
+        command=request.command,
+        cwd=request.workdir,
+        env={},
+        operation_id=store.get_run(run.id).operation_id,
+        run_id=run.id,
+        attempt_id=context.attempt_id,
+        tool_call_id=context.tool_call_id,
+        timeout_seconds=request.timeout_ms / 1000,
+    )
+    assert store.run_for_execution(execution).id == run.id
 
 
 def test_claim_rejects_changed_cwd_snapshot_grant_and_policy(tmp_path):

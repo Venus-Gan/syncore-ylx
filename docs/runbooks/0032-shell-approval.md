@@ -30,7 +30,7 @@
 
 - 测试覆盖 0031 → 0032、表/索引存在、旧库无 pending 行、存在 pending/claimed 行时拒绝降级、cancelled 行不阻塞降级。
 - 审批消费者测试覆盖重复 claim、重复 spawn、篡改、过期、终态 Run、上下文变化和 Conversation 删除清理。
-- 迁移 ID 记录在 alembic_version；审批记录保留 action_hash 和状态用于审计，不保存完整命令。
+- 迁移 ID 记录在 alembic_version；审批记录保留 action_hash、状态和完整脱敏 command_display 供用户审阅，敏感调用整段 [redacted]，不保存原始秘密。
 
 ## 备份、失败处理与恢复
 

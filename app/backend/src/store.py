@@ -1119,6 +1119,8 @@ class WorkbenchStore:
             snapshot.scope_kind != context.scope.kind
             or snapshot.scope_id != context.scope.id
             or Path(snapshot.working_root) != context.scope.working_root
+            or Path(snapshot.runtime_home) != context.scope.runtime_home
+            or (snapshot.config_hash and snapshot.config_hash != context.snapshot.config_hash)
             or snapshot.policy_hash != context.snapshot.policy_hash
             or (snapshot.toolchain_manifest_hash or "") != context.snapshot.toolchain_manifest_hash
         ):

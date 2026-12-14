@@ -24,12 +24,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _grant(tmp_path: Path):
+def _grant(tmp_path: Path, *, marker: str = "a"):
     git = Path(shutil.which("git")).resolve()
     version = subprocess.check_output([str(git), "--version"], text=True).strip().removeprefix("git version ")
     root = git.parent.parent
     declaration = ToolchainDeclaration(
-        toolchain_version="b1-host-shell",
+        toolchain_version=f"b1-host-shell-{marker}",
         requirements=(ToolRequirement(name="git", executable=git, root=root, declared_version=version),),
     )
     return ToolchainDoctor().doctor(declaration)
@@ -47,8 +47,12 @@ def _host(tmp_path: Path, grant):
         toolchain=grant,
     )
     journal = EventJournal(store, snapshot_provider=store.snapshot)
-    backend = BwrapExecutionBackend(toolchain=grant, require_toolchain=True)
-    return store, run, journal, backend, HostShellExecutor(store, backend, journal)
+    host = HostShellExecutor(
+        store,
+        lambda frozen: BwrapExecutionBackend(toolchain=frozen, require_toolchain=True),
+        journal,
+    )
+    return store, run, journal, host
 
 
 def _context(store: WorkbenchStore, run, *, tool_call_id: str) -> ShellToolContext:
@@ -106,7 +110,7 @@ def _init_git(root: Path) -> None:
 @pytest.mark.asyncio
 async def test_standing_sandbox_executes_consecutive_commands_without_approval(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
     try:
         first = _request(_context(store, run, tool_call_id="call-1"), "printf one > first.txt")
@@ -119,14 +123,13 @@ async def test_standing_sandbox_executes_consecutive_commands_without_approval(t
         assert (root / "first.txt").read_text(encoding="utf-8") == "onetwo"
         assert store.shell_approval(run.id, "call-1") is None
     finally:
-        await backend.close()
         store.engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_git_read_only_standing_and_single_approved_git_write(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
     _init_git(root)
     try:
@@ -140,19 +143,19 @@ async def test_git_read_only_standing_and_single_approved_git_write(tmp_path):
         effective = write_request.effective_policy(write_context)
         assert set(effective.writable_roots) == {root, root / ".git"}
         host.request_approval(write_request, write_context)
-        result = await host.execute(write_request, write_context, approval_decision="approve")
+        assert host.approve(write_request, write_context)["status"] == "claimed"
+        result = await host.execute(write_request, write_context)
         assert result["exit_code"] == 0
         assert (root / ".git" / "approved-marker").is_file()
         assert store.shell_approval(run.id, "git-write")["status"] == "consumed"
     finally:
-        await backend.close()
         store.engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_approval_failures_happen_before_spawn(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
     try:
         required_context = _context(store, run, tool_call_id="approval-required")
@@ -160,18 +163,29 @@ async def test_approval_failures_happen_before_spawn(tmp_path):
         host.request_approval(required_request, required_context)
         with pytest.raises(HostShellError) as required:
             await host.execute(required_request, required_context)
-        assert required.value.code == "shell_approval_required"
+        assert required.value.code == "shell_approval_not_claimed"
         assert store.shell_approval(run.id, "approval-required")["status"] == "pending"
         assert not (root / "required-marker").exists()
 
         reject_context = _context(store, run, tool_call_id="rejected")
         reject_request = _request(reject_context, "touch rejected-marker", git_write=True)
         host.request_approval(reject_request, reject_context)
+        assert host.reject(reject_request, reject_context)["status"] == "cancelled"
         with pytest.raises(HostShellError) as rejected:
-            await host.execute(reject_request, reject_context, approval_decision="reject")
-        assert rejected.value.code == "shell_approval_rejected"
+            await host.execute(reject_request, reject_context)
+        assert rejected.value.code == "shell_approval_not_claimed"
         assert store.shell_approval(run.id, "rejected")["status"] == "cancelled"
         assert not (root / "rejected-marker").exists()
+
+        claimed_reject_context = _context(store, run, tool_call_id="claimed-rejected")
+        claimed_reject = _request(claimed_reject_context, "touch claimed-rejected-marker", git_write=True)
+        host.request_approval(claimed_reject, claimed_reject_context)
+        assert host.approve(claimed_reject, claimed_reject_context)["status"] == "claimed"
+        assert host.reject(claimed_reject, claimed_reject_context)["status"] == "cancelled"
+        with pytest.raises(HostShellError) as claimed_rejected:
+            await host.execute(claimed_reject, claimed_reject_context)
+        assert claimed_rejected.value.code == "shell_approval_not_claimed"
+        assert not (root / "claimed-rejected-marker").exists()
 
         expired_context = _context(store, run, tool_call_id="expired")
         expired_request = _request(expired_context, "touch expired-marker", git_write=True)
@@ -181,7 +195,7 @@ async def test_approval_failures_happen_before_spawn(tmp_path):
             now=datetime.now(UTC) - timedelta(seconds=600),
         )
         with pytest.raises(HostShellError) as expired:
-            await host.execute(expired_request, expired_context, approval_decision="approve")
+            host.approve(expired_request, expired_context)
         assert expired.value.code == "shell_approval_expired"
         assert not (root / "expired-marker").exists()
 
@@ -190,7 +204,7 @@ async def test_approval_failures_happen_before_spawn(tmp_path):
         host.request_approval(original, changed_context)
         changed = _request(changed_context, "touch changed-marker", git_write=True)
         with pytest.raises(HostShellError) as context_changed:
-            await host.execute(changed, changed_context, approval_decision="approve")
+            host.approve(changed, changed_context)
         assert context_changed.value.code == "shell_approval_context_changed"
         assert not (root / "changed-marker").exists()
         assert not (root / "original-marker").exists()
@@ -200,8 +214,8 @@ async def test_approval_failures_happen_before_spawn(tmp_path):
         host.request_approval(cancelled_request, cancelled_context)
         store.cancel_shell_approvals(run.id)
         with pytest.raises(HostShellError) as cancelled:
-            await host.execute(cancelled_request, cancelled_context, approval_decision="approve")
-        assert cancelled.value.code == "shell_approval_unavailable"
+            await host.execute(cancelled_request, cancelled_context)
+        assert cancelled.value.code == "shell_approval_not_claimed"
         assert not (root / "cancelled-marker").exists()
 
         tampered_context = _context(store, run, tool_call_id="tampered")
@@ -213,57 +227,56 @@ async def test_approval_failures_happen_before_spawn(tmp_path):
             record = session.get(ShellApprovalRecord, created["approval_id"])
             record.action_payload = {**record.action_payload, "cwd": str(root / "other")}
         with pytest.raises(HostShellError) as tampered:
-            await host.execute(tampered_request, tampered_context, approval_decision="approve")
+            host.approve(tampered_request, tampered_context)
         assert tampered.value.code == "shell_approval_hash_mismatch"
         assert not (root / "tampered-marker").exists()
     finally:
-        await backend.close()
         store.engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_consumed_approval_cannot_be_reused_for_second_spawn(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
     try:
         context = _context(store, run, tool_call_id="double-spawn")
         request = _request(context, "touch double-marker", git_write=True)
         host.request_approval(request, context)
-        assert (await host.execute(request, context, approval_decision="approve"))["exit_code"] == 0
+        host.approve(request, context)
+        assert (await host.execute(request, context))["exit_code"] == 0
         (root / "double-marker").unlink()
 
         with pytest.raises(HostShellError) as caught:
-            await host.execute(request, context, approval_decision="approve")
-        assert caught.value.code == "shell_approval_unavailable"
+            await host.execute(request, context)
+        assert caught.value.code == "shell_approval_not_claimed"
         assert not (root / "double-marker").exists()
     finally:
-        await backend.close()
         store.engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_gitfile_worktree_fails_closed_before_spawn(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
     (root / ".git").write_text("gitdir: /tmp/other-worktree\n", encoding="utf-8")
     try:
         context = _context(store, run, tool_call_id="gitfile")
         request = _request(context, "touch gitfile-marker", git_write=True)
         host.request_approval(request, context)
-        result = await host.execute(request, context, approval_decision="approve")
+        host.approve(request, context)
+        result = await host.execute(request, context)
         assert result["error"] == "execution_start_failed"
         assert not (root / "gitfile-marker").exists()
     finally:
-        await backend.close()
         store.engine.dispose()
 
 
 @pytest.mark.parametrize("forbidden", ["env", "roots", "snapshot", "policy", "action_hash"])
 def test_host_shell_input_rejects_model_supplied_host_context(tmp_path, forbidden):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, _host_executor = _host(tmp_path, grant)
+    store, run, _journal, _host_executor = _host(tmp_path, grant)
     try:
         context = _context(store, run, tool_call_id=f"input-{forbidden}")
         with pytest.raises(ShellApprovalError) as caught:
@@ -282,9 +295,31 @@ def test_host_shell_input_rejects_model_supplied_host_context(tmp_path, forbidde
 
 
 @pytest.mark.asyncio
+async def test_backend_toolchain_must_match_frozen_snapshot_before_spawn(tmp_path):
+    grant_a = _grant(tmp_path, marker="a")
+    store, run, journal, _host_executor = _host(tmp_path, grant_a)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    context = _context(store, run, tool_call_id="toolchain-mismatch")
+    request = _request(context, "touch toolchain-mismatch-marker")
+    grant_b = _grant(tmp_path, marker="b")
+    mismatched = HostShellExecutor(
+        store,
+        lambda _frozen: BwrapExecutionBackend(toolchain=grant_b, require_toolchain=True),
+        journal,
+    )
+    try:
+        with pytest.raises(HostShellError) as caught:
+            await mismatched.execute(request, context)
+        assert caught.value.code == "toolchain_mismatch"
+        assert not (root / "toolchain-mismatch-marker").exists()
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_execution_events_and_artifacts_keep_correlation_ids(tmp_path):
     grant = _grant(tmp_path)
-    store, run, _journal, backend, host = _host(tmp_path, grant)
+    store, run, _journal, host = _host(tmp_path, grant)
     conversation = store.list_conversations()[0]
     try:
         context = _context(store, run, tool_call_id="artifact-call")
@@ -303,6 +338,10 @@ async def test_execution_events_and_artifacts_keep_correlation_ids(tmp_path):
         assert artifact.attempt_id == context.attempt_id
         assert artifact.execution_id == payload["execution_id"]
         assert artifact.tool_call_id == "artifact-call"
+        artifact_ids = set(payload["artifact_ids"])
+        assert artifact_ids == {item.id for item in artifacts}
+        assert set(result["artifact_ids"]) == artifact_ids
+        exited = [event for event in events if event.type == "execution.exited"]
+        assert exited and set(exited[-1].payload["artifact_ids"]) == artifact_ids
     finally:
-        await backend.close()
         store.engine.dispose()

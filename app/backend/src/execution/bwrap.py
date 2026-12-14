@@ -623,3 +623,7 @@ class BwrapExecutionBackend:
     @property
     def active_execution_count(self) -> int:
         return len(self._active)
+
+    @property
+    def toolchain_manifest_hash(self) -> str | None:
+        return self._toolchain.manifest_hash if self._toolchain is not None else None

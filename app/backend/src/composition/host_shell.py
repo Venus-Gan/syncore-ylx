@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Literal
 from uuid import uuid4
 
 from application.runs.execution import ExecutionBackend
@@ -12,6 +12,7 @@ from application.runs.journal import EventJournal
 from application.runs.record_execution import execute_tool
 from domain.execution import ExecutionRequest
 from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest
+from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 
 
 class HostShellError(RuntimeError):
@@ -23,12 +24,15 @@ class HostShellError(RuntimeError):
         self.message = message
 
 
-class HostShellExecutor:
-    """一次 Shell 调用的 Host 侧编排；审批决策由调用方显式传入。"""
+BackendFactory = Callable[[ToolchainGrant], ExecutionBackend]
 
-    def __init__(self, store, backend: ExecutionBackend, journal: EventJournal):
+
+class HostShellExecutor:
+    """一次 Shell 调用的 Host 侧编排；批准与执行是独立步骤。"""
+
+    def __init__(self, store, backend_factory: BackendFactory, journal: EventJournal):
         self.store = store
-        self.backend = backend
+        self.backend_factory = backend_factory
         self.journal = journal
 
     def request_approval(
@@ -41,6 +45,26 @@ class HostShellExecutor:
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
         return self.store.create_shell_approval(request, context, now=now)
+
+    def approve(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+        """用户批准只领取审批，不执行命令。"""
+        if not request.requires_approval:
+            raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
+        try:
+            return self.store.claim_shell_approval(request, context)
+        except ShellApprovalError as exc:
+            raise HostShellError(exc.code, str(exc)) from exc
+
+    def reject(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+        """用户拒绝持久化为 cancelled；pending 和 claimed 都不可再执行。"""
+        if not request.requires_approval:
+            raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
+        if self.store.cancel_shell_approval(context.run_id, context.tool_call_id) != 1:
+            raise HostShellError("shell_approval_unavailable", "审批已消费或不可取消")
+        approval = self.store.shell_approval(context.run_id, context.tool_call_id)
+        if approval is None:
+            raise HostShellError("shell_approval_not_found", "没有待处理审批")
+        return approval
 
     def build_execution_request(
         self,
@@ -66,35 +90,33 @@ class HostShellExecutor:
             timeout_seconds=request.timeout_ms / 1000,
         )
 
-    async def execute(
-        self,
-        request: ShellToolRequest,
-        context: ShellToolContext,
-        *,
-        approval_decision: Literal["approve", "reject"] | None = None,
-    ) -> dict:
+    async def execute(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+        """standing 直接执行；升级命令只接受已 claim 的审批，并在 spawn 前 consume。"""
         execution = self.build_execution_request(request, context)
         if request.requires_approval:
             approval = self.store.shell_approval(context.run_id, context.tool_call_id)
-            if approval is None:
-                raise HostShellError("shell_approval_required", "升级命令必须先申请审批")
-            if approval["status"] == "pending":
-                if approval_decision == "reject":
-                    self.store.cancel_shell_approval(context.run_id, context.tool_call_id)
-                    raise HostShellError("shell_approval_rejected", "用户拒绝升级审批")
-                if approval_decision != "approve":
-                    raise HostShellError("shell_approval_required", "升级命令需要用户批准")
+            if approval is None or approval["status"] != "claimed":
+                raise HostShellError("shell_approval_not_claimed", "升级命令必须先由用户批准")
+
+        grant = context.snapshot.toolchain
+        if grant is None:
+            raise HostShellError("toolchain_unavailable", "冻结 Snapshot 缺少 ToolchainGrant")
+        try:
+            grant.verify_integrity()
+        except ToolchainUnavailable as exc:
+            raise HostShellError("toolchain_unavailable", "冻结 ToolchainGrant 已变化") from exc
+        expected = context.snapshot.toolchain_manifest_hash
+        backend = self.backend_factory(grant)
+        try:
+            actual = getattr(backend, "toolchain_manifest_hash", None)
+            if actual != expected:
+                raise HostShellError("toolchain_mismatch", "backend 与冻结 ToolchainGrant 不一致")
+            if request.requires_approval:
                 try:
-                    self.store.claim_shell_approval(request, context)
+                    # spawn 前最后一跳；失败时不启动 bwrap。
+                    self.store.consume_shell_approval_for_spawn(request, context)
                 except ShellApprovalError as exc:
                     raise HostShellError(exc.code, str(exc)) from exc
-            elif approval["status"] != "claimed":
-                raise HostShellError("shell_approval_unavailable", "审批不可用于本次 spawn")
-            elif approval_decision == "reject":
-                raise HostShellError("shell_approval_rejected", "用户拒绝升级审批")
-            # spawn 前最后一步；失败时不启动 bwrap。
-            try:
-                self.store.consume_shell_approval_for_spawn(request, context)
-            except ShellApprovalError as exc:
-                raise HostShellError(exc.code, str(exc)) from exc
-        return await execute_tool(execution, backend=self.backend, journal=self.journal)
+            return await execute_tool(execution, backend=backend, journal=self.journal)
+        finally:
+            await backend.close()

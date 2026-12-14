@@ -22,7 +22,7 @@
 | 事实 | 生产者 | 直接消费者 | 迁移/兼容 |
 | --- | --- | --- | --- |
 | ShellToolRequest | 未来 Agent 工具适配器 | Store 输入校验、future execution adapter | 纯领域，无 DB/API 变化 |
-| ShellApprovalRequest | Store.create_shell_approval | shell_approvals.action_payload/action_hash | payload 不保存完整命令；旧库无行 |
+| ShellApprovalRequest | Store.create_shell_approval | shell_approvals.action_payload/action_hash | payload 保存完整脱敏 command_display；敏感调用整段 [redacted]；旧库无行 |
 | shell_approvals | Store.create_shell_approval | Store.claim/consume；Conversation/Workspace/Expert 删除；备份/恢复 | 0032 新增表；旧库为空，不生成 pending 授权；pending/claimed 行拒绝降级，cancelled 不阻塞 |
 | Store 审批方法 | 未来 Agent 工具循环 | 未来 B 阶段 spawn 入口 | 无 HTTP/OpenAPI/TypeScript 契约变化 |
 
@@ -30,7 +30,7 @@
 
 ## 3. 不变量
 
-- action_hash 由规范化 payload 重算，绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL；payload 只保留 command_display 与 command_sha256。
+- action_hash 由规范化 payload 重算，绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL；payload 保留完整脱敏 command_display 与 command_sha256，长命令不得截断到不可审阅。
 - claim 仅允许 pending；spawn 仅允许 claimed；两者均复核活动 Attempt、冻结 Snapshot、policy、toolchain grant、过期时间与 action_hash。
 - 篡改、过期、二次 claim、二次 spawn、终态 Run、上下文变化均拒绝；不存在命令前缀、已有命令复用或永久 session 授权。
 - .git 写需要显式 git_write 策略和每个 tool_call 的审批；网络和 danger 不因普通审批开放。

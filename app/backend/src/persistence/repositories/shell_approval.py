@@ -248,7 +248,7 @@ class ShellApprovalRepository:
             and payload.get("standing_policy_hash") == snapshot.policy_hash
             and payload.get("policy_hash") == request.policy_hash
             and payload.get("network") == request.policy.network
-            and payload.get("env_names") == sorted(request.env)
+            and payload.get("env_names") == sorted(request.policy.env_allowlist)
             and payload.get("readable_roots") == [root.as_posix() for root in request.policy.readable_roots]
             and payload.get("writable_roots") == [root.as_posix() for root in request.policy.writable_roots]
             and payload.get("toolchain_grant_hash") == snapshot.toolchain_manifest_hash

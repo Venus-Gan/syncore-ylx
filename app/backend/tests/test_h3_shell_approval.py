@@ -241,6 +241,28 @@ def test_short_option_sensitive_invocations_redact_entire_display(tmp_path, frag
     assert secret not in serialized, fragment
 
 
+def test_command_display_keeps_full_redacted_command_tail(tmp_path):
+    tail = "TAIL-MARKER-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    command = "printf " + "x" * 450 + " " + tail
+    context = _context(tmp_path)
+    request = ShellToolRequest.from_model_arguments(
+        {
+            "command": command,
+            "description": "长命令审阅",
+            "timeout_ms": 10_000,
+            "sandbox_permissions": "git_write",
+            "justification": "需要审阅完整命令尾部",
+        },
+        context,
+    )
+    approval = ShellApprovalRequest.create(request, context)
+
+    assert len(command) > 422
+    assert approval.payload["command_display"] == command
+    assert approval.payload["command_display"].endswith(tail)
+    assert len(approval.payload["command_display"]) == len(command)
+
+
 def test_action_hash_binds_exact_command_cwd_scope_snapshot_policy_toolchain_ids_and_ttl(tmp_path):
     base_context = _context(tmp_path)
     request = ShellToolRequest.from_model_arguments(

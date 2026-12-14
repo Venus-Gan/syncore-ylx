@@ -1,7 +1,7 @@
 """Shell 工具的最小模型输入与精确一次性升级审批。
 
 阶段 A 只建立纯领域 seam：模型参数在这里收窄，Host 上下文只能由调用方注入；
-审批载荷只保存可复核的哈希事实，不保存完整命令。真正 spawn 仍由后续 adapter
+审批载荷保存完整脱敏 command_display 与可复核哈希，不保存原始秘密。真正 spawn 仍由后续 adapter
 在消费审批后执行，本模块不导入 app、persistence 或 execution。
 """
 
@@ -104,13 +104,13 @@ def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _display(value: str) -> str:
+def _display(value: str, *, truncate: bool = True) -> str:
     if _SENSITIVE_INVOCATION.search(value):
         return "[redacted]"
     text = value
     for pattern, replacement in _SECRET_TEXT:
         text = pattern.sub(replacement, text)
-    if len(text) > MAX_DISPLAY_CHARS:
+    if truncate and len(text) > MAX_DISPLAY_CHARS:
         text = text[:MAX_DISPLAY_CHARS] + "…"
     return text
 
@@ -305,7 +305,7 @@ class ShellToolRequest:
         return {
             "version": 1,
             "tool": SHELL_TOOL_NAME,
-            "command_display": _display(self.command),
+            "command_display": _display(self.command, truncate=False),
             "command_sha256": _sha256(self.command),
             "description": _display(self.description),
             "justification": _display(self.justification or ""),
@@ -331,7 +331,7 @@ class ShellToolRequest:
 
 @dataclass(frozen=True, slots=True)
 class ShellApprovalRequest:
-    """待持久化的精确审批；payload 不含完整命令，action_hash 绑定全部上下文。"""
+    """待持久化的精确审批；payload 保留完整脱敏命令，action_hash 绑定全部上下文。"""
 
     payload: Mapping[str, Any]
     action_hash: str

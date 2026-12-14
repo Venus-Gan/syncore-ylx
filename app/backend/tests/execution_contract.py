@@ -85,7 +85,7 @@ async def assert_execution_contract(
     assert await handle.cancel(grace_seconds=0.0) is result
     assert all(event.execution_id == request.execution_id for event in events)
     assert all(event.tool_call_id == request.tool_call_id for event in events)
-    await backend.close()
+    await backend.close(grace_seconds=0.0)
     await backend.close()
     try:
         await backend.start(request)

@@ -4,6 +4,7 @@
 
 | ID | 风险 | 状态 | 规格 |
 | --- | --- | --- | --- |
+| linux-process-identity | Linux PID 复用、进程组与 PID namespace | 实机测试 | [linux-process-identity](linux-process-identity.md) |
 | posix-absolute-path | `Path("/...")` | 已自动检查 | [POSIX-absolute-paths](POSIX-absolute-paths.md) |
 | venv-interpreter | `.venv/bin` | 已自动检查 | [venv-interpreter](venv-interpreter.md) |
 | runtime-sqlite-handle | `with sqlite3.connect` 不关闭 | 已自动检查 | [runtime-sqlite-handle](runtime-sqlite-handle.md) |

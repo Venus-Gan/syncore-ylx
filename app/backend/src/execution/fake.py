@@ -360,9 +360,9 @@ class FakeExecutionBackend:
         handle.start()
         return handle
 
-    async def close(self) -> None:
+    async def close(self, *, grace_seconds: float = 0.1) -> None:
         self._closed = True
-        await asyncio.gather(*(handle.cancel(grace_seconds=0.1) for handle in tuple(self._active)))
+        await asyncio.gather(*(handle.cancel(grace_seconds=grace_seconds) for handle in tuple(self._active)))
 
     @property
     def active_execution_count(self) -> int:

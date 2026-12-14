@@ -263,6 +263,32 @@ class SpoolMetadata:
             raise ValueError("SpoolMetadata.sha256 必须是小写 SHA-256")
 
 
+@dataclass(frozen=True, slots=True)
+class ProcessIdentity:
+    """Host 观察到的进程身份；不把可操作的文件描述符放入事件。"""
+
+    execution_id: str
+    pid: int
+    pgid: int | None
+    start_ticks: int | None
+    boot_id: str | None
+    pidfd_available: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.execution_id, str) or not self.execution_id.strip():
+            raise ValueError("ProcessIdentity.execution_id 必须是非空关联 ID")
+        if type(self.pid) is not int or self.pid < 1:
+            raise ValueError("ProcessIdentity.pid 必须是正整数")
+        if self.pgid is not None and (type(self.pgid) is not int or self.pgid < 1):
+            raise ValueError("ProcessIdentity.pgid 必须是正整数或 None")
+        if self.start_ticks is not None and (type(self.start_ticks) is not int or self.start_ticks < 0):
+            raise ValueError("ProcessIdentity.start_ticks 必须是非负整数或 None")
+        if self.boot_id is not None and (not isinstance(self.boot_id, str) or not self.boot_id.strip()):
+            raise ValueError("ProcessIdentity.boot_id 必须是非空字符串或 None")
+        if not isinstance(self.pidfd_available, bool):
+            raise ValueError("ProcessIdentity.pidfd_available 必须是布尔值")
+
+
 ProcessEventType = Literal["started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"]
 _PROCESS_EVENT_TYPES = frozenset({"started", "stdout", "stderr", "exited", "failed", "truncated", "artifact"})
 
@@ -281,10 +307,15 @@ class ProcessEvent:
     artifact_id: str | None = None
     execution_id: str | None = None
     tool_call_id: str | None = None
+    identity: ProcessIdentity | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.sequence, int) or self.sequence < 1:
             raise ValueError("ProcessEvent.sequence 必须是从 1 开始的正整数")
+        if self.identity is not None and (
+            not isinstance(self.identity, ProcessIdentity) or self.identity.execution_id != self.execution_id
+        ):
+            raise ValueError("ProcessEvent 的身份与 execution_id 不一致")
         if self.type not in _PROCESS_EVENT_TYPES:
             raise ValueError(f"未知 ProcessEvent.type: {self.type}")
         if self.type == "stdout" and self.stream != "stdout":
@@ -301,8 +332,13 @@ class ProcessEvent:
                 raise ValueError(f"ProcessEvent.{field_name} 必须是非空关联 ID")
 
     @classmethod
-    def started(cls, *, sequence: int) -> ProcessEvent:
-        return cls(sequence=sequence, type="started")
+    def started(cls, *, sequence: int, identity: ProcessIdentity | None = None) -> ProcessEvent:
+        return cls(
+            sequence=sequence,
+            type="started",
+            identity=identity,
+            execution_id=identity.execution_id if identity is not None else None,
+        )
 
     @classmethod
     def stdout(cls, *, sequence: int, data: str) -> ProcessEvent:

@@ -85,6 +85,12 @@ A2UI 协议版本与 npm/PyPI 包版本分别管理；当前前端安装、构�
 - Docker 镜像在生产部署时固定版本，重要交付固定 digest；当前不提前选择。
 - 模型 ID、provider preset 属于运行配置，不作为工具链版本锁定。
 
+### 3.5 Linux staging 便携运行时
+
+`apps/desktop/packaging/runtime-lock.json` 固定 Linux x86_64 spike 的 PBS `20251209`、CPython `3.13.11`、目标 triple 和资产 SHA-256；它与开发 Python 3.13 保持同 minor，但仅属于本次 staging 验证组合，不是生产支持承诺。`scripts/check_toolchain.py` 校验 minor、PBS 元数据和摘要完整性。
+
+构建使用冻结 uv 导出、wheel-only `--target` 安装与目标依赖版本/import 验收。其他平台不继承该组合；PBS、CPython patch 或目标变化必须重新构建并执行重定位 smoke。
+
 ## 4. 当前实现条件与未验证事项
 
 - CLI 与 contracts 校验包的 `requires-python >=3.11` 是当前包实现条件。

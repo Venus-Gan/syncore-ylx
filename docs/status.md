@@ -1,10 +1,10 @@
 # 项目当前状态
 
-> 更新日期：2026-12-11
-> 当前阶段：Linux D0 已验证；文档冗长清理，跨平台桌面验证顺延
-> FUNCTIONAL_HEAD：`0028_h2_snapshot_prompt`
+> 更新日期：2026-12-14
+> 当前阶段：H2 审计整改回归通过，新版 staging 待重建，尚未合并，H3 未开始
+> FUNCTIONAL_HEAD：`0029_h2_workspace_expert_config`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：清理过度冗长、重复和过时文档；Windows/macOS 因环境不具备顺延
+> 活动业务工作：按更新后的 Host 重建并复验 staging，核对候选改动归属与最终版本的 CI
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)。
 
@@ -13,29 +13,46 @@
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
-| H2 专家双作用域 | 已完成 | F01–F10 全部落地，交付结论见[H2 收尾](work/h2/closeout.md) |
-| 云灵汐 UI/UX redesign | 已完成 | 专业科技桌面壳层落地并全量验证（`68c014d`）；Desktop D0 为下一阶段 |
+| H2 专家双作用域 | 本地复验通过 | F01–F10 已实现，补验了[原收尾记录](work/h2/closeout.md)遗漏的未同步实例执行配置 |
+| 云灵汐 UI/UX redesign | 本地复验通过 | 在同一工作树复验 Web 与浏览器流程，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 未开始 | 目标见[路线](roadmap.md)，未进入当前实现或验收 |
-| H4–H8 与平台阶段 | 未开始 | 只保留未来方向，不构成本阶段完成声明 |
+| H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
-云灵汐整体 UI/UX redesign 已完成并验证；Desktop D0 只有 Linux X11 开发态 PoC 通过，Windows/macOS 与生产打包仍未验证。
+Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
 
 ## 2. 版本与生产事实
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0028_h2_snapshot_prompt` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级 |
+| 功能迁移 head | `0029_h2_workspace_expert_config` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级，未升级到 0029 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
-生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
+2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
-## 3. 已验证
+## 3. 验证结果与适用范围
+
+### 2026-12-14 本地集成复验
+
+Linux x86_64 上的候选工作树以 `b6b9ba8` 为基线，包含用户原有的未提交 staging 和本轮修复。独立复审确认 Standards 5/5、Spec 4/4 的问题均已解决，无剩余 P0/P1。下表汇总各轮结果，审计整改后已重建并复验 Linux staging 及串行全量 Playwright；Web 单测、公共契约测试、Rust、D0 和合成恢复沿用整改前的对应轮次，命令与失败记录见[集成证据](work/h2/evidence/integration-2026-12-14.md)。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| 版本固定与迁移 | 主执行者和 `ask_expert` 在显式同步前使用实例的旧配置，同步后使用新配置，历史 Attempt 和 ExecutionSnapshot 不变。空库和两组 0028 合成副本升级到 0029 单 head，5 份合成基线全部恢复通过（5/5），外键违规 0 |
+| 后端、CLI 与 Web | 后端 558 项通过、9 条警告，CLI 103 项、Web 145 项、公共契约 28 项通过。Web 类型检查和构建通过，OpenAPI 与 TypeScript 生成前后 4 份产物一致。本轮 Ruff 检查后端 228 份文件及路径脚本和 CLI 测试 2 份文件，均通过 |
+| 浏览器 | 后端全量结束后串行运行 Playwright。复验时验收脚本临时导出的 `SYNCORE_DATABASE_URL` 让恢复 Host 与普通 Host 共用测试库，40 项通过、2 项失败、1 项跳过。对照确认后移除该设置，未改项目代码，42 项通过、1 项视觉基线按条件跳过，`unexpected` 和 `flaky` 均为 0 |
+| 导入边界与日志 | Desktop 启动适配器按文件授权，CLI 越界和同名源码目录反例通过。Host 日志 21 项、Node 11 项通过。前轮 D0 与 staging 验证成功、失败、普通取消的结构化事件、关联 ID、脱敏、落盘位置和保留策略，退出后复查日志通过。D0 两种模式均观察到取消超时，请求关联由[后端日志测试](../app/backend/tests/test_host_logging.py)另验 |
+| Linux X11 D0 | Rust 8 项、fmt、Clippy 与构建通过。真实窗口关闭和 SIGTERM 两种模式下的双端日志、进程回收和两张窗口截图目检均通过 |
+| Linux x86_64 便携 staging | 打包测试 21 项通过。审计整改后已重新完整构建并重定位验收：110 个锁定分发、7 个关键导入与 14 项验收通过，数据库、日志、缓存和运行数据位于隔离根，安装树初始化和退出后均为零变化 |
+
+### 历史验收
+
+下表仅记录各次验收时的结果。PR #6 的 [7 项 CI 检查](https://github.com/Venus-Gan/syncore-ylx/actions/runs/48714237971)只覆盖 `3a60caf`，未覆盖后续 redesign、D0 和本轮候选工作树。
 
 | 范围 | 结果 |
 | --- | --- |
-| H2 功能 | F01–F10 完成；Expert CRUD、直属多 Conversation、WorkspaceExpert、RunAttempt/Snapshot/Invocation、参与者与请求级 RunComposition、主执行者切换、MemoryCommit 与 `ask_expert` 已接通 |
+| H2 功能 | F01–F10 原验收覆盖 Expert CRUD、直属多 Conversation、WorkspaceExpert、RunAttempt/Snapshot/Invocation、参与者与请求级 RunComposition、主执行者切换、MemoryCommit 与 `ask_expert` 已接通 |
 | 后端与前端 | 后端 499 项、前端 145 项、公共契约 28 项、CLI 99 项通过 |
 | 浏览器 | Playwright 42 passed / 1 skipped（视觉快照按设计跳过）；其中 H2 验收 11 条，auto fixture 断言无 `/profiles` 请求和 console/page error |
 | 迁移与恢复 | 0018 空库与真实生产只读副本升级到 0028；旧 0022/0024 补表、单 head、迁移前后备份与恢复演练通过 |
@@ -44,13 +61,15 @@
 | CI 独立复核 | PR #6 运行 48707127593 全绿；Windows 删除失败经 Handle 证据确认为 Vite watcher 目录句柄，修复后全量通过 |
 | 删除生命周期复核 | 关闭顺序、关闭失败保留、两类 quarantine 启动重试、SQLite 门禁反例与历史 fake 泄漏均通过；本地后端 499、CLI 99、契约 28、前端 145、Playwright 42 passed / 1 skipped；PR #6 运行 48712743491 全绿，Windows 后端 487 passed / 12 skipped、E2E 42 passed |
 | Desktop D0 Linux PoC | Rust 5 项、fmt/Clippy/build 通过；真实 X11 窗口、token/bootstrap、fake Run/SSE、窗口关闭和 SIGTERM 回收通过；不含生产打包或真实 Provider |
+| Desktop Linux staging spike | PBS CPython 3.13.11、110 个目标依赖版本与 7 个关键导入通过；重定位、清空环境、空库初始化、静态首页、bootstrap、fake Run/SSE 与 SIGTERM 通过。原摘要排除了字节码，撤回安装树不变的结论 |
 
 证据摘要、可复现命令和边界见[H2 证据索引](work/h2/evidence/README.md)，完整过程记录见[工作台历史](history/agent-workbench/2026-12.md)。
 
 ## 4. 未验证与已知风险
 
-- macOS 未验证；Linux 与 Windows CI 已在 PR #6 运行 48707127593 通过，生产验证仍在 Linux。
-- Desktop Shell 仅 Linux X11 开发态通过；Wayland、Windows/macOS、生产 Python sidecar、强杀/崩溃回收、原生权限、安装包和签名未验证。
+- 0029 只回填与专家定义同版的实例。落后且无法还原配置的旧实例保留原版本和覆盖，阻止新执行，须显式同步。此次仅使用隔离数据，未验证真实生产副本升级到 0029，未升级生产，也未复验真实外部 Provider。
+- 本轮没有 Windows 或 macOS 验收。以往 Windows CI 结果仅适用于对应的历史提交。
+- Desktop Shell 仅 Linux X11 开发态通过；staging spike 不等同生产 sidecar。Wayland、Windows/macOS、Tauri bundle、生产 Python sidecar、真实 Provider 桌面链路、强杀/崩溃回收、原生权限、安装包、签名、Updater 和完整升级恢复未验证。
 - 删除前关闭顺序已通过 HTTP 与 fake runtime port 及 Windows CI 验证，但真实 Octop `aremove_agent` 的内部资源释放仍未单独做 Windows 真实 Octop 验收。
 - 团队编排不属于 H2，未实现也未验收。
 - 后端全量与 Playwright 串行执行时通过；此前二者并行时出现过一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险。
@@ -59,7 +78,7 @@
 
 ## 5. 活动工作
 
-云灵汐整体 UI/UX redesign 已完成，Desktop D0 Linux X11 PoC 已通过。当前清理过度冗长、重复和过时文档，不做严格篇幅验收或 A/B/C 消融。Windows/macOS 因当前没有验收环境而顺延；不阻塞本轮交付，也不得视为已验证。
+[审计整改复验](work/h2/evidence/integration-2026-12-14.md#合并前审计整改复验)、新版 Linux staging 重建与串行 Playwright 全量均已通过，按[集成计划 WP5/WP6](work/h2/integration-plan.md)拆分提交并推进 PR #6 与远端 CI 核验。暂停新业务功能，H3 留待合并后另行启动。
 
 ## 6. 维护规则
 

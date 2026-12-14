@@ -23,9 +23,9 @@
 
 ![syncore-ylx 目标总体架构](../assets/architecture-overview.svg)
 
-阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `app/frontend/src → app/backend → 进程内 octop-harness` 的链路；目录迁移已完成并通过等价验证，禁止与旧路径双写。桌面端后置复用同一前端与 Python Host sidecar。
+阅读顺序为“客户端 → API 接入/网关 → FastAPI 主服务或市场服务 → 数据与异步基础设施”。当前本地工作台采用 `app/frontend/src → app/backend → 进程内 octop-harness` 的链路；目录迁移已完成并通过等价验证，禁止与旧路径双写。桌面端复用同一前端构建产物与 Python Host sidecar。
 
-图中平台层运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。桌面由 Tauri 提供窗口、原生权限和进程生命周期，业务与 SQLite 仍由 Python Host 负责；当前已完成 Linux X11 开发态 D0，生产打包与跨平台交付后置。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
+图中平台层运行能力均为规划状态。本地工作台的详细进程与数据关系见[Agent 工作台总览](../modules/agent-workbench/overview.md)。桌面由 Tauri 提供窗口、原生权限和进程生命周期，业务与 SQLite 仍由 Python Host 负责；Linux X11 开发态 D0 和便携 staging 的验证边界见[项目当前状态](../status.md)。可编辑图源及模块图示要求见[架构与模块图示规范](../diagrams.md)。
 
 ## 4. 客户端与本地工作台架构
 
@@ -35,15 +35,15 @@
 
 ### 4.2 桌面客户端
 
-`apps/desktop` 保留前后端分离的目标开发结构：
+`app/frontend` 是浏览器和桌面共用的 React 工程。Python Host 提供静态页面和业务接口。`apps/desktop` 只维护以下部分。
 
 | 部分 | 职责 |
 | --- | --- |
-| `frontend` | 宿主适配、加载目标 `app/frontend` 构建产物、桌面平台差异；不复制第二套业务页面 |
-| `src-tauri` | 窗口、系统权限、Python sidecar 生命周期和安全 token 注入；不承载业务 SQLite |
-| `scripts` | 原生壳与 Python sidecar 的联合构建及安装包打包 |
+| `src-tauri` | Tauri 窗口、WebKit 本地策略、D0 Host 启停和探活 |
+| `packaging` | Linux 便携 Python 运行时锁、启动适配器和依赖检查 |
+| `scripts` | D0 开发启动与窗口验收、Linux staging 构建和重定位验收 |
 
-桌面 UI 继续通过 HTTP/SSE 使用同一 Python Host；只有原生壳能力使用按需定义的 IPC 契约。桌面客户端最终以一个安装产物交付。**桌面打包与发布不属于当前本地工作台首个阶段。**
+[Desktop Shell](../modules/desktop-local/overview.md) 在 D0 启动开发态 Host。[Linux staging](../adr/0031-portable-python-staging.md) 单独验证可重定位的 Host 与 Web 资源，不启动 Tauri。安装包和生产 sidecar 留待后续交付。
 
 桌面窗口约束为默认 `1200×800`、最小 `1024×640`：三栏布局在 `1024` 以下没有可用形态，不做移动端或窄窗折叠。该约束已写入 `apps/desktop/src-tauri/tauri.conf.json`。当前 D0 直接加载同源回环 Host 页面与静态构建产物，复用现有 token、HTTP/SSE，未新增 IPC。
 
@@ -137,6 +137,19 @@ marketplace
 - 接入第三方运行时、SDK 或库前，先确认其日志开关、默认输出、字段格式和敏感信息行为；日志所有权未确认时不得进入实现验收。
 - 本地或嵌入式宿主默认使用 JSONL 文件 sink，字段、关联 ID、脱敏、轮转和权限遵循公共契约；只有显式配置的平台部署才增加 ELK 或其他 sink。
 - 新增功能或修改运行时，日志设计属于功能设计的一部分，必须与接口、数据模型和测试同一批完成，不能作为上线前补项。
+
+### 9.1 桌面开发与便携验收日志
+
+两个进程各自遵循[日志 Envelope](../../packages/contracts/logging/README.md)。下列路径均相对本次隔离数据根，Linux 的日志目录权限为 `0700`，文件权限为 `0600`。
+
+| 所有者 | 路径与保留策略 | 关联方式 |
+| --- | --- | --- |
+| Rust Shell（仅 D0） | `logs/desktop.jsonl`，取得独占锁后清空旧内容，只保留本次启动的生命周期事件 | 同一次启动共用 `operation_id` 与 `trace_id`。每次探活分配独立 `request_id`，`desktop.host.ready` 用这三个字段关联 Host 的成功探活，并在 `context.port` 记录动态端口 |
+| Python Host（D0 和 staging） | `logs/workbench.jsonl`，按 10 MiB 轮转，最多保留 5 个备份 | HTTP 请求按请求与追踪标识定位。Run 事件再按 `operation_id`、`conversation_id`、`run_id`、`attempt_id` 关联，子调用适用时带 `invocation_id` |
+
+D0 壳的探活与两条桌面验收路径的共享 HTTP/SSE 客户端遵循[关联标识传播契约](../../packages/contracts/correlation/README.md)。`X-Operation-ID` 传递操作标识，W3C `traceparent` 传递追踪上下文，每次 HTTP 请求独立生成 `X-Request-ID`。验收按客户端实际发送的标识匹配 Host 日志，并核对方法、路径和状态码。
+
+Shell 不另存 Host 标准错误。Host 统一管理运行时日志，`context` 只接收允许的顶层元数据，不从嵌套正文提取同名字段。凭据、正文和敏感异常不写入日志。取消事件的请求归属与退出后复扫规则见[桌面模块 §9](../modules/desktop-local/overview.md#9-可观测性与配置)。
 
 ## 10. 工程结构
 

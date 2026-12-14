@@ -1,7 +1,7 @@
 # 跨平台兼容前置清单
 
-> 适用：任何新模块、新测试、新 E2E 脚本或新构建脚本。  
-> 目的：把 Windows/Linux 差异在提交前想完，而不是等 CI 变红。  
+> 适用：任何新模块、新测试、新 E2E 脚本或新构建脚本。\
+> 目的：把 Windows/Linux 差异在提交前想完，而不是等 CI 变红。\
 > 自动门禁：`scripts/check_cross_platform_paths.py`（`ylx test`、CI、提交前钩子三处生效）。
 
 ## 1. 写代码前先问这 6 个问题

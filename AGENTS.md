@@ -23,7 +23,7 @@
 ## 目录与领域边界
 
 - 代码进入 README 已定义的目录；新增顶层目录、部署单元或公共包时说明必要性并同步文档。
-- 桌面前端位于 `apps/desktop/frontend`，本地后端位于 `apps/desktop/src-tauri`，双方通过 IPC 契约交互。
+- 桌面前端复用 `app/frontend` 构建产物，不维护独立 React 工程；Tauri 壳位于 `apps/desktop/src-tauri`，通过既有 Host HTTP/SSE 使用业务能力。
 - `marketplace` 内 experts、skills、connectors 保持独立领域边界，共享资产能力进入 assets。
 - `packages/python` 只承载稳定的跨服务能力；`apps/cli` 只负责命令解析、环境检查和工具编排，不承载业务逻辑。
 - 新目录随实际实现创建，规划能力明确标注为规划。

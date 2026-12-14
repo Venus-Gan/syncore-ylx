@@ -19,6 +19,7 @@
 | LH-EXEC-003 关联 ID 与连续事件 | [执行模型](execution-model.md) | runtime、execution、observability、API/Headless | run_id/attempt_id/seq 与日志 Schema | SSE 重放、跨 Attempt 日志与 NDJSON |
 | LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition、0027 RunComposition 与切换事件 | F09：普通/单专家、活动冲突、历史快照；团队目标 |
 | LH-EXEC-005 副作用安全恢复 | [H4](h4-run-reliability.md) | execution、application/runs | SideEffectRecord、resume/retry | 崩溃、取消、未知副作用与不重放 |
+| LH-EXEC-006 事件循环与实例互斥 | [H4 §2.1](h4-run-reliability.md#21-事件循环与实例互斥规划) | application/runs、workspace_experts、persistence | 事务与准入边界 | 目标为写锁等待时 SSE 连续推送、并发互斥与取消释放 |
 | LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory_commits；Expert/Workspace owners | 0024 memory_commits、OpenAPI、备份与软删除 | F07 API/迁移/备份回归：来源、审查、撤销、隔离与 checkpoint 排除 |
 | LH-DEP-001 不可变包与可变绑定 | [H6](h6-skills-mcp.md) | application/dependencies；Skill/MCP adapters | SkillVersion、Installation、Binding | 共享、分版本、启停与 digest |
 | LH-DEP-002 确定性依赖求解 | [H6](h6-skills-mcp.md) | DependencyResolver | dependency_generation、lock | 循环、冲突、平台、权限与原子代次 |
@@ -36,7 +37,8 @@
 | --- | --- | --- | --- |
 | LH-H1-001 调用方 ports 与依赖门禁 | [H1](h1-module-governance.md) | application、全部 adapters、composition root | AST 正反例、facade 兼容与行为等价 |
 | LH-H2-001 Expert 命名与身份迁移 | [H2](h2-expert-scopes.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md) | experts、workspace_runtime_configs、application、API、backup、runtime | 旧到新 ID 映射、历史 checkpoint/memory、API/目录删除与备份恢复 |
-| LH-H2-005 ask_expert 受控子调用 | [H2](h2-expert-scopes.md) | application/runs、runtime/octop、AgentInvocation、Run trace | run/attempt/invocation 关联、Workspace/Expert 校验、memory/thread 继承 | 主/子调用权限、跨 Workspace、取消整树、超时与未知副作用 |
+| LH-H2-002 WorkspaceExpert 配置版本固定 | [H2 验收矩阵](h2-expert-scopes.md#7-验收矩阵) | [实例创建与同步](../../../app/backend/src/persistence/workspace_expert_service.py)、[运行身份](../../../app/backend/src/persistence/runtime_identity.py)、[0029 迁移](../../runbooks/h2-expert-migration.md#21-0029-固定-workspaceexpert-执行配置) | [主执行者](../../../app/backend/tests/test_h2_f06_workspace_expert_main_switch.py)与[子调用](../../../app/backend/tests/test_h2_f05_ask_expert.py)对比同步前后的实际配置和版本；目标覆盖实例隔离、覆盖优先、历史不变、存量回填与拒绝执行 |
+| LH-H2-005 ask_expert 受控子调用 | [H2](h2-expert-scopes.md) | application/runs、runtime/octop、AgentInvocation、Run trace | run/attempt/invocation 关联、Workspace/Expert 校验、memory/thread 继承；主/子调用权限、跨 Workspace、取消整树、超时与未知副作用 |
 | LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ProcessManager | 沙箱逃逸、secret、网络、取消、无 Host fallback |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
 | LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |
@@ -46,8 +48,8 @@
 | LH-AUTO-003 Goal 预算与代次 | [自动化](h7-automation-headless.md) | Goal、application/runs | 连续阻塞、预算、Attempt 与终态 |
 | LH-LSP-001 只读代码导航 | [自动化](h7-automation-headless.md) | CodeNavigation adapter | 真实 LSP、unavailable 与文本回退 |
 | LH-HEADLESS-001 无人值守同一事实 | [自动化](h7-automation-headless.md) | Headless CLI/SDK | NDJSON、退出码、恢复、审批与 Web 一致 |
-| LH-DELIVERY-001 安装与进程生命周期 | [H8](h8-local-delivery.md) | Desktop、ProcessSupervisor、Host | 安装、启动、关闭、崩溃与端口冲突 |
-| LH-DELIVERY-002 升级迁移与恢复 | [H8](h8-local-delivery.md) | Installer、migration、backup | 升级、失败回滚、重复安装与恢复 |
+| LH-DELIVERY-001 安装与进程生命周期 | [H8](h8-local-delivery.md) | Desktop、ProcessSupervisor、Host | 安装、启动、关闭、崩溃、端口争用和两种启动路径的环境隔离 |
+| LH-DELIVERY-002 升级迁移与恢复 | [H8](h8-local-delivery.md) | Installer、migration、backup | 构建产物树摘要核验、升级、失败回滚、重复安装与恢复 |
 | LH-DELIVERY-003 多端同一业务事实 | [H8](h8-local-delivery.md) | Web/Desktop/Headless application | 同一 Run/Attempt 与权限行为 |
 | LH-DELIVERY-004 支持矩阵与离线降级 | [H8](h8-local-delivery.md) | 全交付模块、observability | 实测矩阵、unsupported/unverified、脱敏 |
 | LH-DELIVERY-005 卸载与用户目录保护 | [H8](h8-local-delivery.md) | Installer、Workspace ownership | 卸载、数据选择、Workspace 永远保留 |

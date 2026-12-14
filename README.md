@@ -2,14 +2,14 @@
 
 syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为优先交付形态，使用 octop-harness 作为 Agent runtime，并通过 A2UI 提供表格等富内容输出能力。专家、技能、连接器市场与用户体系属于后续平台能力。
 
-项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域。当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作统一见[项目当前状态](docs/status.md)。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；Desktop D0 Linux 开发态已验证，云端、ACP、多用户及生产桌面打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
+项目已完成本地 Harness 的 H1 存量治理、公共内核与 H2 专家双作用域。当前阶段、FUNCTIONAL_HEAD、生产 revision、已验证/未验证边界和活动工作统一见[项目当前状态](docs/status.md)。既有工作台已覆盖 Agent 配置、会话执行、HITL、A2UI、本地产物和三栏阅读体验；Desktop D0 与便携 staging 分别面向 Linux 开发和重定位验收。云端、ACP、多用户及生产桌面打包不在当前阶段内。本文件是项目入口，用于统一项目范围、技术栈、目录职责和公共契约。
 
 ## 项目目标
 
 - 实现单本地用户的 Agent 工作台；普通 Conversation 属于 Workspace，专家直属 Conversation 属于 Expert，Workspace 内专家通过 WorkspaceExpert 参与，并通过 RunComposition 在 Run 边界切换执行者，支持取消、HITL 和本地恢复。目标所有权与执行模型见 ADR-0028，当前实现范围见[项目当前状态](docs/status.md)。
 - 在 FastAPI 进程内嵌入 octop-harness，通过受信 Catalog 和 A2UI 渲染富内容。
 - 区分应用读模型与 runtime checkpoint、memory、session 等私有状态，所有运行态数据不进入 Git。
-- 为后续浏览器和桌面客户端保留一致的业务能力与明确契约，不在当前阶段提前打包。
+- 为后续浏览器和桌面客户端保留一致的业务能力与明确契约；当前只做 Linux staging 技术验证，不进入生产安装包。
 - 将专家、技能和连接器市场组织为一个市场/资产中心服务，并在内部保持明确的领域边界。
 - 统一 API、IPC、事件、日志和错误响应契约，支持跨端联调与问题追踪。
 - 在保留拆分能力的同时，避免过早增加微服务和公共库数量。
@@ -43,8 +43,8 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 | --- | --- |
 | `app` | 当前本地 Agent 工作台产品根，包含 `frontend`、`backend`、`scripts`；已完成独立迁移，禁止与旧路径双写 |
 | `apps/cli` | 项目专属 `ylx` 命令行应用 |
-| `apps/desktop/frontend` | 未来桌面壳宿主适配；复用工作台前端构建产物，不复制业务页面 |
-| `apps/desktop/src-tauri` | Tauri 原生壳与 Python Host sidecar 生命周期；D0 Linux 开发态已验证，SQLite 仍归 Host |
+| `apps/desktop/src-tauri` | Tauri 原生壳与 Python Host sidecar 生命周期；D0 面向 Linux 开发态，SQLite 仍归 Host |
+| `apps/desktop/packaging` | Linux staging 的运行时锁、便携启动引导与依赖验收 |
 | `services/api` | 未来平台层 FastAPI 主服务；不承载当前本地工作台 |
 | `services/marketplace` | 专家、技能、连接器市场及共享资产能力 |
 | `services/worker` | 异步任务与 Kafka 消费者 |
@@ -66,7 +66,7 @@ syncore-ylx 是一个 Agent 工作台，当前以本地 Web + FastAPI 后端为�
 
 | 范围 | 当前落地状态 |
 | --- | --- |
-| 产品 `app` 与 Desktop Shell | React 前端与 FastAPI 工作台已通过核心/浏览器验收；Tauri D0 Linux 开发态已验证，未进入生产打包 |
+| 产品 `app` 与 Desktop Shell | React 前端与 FastAPI 工作台已通过核心/浏览器验收；Linux D0 与便携 staging 分别验收，未进入生产打包 |
 | 服务端 `services` | 目录骨架已建，FastAPI、Worker 和迁移均未实现 |
 | 共享包 `packages` | 技术 Envelope、工作台 SSE 与受信 A2UI Catalog 已实现；OpenAPI/JSON Schema 到 TypeScript 的生成流程已建立 |
 | 基础设施 `infra` | 目录骨架已建，运行与部署配置尚未编写 |
@@ -108,23 +108,14 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── pyproject.toml                        [文件] 包元数据与 `ylx` 命令注册
 │   │   └── uv.lock                               [文件] CLI 固定依赖版本
 │   └── desktop/                                  [目录] 桌面客户端及统一打包边界
-│       ├── frontend/                             [目录] 桌面前端；React 工程未初始化
-│       │   ├── src/                              [目录] 桌面前端源码
-│       │   │   ├── api/                          [目录] 云端 API 调用
-│       │   │   ├── app/                          [目录] 桌面前端入口与路由
-│       │   │   ├── components/                   [目录] 桌面通用 UI 组件
-│       │   │   ├── features/                     [目录] 桌面业务页面与功能
-│       │   │   ├── ipc/                          [目录] 调用 src-tauri 的 IPC 适配器
-│       │   │   └── observability/                [目录] 桌面前端日志与全链路 ID
-│       │   ├── tests/                            [目录] 桌面前端测试
-│       │   └── package.json                      [规划] 桌面前端依赖与脚本
+│       ├── packaging/                            [目录] Linux staging 运行时锁与便携入口
 │       ├── src-tauri/                            [目录] Desktop Shell；D0 工程已初始化
 │       │   ├── capabilities/                     [目录] Tauri 权限声明
 │       │   ├── migrations/                       [目录] 预留；SQLite 迁移仍归 Python Host
 │       │   ├── src/                              [目录] 窗口、Host 生命周期与 WebKit 本地策略
 │       │   ├── Cargo.toml                        [文件] Rust 依赖配置
 │       │   └── tauri.conf.json                   [文件] Tauri 窗口与 CSP 配置
-│       └── scripts/                              [目录] 前后端联合构建与安装包打包
+│       └── scripts/                              [目录] 开发验收与 Linux staging 构建/验证
 ├── services/                                     [目录] Python 服务端运行单元
 │   ├── api/                                      [目录] 未来平台层 FastAPI 主服务；尚未初始化
 │   │   ├── app/                                  [目录] 主服务代码包
@@ -218,13 +209,15 @@ syncore-ylx/                                      [目录] 项目根目录
 │   │   ├── contracts/                            [目录] 公共契约正式模块地图
 │   │   │   ├── overview.md                       [文件] 技术 Envelope、边界与验证
 │   │   │   └── history.md                        [文件] 兼容旧链接的指针；正式历史在 docs/history/
+│   │   ├── desktop-local/                        [目录] 桌面壳、Host 生命周期与便携 staging 边界
 │   │   └── <module-id>/                          [规划] 其他具体模块的地图
 │   │       └── overview.md                       [规划] 功能、图、数据、接口与依赖
 │   ├── history/                                  [目录] 按模块、按月归档的模块历史
 │   │   ├── README.md                             [文件] 模块历史索引与维护规则
 │   │   ├── agent-workbench/                      [目录] 工作台历史与月度条目
 │   │   ├── cli/                                  [目录] CLI 历史与月度条目
-│   │   └── contracts/                            [目录] 契约历史与月度条目
+│   │   ├── contracts/                            [目录] 契约历史与月度条目
+│   │   └── desktop-local/                        [目录] 桌面开发与便携验收历史
 │   ├── work/                                     [目录] 阶段执行材料
 │   │   └── h2/                                   [目录] H2 专家双作用域工作区
 │   │       ├── index.md                          [文件] H2 范围、退出标准、票与证据入口
@@ -250,6 +243,8 @@ syncore-ylx/                                      [目录] 项目根目录
 │   └── runbooks/                                 [目录] 启动、发布、排障与恢复手册
 │       ├── README.md                             [文件] Runbook 索引与验证状态规则
 │       ├── cli.md                                [文件] ylx 安装、验证与排障
+│       ├── desktop-d0-linux.md                   [文件] Linux X11 窗口与进程回收验收
+│       ├── desktop-linux-staging.md              [文件] Linux x86_64 便携构建与重定位验收
 │       └── database-migrations.md                [文件] 数据库迁移与恢复框架（verified）
 ├── scripts/                                      [目录] 项目级生成、检查与启动脚本
 │   ├── boundary_ast.py                           [文件] 共享 Python import AST 解析与归一化
@@ -284,7 +279,7 @@ syncore-ylx/                                      [目录] 项目根目录
 
 - 本地工作台采用单 FastAPI 进程内嵌 octop-harness；Web 通过 HTTP + SSE 使用 Agent 能力，A2UI 使用受信 Catalog 并按 Surface/Workspace 条件启用，当前不启用 ACP。
 - 工作台应用 SQLite 与 octop checkpoint、memory、session 等 runtime 状态分离；专家与 Workspace 的执行作用域见 ADR-0027，详细设计见[Agent 工作台总览](docs/modules/agent-workbench/overview.md)。
-- Desktop Shell 复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界。D0 Linux 开发态已验证，当前不进入生产桌面发布。
+- Desktop Shell 复用工作台前端与 Python Host sidecar；Tauri 只承担原生壳和进程/权限边界。Linux D0 与便携 staging 的设计见[桌面模块总览](docs/modules/desktop-local/overview.md)。
 - 市场服务采用“单服务、多领域模块”，专家、技能和连接器保持独立领域边界，共享资产能力放入 `assets`。
 - `packages/contracts` 统一归属 API、IPC、事件、日志、错误与版本契约，生成物不形成第二份手工定义。
 - SQLite、PostgreSQL、Redis、Kafka 和 ELK Stack 的职责及全链路 ID 语义由总体架构统一定义。
@@ -364,4 +359,4 @@ mise exec -- uv run --directory apps/cli --extra dev ylx doctor
 - `docs/contracts`：契约使用、修改与兼容说明，见[公共契约文档](docs/contracts/README.md)。
 - `docs/runbooks`：开发、发布和排障流程，见[Runbook 索引](docs/runbooks/README.md)。
 
-本地工作台的前后端启动、构建、生成与测试命令见上文"本地工作台常用命令"；尚未初始化的工程（桌面端、`services`）在完成初始化后再补充对应命令到本文件及相应运行手册。
+本地工作台命令见上文“本地工作台常用命令”。桌面开发按[Linux X11 D0 手册](docs/runbooks/desktop-d0-linux.md)验证原生窗口与进程回收，便携 Host 按[Linux x86_64 staging 手册](docs/runbooks/desktop-linux-staging.md)构建并验收。

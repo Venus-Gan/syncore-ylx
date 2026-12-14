@@ -3,8 +3,9 @@
 > 所属模块：`agent-workbench`
 > 适用环境：local
 > 状态：verified
-> 最后验证：2026-12-10，H2 verified；冷迁移、备份/恢复、生产 Host/API 冒烟、11 条 H2 Playwright 与真实外部 Provider（0028 隔离数据根）已覆盖；Windows/macOS 未验证。当前阶段、生产 revision 和验证边界见[项目当前状态](../status.md)，证据见[H2 证据索引](../work/h2/evidence/README.md)
+> 最后验证：2026-12-14，Linux 空库与合成副本的升级、备份和恢复见 [§21](#21-0029-固定-workspaceexpert-执行配置)。2026-12-10 的冷迁移、生产 Host/API、Playwright 与真实 Provider 结果仅覆盖当时的迁移链，见 [H2 证据索引](../work/h2/evidence/README.md)。当前阶段、生产 revision 和验证边界见[项目当前状态](../status.md)。
 > 对应版本或提交：见 Git 历史
+> 已有 WorkspaceExpert 的库在新版 Host 首次启动前先按 §21.1 盘点。
 
 ## 1. 目的与边界
 
@@ -72,7 +73,7 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 | --- | --- | --- |
 | 必需表与 schema | `missing_key_tables`、`baseline_mismatch` | 缺少 Workspace/WRC/Expert/映射/Conversation/Run/message/A2UI/Artifact/event 等新表，或 manifest 与库不一致 |
 | 关系完整性 | `relationship_missing`、`foreign_key_violations` | WRC/Expert/Conversation/Run/Artifact/消息/A2UI 存在悬空或所有权不一致 |
-| runtime_id 映射 | `runtime_mapping_missing`、`baseline_mismatch` | Run runtime_id 无法映射到 WRC/Expert，或 manifest 映射被篡改 |
+| runtime_id 映射 | `runtime_mapping_missing`、`baseline_mismatch` | Run 与 WRC、Expert 或 WorkspaceExpert 的身份不一致（§11），或 manifest 映射被篡改 |
 | Agent Home | `agent_home_missing`、`agent_home_hash_mismatch` | Agent Home 缺失、内容改变或 hash 与基线不一致 |
 | 活动 Run | `active_runs_present` | 停写未完成，必须回到第 2 节 |
 | 备份完整性 | `artifact_hash_mismatch`、`database_hash_mismatch`、`integrity_check_failed` | 文件 hash、SQLite integrity 或 manifest 自身校验失败 |
@@ -173,7 +174,7 @@ Agent Home、memory 和 Artifact 文件不在此备份恢复范围内。它们�
 - 07 已上线 `/api/workbench/experts` 的列表/读取/更新，并删除 `/api/workbench/profiles`；Bootstrap 的 `experts`、Snapshot 的 `owner`、Conversation/Artifact 的 `workspace_id|expert_owner_id` 是唯一 HTTP 所有权契约，不再由旧 `profile_id` 推导 Workspace。旧表、旧 Home、旧映射已在 09 删除。
 - 08 已把 application 用例、运行端口、Store/Repository、测试和前端夹具中仍表达专家定义的 Profile 命名收敛为 Expert/Runtime；09 删除了旧 ORM 类型、旧表、旧列、旧 Home 与旧映射。`scripts/migrate_legacy_workbench.py` 现在只做只读检查与备份恢复指引。
 - 04 负责把旧 checkpoint、memory 和 Artifact 文件复制到新 Expert Home，并在复制后验证历史 Run/Artifact 的真实文件可读性；见第 10 节。
-- 06 已把备份必需表和 manifest 的 runtime 映射切到 WRC/Expert，并拒绝迁移前 v2 备份；09 后必需表不再含旧映射，迁移后备份/恢复见第 11/12 节。
+- 06 将 0017 的运行身份映射切到 WRC/Expert，拒绝迁移前 v2 备份。09 后必需表不再含旧映射。0026 起另有 WorkspaceExpert 主执行者，见 §11。
 
 降级与重升级：
 
@@ -234,14 +235,23 @@ journal、幂等与失败边界：
 - `workspaces`、`workspace_runtime_configs`、`experts`。
 - `conversations`、`runs`、`messages`、`a2ui_messages`、`artifacts`、`approvals`、`run_events`。
 - 09 后 `agent_profiles` 与 `legacy_profile_expert_map` 不再是必需表，也不参与 runtime_id 映射或运行 Home 统计；二者不应再出现在备份数据库中。
+- `required_table_counts` 按迁移链追加必需表。0021 引入 Attempt、ExecutionSnapshot 和 AgentInvocation，0022 引入参与者，0024 引入 MemoryCommit，0025 合并两个分支。0026 起还单独检查 `workspace_experts` 表是否存在。
 
 manifest v3 与基线：
 
 - 顶层 `format_version=3`、`schema_phase=h2-post-migration`；基线格式版本同步升到 2。09 的 0017 E0 备份同样是 v3，但数据库中仍保留旧 Profile 表与映射；这是 contract 闸门要求的证据，不是 post-09 备份。
-- `required_table_counts` 记录上述新表；`ownership` 记录 WRC/Expert（含来源 Workspace 分组）/Conversation/Run/Artifact 的计数与分组。
-- `runtime_id_mapping` 为每个 Run 记录 `runtime_id`、`runtime_kind`（workspace/expert）、`runtime_owner_id`、会话所有权类型与所有者；恢复前后必须一致。
+- `ownership` 记录 WRC、Expert（含来源 Workspace 分组）、Conversation、Run 和 Artifact 的计数与分组。按 `runs.by_runtime_kind` 核对各类 Run。
+- `runtime_id_mapping` 分开记录执行身份和会话所有者，恢复前后必须一致。只有早期 0017 同时缺少 `scope_kind` 和 `scope_id` 时才按会话所有者推断作用域，仍需核对 WRC 或 Expert。
 - `agent_homes` 改为按 WRC（`runtime_home`）与 Expert（`agent_home`）统计文件数、总大小和 SHA-256；仍排除 `.octop/_builtin_skills`。这只是 hash 证据，不代表备份包含 Home 文件。
 - `coverage.octop_memory`、`coverage.artifact_files`、`coverage.agent_home_files` 必须为 false；manifest 不得声称 memory、Artifact 文件或完整 Agent Home 已备份。
+
+| `runtime_kind` | `runtime_id` | `runtime_owner_id` | Conversation 所有者 |
+| --- | --- | --- | --- |
+| `workspace` | WRC 的运行 ID | Workspace ID | Workspace |
+| `expert` | Expert ID | Expert ID | Expert |
+| `workspace_expert`（0026 起） | 实例 ID | 实例 ID | 实例所在的 Workspace |
+
+[备份工具](../../app/backend/src/backup.py)对 WorkspaceExpert 主执行的 Run 逐次核对 Attempt 关联的 ExecutionSnapshot，要求 Run、作用域、实例 ID 和 Workspace 一致。若实例已永久删除，只接受有上述快照佐证的终态 Run。恢复这类历史不会重建实例或已删除的运行目录。
 
 v2 兼容语义：
 
@@ -249,17 +259,18 @@ v2 兼容语义：
 - 需要恢复 E0 v2 备份时，使用创建该备份的 01/04 版本代码并只恢复到全新目录；升级到 06 前必须已完成 E0 基线。
 - 06 起新建的备份均为 v3；旧备份目录不要原地改为 v3 或手工重签 manifest。
 
-迁移后备份与恢复演练：
+迁移后备份时，按实际存在的文件重复传入 `--checkpoint-db`。WorkspaceExpert 主执行的 checkpoint 位于实例目录，需单独列出。记录各文件对应的作用域和传参顺序，恢复后按线程与运行身份核对。
 
 ```bash
 mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_migration_baseline.py \
   --database ~/.syncore-ylx/workbench.db \
   --backup-root ~/.syncore-ylx/migration-baselines \
   --checkpoint-db ~/.syncore-ylx/workspaces/<workspace-id>/runtime/.octop/checkpoints.sqlite \
+  --checkpoint-db ~/.syncore-ylx/workspaces/<workspace-id>/runtime/participants/<instance-id>/.octop/checkpoints.sqlite \
   --checkpoint-db ~/.syncore-ylx/experts/<expert-id>/.octop/checkpoints.sqlite
 ```
 
-恢复会复制 Host DB 与 manifest 显式列出的 checkpoint DB，但仍只写全新目录：
+停写期间先按 §6 执行 `--verify-only`，它会重新核对基线记录的 Home。恢复命令把 Host DB 和显式 checkpoint 分别写为新目录下的 `host.sqlite3` 和 `octop-001.sqlite3` 等文件，不会重定位库中的绝对路径或自动放回运行目录。
 
 ```bash
 mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_migration_baseline.py \
@@ -269,10 +280,11 @@ mise exec -- uv run --directory app/backend --no-sync python ../../scripts/h2_mi
 
 门禁与验证：
 
-- 缺任一必需新表、manifest/hash 不一致、SQLite integrity/外键违规、Run runtime_id 无法映射到 WRC/Expert、Artifact 与所属会话所有权不一致时失败关闭。
+- 缺任一必需新表、manifest/hash 不一致、SQLite integrity/外键违规、Run 身份与上表或实例执行快照不符、Artifact 与所属会话所有权不一致时失败关闭。
 - 恢复副本必须能读取历史消息、Run、Artifact 和 A2UI，重算的所有者与 runtime_id 映射保持一致；活动 Run 只在副本中改为 `interrupted`。
 - 备份不复制 memory、Artifact 文件或运行 Home 文件；需要它们继续可解析时，依赖 04 的受控复制与校验，不能把本备份当作全量运行数据备份。
 - `app/backend/tests/test_backup.py` 覆盖迁移后 Workspace/Expert 双所有权、新表白名单、WRC/Expert 运行 Home、v2 拒绝、缺表、外键和 hash 篡改。
+- [运行身份备份测试](../../app/backend/tests/test_h2_backup_identity.py)覆盖早期 0017 缺少作用域列、0026 起实例存在和已删除的历史、跨 Workspace 与错误快照拒绝。
 
 ## 12. E4 契约删除、旧 Home 清理与关闭 H2（09）
 
@@ -455,13 +467,13 @@ E4 验收报告：
 
 ### 13.5 边界
 
-本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit，F05 已在第 16 节补齐受控 ask_expert 子调用，F03 已在第 17 节补齐 ConversationParticipant 与 next_composition 草稿。WorkspaceExpert 直接担任下一 Attempt 主执行者、RunComposition、记忆自动注入运行时、专家互调与多级调用树仍未实现，不能据 0019/0020/0021/0022/0024/F05 或最小设置页宣称这些能力完成。
+本票（F01）只完成 Expert CRUD 与专家直属多 Conversation；F02 已在 13.6 补齐 WorkspaceExpert 生命周期，F04 已在第 14 节补齐 RunAttempt/ExecutionSnapshot/AgentInvocation 基础，F07 已在第 15 节补齐 MemoryCommit，F05 已在第 16 节补齐受控 ask_expert 子调用，F03 已在第 17 节补齐 ConversationParticipant 与 next_composition 草稿。WorkspaceExpert 主执行者和 RunComposition 分别见 §18 和 §19。不能据这些切片推断已支持记忆自动注入、专家互调与多级调用树。
 
 ### 13.6 F02 WorkspaceExpert 生命周期
 
 - `POST /api/workbench/workspace-experts` 以 `workspace_id`、`expert_id` 和可选 `config_overrides` 加入实例；Workspace 必须活跃，Expert 必须存在且未归档，活跃 `(workspace_id, expert_id)` 唯一。
 - `GET /api/workbench/workspace-experts?workspace_id=...` 默认返回活跃实例，`archived=true` 返回已归档历史；详情、配置更新、`sync`、`archive`、`DELETE` 均使用实例 ID。
-- 创建实例固定当前 `expert_revision`，建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`；Expert 更新不会自动同步，只有 `POST .../sync` 才提升 revision。
+- 创建实例固定当前 `expert_revision`，建立 0700 `workspaces/<workspace-id>/runtime/participants/<instance-id>`；0029 起同时保存执行配置。Expert 更新不会自动同步，只有 `POST .../sync` 才提升 revision；存量实例处理见 §21。
 - 实例所属 Workspace 存在活动 Run 时，配置更新、同步、归档与删除返回 `workspace_expert_busy`；归档实例仍有详情可读，但退出活跃列表。
 - 删除要求先归档，前端必须二次确认并提示 runtime/checkpoint 不可恢复；后端先把 runtime 重命名到隔离目录，DB 删除提交后才清理，事务失败会恢复原目录。只移除该实例 runtime 和 `conversation_participants` seam，保留 Expert、其他实例、Workspace runtime/共享记忆与用户文件。
 - `config_overrides` 是 typed `WorkspaceExpertConfigOverrides`，当前只允许 `prompt/model/provider_id/thinking/reasoning_level`；schema 未知字段和运行时白名单共用 `workspace_expert_config_invalid`。
@@ -691,3 +703,56 @@ E4 验收报告：
 - F01/F04/F07/F09/ticket09 迁移与 Workspace 守卫断言已同步到 0028；前端 `ExpertSettings.test.tsx` 覆盖删除确认，OpenAPI/TS 已重新生成。
 - 全量结果：后端 493、contracts 28、CLI 86、前端 145、Playwright 42 passed/1 skipped；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过；0018 空库与真实生产只读副本升级 0028（integrity ok、外键 0、prompt 已回填），0028 备份恢复 integrity ok、外键 0。
 - 并发矩阵：后端全量与 Playwright 串行执行，二者分别通过；此前并行时出现一次 `expert_runtime_init_failed`，串行矩阵未复现，保留为环境并发风险，不以重试/跳过掩盖。
+
+## 21. 0029 固定 WorkspaceExpert 执行配置
+
+[0029](../../app/backend/migrations/versions/0029_h2_workspace_expert_config.py) 接续 0028，新增可空的 `workspace_experts.pinned_config`。旧库只记录实例版本和覆盖，不保存历次 Expert 定义。历史 ExecutionSnapshot 可能包含覆盖和拼接后的提示词，不能据此反推原定义。
+
+### 21.1 升级前只读盘点
+
+停写并确认无活动 Run。用支持 `workspace_expert` 的新版 `h2_migration_baseline.py` 对升级前的库执行 §11 备份、校验和隔离恢复。旧工具会对含实例主执行历史的 0028 库误报 `runtime_mapping_missing`。新版仍报错时停止迁移，按 §11 核查身份和快照。
+
+**只对受控的 0028 副本**运行以下查询，用 SQLite 的 `mode=ro` 打开数据库；不要为盘点启动新版 Host，它会自动应用功能迁移。仅在本地核对 ID、版本及归档标记，不导出提示词或凭证。
+
+```sql
+SELECT w.id, w.workspace_id, w.expert_id, w.expert_revision, e.runtime_revision,
+       CASE WHEN e.id IS NULL OR s.id IS NULL THEN '引用缺失'
+            WHEN w.expert_revision = e.runtime_revision THEN '同版'
+            WHEN w.expert_revision < e.runtime_revision THEN '实例落后'
+            ELSE '实例版本超前' END AS revision_state,
+       w.archived_at IS NOT NULL AS instance_archived,
+       e.archived_at IS NOT NULL AS expert_archived,
+       s.archived_at IS NOT NULL AS workspace_archived
+FROM workspace_experts AS w
+LEFT JOIN experts AS e ON e.id = w.expert_id
+LEFT JOIN workspaces AS s ON s.id = w.workspace_id
+ORDER BY revision_state, w.id;
+```
+
+| 迁移前情况 | 0029 处理与后续选择 |
+| --- | --- |
+| 同版 | 从该 Expert 回填五项配置，包括已归档的同版实例；保留覆盖，不改变归档状态。 |
+| 实例落后 | 保留原 `expert_revision` 和 `config_overrides`，新列为 SQL `NULL`。可以保留历史、暂不执行；接受最新定义时再按 §21.2 逐个同步。必须保留旧配置时先暂停切换，另行核对可信的同版备份，不用最新值冒充旧版。 |
+| 归档 | 回填仍只看版本是否相同。已归档实例不能同步或执行，保留历史即可。仅 Expert 或 Workspace 已归档时，先确认是否恢复相应对象，再按实例情况处理。 |
+| 引用缺失或实例版本超前 | 暂停切换，核查外键和备份，不手工改版本号或强制同步。 |
+
+### 21.2 显式同步与复核
+
+- 迁移后只读检查 `SELECT id, expert_revision FROM workspace_experts WHERE pinned_config IS NULL;`。**版本落后不等于配置缺失**：升级后定义再次变化时，已有快照的实例仍可用原配置执行。缺少快照时，主执行者与 `ask_expert` 都先检查作用域和归档，再以 `workspace_expert_config_invalid` 拒绝新执行；单改覆盖不能解锁。
+- 确认实例、Workspace 和 Expert 均未归档，Workspace 无活动 Run。经用户确认接受当前定义后，调用 `POST /api/workbench/workspace-experts/{workspace_expert_id}/sync`。仅更新这一个实例的版本和配置；同版缺快照时补齐，已有同版快照时不重写。同步不会恢复旧值，也不会清空覆盖。
+- 创建与同步都保存 `prompt`、`model`、`provider_id`、`thinking`、`reasoning_level`。两个入口在此基础上应用实例覆盖。用隔离数据核对同步前后的实际请求和版本，并比对其他实例、历史 Attempt 与 ExecutionSnapshot。确认迁移链单 head、`PRAGMA integrity_check;` 返回 `ok`、`PRAGMA foreign_key_check;` 无结果，再按 §11 验证升级后的备份与恢复。
+
+### 21.3 回退限制
+
+任一实例（包括已归档实例）有非空快照且版本不同于当前定义时，降级以 `0029_downgrade_requires_review` 拒绝，避免丢失旧配置。即使通过检查，降级也会删除快照列，旧代码不再保护缺少配置的实例。不要批量同步、清空快照或删除实例来绕过检查。需回到升级前状态时，停写并保留现场，用支持上述三类运行身份的备份工具将升级前的 0028 基线恢复到全新隔离目录。核对恢复库的 revision、路径、升级后的新增数据和 §11 未覆盖的文件，再决定是否使用匹配 0028 的 Host 切换。
+
+### 21.4 受控副本验收
+
+在 Linux 隔离根用 §12.1 初始化空库，另取两组停写的 0028 合成副本。为副本重定位可写目录，保留历史快照原文。只对独立副本启动新版 Host，通过 Bootstrap 和实例列表读取结果。升级前后分别按 §11 创建不同名称的基线并恢复到新目录。以原始历史行和 checkpoint 内容为准，逐项复核以下结果。
+
+- 空库和两组副本均到达 0029，Alembic 只有一个 head。两组分别包含 WorkspaceExpert 主执行与 Expert 直属 Run、WRC 主执行与 Expert 直属 Run。
+- 两组合计 4 个实例。同版 2 个从定义回填五项配置，保留独立覆盖。落后 2 个保留 V1 与原覆盖，定义已到 V2，`pinned_config` 为 SQL `NULL`。
+- 4 份新基线各含 Host DB 与 2 个显式 checkpoint。另用新版工具校验并恢复旧工具生成的 1 份 0028 WRC/Expert 基线。各库完整性检查均为 `ok`，外键违规 0。
+- 两组原始数据共 4 条 Run、4 条 Attempt、4 条 ExecutionSnapshot、8 条消息和 16 条事件，升级及恢复后逐行一致。4 个 checkpoint 的线程、运行身份和内容一致。
+
+本次使用 Fake Runtime 与合成 checkpoint，未演练生产切换、真实 Provider 续跑或整根文件恢复。

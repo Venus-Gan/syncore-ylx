@@ -42,6 +42,7 @@ H2 按下列条件关闭：
 | 迁移与恢复步骤 | [H2 迁移手册](../../runbooks/h2-expert-migration.md) |
 | 证据摘要与复现命令 | [evidence/README.md](evidence/README.md) |
 | 交付结论 | [closeout.md](closeout.md) |
+| 合并前加固、回归与 PR 集成 | [执行计划与接手记录](integration-plan.md) |
 | 工作台历史 | [2026-12](../../history/agent-workbench/2026-12.md) |
 
 ## 4. 票

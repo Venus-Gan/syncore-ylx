@@ -14,6 +14,8 @@
 | 生产升级与冒烟 | 2026-12-10 | 生产数据根从 0018 升级到 0028；正常 Host/API 冒烟通过；3 Workspace / 4 Conversation / 1 Run / 1 Message，0 用户 Expert / 0 Artifact | [状态](../../../status.md)、[工作台历史](../../../history/agent-workbench/2026-12.md) |
 | H2 Playwright | 2026-12-10 | 11 条 H2 用例通过，auto fixture 断言无 `/profiles`、console/page error=0；覆盖组合冻结、多 Workspace checkpoint、活动 Run 409、MemoryCommit owner 隔离、删除与 390px/记忆深链 | [验收 Runbook](../../../runbooks/agent-workbench-acceptance.md)、[H2 迁移手册 §20.3](../../../runbooks/h2-expert-migration.md#203-验证入口) |
 | 全量门禁 | 2026-12-10 | 后端 493、前端 145、Playwright 42 passed / 1 skipped、契约 28、CLI 86；Ruff、tsc、Vite build、OpenAPI/TS 零漂移、文档/UI/边界/内部架构通过 | [工作台历史](../../../history/agent-workbench/2026-12.md)、[收尾](../closeout.md) |
+| 合并前加固首轮 | 2026-12-14 | Linux x86_64 工作树完成版本固定、合成恢复、便携包与 D0 首轮验收。首轮后端 535 通过，Playwright 42 通过、1 条件跳过 | [分轮证据与命令](integration-2026-12-14.md)、[集成计划](../integration-plan.md) |
+| 合并前加固最终复验 | 2026-12-14 | 独立复审与第三人核对 9/9 已解决，未决 P0/P1 为 0。后端 540 通过，Playwright 同库时 2 失败，纠正环境后 42 通过、1 条件跳过。D0 两种退出方式和重建后 staging 14 项通过 | [最终复验及失败分析](integration-2026-12-14.md#最终复验)、[交付边界与后续操作](../integration-plan.md#最终复验) |
 
 ## 2. 可复现命令
 
@@ -29,7 +31,8 @@ mise exec -- uv run --directory packages/contracts --group dev pytest
 mise exec -- uv run --directory apps/cli --extra dev pytest
 mise exec -- pnpm --filter @syncore-ylx/web test
 
-# H2 浏览器验收；全量门禁另加 --reporter=list
+# 后端结束后再运行浏览器验收。避免上层导出 SYNCORE_DATABASE_URL，以便恢复 Host 单独选库
+# 全量验收移除单文件参数，报告使用 --reporter=list,json
 mise exec -- pnpm --filter @syncore-ylx/web exec playwright test tests/e2e/h2-acceptance.spec.ts --reporter=list
 ```
 

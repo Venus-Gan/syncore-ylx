@@ -47,7 +47,7 @@
 - 按 Expand/Contract 回填 Conversation.workspace_id，引入 expert_owner_id、WorkspaceExpert 与 ConversationParticipant；旧 default Profile 不自动变成专家。
 - 保留普通无专家对话；实现本地 Expert CRUD/归档、专家直属多 Conversation，以及 Workspace 单专家参与的首个垂直切片。
 - RunComposition 与 RunAttempt：F09/0027 已在准入时冻结请求级主执行者、参与者 roster、revision 与 hash，并投影到 ExecutionSnapshot；普通主 Agent 与单专家可在无活动 Run 时切换，历史 Attempt 不变。
-- WorkspaceExpert 固定专家版本、支持显式同步；多专家参与关系可持久化，但本阶段不实现专家互调或 Teams。
+- WorkspaceExpert 通过显式同步更新固定的专家版本与执行配置，主执行者与 `ask_expert` 使用同一份实例配置。多专家参与关系可持久化，本阶段不实现专家互调或 Teams。
 - 只实现 Expert 直属记忆与 Workspace 共享记忆两类长期 namespace；WorkspaceExpert 保留独立 checkpoint/runtime，但不拥有私有长期记忆。
 - 重写 Expert、Workspace、Conversation、WorkspaceExpert 的归档删除和 Artifact/checkpoint/memory 清理规则；Workspace 记忆写入显式提交并记录来源。
 - Host SQLite 继续统一保存对话读模型；目录只保存 runtime 私有状态。
@@ -63,7 +63,7 @@
 - 统一云灵汐产品品牌、工作台模块、本地 Harness 架构、Python Host 与 octop-harness 的术语层级。
 - 建立覆盖导航、会话、Composer、检查器、设置、HITL、空态/加载/失败态的统一设计系统和可访问性规则。
 - 用隔离 fake runtime 验证核心流程、键盘操作、响应式布局与错误恢复，不以截图或单页视觉稿代替真实交互验收。
-- redesign 验证后进入 Desktop D0：Linux X11 开发态 PoC 已通过。当前没有 Windows/macOS 验收环境，两项平台验证顺延，不阻塞本轮收尾；签名、公证和 Updater 后置。
+- 合并前按[集成计划](work/h2/integration-plan.md)分别复验 H2、工作台界面、Linux X11 D0 和便携 staging，结果见[证据索引](work/h2/evidence/README.md)。合并后再启动 H3。
 - D0 当前边界：Tauri 复用前端构建产物与 Python Host sidecar，未新增 IPC；生产打包、强杀/崩溃回收、Wayland 和跨平台结果不得由 Linux 结果推导。
 
 ## 文档冗长与重复清理

@@ -239,6 +239,7 @@ class WorkspaceExpertRecord(Base):
         index=True,
     )
     expert_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    pinned_config: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     config_overrides: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     runtime_home: Mapped[str] = mapped_column(Text)
     archived_at: Mapped[str | None] = mapped_column(String(40), nullable=True)

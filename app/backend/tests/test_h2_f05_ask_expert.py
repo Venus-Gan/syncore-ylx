@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 import time
+from contextlib import closing
 
 from conftest import authorized_client, create_test_app, operation_id
 from sqlalchemy import select
@@ -11,6 +13,8 @@ from application.runs.ports import AskExpertContext
 from config import Settings
 from db_models import AgentInvocationRecord, ConversationRecord
 from errors import WorkbenchError
+from migration_revisions import REVISION_0028
+from migrations_runner import downgrade_migrations
 from runtime_fake import FakeRuntime
 from runtime_request import RuntimeRequest
 
@@ -423,6 +427,108 @@ def _create_ask_expert_instance(client, runtime: AskExpertRuntime, workspace_id:
     ).json()
     runtime.workspace_expert_id = instance["id"]
     return instance
+
+
+def test_ask_expert_uses_only_the_explicitly_synced_revision(settings):
+    runtime = AskExpertRuntime(settings)
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        data = client.get("/api/workbench/bootstrap").json()
+        conversation_id = data["snapshot"]["conversation"]["id"]
+        instance = _create_ask_expert_instance(client, runtime, data["current_workspace_id"], "复核专家")
+        updated = client.patch(f"/api/workbench/experts/{instance['expert_id']}", json={"prompt": "新版提示词"})
+        assert updated.json()["runtime_revision"] == 2
+
+        for revision, prompt in [(1, "你是复核专家。"), (2, "新版提示词")]:
+            if revision == 2:
+                sync = client.post(f"/api/workbench/workspace-experts/{instance['id']}/sync")
+                assert sync.json()["expert_revision"] == 2
+            response = client.post(
+                f"/api/workbench/conversations/{conversation_id}/runs",
+                json={"message": "ASK_EXPERT", "operation_id": operation_id(f"f05-sync-{revision}")},
+            )
+            assert response.status_code == 202, response.text
+            assert _events(client, response.json()["run"]["id"])[-1]["type"] == "run.completed"
+            child = runtime.child_requests[-1]
+            assert (child.runtime_revision, child.system_prompt) == (revision, prompt)
+
+
+def test_0028_outdated_instance_requires_sync_but_preserves_replay_and_history(settings):
+    app = create_test_app(settings)
+    with authorized_client(app) as client:
+        data = client.get("/api/workbench/bootstrap").json()
+        workspace = data["current_workspace_id"]
+        parent = data["snapshot"]["conversation"]["id"]
+        runtime = AskExpertRuntime(settings)
+        current = _create_ask_expert_instance(client, runtime, workspace, "同版专家")
+        stale = _create_ask_expert_instance(client, runtime, workspace, "落后专家")
+        path = f"/api/workbench/workspace-experts/{stale['id']}"
+        stale = client.patch(path, json={"config_overrides": {"thinking": False}}).json()
+        conversation = client.post(
+            "/api/workbench/conversations", json={"title": "历史主执行", "workspace_id": workspace}
+        ).json()
+        url = f"/api/workbench/conversations/{conversation['id']}"
+        assert client.post(url + "/participants", json={"workspace_expert_id": stale["id"]}).status_code == 200
+        assert (
+            client.patch(
+                url + "/next-composition",
+                json={"primary_workspace_expert_id": stale["id"], "participant_workspace_expert_ids": [stale["id"]]},
+            ).status_code
+            == 200
+        )
+        original = {"message": "short", "operation_id": operation_id("legacy-original")}
+        run_id = client.post(url + "/runs", json=original).json()["run"]["id"]
+        _events(client, run_id)
+        history = client.get(f"/api/workbench/runs/{run_id}").json()["attempts"]
+
+    # 在隔离的 0028 库上构造仅有一个定义已更新的旧现场。
+    downgrade_migrations(settings.resolved_database_url, REVISION_0028)
+    with closing(sqlite3.connect(settings.resolved_database_url.removeprefix("sqlite:///"))) as db:
+        db.execute(
+            "UPDATE experts SET runtime_revision = 2, prompt = '新版', model = 'new-model', "
+            "thinking = 1, provider_id = 'new-provider', reasoning_level = 'high' WHERE id = ?",
+            (stale["expert_id"],),
+        )
+        db.commit()
+
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        assert client.get(path).json() == stale
+        assert client.get(f"/api/workbench/runs/{run_id}").json()["attempts"] == history
+        replay = client.post(url + "/runs", json=original).json()
+        assert replay["idempotent_replay"] is True
+        assert replay["run"]["id"] == run_id
+        rejected = client.post(url + "/runs", json={"message": "short", "operation_id": operation_id("legacy-reject")})
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "workspace_expert_config_invalid"
+
+        def ask(instance, operation):
+            runtime.workspace_expert_id = instance["id"]
+            response = client.post(
+                f"/api/workbench/conversations/{parent}/runs",
+                json={"message": "ASK_EXPERT", "operation_id": operation_id(operation)},
+            )
+            return _events(client, response.json()["run"]["id"])
+
+        events = ask(stale, "legacy-child")
+        failed = next(event for event in events if event["type"] == "tool.failed")
+        assert failed["payload"]["error_code"] == "workspace_expert_config_invalid"
+        assert not runtime.child_requests
+        assert (
+            client.patch(f"/api/workbench/experts/{current['expert_id']}", json={"prompt": "同版更新"}).status_code
+            == 200
+        )
+        ask(current, "legacy-backfill")
+        assert runtime.child_requests[-1].system_prompt == "你是同版专家。"
+        assert client.post(path + "/sync").json()["expert_revision"] == 2
+        ask(stale, "legacy-repaired")
+        child = runtime.child_requests[-1]
+        assert (child.runtime_revision, child.system_prompt, child.thinking) == (2, "新版", False)
+        assert (child.model, child.provider_id, child.reasoning_level) == ("new-model", "new-provider", "high")
+        accepted = client.post(url + "/runs", json={"message": "short", "operation_id": operation_id("legacy-main")})
+        assert accepted.status_code == 202, accepted.text
+        _events(client, accepted.json()["run"]["id"])
+        assert client.get(f"/api/workbench/runs/{run_id}").json()["attempts"] == history
 
 
 def test_cancelling_parent_run_settles_the_invocation_tree(settings):

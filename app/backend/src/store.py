@@ -60,6 +60,7 @@ from persistence.runtime_identity import (
     RuntimeIdentity,
     ensure_workspace_runtime_config,
     resolve_runtime_identity,
+    workspace_expert_config,
 )
 from sqlite_config import install_sqlite_pragmas, sqlite_connect_args
 
@@ -557,19 +558,13 @@ class WorkbenchStore:
             workspace = session.get(WorkspaceRecord, instance.workspace_id)
             if expert is None or workspace is None:
                 return None
-            overrides = dict(instance.config_overrides or {})
             return WorkspaceExpertExecution(
                 workspace_expert_id=instance.id,
                 workspace_id=instance.workspace_id,
                 expert_id=instance.expert_id,
                 runtime_home=instance.runtime_home,
                 workspace_root=workspace.root_path,
-                prompt=str(overrides.get("prompt", expert.prompt)),
-                model=str(overrides.get("model", expert.model)),
-                provider_id=overrides.get("provider_id", expert.provider_id),
-                thinking=overrides.get("thinking", expert.thinking),
-                reasoning_level=overrides.get("reasoning_level", expert.reasoning_level),
-                runtime_revision=max(1, int(instance.expert_revision or 1)),
+                **workspace_expert_config(instance),
                 a2ui_enabled=False,
                 workspace_expert_archived=instance.archived_at is not None,
                 expert_archived=expert.archived_at is not None,
@@ -597,6 +592,8 @@ class WorkbenchStore:
             raise ConflictError("expert_archived", "所属 Expert 已归档")
         if execution.workspace_archived:
             raise ConflictError("workspace_archived", "所属 Workspace 已归档")
+        if not execution.has_complete_config:
+            raise ConflictError("workspace_expert_config_invalid", "缺少固定版本配置，请先显式同步 WorkspaceExpert")
         home = Path(execution.runtime_home)
         if not home.is_absolute() or home.is_symlink() or not home.is_dir():
             raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")

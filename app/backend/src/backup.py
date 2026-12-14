@@ -21,6 +21,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -29,9 +30,11 @@ from pathlib import Path
 from typing import Any, Final
 
 from domain.execution import ACTIVE_STATUSES as ACTIVE_RUN_STATUSES
-from domain.execution import RUN_STATUSES
+from domain.execution import RUN_STATUSES, TERMINAL_STATUSES
 from migration_revisions import (
+    REVISION_0017,
     REVISION_0021,
+    REVISION_0026,
     is_at_or_after,
     revision_includes_memory_commits,
     revision_includes_participants,
@@ -348,6 +351,32 @@ def _memory_commit_metadata(connection: sqlite3.Connection, tables: list[str]) -
     }
 
 
+def _check_workspace_expert_runs(connection: sqlite3.Connection) -> None:
+    """永久删除只移除实例和参与关系。终态 Run 仍须由同一 Run 的每次 Attempt 快照佐证。"""
+    terminal = ", ".join("?" for _ in TERMINAL_STATUSES)
+    invalid = connection.execute(
+        f"""
+        SELECT 1 FROM runs r
+        JOIN conversations c ON c.id = r.conversation_id
+        LEFT JOIN workspace_experts we ON we.id = r.runtime_id
+        LEFT JOIN run_attempts a ON a.run_id = r.id
+        LEFT JOIN execution_snapshots s ON s.id = a.execution_snapshot_id
+        WHERE (r.scope_kind = 'workspace_expert' OR s.scope_kind = 'workspace_expert') AND (
+            c.workspace_id IS NULL OR c.expert_owner_id IS NOT NULL
+            OR r.workspace_id IS NOT c.workspace_id OR r.scope_id IS NOT r.runtime_id
+            OR (we.id IS NOT NULL AND we.workspace_id IS NOT c.workspace_id)
+            OR (we.id IS NULL AND r.status NOT IN ({terminal}))
+            OR s.run_id IS NOT r.id OR s.scope_kind IS NOT r.scope_kind
+            OR s.scope_id IS NOT r.scope_id OR s.runtime_id IS NOT r.runtime_id
+            OR s.workspace_id IS NOT r.workspace_id
+        ) LIMIT 1
+        """,
+        TERMINAL_STATUSES,
+    ).fetchone()
+    if invalid:
+        _fail("runtime_mapping_missing", "WorkspaceExpert 运行身份与会话、实例或执行快照不匹配")
+
+
 def _ownership_metadata(database: Path) -> dict[str, Any]:
     """读取迁移后新表的所有权与 runtime_id 映射；不依赖旧 Profile 表。"""
     connection = _connect(database)
@@ -361,6 +390,21 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
             _fail("missing_key_tables", "基线数据库缺少关键表")
         expert_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(experts)")}
         has_expert_source = "source_workspace_id" in expert_columns
+
+        # 早期 0017 尚无两列 scope。只在这个版本按会话所有者还原，仍须核对 WRC/Expert。
+        run_source = "runs"
+        if revision == REVISION_0017:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(runs)")}
+            if columns.isdisjoint({"scope_kind", "scope_id"}):
+                run_source = (
+                    "(SELECT r.*, "
+                    "CASE WHEN c.workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END AS scope_kind, "
+                    "COALESCE(c.workspace_id, c.expert_owner_id) AS scope_id "
+                    "FROM runs r JOIN conversations c ON c.id = r.conversation_id)"
+                )
+        supports_instances = is_at_or_after(revision, REVISION_0026)
+        if supports_instances and "workspace_experts" not in tables:
+            _fail("missing_key_tables", "基线数据库缺少 workspace_experts 表")
 
         orphan_checks = {
             "workspace_runtime_configs_without_workspace": (
@@ -380,25 +424,24 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 "SELECT COUNT(*) FROM runs r LEFT JOIN conversations c ON c.id = r.conversation_id WHERE c.id IS NULL"
             ),
             "runs_without_resolvable_runtime": (
-                "SELECT COUNT(*) FROM runs r "
-                "JOIN conversations c ON c.id = r.conversation_id "
-                "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
-                "LEFT JOIN experts e ON e.id = r.runtime_id "
-                "WHERE r.runtime_id IS NULL OR (wrc.id IS NULL AND e.id IS NULL)"
+                f"SELECT COUNT(*) FROM {run_source} WHERE runtime_id IS NULL OR trim(runtime_id) = '' "
+                "OR scope_kind IS NULL OR scope_kind NOT IN ('workspace', 'expert', 'workspace_expert') "
+                + ("" if supports_instances else "OR scope_kind = 'workspace_expert'")
             ),
             "workspace_runs_without_matching_config": (
-                "SELECT COUNT(*) FROM runs r "
+                f"SELECT COUNT(*) FROM {run_source} r "
                 "JOIN conversations c ON c.id = r.conversation_id "
                 "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
-                "WHERE c.workspace_id IS NOT NULL AND "
-                "(wrc.id IS NULL OR wrc.workspace_id IS NOT c.workspace_id)"
+                "WHERE r.scope_kind = 'workspace' AND (c.workspace_id IS NULL OR wrc.id IS NULL "
+                "OR wrc.workspace_id IS NOT c.workspace_id OR r.workspace_id IS NOT c.workspace_id "
+                "OR r.scope_id IS NOT c.workspace_id)"
             ),
             "expert_runs_without_matching_expert": (
-                "SELECT COUNT(*) FROM runs r "
+                f"SELECT COUNT(*) FROM {run_source} r "
                 "JOIN conversations c ON c.id = r.conversation_id "
                 "LEFT JOIN experts e ON e.id = r.runtime_id "
-                "WHERE c.expert_owner_id IS NOT NULL AND "
-                "(e.id IS NULL OR r.runtime_id IS NOT c.expert_owner_id)"
+                "WHERE r.scope_kind = 'expert' AND (e.id IS NULL OR r.runtime_id IS NOT c.expert_owner_id "
+                "OR r.scope_id IS NOT c.expert_owner_id)"
             ),
             "artifacts_without_run": (
                 "SELECT COUNT(*) FROM artifacts a LEFT JOIN runs r ON r.id = a.run_id WHERE r.id IS NULL"
@@ -479,7 +522,9 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
             "expert_runs_without_matching_expert",
         }
         if any(orphans[name] for name in runtime_orphans):
-            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到 WRC/Expert")
+            _fail("runtime_mapping_missing", "历史 Run 的运行身份与会话所有权不匹配")
+        if supports_instances:
+            _check_workspace_expert_runs(connection)
         if any(orphans.values()):
             _fail(
                 "relationship_missing",
@@ -488,13 +533,10 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
 
         runtime_rows = connection.execute(
             "SELECT r.id, r.conversation_id, r.runtime_id, "
-            "CASE WHEN wrc.id IS NOT NULL THEN 'workspace' ELSE 'expert' END AS runtime_kind, "
-            "CASE WHEN wrc.id IS NOT NULL THEN wrc.workspace_id ELSE e.id END AS runtime_owner_id, "
+            "r.scope_kind, r.scope_id, "
             "CASE WHEN c.workspace_id IS NOT NULL THEN 'workspace' ELSE 'expert' END AS conversation_owner_kind, "
             "COALESCE(c.workspace_id, c.expert_owner_id) AS conversation_owner_id "
-            "FROM runs r JOIN conversations c ON c.id = r.conversation_id "
-            "LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
-            "LEFT JOIN experts e ON e.id = r.runtime_id "
+            f"FROM {run_source} r JOIN conversations c ON c.id = r.conversation_id "
             "ORDER BY r.created_at, r.id"
         ).fetchall()
         runtime_mapping = [
@@ -517,9 +559,6 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 conversation_owner_id,
             ) in runtime_rows
         ]
-        unmapped_runs = [item["run_id"] for item in runtime_mapping if not item["runtime_id"]]
-        if unmapped_runs:
-            _fail("runtime_mapping_missing", "历史 Run 的 runtime_id 无法映射到 WRC/Expert")
 
         return {
             "workspaces": {
@@ -578,12 +617,7 @@ def _ownership_metadata(database: Path) -> dict[str, Any]:
                 ),
                 "with_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is not None),
                 "without_runtime_id": sum(1 for item in runtime_mapping if item["runtime_id"] is None),
-                "by_runtime_kind": _grouped_counts(
-                    connection,
-                    "SELECT CASE WHEN wrc.id IS NOT NULL THEN 'workspace' ELSE 'expert' END, COUNT(*) "
-                    "FROM runs r LEFT JOIN workspace_runtime_configs wrc ON wrc.runtime_id = r.runtime_id "
-                    "GROUP BY 1 ORDER BY 1",
-                ),
+                "by_runtime_kind": dict(Counter(item["runtime_kind"] for item in runtime_mapping)),
             },
             "artifacts": {
                 "total": int(connection.execute("SELECT COUNT(*) FROM artifacts").fetchone()[0] or 0),
@@ -814,7 +848,7 @@ def _validate_baseline_shape(baseline: object) -> dict[str, Any]:
             )
         ):
             _fail("manifest_invalid", "runtime_id 映射字段不完整")
-        if item["runtime_kind"] not in {"workspace", "expert"}:
+        if item["runtime_kind"] not in {"workspace", "expert", "workspace_expert"}:
             _fail("manifest_invalid", "runtime_id 映射缺少有效运行身份类型")
         if item["conversation_owner_kind"] not in {"workspace", "expert"}:
             _fail("manifest_invalid", "runtime_id 映射缺少有效会话所有权类型")

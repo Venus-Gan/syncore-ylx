@@ -13,7 +13,7 @@ _OVERRIDE_BOOL_FIELDS = {"thinking"}
 
 
 def validate_config_overrides(value: dict[str, Any]) -> dict[str, Any]:
-    """校验实例覆盖字段；返回值是独立副本，避免调用方后续修改污染持久化输入。"""
+    """显式 null 取消覆盖，回退到实例固定的基线。只返回通过校验的非空字段。"""
 
     if not isinstance(value, dict):
         raise ValidationError("workspace_expert_config_invalid", "config_overrides 必须是对象")
@@ -26,10 +26,9 @@ def validate_config_overrides(value: dict[str, Any]) -> dict[str, Any]:
         )
     clean: dict[str, Any] = {}
     for key, item in value.items():
+        if item is None:
+            continue
         if key in _OVERRIDE_STRING_FIELDS:
-            if item is None and key in {"provider_id", "reasoning_level"}:
-                clean[key] = None
-                continue
             if not isinstance(item, str) or not item.strip():
                 raise ValidationError(
                     "workspace_expert_config_invalid",
@@ -37,7 +36,7 @@ def validate_config_overrides(value: dict[str, Any]) -> dict[str, Any]:
                 )
             clean[key] = item if key in {"prompt", "model"} else item.strip()
         else:
-            if item is not None and not isinstance(item, bool):
+            if not isinstance(item, bool):
                 raise ValidationError(
                     "workspace_expert_config_invalid",
                     f"config_overrides.{key} 必须是布尔值或 null",
@@ -67,34 +66,47 @@ class WorkspaceExpertCommands:
         self.runtime = runtime
         self.locks = locks
 
-    def create(
+    async def create(
         self,
         *,
         workspace_id: str,
         expert_id: str,
         config_overrides: dict[str, Any] | None = None,
     ) -> WorkspaceExpertView:
-        return self.store.create(
-            workspace_id=workspace_id,
-            expert_id=expert_id,
-            config_overrides=validate_config_overrides(config_overrides or {}),
-        )
+        async with self.locks.locked_runtimes({expert_id}):
+            return self.store.create(
+                workspace_id=workspace_id,
+                expert_id=expert_id,
+                config_overrides=validate_config_overrides({} if config_overrides is None else config_overrides),
+            )
 
-    def update_config(
+    async def update_config(
         self,
         workspace_expert_id: str,
         config_overrides: dict[str, Any],
     ) -> WorkspaceExpertView:
-        return self.store.update_config(
-            workspace_expert_id,
-            validate_config_overrides(config_overrides),
-        )
+        async with self.locks.locked_runtimes({workspace_expert_id}):
+            instance, changed = self.store.update_config(
+                workspace_expert_id,
+                validate_config_overrides(config_overrides),
+            )
+            if changed:
+                await self.runtime.close_runtime(workspace_expert_id)
+            return instance
 
-    def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        return self.store.sync(workspace_expert_id)
+    async def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        async with self.locks.locked_runtimes({workspace_expert_id}):
+            instance, changed = self.store.sync(workspace_expert_id)
+            if changed:
+                await self.runtime.close_runtime(workspace_expert_id)
+            return instance
 
-    def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        return self.store.archive(workspace_expert_id)
+    async def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
+        async with self.locks.locked_runtimes({workspace_expert_id}):
+            instance, changed = self.store.archive(workspace_expert_id)
+            if changed:
+                await self.runtime.close_runtime(workspace_expert_id)
+            return instance
 
     async def delete(self, workspace_expert_id: str) -> None:
         async with self.locks.locked_runtimes({workspace_expert_id}):

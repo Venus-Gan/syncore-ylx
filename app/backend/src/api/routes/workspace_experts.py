@@ -22,8 +22,8 @@ def workspace_experts(workspace_id: str, request: Request, archived: bool = Fals
     response_model=WorkspaceExpertDTO,
     status_code=201,
 )
-def create_workspace_expert(body: WorkspaceExpertCreate, request: Request):
-    return services(request).workspace_expert_commands.create(
+async def create_workspace_expert(body: WorkspaceExpertCreate, request: Request):
+    return await services(request).workspace_expert_commands.create(
         workspace_id=body.workspace_id,
         expert_id=body.expert_id,
         config_overrides=body.config_overrides.model_dump(exclude_unset=True),
@@ -42,12 +42,12 @@ def workspace_expert(workspace_expert_id: str, request: Request):
     "/workbench/workspace-experts/{workspace_expert_id}",
     response_model=WorkspaceExpertDTO,
 )
-def update_workspace_expert(
+async def update_workspace_expert(
     workspace_expert_id: str,
     body: WorkspaceExpertUpdate,
     request: Request,
 ):
-    return services(request).workspace_expert_commands.update_config(
+    return await services(request).workspace_expert_commands.update_config(
         workspace_expert_id,
         body.config_overrides.model_dump(exclude_unset=True),
     )
@@ -57,16 +57,16 @@ def update_workspace_expert(
     "/workbench/workspace-experts/{workspace_expert_id}/sync",
     response_model=WorkspaceExpertDTO,
 )
-def sync_workspace_expert(workspace_expert_id: str, request: Request):
-    return services(request).workspace_expert_commands.sync(workspace_expert_id)
+async def sync_workspace_expert(workspace_expert_id: str, request: Request):
+    return await services(request).workspace_expert_commands.sync(workspace_expert_id)
 
 
 @router.post(
     "/workbench/workspace-experts/{workspace_expert_id}/archive",
     response_model=WorkspaceExpertDTO,
 )
-def archive_workspace_expert(workspace_expert_id: str, request: Request):
-    return services(request).workspace_expert_commands.archive(workspace_expert_id)
+async def archive_workspace_expert(workspace_expert_id: str, request: Request):
+    return await services(request).workspace_expert_commands.archive(workspace_expert_id)
 
 
 @router.delete("/workbench/workspace-experts/{workspace_expert_id}", status_code=204)

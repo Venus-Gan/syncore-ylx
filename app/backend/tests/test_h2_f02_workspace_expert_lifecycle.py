@@ -8,10 +8,12 @@ from pathlib import Path
 import pytest
 from conftest import POSIX_ONLY, assert_private_mode, authorized_client, create_test_app, operation_id
 
+from application.workspace_experts.use_cases import validate_config_overrides
 from contract_gate import initialize_empty_contract
-from errors import WorkbenchError
+from errors import ValidationError, WorkbenchError
 from migration_revisions import FUNCTIONAL_HEAD
 from migrations_runner import current_migration_revision, run_migrations
+from schemas import WorkspaceExpertUpdate
 
 NOW = "2026-12-10T00:00:00+00:00"
 
@@ -112,6 +114,66 @@ def test_add_workspace_expert_fixes_revision_and_creates_private_runtime_home(cl
     assert synced.json()["config_overrides"] == {"prompt": "实例覆盖提示词"}
 
 
+OVERRIDE_FIELDS = ("prompt", "model", "provider_id", "thinking", "reasoning_level")
+
+
+@pytest.mark.parametrize("field", OVERRIDE_FIELDS)
+def test_validate_config_overrides_omits_explicit_null(field):
+    assert validate_config_overrides({field: None}) == {}
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [{"unknown": None}, {"prompt": ""}, {"model": "  "}, {"prompt": 123}, {"thinking": "false"}],
+)
+def test_validate_config_overrides_rejects_invalid_values(invalid):
+    with pytest.raises(ValidationError) as error:
+        validate_config_overrides(invalid)
+    assert error.value.code == "workspace_expert_config_invalid"
+
+
+def test_workspace_expert_commands_persist_only_explicit_values(client):
+    services = client.app.state.services
+    commands = services.workspace_expert_commands
+    workspace_id = _bootstrap(client)["current_workspace_id"]
+    expert = _create_expert(client)
+    cleared = dict.fromkeys(OVERRIDE_FIELDS)
+    instance = client.portal.call(
+        lambda: commands.create(workspace_id=workspace_id, expert_id=expert["id"], config_overrides=cleared)
+    )
+    assert services.workspace_experts.get(instance.id).config_overrides == {}
+    overrides = {**cleared, "thinking": False}
+    assert validate_config_overrides(overrides) == {"thinking": False}
+    client.portal.call(commands.update_config, instance.id, overrides)
+    assert services.workspace_experts.get(instance.id).config_overrides == {"thinking": False}
+    client.portal.call(commands.update_config, instance.id, cleared)
+    assert services.workspace_experts.get(instance.id).config_overrides == {}
+
+
+def test_request_dump_preserves_explicit_null_for_application_validation():
+    body = WorkspaceExpertUpdate.model_validate({"config_overrides": {"model": None}})
+    assert body.config_overrides.model_dump(exclude_unset=True) == {"model": None}
+
+
+def test_http_rejects_string_thinking_override(client):
+    response = client.patch("/api/workbench/workspace-experts/unused", json={"config_overrides": {"thinking": "false"}})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "workspace_expert_config_invalid"
+
+
+def test_create_workspace_expert_ignores_explicit_null_overrides_from_legacy_clients(client):
+    workspace_id = _bootstrap(client)["current_workspace_id"]
+    expert = _create_expert(client)
+    instance = _add_instance(
+        client,
+        workspace_id,
+        expert["id"],
+        config_overrides=dict.fromkeys(OVERRIDE_FIELDS),
+    )
+    assert instance["config_overrides"] == {}
+    assert client.get(f"/api/workbench/workspace-experts/{instance['id']}").json()["config_overrides"] == {}
+
+
 def test_add_rejects_archived_or_missing_resources_and_duplicate_active_instance(client):
     data = _bootstrap(client)
     workspace_id = data["current_workspace_id"]
@@ -160,7 +222,37 @@ def test_add_rejects_archived_or_missing_resources_and_duplicate_active_instance
     assert client.get(f"/api/workbench/workspace-experts/{instance['id']}").status_code == 200
 
 
-def test_config_update_is_whitelisted_and_active_run_blocks_mutations(client):
+@pytest.mark.parametrize("mutation", ["update_config", "sync", "archive"])
+def test_runtime_closes_once_after_committed_instance_change(client, monkeypatch, mutation):
+    workspace_id = _bootstrap(client)["current_workspace_id"]
+    expert = _create_expert(client)
+    instance = _add_instance(client, workspace_id, expert["id"])
+    instance_id = instance["id"]
+    path = f"/api/workbench/workspace-experts/{instance_id}"
+    if mutation == "sync":
+        assert client.patch(f"/api/workbench/experts/{expert['id']}", json={"prompt": "新版"}).status_code == 200
+    closed = []
+
+    async def close_runtime(runtime_id):
+        closed.append(client.app.state.services.workspace_experts.get(runtime_id))
+
+    monkeypatch.setattr(client.app.state.coordinator.runtime, "close_runtime", close_runtime)
+    for _ in range(2):
+        if mutation == "update_config":
+            response = client.patch(path, json={"config_overrides": {"thinking": False, "model": None}})
+        else:
+            response = client.post(f"{path}/{mutation}")
+        assert response.status_code == 200, response.text
+        assert closed == [client.app.state.services.workspace_experts.get(instance_id)]
+        if mutation == "update_config":
+            assert closed[0].config_overrides == {"thinking": False}
+        elif mutation == "sync":
+            assert closed[0].expert_revision > instance["expert_revision"]
+        else:
+            assert closed[0].archived_at is not None
+
+
+def test_config_update_is_whitelisted_and_active_run_blocks_mutations(client, monkeypatch):
     store = client.app.state.store
     data = _bootstrap(client)
     workspace_id = data["current_workspace_id"]
@@ -190,6 +282,12 @@ def test_config_update_is_whitelisted_and_active_run_blocks_mutations(client):
 
     conversation = _create_workspace_conversation(client, workspace_id)
     run, _ = store.create_run(conversation["id"], operation_id("f02-active"), "hold")
+    closed = []
+
+    async def close_runtime(runtime_id):
+        closed.append(runtime_id)
+
+    monkeypatch.setattr(client.app.state.coordinator.runtime, "close_runtime", close_runtime)
     blocked_update = client.patch(
         f"/api/workbench/workspace-experts/{instance['id']}",
         json={"config_overrides": {"prompt": "活动中禁止"}},
@@ -202,6 +300,8 @@ def test_config_update_is_whitelisted_and_active_run_blocks_mutations(client):
     blocked_archive = client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive")
     assert blocked_archive.status_code == 409
     assert blocked_archive.json()["error"]["code"] == "workspace_expert_busy"
+    assert closed == []
+    assert client.get(f"/api/workbench/workspace-experts/{instance['id']}").json() == updated.json()
 
     store.transition(run.id, "pending", "cancelled")
     archived = client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive")

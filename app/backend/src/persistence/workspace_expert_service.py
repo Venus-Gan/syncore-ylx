@@ -1,7 +1,7 @@
 """WorkspaceExpert 的持久化生命周期与实例 runtime Home。
 
 实例属于一个 Workspace，引用一个未归档 Expert，固定创建时的 expert_revision；
-显式同步只提升版本，Expert 更新不会自动回写实例。runtime_home 位于 Workspace
+显式同步同时替换版本和配置基线，Expert 更新不会自动回写实例。runtime_home 位于 Workspace
 runtime 的 participants 子目录，只保存执行状态，不创建私有长期记忆。
 """
 
@@ -47,6 +47,18 @@ logger = logging.getLogger("syncore.workbench.workspace_experts")
 # 默认 Windows 30s、其他平台 1s，可用 SYNCORE_DELETE_RETRY_SECONDS 覆盖；仍失败则返回可重试 409。
 _RENAME_RETRY_SECONDS = float(os.environ.get("SYNCORE_DELETE_RETRY_SECONDS") or ("30" if os.name == "nt" else "1"))
 _RENAME_RETRY_INTERVAL = 0.05
+
+
+def _pin_config(instance: WorkspaceExpertRecord, expert: ExpertRecord) -> None:
+    """同一行读取定义、同一事务保存版本与基线；覆盖永远独立存储。"""
+    instance.expert_revision = expert.runtime_revision
+    instance.pinned_config = {
+        "prompt": expert.prompt,
+        "model": expert.model,
+        "provider_id": expert.provider_id,
+        "thinking": expert.thinking,
+        "reasoning_level": expert.reasoning_level,
+    }
 
 
 class WorkspaceExpertService:
@@ -169,13 +181,13 @@ class WorkspaceExpertService:
                     id=instance_id,
                     workspace_id=workspace_id,
                     expert_id=expert_id,
-                    expert_revision=expert.runtime_revision or 1,
                     config_overrides=dict(config_overrides),
                     runtime_home=str(home),
                     archived_at=None,
                     created_at=now,
                     updated_at=now,
                 )
+                _pin_config(instance, expert)
                 session.add(instance)
                 session.flush()
                 record = instance
@@ -194,7 +206,7 @@ class WorkspaceExpertService:
         self,
         workspace_expert_id: str,
         config_overrides: dict[str, Any],
-    ) -> WorkspaceExpertRecord:
+    ) -> tuple[WorkspaceExpertRecord, bool]:
         with self.sessions.begin() as session:
             instance = self._instance(session, workspace_expert_id)
             self._require_unarchived(instance)
@@ -202,13 +214,15 @@ class WorkspaceExpertService:
             self._require_active_workspace(workspace)
             self._require_workspace_idle(session, instance.workspace_id)
             if instance.config_overrides == config_overrides:
-                return instance
+                return instance, False
             instance.config_overrides = dict(config_overrides)
             instance.updated_at = iso_now()
-            return instance
+            return instance, True
 
-    def sync(self, workspace_expert_id: str) -> WorkspaceExpertRecord:
+    def sync(self, workspace_expert_id: str) -> tuple[WorkspaceExpertRecord, bool]:
         with self.sessions.begin() as session:
+            # SQLite 默认在首条 DML 才开启事务。先取得写锁再读，避免并发旧读后写导致版本倒退。
+            session.execute(text("BEGIN IMMEDIATE"))
             instance = self._instance(session, workspace_expert_id)
             self._require_unarchived(instance)
             workspace = self._workspace(session, instance.workspace_id)
@@ -216,23 +230,25 @@ class WorkspaceExpertService:
             self._require_workspace_idle(session, instance.workspace_id)
             expert = self._expert(session, instance.expert_id)
             self._require_active_expert(expert)
-            revision = expert.runtime_revision or 1
-            if revision > instance.expert_revision:
-                instance.expert_revision = revision
+            if expert.runtime_revision > instance.expert_revision or (
+                expert.runtime_revision == instance.expert_revision and instance.pinned_config is None
+            ):
+                _pin_config(instance, expert)
                 instance.updated_at = iso_now()
-            return instance
+                return instance, True
+            return instance, False
 
-    def archive(self, workspace_expert_id: str) -> WorkspaceExpertRecord:
+    def archive(self, workspace_expert_id: str) -> tuple[WorkspaceExpertRecord, bool]:
         with self.sessions.begin() as session:
             instance = self._instance(session, workspace_expert_id)
             if instance.archived_at is not None:
-                return instance
+                return instance, False
             self._require_workspace_idle(session, instance.workspace_id)
             now = iso_now()
             instance.archived_at = now
             instance.updated_at = now
             self._clear_instance_compositions(session, workspace_expert_id)
-            return instance
+            return instance, True
 
     def delete(self, workspace_expert_id: str) -> None:
         """先隔离 runtime，再提交数据库删除；事务失败时把隔离目录恢复原位。"""

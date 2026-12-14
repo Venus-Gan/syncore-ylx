@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
 from conftest import authorized_client, create_test_app, operation_id
@@ -151,6 +154,118 @@ def _snapshot_facts(record):
     )
 
 
+def test_main_executor_uses_only_the_explicitly_synced_revision(settings):
+    runtime = CapturingFakeRuntime(settings)
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        data = client.get("/api/workbench/bootstrap").json()
+        workspace_id = data["current_workspace_id"]
+        conversation_id = data["snapshot"]["conversation"]["id"]
+        expert = _create_expert(client, prompt="原始提示词")
+        instance = _add_instance(client, workspace_id, expert["id"])
+        _attach(client, conversation_id, instance["id"])
+        assert _composition(client, conversation_id, instance["id"], [instance["id"]]).status_code == 200
+        updated = client.patch(f"/api/workbench/experts/{expert['id']}", json={"prompt": "新版提示词"})
+        assert updated.json()["runtime_revision"] == 2
+
+        for revision, prompt in [(1, "原始提示词"), (2, "新版提示词")]:
+            if revision == 2:
+                sync = client.post(f"/api/workbench/workspace-experts/{instance['id']}/sync")
+                assert sync.json()["expert_revision"] == 2
+            _start_run(client, app.state.coordinator, conversation_id, "short")
+            request = runtime.execution_requests[-1]
+            assert (request.runtime_revision, request.system_prompt) == (revision, prompt)
+
+
+def test_workspace_expert_sync_is_local_and_preserves_overrides_and_history(settings):
+    runtime = CapturingFakeRuntime(settings)
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        data = client.get("/api/workbench/bootstrap").json()
+        other = client.post(
+            "/api/workbench/workspaces",
+            json={"name": "独立工作区", "root_path": str(settings.workspace_dir.parent / "other")},
+        ).json()
+        provider = client.post(
+            "/api/workbench/providers",
+            json={
+                "id": "pin-provider",
+                "name": "Pin",
+                "protocol": "openai-chat",
+                "base_url": "https://pin.example.test/v1",
+                "models": [{"id": "model-v2", "display_name": "V2", "reasoning_levels": ["high"]}],
+            },
+        )
+        assert provider.status_code == 201, provider.text
+        expert = _create_expert(client, prompt="旧版", model="model-v1")
+        instances = []
+        for workspace_id in (data["current_workspace_id"], other["id"]):
+            instance_id = _add_instance(client, workspace_id, expert["id"])["id"]
+            conversation_id = _create_conversation(client, workspace_id)["id"]
+            _attach(client, conversation_id, instance_id)
+            assert _composition(client, conversation_id, instance_id, [instance_id]).status_code == 200
+            instances.append((instance_id, conversation_id))
+        (first, conversation), (_, other_conversation) = instances
+        path = f"/api/workbench/workspace-experts/{first}"
+        updated = client.patch(
+            f"/api/workbench/experts/{expert['id']}",
+            json={
+                "prompt": "新版",
+                "model": "model-v2",
+                "provider_id": "pin-provider",
+                "thinking": True,
+                "reasoning_level": "high",
+            },
+        )
+        assert updated.json()["runtime_revision"] == 2, updated.text
+
+        def execute(target, expected):
+            run_id = _start_run(client, app.state.coordinator, target, "short")
+            req = runtime.execution_requests[-1]
+            assert (
+                req.runtime_revision,
+                req.system_prompt,
+                req.model,
+                req.provider_id,
+                req.thinking,
+                req.reasoning_level,
+            ) == expected
+            return run_id
+
+        old = (1, "旧版", "model-v1", None, None, None)
+        run_id = execute(conversation, old)
+        store = app.state.store
+        attempt = _attempts(store, run_id)[0]
+        snapshot = _snapshot_for_attempt(store, run_id)
+        composition = store.get_run(run_id).composition_json
+        overrides = {"thinking": False, "prompt": "覆盖"}
+        patched = client.patch(
+            path, json={"config_overrides": {**overrides, "provider_id": None, "reasoning_level": None}}
+        )
+        assert patched.status_code == 200, patched.text
+        synced = client.post(path + "/sync").json()
+        assert synced["expert_revision"] == 2
+        assert client.post(path + "/sync").json() == synced
+        execute(conversation, (2, "覆盖", "model-v2", "pin-provider", False, "high"))
+        assert patched.json()["config_overrides"] == overrides
+        assert synced["config_overrides"] == overrides
+        # 旧客户端会把所有取消覆盖的字段显式发为 null，执行时应继承实例固定的版本。
+        null_overrides = dict.fromkeys(("prompt", "model", "provider_id", "thinking", "reasoning_level"))
+        cleared = client.patch(path, json={"config_overrides": null_overrides})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["config_overrides"] == {}
+        next_run = execute(conversation, (2, "新版", "model-v2", "pin-provider", True, "high"))
+        assert store.get_run(next_run).composition_json["requested_revision"] == 2
+        execute(other_conversation, old)
+        assert _attempts(store, run_id)[0].execution_snapshot_id == attempt.execution_snapshot_id
+        history = _snapshot_for_attempt(store, run_id)
+        assert _snapshot_facts(history) == _snapshot_facts(snapshot)
+        assert history.system_prompt == "旧版"
+        assert history.prompt_hash == snapshot.prompt_hash
+        assert composition["requested_revision"] == 1
+        assert store.get_run(run_id).composition_json == composition
+
+
 def test_workspace_expert_becomes_the_next_attempt_executor_with_shared_workspace_memory(settings):
     runtime = CapturingFakeRuntime(settings)
     app = create_test_app(settings, runtime=runtime)
@@ -264,6 +379,67 @@ def test_workspace_expert_shared_memory_is_isolated_from_expert_direct_memory(se
             != runtime.execution_requests[-1].resolved_memory_namespace
         )
         assert runtime.execution_requests[-1].allow_ask_expert is False
+
+
+@pytest.mark.parametrize("mutation", ["sync", "patch", "archive"])
+def test_instance_mutations_wait_for_run_admission(settings, mutation):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class PausedRuntime(CapturingFakeRuntime):
+        async def prepare_request(self, expert):
+            request = await super().prepare_request(expert)
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 5)
+            return request
+
+    runtime = PausedRuntime(settings)
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client, ThreadPoolExecutor(max_workers=3) as pool:
+        data = client.get("/api/workbench/bootstrap").json()
+        conversation = data["snapshot"]["conversation"]["id"]
+        expert = _create_expert(client, prompt="固定配置")
+        instance = _add_instance(client, data["current_workspace_id"], expert["id"])["id"]
+        path = f"/api/workbench/workspace-experts/{instance}"
+        _attach(client, conversation, instance)
+        assert _composition(client, conversation, instance, [instance]).status_code == 200
+        assert client.patch(f"/api/workbench/experts/{expert['id']}", json={"prompt": "新配置"}).status_code == 200
+        admission = pool.submit(
+            client.post,
+            f"/api/workbench/conversations/{conversation}/runs",
+            json={"message": "请求审批并写入报告", "operation_id": operation_id("f06-admission")},
+        )
+        try:
+            assert entered.wait(5)
+            if mutation == "patch":
+                change = pool.submit(client.patch, path, json={"config_overrides": {"thinking": False}})
+            else:
+                change = pool.submit(client.post, path + "/" + mutation)
+            early, _ = wait([change], timeout=0.2)
+        finally:
+            release.set()
+        created = admission.result(timeout=5)
+        assert created.status_code == 202, created.text
+        blocked = change.result(timeout=5)
+        assert blocked.status_code == 409, blocked.text
+        assert blocked.json()["error"]["code"] == "workspace_expert_busy"
+        assert not early
+        run_id = created.json()["run"]["id"]
+        _events(client, run_id, {"approval.required", *TERMINAL_EVENTS})
+        assert runtime.execution_requests[-1].system_prompt == "固定配置"
+        assert client.post(f"/api/workbench/runs/{run_id}/cancel").status_code == 200
+        if mutation == "sync":
+            first = pool.submit(client.post, path + "/sync")
+            update = pool.submit(client.patch, f"/api/workbench/experts/{expert['id']}", json={"prompt": "第三版"})
+            second = pool.submit(client.post, path + "/sync")
+            assert update.result(timeout=5).json()["runtime_revision"] == 3
+            revisions = {sync.result(timeout=5).json()["expert_revision"] for sync in (first, second)}
+            assert revisions <= {2, 3}
+            latest = max(revisions)
+            assert client.get(path).json()["expert_revision"] == latest
+            _start_run(client, app.state.coordinator, conversation, "short")
+            req = runtime.execution_requests[-1]
+            assert (req.runtime_revision, req.system_prompt) == (latest, {2: "新配置", 3: "第三版"}[latest])
 
 
 def test_switch_is_rejected_while_run_is_active_and_for_archived_expert(settings):

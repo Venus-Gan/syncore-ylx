@@ -164,6 +164,8 @@ class AskExpertService:
             raise ConflictError("expert_archived", "所属 Expert 已归档")
         if execution.workspace_archived:
             raise ConflictError("workspace_archived", "所属 Workspace 已归档")
+        if not execution.has_complete_config:
+            raise ConflictError("workspace_expert_config_invalid", "缺少固定版本配置，请先显式同步 WorkspaceExpert")
         home = Path(execution.runtime_home)
         if not home.is_absolute() or home.is_symlink() or not home.is_dir():
             raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")

@@ -194,14 +194,17 @@ class WorkspaceExpertStoreAdapter:
         self,
         workspace_expert_id: str,
         config_overrides: dict,
-    ) -> WorkspaceExpertView:
-        return workspace_expert_view(self.lifecycle.update_config(workspace_expert_id, config_overrides))
+    ) -> tuple[WorkspaceExpertView, bool]:
+        instance, changed = self.lifecycle.update_config(workspace_expert_id, config_overrides)
+        return workspace_expert_view(instance), changed
 
-    def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        return workspace_expert_view(self.lifecycle.sync(workspace_expert_id))
+    def sync(self, workspace_expert_id: str) -> tuple[WorkspaceExpertView, bool]:
+        instance, changed = self.lifecycle.sync(workspace_expert_id)
+        return workspace_expert_view(instance), changed
 
-    def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        return workspace_expert_view(self.lifecycle.archive(workspace_expert_id))
+    def archive(self, workspace_expert_id: str) -> tuple[WorkspaceExpertView, bool]:
+        instance, changed = self.lifecycle.archive(workspace_expert_id)
+        return workspace_expert_view(instance), changed
 
     def delete(self, workspace_expert_id: str) -> None:
         self.lifecycle.delete(workspace_expert_id)

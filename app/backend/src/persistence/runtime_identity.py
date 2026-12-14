@@ -114,6 +114,24 @@ def _expert_identity(
     )
 
 
+def workspace_expert_config(instance: WorkspaceExpertRecord) -> dict:
+    """主执行与子调用共享固定基线。缺失时只保留身份，不能拿覆盖或实时定义冒充旧版。
+
+    历史读取、幂等重放和取消仍需解析身份；新执行在作用域、归档检查后拒绝空配置。
+    """
+    base = instance.pinned_config
+    overrides = instance.config_overrides if base else {}
+    base = base or {"prompt": "", "model": "", "provider_id": None, "thinking": None, "reasoning_level": None}
+    return {
+        "prompt": overrides.get("prompt", base["prompt"]),
+        "model": overrides.get("model", base["model"]),
+        "provider_id": overrides.get("provider_id", base["provider_id"]),
+        "thinking": overrides.get("thinking", base["thinking"]),
+        "reasoning_level": overrides.get("reasoning_level", base["reasoning_level"]),
+        "runtime_revision": instance.expert_revision,
+    }
+
+
 def _workspace_expert_identity(session: Session, instance: WorkspaceExpertRecord) -> RuntimeIdentity:
     expert = session.get(ExpertRecord, instance.expert_id)
     workspace = _workspace(session, instance.workspace_id)
@@ -122,7 +140,6 @@ def _workspace_expert_identity(session: Session, instance: WorkspaceExpertRecord
     )
     if expert is None or config is None:
         raise WorkbenchError("runtime_not_found", "WorkspaceExpert 缺少可解析的运行身份", 404)
-    overrides = dict(instance.config_overrides or {})
     return RuntimeIdentity(
         runtime_id=instance.id,
         scope_kind="workspace_expert",
@@ -131,12 +148,7 @@ def _workspace_expert_identity(session: Session, instance: WorkspaceExpertRecord
         workspace=workspace.root_path,
         agent_home=instance.runtime_home,
         name=expert.name,
-        prompt=str(overrides.get("prompt", expert.prompt)),
-        model=str(overrides.get("model", expert.model)),
-        provider_id=overrides.get("provider_id", expert.provider_id),
-        thinking=overrides.get("thinking", expert.thinking),
-        reasoning_level=overrides.get("reasoning_level", expert.reasoning_level),
-        runtime_revision=max(1, int(instance.expert_revision or 1)),
+        **workspace_expert_config(instance),
         a2ui_enabled=bool(workspace.a2ui_enabled),
         # 参与者只共享 Workspace runtime 的长期记忆命名空间，不派生实例私有 namespace。
         memory_namespace=runtime_memory_namespace(config.runtime_id),

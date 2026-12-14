@@ -38,12 +38,12 @@ class WorkspaceExpertConfigOverrides(BaseModel):
     prompt: str | None = Field(default=None, min_length=1)
     model: str | None = Field(default=None, min_length=1, max_length=200)
     provider_id: str | None = Field(default=None, min_length=1, max_length=64)
-    thinking: bool | None = None
+    thinking: bool | None = Field(default=None, strict=True)
     reasoning_level: str | None = None
 
-    @model_serializer(mode="wrap")
+    @model_serializer(mode="wrap", when_used="json")
     def serialize(self, handler):
-        # 空覆盖不把内部可选字段序列化成 null；OpenAPI 仍保留字段可空语义。
+        # 仅 JSON 响应省略空字段。请求的 Python 字典保留显式 null，交给应用层处理。
         return {key: value for key, value in handler(self).items() if value is not None}
 
 

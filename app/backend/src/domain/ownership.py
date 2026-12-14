@@ -151,8 +151,8 @@ class RuntimeScope:
 class WorkspaceExpertExecution:
     """已登记 WorkspaceExpert 的受控执行视图。
 
-    实例只固定 Expert revision、执行 Home 与覆盖配置；Workspace 共享记忆不在这里
-    派生，调用方必须显式继承当前 Workspace Run 的 memory namespace。
+    实例在创建或显式同步时固定 Expert 版本和执行配置，执行时再应用实例覆盖。
+    调用方必须显式继承当前 Workspace Run 的共享记忆命名空间。
     """
 
     workspace_expert_id: str
@@ -170,3 +170,7 @@ class WorkspaceExpertExecution:
     workspace_expert_archived: bool
     expert_archived: bool
     workspace_archived: bool
+
+    @property
+    def has_complete_config(self) -> bool:
+        return bool(self.prompt and self.model)

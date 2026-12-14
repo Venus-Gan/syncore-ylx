@@ -27,7 +27,7 @@
 
 ## 4. 验证
 
-- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 815 项通过。
+- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 816 项通过。
 - 真实 bwrap、审批/persistence、Artifact/RunEvent、快照投影与生产白名单不变；前端 147 项、契约 30 项、typecheck 与生成一致性通过。
 - 旧 Approval 路由无 shell 行时行为不变；前端生成类型通过。
 

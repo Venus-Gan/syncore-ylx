@@ -14,6 +14,7 @@ from test_h3_host_shell import _grant, _host
 
 from runtime.octop.shell import build_shell_tool
 
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="需要 git")
 needs_bwrap = pytest.mark.skipif(
     platform.system() != "Linux" or shutil.which("bwrap") is None,
     reason="需要 Linux bwrap",
@@ -50,6 +51,7 @@ def _tool_message(tool_call_id: str, arguments: dict) -> AIMessage:
     )
 
 
+@needs_git
 @needs_bwrap
 @pytest.mark.asyncio
 async def test_real_graph_pauses_then_human_claim_resumes_and_executes(tmp_path):
@@ -98,6 +100,7 @@ async def test_real_graph_pauses_then_human_claim_resumes_and_executes(tmp_path)
         store.engine.dispose()
 
 
+@needs_git
 @needs_bwrap
 @pytest.mark.asyncio
 async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
@@ -135,6 +138,7 @@ async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
         store.engine.dispose()
 
 
+@needs_git
 @needs_bwrap
 @pytest.mark.asyncio
 async def test_real_graph_human_reject_does_not_execute(tmp_path):
@@ -176,6 +180,7 @@ async def test_real_graph_human_reject_does_not_execute(tmp_path):
         store.engine.dispose()
 
 
+@needs_git
 @needs_bwrap
 @pytest.mark.asyncio
 async def test_real_toolnode_spool_storage_failure_is_error_without_completed(tmp_path, monkeypatch):

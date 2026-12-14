@@ -83,71 +83,93 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
             elif event.type == "exited":
                 terminal = event
 
-    failure_code = None
-    cancellation = None
-    # cancel() 结算时才发布磁盘错误和 exited。外层取消不应关闭唯一事件迭代器。
+    async def settle(result: ProcessResult | None, failure_code: str | None) -> dict:
+        if result is None:
+            try:
+                result = await handle.cancel(grace_seconds=0.1)
+            except Exception:
+                consumer.cancel()
+                await asyncio.gather(consumer, return_exceptions=True)
+                failure = {"error": "execution_unsettled", "artifact_ids": [], "unknown_side_effects": True}
+                await emit("tool.failed", name="shell", **failure)
+                return failure
+            if failure_code == "execution_cancelled":
+                # 读取器自身退出后才可续读同一队列；正常取消保留原消费者和原序号。
+                reader = asyncio.create_task(consume_events()) if consumer.cancelled() else consumer
+                try:
+                    await asyncio.wait_for(reader, timeout=1)
+                except TimeoutError:
+                    failure_code = "execution_drain_timeout"
+                except (Exception, asyncio.CancelledError):
+                    failure_code = "execution_stream_failed"
+
+        # 无论正常完成还是取消，均须在排空之后比对终态，不能只凭 cancel() 返回值登记文件。
+        if failure_code in (None, "execution_cancelled"):
+            if terminal is None:
+                failure_code = "execution_terminal_missing"
+            elif (terminal.exit_code, terminal.timed_out, terminal.cancelled) != (
+                result.exit_code,
+                result.timed_out,
+                result.cancelled,
+            ):
+                failure_code = "execution_terminal_mismatch"
+
+        registered = False
+        if failure_code in (None, "execution_cancelled"):
+            try:
+                journal.store.save_execution_spools(request, result)
+                registered = True
+            except Exception:
+                failure_code = "execution_artifact_failed"
+        else:
+            result = replace(result, unknown_side_effects=True)
+
+        # 未核实或未成功登记的文件不得发布 ID，但保留实际字节计数、截断与摘要。
+        if not registered:
+            result = replace(
+                result,
+                stdout_spool=replace(result.stdout_spool, artifact_id=None) if result.stdout_spool else None,
+                stderr_spool=replace(result.stderr_spool, artifact_id=None) if result.stderr_spool else None,
+            )
+        summary = _exit_summary(result)
+        if started:
+            await emit("execution.exited", **summary)
+        summary["sandbox"] = request.policy.mode
+        summary["preview_bytes"] = {
+            "stdout": len(result.stdout_preview.encode()),
+            "stderr": len(result.stderr_preview.encode()),
+        }
+        summary["streams"] = [asdict(s) for s in (result.stdout_spool, result.stderr_spool) if s]
+        if failure_code:
+            summary["error"] = failure_code
+        if errors:
+            summary["spool_errors"] = sorted(errors)
+        failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
+        await emit("tool.failed" if failed else "tool.completed", name="shell", **summary)
+        return summary
+
+    # 外层只负责接收取消。取消后仍须收齐后端在结算时发出的磁盘故障和 exited。
     consumer = asyncio.create_task(consume_events())
+    cancellation = None
+    failure_code = None
+    result = None
     try:
         await asyncio.shield(consumer)
         result = await handle.wait()
-        if terminal is None or (terminal.exit_code, terminal.timed_out, terminal.cancelled) != (
-            result.exit_code,
-            result.timed_out,
-            result.cancelled,
-        ):
-            raise ValueError("执行终态与结算结果不匹配")
-    except (Exception, asyncio.CancelledError) as exc:
-        cancellation = exc if isinstance(exc, asyncio.CancelledError) else None
-        failure_code = "execution_cancelled" if cancellation else "execution_stream_failed"
-        try:
-            result = await handle.cancel(grace_seconds=0.1)
-        except Exception:
-            consumer.cancel()
-            await asyncio.gather(consumer, return_exceptions=True)
-            failure = {"error": "execution_unsettled", "artifact_ids": [], "unknown_side_effects": True}
-            await emit("tool.failed", name="shell", **failure)
-            if cancellation:
-                raise cancellation from None
-            return failure
-        if cancellation:
-            # 读取器自身被取消时，已关闭的异步生成器不能续读；从同一 handle 的队列接续原序号。
-            if consumer.cancelled():
-                consumer = asyncio.create_task(consume_events())
-            try:
-                # 正常后端在 cancel 返回前已入队结束标志；异常后端不能阻塞 Host 关闭。
-                await asyncio.wait_for(consumer, timeout=1)
-            except (Exception, asyncio.CancelledError):
-                errors.add("execution_backend_failed")
-                result = replace(result, stdout_spool=None, stderr_spool=None, unknown_side_effects=True)
-        else:
-            # 不信任关联错误的输出，不能将其归到这个 Attempt。
-            result = replace(result, stdout_spool=None, stderr_spool=None, unknown_side_effects=True)
-
-    try:
-        journal.store.save_execution_spools(request, result)
+    except asyncio.CancelledError as exc:
+        cancellation = exc
+        failure_code = "execution_cancelled"
     except Exception:
-        # 文件写入不等于 Host 登记成功；拒绝暴露未登记 ID，孤立文件留给生命周期编排处理。
-        result = replace(
-            result,
-            stdout_spool=replace(result.stdout_spool, artifact_id=None) if result.stdout_spool else None,
-            stderr_spool=replace(result.stderr_spool, artifact_id=None) if result.stderr_spool else None,
-        )
-        failure_code = "execution_artifact_failed"
-    summary = _exit_summary(result)
-    if started:
-        await emit("execution.exited", **summary)
-    summary["sandbox"] = request.policy.mode
-    summary["preview_bytes"] = {
-        "stdout": len(result.stdout_preview.encode()),
-        "stderr": len(result.stderr_preview.encode()),
-    }
-    summary["streams"] = [asdict(s) for s in (result.stdout_spool, result.stderr_spool) if s]
-    if failure_code:
-        summary["error"] = failure_code
-    if errors:
-        summary["spool_errors"] = sorted(errors)
-    failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
-    await emit("tool.failed" if failed else "tool.completed", name="shell", **summary)
+        failure_code = "execution_stream_failed"
+
+    # 始终只有一个结算任务。重复取消只打断调用方的等待，不重启结算或重置排空时限。
+    settlement = asyncio.create_task(settle(result, failure_code))
+    while not settlement.done():
+        try:
+            await asyncio.shield(settlement)
+        except asyncio.CancelledError as exc:
+            cancellation = exc
+    summary = settlement.result()
     if cancellation:
         raise cancellation
     return summary

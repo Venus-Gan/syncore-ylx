@@ -385,6 +385,100 @@ async def test_cancel_drains_late_spool_failures_and_preserves_unknown(host, can
     assert queue.empty()
 
 
+@pytest.mark.parametrize(
+    ("case", "failure"),
+    [
+        ("once", "execution_cancelled"),
+        ("twice", "execution_cancelled"),
+        ("missing", "execution_terminal_missing"),
+        ("exit_code", "execution_terminal_mismatch"),
+        ("timed_out", "execution_terminal_mismatch"),
+        ("cancelled", "execution_terminal_mismatch"),
+        ("timeout", "execution_drain_timeout"),
+    ],
+)
+async def test_cancel_commits_only_verified_artifacts_and_one_terminal(host, case, failure):
+    import asyncio
+    from dataclasses import asdict
+
+    from application.runs.record_execution import execute_tool
+    from domain.execution import ProcessEvent
+    from errors import ConflictError
+
+    request = make_request(host)
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    ids = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
+    stdout = SpoolMetadata("stdout", 9, 3, True, hashlib.sha256(b"abc").hexdigest(), "a" * 32)
+    stderr = SpoolMetadata("stderr", 2, 2, False, hashlib.sha256(b"xy").hexdigest(), "b" * 32)
+    result = ProcessResult(None, 1, cancelled=True, stdout_spool=stdout, stderr_spool=stderr, output_truncated=True)
+    started, stopping, exited, release = (asyncio.Event() for _ in range(4))
+    calls = []
+
+    class Backend:
+        async def start(self, req):
+            calls.append("start")
+            return self
+
+        async def events(self):
+            yield ProcessEvent(1, "started", **ids)
+            started.set()
+            await stopping.wait()
+            if case == "missing":
+                return
+            yield ProcessEvent(
+                2,
+                "exited",
+                exit_code=7 if case == "exit_code" else None,
+                timed_out=case == "timed_out",
+                cancelled=case != "cancelled",
+                **ids,
+            )
+            exited.set()
+            if case == "timeout":
+                await release.wait()
+
+        async def cancel(self, *, grace_seconds):
+            calls.append("cancel")
+            stopping.set()
+            if case == "twice":
+                await release.wait()
+            return result
+
+        async def wait(self):
+            return result
+
+    backend = Backend()
+    task = asyncio.create_task(execute_tool(request, backend=backend, journal=journal))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    task.cancel()
+    if case == "twice":
+        await asyncio.wait_for(exited.wait(), timeout=2)
+        task.cancel()
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=3)
+    with pytest.raises(ConflictError):
+        await execute_tool(request, backend=backend, journal=journal)
+    assert calls == ["start", "cancel"]
+    facts = host.durable_events(request.run_id, 0)[1:]
+    assert [e.type for e in facts] == ["tool.started", "execution.started", "execution.exited", "tool.failed"]
+    terminal, tool = facts[-2].payload, facts[-1].payload
+    trusted = case in {"once", "twice"}
+    expected_ids = [stdout.artifact_id, stderr.artifact_id] if trusted else []
+    assert terminal["artifact_ids"] == tool["artifact_ids"] == expected_ids
+    assert terminal["unknown_side_effects"] == tool["unknown_side_effects"] == (not trusted)
+    assert terminal["cancelled"] and not terminal["timed_out"] and terminal["exit_code"] is None
+    assert tool["error"] == failure
+    assert tool["streams"] == [
+        asdict(stream if trusted else replace(stream, artifact_id=None)) for stream in (stdout, stderr)
+    ]
+    artifacts = host.snapshot(facts[0].conversation_id)["artifacts"]
+    assert {item.id for item in artifacts} == set(expected_ids)
+    if not trusted:
+        encoded = json.dumps([event.payload for event in facts])
+        assert stdout.artifact_id not in encoded and stderr.artifact_id not in encoded
+
+
 async def test_registration_failure_retains_stream_statistics_without_publishing_ids(host, monkeypatch):
     from application.runs.record_execution import execute_tool
     from execution.fake import FakeExecutionBackend, FakeExecutionScenario

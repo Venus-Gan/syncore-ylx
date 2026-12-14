@@ -1,6 +1,6 @@
 # H3-S6 B1：Host Shell 执行器与真实 standing sandbox
 
-> 状态：B1 实现与真实 bwrap 定向验证完成，待 Lead 验收；未接 Agent/模型，生产 bash/execute 白名单仍关闭。
+> 状态：B1 已集成验收；基线 dfde7ab。生产 bash/execute 白名单仍关闭。
 > 事实源：Issue #13、[H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)、[S6-A](s6-shell-approval.md)。
 
 ## 1. 范围与接缝

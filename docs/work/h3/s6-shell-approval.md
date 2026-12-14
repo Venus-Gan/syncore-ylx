@@ -1,6 +1,6 @@
 # H3-S6 阶段 A：最小 Shell 输入与精确一次性升级审批
 
-> 状态：阶段 A 实现完成，定向测试通过，待 Lead 验收；未接 Agent、未执行真实 Shell、未开放生产白名单。
+> 状态：阶段 A 已集成验收；基线 dfde7ab。生产白名单仍关闭。
 > 事实源：Issue #13、[H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 > 关系：阶段 A 只冻结工具输入与审批 seam；B 阶段才接 execution adapter、事件、Artifact 和真实 Agent 调用。
 

@@ -1,5 +1,6 @@
 # H3-S6 B2 · Agent Shell 工具与人类审批接线
 
+> 状态：B2 已集成验收；基线 dfde7ab。
 > [Issue #13](https://github.com/Venus-Gan/syncore-ylx/issues/13) · H3 = docs/specs/local-harness/h3-execution-sandbox.md
 > 边界：默认关闭；生产 bash/execute 白名单与 \`ALLOWED_TOOL_NAMES\` 不变。真实模型与生产开放留给 #15。
 

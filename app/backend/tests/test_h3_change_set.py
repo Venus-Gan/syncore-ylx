@@ -593,3 +593,132 @@ async def test_patch_keeps_exact_path_with_spaces(tmp_path):
     patch = change_set.patch.decode("utf-8")
     assert "diff --git a/space name.txt b/space name.txt" in patch
     assert "+after" in patch
+
+
+@POSIX_ONLY
+@needs_git
+async def test_parent_directory_symlink_never_reads_external_content(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "d").mkdir()
+    (repo / "d" / "a.txt").write_text("inside\n", encoding="utf-8")
+    _git(repo, "add", "d/a.txt")
+    _git(repo, "commit", "-qm", "parent directory")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.txt").write_text("SECRET_OUTSIDE\n", encoding="utf-8")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-p", attempt_id="attempt-p", execution_id="exec-p")
+        shutil.rmtree(repo / "d")
+        (repo / "d").symlink_to(outside, target_is_directory=True)
+        with pytest.raises(ChangeSetError) as error:
+            await recorder.finish(baseline)
+        assert error.value.code == "change_set_symlink_unattributed"
+    finally:
+        await recorder.close()
+    assert "SECRET_OUTSIDE" not in str(error.value)
+
+
+@POSIX_ONLY
+@needs_git
+async def test_directory_to_file_swap_is_treated_as_deleted_children_and_added_file(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "swap").mkdir()
+    (repo / "swap" / "child.txt").write_text("child before\n", encoding="utf-8")
+    _git(repo, "add", "swap/child.txt")
+    _git(repo, "commit", "-qm", "swap directory")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-df", attempt_id="attempt-df", execution_id="exec-df")
+        shutil.rmtree(repo / "swap")
+        (repo / "swap").write_text("now a file\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    files = {item.path: item for item in change_set.files}
+    assert files["swap"].status == "added"
+    assert files["swap/child.txt"].status == "deleted"
+    applied = await asyncio.to_thread(_apply_check, repo, change_set.patch)
+    assert applied.returncode == 0, applied.stderr
+
+
+@POSIX_ONLY
+@needs_git
+async def test_patch_content_that_contains_diff_git_is_not_truncated(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "content.txt").write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "content.txt")
+    _git(repo, "commit", "-qm", "content")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-c", attempt_id="attempt-c", execution_id="exec-c")
+        (repo / "content.txt").write_text(
+            "before\ndiff --git a/other.txt b/other.txt\n+not a patch header\n",
+            encoding="utf-8",
+        )
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    assert "diff --git a/other.txt b/other.txt" in change_set.patch.decode("utf-8")
+    assert "+not a patch header" in change_set.patch.decode("utf-8")
+    applied = await asyncio.to_thread(_apply_check, repo, change_set.patch)
+    assert applied.returncode == 0, applied.stderr
+
+
+@POSIX_ONLY
+@needs_git
+async def test_large_file_is_streamed_without_parent_memory_growth(tmp_path):
+    import resource
+
+    repo, _ = _repo(tmp_path)
+    size = 32 * 1024 * 1024
+    big = repo / "big.bin"
+    with big.open("wb") as handle:
+        handle.truncate(size)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home), max_file_bytes=128)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    before_fds = len(os.listdir("/proc/self/fd"))
+    try:
+        baseline = await recorder.begin(run_id="run-big", attempt_id="attempt-big", execution_id="exec-big")
+        after_begin = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        assert after_begin - before < 16 * 1024
+        with big.open("r+b") as handle:
+            handle.truncate(size + 1)
+        change_set = await recorder.finish(baseline)
+        assert len(os.listdir("/proc/self/fd")) <= before_fds + 2
+    finally:
+        await recorder.close()
+    files = {item.path: item for item in change_set.files}
+    assert files["big.bin"].oversized is True
+    assert files["big.bin"].binary is True
+
+
+@POSIX_ONLY
+@needs_git
+async def test_second_attempt_ignore_change_keeps_first_visible_paths_in_aggregate(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "pre.log").write_text("preexisting\n", encoding="utf-8")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        first = await recorder.begin(run_id="run-v", attempt_id="attempt-1", execution_id="exec-1")
+        (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        await recorder.finish(first)
+        second = await recorder.begin(run_id="run-v", attempt_id="attempt-2", execution_id="exec-2")
+        second_set = await recorder.finish(second)
+        series = await recorder.aggregate("run-v")
+    finally:
+        await recorder.close()
+    assert second_set.files == ()
+    aggregate_paths = {item.path for item in series.aggregate.files}
+    assert "pre.log" not in aggregate_paths
+    assert ".gitignore" in aggregate_paths

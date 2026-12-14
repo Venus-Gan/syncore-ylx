@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import os
 import shutil
@@ -18,6 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 from domain.change_set import (
     ChangeSet,
@@ -124,6 +126,13 @@ class _Numstat:
     binary: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _FileSource:
+    mode: str
+    fd: int | None = None
+    data: bytes | None = None
+
+
 @dataclass(slots=True)
 class _PendingBaseline:
     baseline: ChangeSetBaseline
@@ -140,6 +149,7 @@ class _RunState:
     first_baseline: ChangeSetBaseline
     latest_snapshot: _Snapshot | None
     attempts: list[ChangeSet] = field(default_factory=list)
+    visible_paths: set[str] = field(default_factory=set)
     unavailable_attempt: bool = False
 
 
@@ -194,7 +204,9 @@ class ChangeSetRecorder:
             repository = await self._locate()
             snapshot: _Snapshot | None = None
             if repository is not None:
-                snapshot = await self._snapshot(repository, extra_paths=frozenset())
+                state = self._runs.get(run_id)
+                extra = frozenset(state.visible_paths) if state is not None else frozenset()
+                snapshot = await self._snapshot(repository, extra_paths=extra)
             baseline = ChangeSetBaseline(
                 token=uuid.uuid4().hex,
                 run_id=run_id,
@@ -222,10 +234,14 @@ class ChangeSetRecorder:
                 raise ChangeSetError("change_set_baseline_consumed")
             pending.consumed = True
             after: _Snapshot | None = None
+            state = self._runs.get(baseline.run_id)
             if pending.repository is None or pending.snapshot is None:
                 change_set = self._unavailable_change_set(baseline)
             else:
-                after = await self._snapshot(pending.repository, extra_paths=pending.snapshot.visible_paths)
+                extra = set(pending.snapshot.visible_paths)
+                if state is not None:
+                    extra.update(state.visible_paths)
+                after = await self._snapshot(pending.repository, extra_paths=frozenset(extra))
                 change_set = await self._change_set(
                     pending.repository,
                     before=pending.snapshot,
@@ -234,7 +250,6 @@ class ChangeSetRecorder:
                     attempt_id=baseline.attempt_id,
                     execution_id=baseline.execution_id,
                 )
-            state = self._runs.get(baseline.run_id)
             if state is None:
                 state = _RunState(
                     run_id=baseline.run_id,
@@ -242,12 +257,17 @@ class ChangeSetRecorder:
                     first_snapshot=pending.snapshot,
                     first_baseline=baseline,
                     latest_snapshot=pending.snapshot,
+                    visible_paths=set(pending.snapshot.visible_paths) if pending.snapshot is not None else set(),
                 )
                 self._runs[baseline.run_id] = state
             if state.repository is None and pending.repository is not None:
                 state.repository = pending.repository
             state.unavailable_attempt = state.unavailable_attempt or pending.repository is None
             state.latest_snapshot = after
+            if pending.snapshot is not None:
+                state.visible_paths.update(pending.snapshot.visible_paths)
+            if after is not None:
+                state.visible_paths.update(after.visible_paths)
             state.attempts.append(change_set)
             return change_set
 
@@ -341,7 +361,7 @@ class ChangeSetRecorder:
         *,
         cwd: Path,
         env: dict[str, str] | None = None,
-        stdin: bytes | None = None,
+        stdin: bytes | BinaryIO | None = None,
         check: bool = True,
     ) -> _GitResult:
         if self._git is None:
@@ -360,13 +380,16 @@ class ChangeSetRecorder:
                 ]
             )
         try:
+            stdin_pipe = isinstance(stdin, bytes)
             process = await asyncio.create_subprocess_exec(
                 self._git,
                 *config,
                 *args,
                 cwd=str(cwd),
                 env=merged,
-                stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+                stdin=asyncio.subprocess.PIPE
+                if stdin_pipe
+                else (stdin if stdin is not None else asyncio.subprocess.DEVNULL),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=os.name == "posix",
@@ -374,7 +397,10 @@ class ChangeSetRecorder:
         except OSError as exc:
             raise ChangeSetError("change_set_git_unavailable", type(exc).__name__) from exc
         try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(stdin), timeout=self._timeout)
+            stdout, stderr = await asyncio.wait_for(
+                process.communicate(stdin if stdin_pipe else None),
+                timeout=self._timeout,
+            )
         except TimeoutError as exc:
             await _kill_process_tree(process)
             raise ChangeSetError("change_set_git_timeout", args[0] if args else "git") from exc
@@ -472,10 +498,7 @@ class ChangeSetRecorder:
             for path in candidates
             if not any(path == excluded or path.startswith(excluded + "/") for excluded in repository.excludes)
         }
-        raw_entries, collected_submodules = await asyncio.to_thread(self._read_entries, repository, candidates)
-        entries: dict[str, tuple[str, str]] = {}
-        for path, mode, data in raw_entries:
-            entries[path] = (mode, await self._hash_blob(repository, data))
+        entries = await self._collect_entries(repository, candidates)
         tree = await self._build_tree(repository, entries)
         listed = await self._run_git(
             ["ls-tree", "-r", "-z", "--full-tree", tree],
@@ -483,7 +506,7 @@ class ChangeSetRecorder:
             env=repository.object_env,
         )
         digest = hashlib.sha256(listed.stdout).hexdigest()
-        has_submodules = submodules or collected_submodules
+        has_submodules = submodules
         return _Snapshot(
             tree=tree,
             digest=digest,
@@ -535,37 +558,103 @@ class ChangeSetRecorder:
                 untracked_paths.add(path)
         return tracked_paths, untracked_paths, submodules
 
-    def _read_entries(
+    async def _collect_entries(
         self,
         repository: _Repository,
         candidates: set[str],
-    ) -> tuple[list[tuple[str, str, bytes]], bool]:
-        entries: list[tuple[str, str, bytes]] = []
-        submodules = False
+    ) -> dict[str, tuple[str, str]]:
+        entries: dict[str, tuple[str, str]] = {}
         for path in sorted(candidates):
-            absolute = repository.working_root.joinpath(*PurePosixPath(path).parts)
-            try:
-                info = os.lstat(absolute)
-            except FileNotFoundError:
-                continue
-            except OSError as exc:
-                raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
-            if stat.S_ISDIR(info.st_mode):
-                # 文件↔目录互换中的普通目录不是 gitlink；nested repo 由 ls-files 单独识别。
+            source = await asyncio.to_thread(self._open_entry, repository, path)
+            if source is None:
                 continue
             try:
-                if stat.S_ISLNK(info.st_mode):
-                    data = os.readlink(os.fsencode(absolute))
-                    mode = "120000"
-                elif stat.S_ISREG(info.st_mode):
-                    data = absolute.read_bytes()
-                    mode = "100755" if info.st_mode & 0o111 else "100644"
+                if source.fd is not None:
+                    handle = os.fdopen(source.fd, "rb", closefd=False)
+                    try:
+                        oid = await self._hash_stream(repository, handle)
+                    finally:
+                        handle.close()
                 else:
-                    raise ChangeSetError("change_set_unsupported_file", path)
+                    if source.data is None:
+                        raise ChangeSetError("change_set_file_unreadable", path)
+                    oid = await self._hash_blob(repository, source.data)
+            finally:
+                if source.fd is not None:
+                    with contextlib.suppress(OSError):
+                        os.close(source.fd)
+            entries[path] = (source.mode, oid)
+        return entries
+
+    def _open_entry(self, repository: _Repository, path: str) -> _FileSource | None:
+        parts = PurePosixPath(path).parts
+        try:
+            current = os.open(repository.working_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError as exc:
+            raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
+        try:
+            for part in parts[:-1]:
+                try:
+                    info = os.stat(part, dir_fd=current, follow_symlinks=False)
+                except (FileNotFoundError, NotADirectoryError):
+                    return None
+                except OSError as exc:
+                    raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
+                if stat.S_ISLNK(info.st_mode):
+                    raise ChangeSetError("change_set_symlink_unattributed")
+                if not stat.S_ISDIR(info.st_mode):
+                    return None
+                try:
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current)
+                except (FileNotFoundError, NotADirectoryError):
+                    return None
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        raise ChangeSetError("change_set_symlink_unattributed") from exc
+                    raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
+                os.close(current)
+                current = child
+            name = parts[-1]
+            try:
+                info = os.stat(name, dir_fd=current, follow_symlinks=False)
+            except (FileNotFoundError, NotADirectoryError):
+                return None
             except OSError as exc:
                 raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
-            entries.append((path, mode, data))
-        return entries, submodules
+            if stat.S_ISLNK(info.st_mode):
+                try:
+                    target = os.readlink(os.fsencode(name), dir_fd=current)
+                except OSError as exc:
+                    raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
+                return _FileSource("120000", data=target)
+            if stat.S_ISDIR(info.st_mode):
+                return None
+            if not stat.S_ISREG(info.st_mode):
+                raise ChangeSetError("change_set_unsupported_file", path)
+            try:
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=current)
+            except (FileNotFoundError, NotADirectoryError):
+                return None
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise ChangeSetError("change_set_symlink_unattributed") from exc
+                raise ChangeSetError("change_set_file_unreadable", type(exc).__name__) from exc
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+                os.close(fd)
+                raise ChangeSetError("change_set_file_changed", path)
+            return _FileSource("100755" if opened.st_mode & 0o111 else "100644", fd=fd)
+        finally:
+            os.close(current)
+
+    async def _hash_stream(self, repository: _Repository, stream: BinaryIO) -> str:
+        result = await self._run_git(
+            ["hash-object", "-w", "--no-filters", "--stdin"],
+            cwd=repository.root,
+            env=repository.object_env,
+            stdin=stream,
+        )
+        return _checked_oid(result.stdout)
 
     async def _hash_blob(self, repository: _Repository, data: bytes) -> str:
         result = await self._run_git(
@@ -574,10 +663,7 @@ class ChangeSetRecorder:
             env=repository.object_env,
             stdin=data,
         )
-        oid = result.stdout.strip().decode("ascii", "strict")
-        if len(oid) not in {40, 64} or any(char not in "0123456789abcdef" for char in oid):
-            raise ChangeSetError("change_set_git_failed", "hash-object")
-        return oid
+        return _checked_oid(result.stdout)
 
     async def _build_tree(
         self,
@@ -756,10 +842,8 @@ class ChangeSetRecorder:
         expected_old = (old_path or path).encode("utf-8")
         expected_new = path.encode("utf-8")
         expected = b"diff --git a/" + expected_old + b" b/" + expected_new
-        section_parts = result.stdout.split(b"diff --git ")
         kept: list[bytes] = []
-        for part in section_parts[1:]:
-            section = b"diff --git " + part
+        for section in _split_patch_sections(result.stdout):
             first_line = section.split(b"\n", 1)[0]
             if first_line == expected:
                 kept.append(section)
@@ -868,6 +952,28 @@ def _validate_relative_path(text: str) -> None:
     pure = PurePosixPath(text)
     if pure.is_absolute() or any(part in {"", ".", ".."} for part in text.split("/")):
         raise ChangeSetError("change_set_invalid_path")
+
+
+def _checked_oid(data: bytes) -> str:
+    oid = data.strip().decode("ascii", "strict")
+    if len(oid) not in {40, 64} or any(char not in "0123456789abcdef" for char in oid):
+        raise ChangeSetError("change_set_git_failed", "hash-object")
+    return oid
+
+
+def _split_patch_sections(data: bytes) -> list[bytes]:
+    sections: list[bytes] = []
+    current: list[bytes] = []
+    for line in data.splitlines(keepends=True):
+        if line.startswith(b"diff --git "):
+            if current:
+                sections.append(b"".join(current))
+            current = [line]
+        elif current:
+            current.append(line)
+    if current:
+        sections.append(b"".join(current))
+    return sections
 
 
 def _status(value: str) -> ChangeSetFileStatus:

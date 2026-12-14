@@ -13,7 +13,7 @@ test.beforeEach(async ({page, request}) => {
   });
   await page.goto('/');
   await page.locator('.conversation-item', {hasText: title}).click();
-  await expect(page.getByText('让想法')).toBeVisible();
+  await expect(page.getByText('从当前工作区开始')).toBeVisible();
 });
 
 test('captures HITL approval evidence before any decision', async ({page}) => {

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import desc, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import desc, inspect, select, update
+from sqlalchemy.orm import Session, undefer
 
 from approval_actions import approval_expiry, hash_action, normalize_hitl_event, public_approval
 from db_models import ApprovalRecord, RunRecord, iso_now
@@ -27,7 +27,7 @@ class ApprovalRepository:
     def public_payload(record: ApprovalRecord) -> dict:
         return public_approval(record)
 
-    def create_pending(self, session: Session, run: RunRecord, event: dict) -> dict:
+    def create_pending(self, session: Session, run: RunRecord, event: dict, attempt_id: str | None = None) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
         normalized = normalize_hitl_event(event, fallback_id=run.id)
         interrupt_id = normalized["approval_id"]
@@ -61,6 +61,7 @@ class ApprovalRepository:
             )
         record = ApprovalRecord(
             run_id=run.id,
+            attempt_id=attempt_id,
             conversation_id=run.conversation_id,
             interrupt_id=interrupt_id,
             kind=normalized["kind"],
@@ -142,9 +143,15 @@ class ApprovalRepository:
         self._claim_record(session, record, decision, answer, now)
         return record.interrupt_id
 
+    @staticmethod
+    def _query(session: Session):
+        query = select(ApprovalRecord)
+        columns = {column["name"] for column in inspect(session.get_bind()).get_columns("approvals")}
+        return query.options(undefer(ApprovalRecord.attempt_id)) if "attempt_id" in columns else query
+
     def for_interrupt(self, session: Session, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
         return session.scalar(
-            select(ApprovalRecord).where(
+            self._query(session).where(
                 ApprovalRecord.run_id == run_id,
                 ApprovalRecord.interrupt_id == interrupt_id,
             )
@@ -152,7 +159,7 @@ class ApprovalRepository:
 
     def pending(self, session: Session, run_id: str) -> ApprovalRecord | None:
         return session.scalar(
-            select(ApprovalRecord)
+            self._query(session)
             .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "pending")
             .order_by(desc(ApprovalRecord.created_at))
         )

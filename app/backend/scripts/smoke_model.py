@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from config import Settings  # noqa: E402
-from db_models import AgentProfileRecord  # noqa: E402
+from db_models import LegacyProfileRecord  # noqa: E402
 from observability import DisabledObservability  # noqa: E402
 from runtime_adapter import OctopRuntime  # noqa: E402
 
@@ -19,7 +19,7 @@ async def main() -> None:
         raise SystemExit("未配置 OPENAI_API_KEY；请在 app/backend/.env 本机文件中设置")
     workspace = settings.data_dir / "model-smoke"
     workspace.mkdir(parents=True, exist_ok=True)
-    profile = AgentProfileRecord(
+    profile = LegacyProfileRecord(
         name="model-smoke",
         model=settings.openai_model,
         prompt="你是本地工作台连通性检查 Agent，只使用简短中文纯文本回答。",

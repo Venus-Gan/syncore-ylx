@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800">
+  <title>对话 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="workbench"></c-nav>
+  <main class="main">
+    <c-topbar title="新对话" subtitle="默认工作区 · 本地执行"></c-topbar>
+    <div class="workspace-main">
+      <div class="content">
+        <div class="conversation">
+          <section class="empty-intro">
+            <div class="eyebrow">新任务</div>
+            <h1>从当前工作区开始</h1>
+            <p>描述目标、上下文和期望结果。云灵汐会保存每次执行快照，并在需要你决策时暂停。</p>
+          </section>
+          <section class="suggestions" aria-label="任务建议">
+            <a class="suggestion" href="run.html"><strong>梳理当前项目</strong><span>总结模块职责、最近变更和值得关注的风险</span></a>
+            <a class="suggestion" href="hitl.html"><strong>修改并验证代码</strong><span>先查看计划，在写入和执行前确认关键操作</span></a>
+          </section>
+        </div>
+      </div>
+      <c-composer prompt=""></c-composer>
+    </div>
+  </main>
+</div>
+</body>
+</html>

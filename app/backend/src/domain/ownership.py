@@ -145,3 +145,32 @@ class RuntimeScope:
             runtime_home=runtime_home,
             policy=policy,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceExpertExecution:
+    """已登记 WorkspaceExpert 的受控执行视图。
+
+    实例在创建或显式同步时固定 Expert 版本和执行配置，执行时再应用实例覆盖。
+    调用方必须显式继承当前 Workspace Run 的共享记忆命名空间。
+    """
+
+    workspace_expert_id: str
+    workspace_id: str
+    expert_id: str
+    runtime_home: str
+    workspace_root: str
+    prompt: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    a2ui_enabled: bool
+    workspace_expert_archived: bool
+    expert_archived: bool
+    workspace_archived: bool
+
+    @property
+    def has_complete_config(self) -> bool:
+        return bool(self.prompt and self.model)

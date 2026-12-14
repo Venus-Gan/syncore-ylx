@@ -4,7 +4,7 @@
 > 代码路径：`packages/contracts`  
 > 状态：开发中；技术 Envelope 为 draft  
 > 维护责任：暂未指定  
-> 最后核对：2026-12-06
+> 最后核对：2026-12-10
 
 ## 1. 功能与目标
 
@@ -102,4 +102,4 @@ flowchart LR
 
 ## 10. 历史
 
-参见[模块历史](history.md)。
+参见[模块历史](../../history/contracts/README.md)。

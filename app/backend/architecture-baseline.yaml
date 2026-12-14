@@ -113,6 +113,6 @@ entries:
     source: app/backend/src/workspaces.py
     target: store
     count: 1
-    reason: "WorkspaceService legacy facade 仍引用默认 Profile 常量；后续下沉 domain"
+    reason: "WorkspaceService legacy facade 仍引用默认 Workspace Agent 常量；后续下沉 domain"
     owner: H1-G6b
     remove_by: H2

@@ -214,7 +214,8 @@ function applyEvent(entry: ConversationEntry, event: RunEvent): ConversationEntr
     ) {
       const artifact = {
         id: payload.id,
-        profile_id: entry.snapshot.profile.id,
+        workspace_id: entry.snapshot.conversation.workspace_id,
+        expert_owner_id: entry.snapshot.conversation.expert_owner_id,
         run_id: event.run_id,
         name: payload.name,
         root_kind: typeof payload.root_kind === 'string' ? payload.root_kind : null,

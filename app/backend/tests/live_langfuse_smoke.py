@@ -58,7 +58,7 @@ async def main() -> None:
     base_url = provider_env.get("OPENAI_BASE_URL", "https://api.deepseek.com").rstrip("/")
     suffix = uuid4().hex
     conversation_id = f"langfuse-live-smoke-{suffix}"
-    profile_id = f"profile-langfuse-live-{suffix}"
+    profile_id = f"expert-langfuse-live-{suffix}"
     run_id = f"run-langfuse-live-{suffix}"
 
     with tempfile.TemporaryDirectory(prefix="syncore-langfuse-smoke-") as temporary:
@@ -106,7 +106,7 @@ async def main() -> None:
             agent_home = root / "agent-home-live"
             workspace.mkdir(parents=True)
             agent_home.mkdir(parents=True)
-            profile = SimpleNamespace(
+            expert = SimpleNamespace(
                 id=profile_id,
                 workspace_id="workspace-langfuse-live",
                 kind="default",
@@ -118,7 +118,7 @@ async def main() -> None:
                 workspace=str(workspace),
                 agent_home=str(agent_home),
             )
-            prepared = await runtime.prepare_request(profile)
+            prepared = await runtime.prepare_request(expert)
             request = replace(
                 prepared,
                 run_context={

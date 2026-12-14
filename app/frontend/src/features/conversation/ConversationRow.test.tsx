@@ -5,8 +5,8 @@ import {ConversationRow, formatTime} from './ConversationRow';
 
 const baseConversation: Conversation = {
   id: 'conversation-1',
-  profile_id: 'profile-1',
   workspace_id: 'workspace-1',
+  expert_owner_id: null,
   title: '这是一条很长的会话标题，用来确认状态圆点不会改变两行截断行为',
   title_source: 'manual',
   created_at: '2026-01-01T00:00:00Z',

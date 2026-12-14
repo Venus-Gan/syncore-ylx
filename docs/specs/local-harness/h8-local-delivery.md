@@ -23,14 +23,17 @@ Python Host
 ```
 
 - sidecar 的启动、就绪、端口/回环认证、异常退出、重启、关闭和版本兼容均由明确 ProcessSupervisor 管理。
+- 正式 sidecar 须消除 Rust `TcpListener::bind(0)` 选端口后释放监听、子进程再绑定的 TOCTOU 窗口。初始化与正常启动子进程须使用同一环境变量隔离策略。
 - 只允许回环或受控 IPC，不继承宿主代理/凭据，不开放未认证端口。
 - Desktop 关闭、Host 崩溃和升级必须先结算活动 Attempt、Job、PTY、Browser、MCP 与未知副作用。
 - 前端静态资源由交付物内置，用户无需另装 Python、uv 或 pnpm。
+- Linux x86_64 已完成独立 staging 技术 spike，只证明目录型便携 Host 的可重定位与基础运行；未启动本阶段，具体边界见[Desktop staging 手册](../../runbooks/desktop-linux-staging.md)。
 
 ## 2. 安装与目录
 
 安装包至少声明产品版本、Host 版本、前端版本、runtime/依赖锁定、目标 OS/架构、最低系统版本、签名和升级兼容范围。
 
+- 生产交付清单除锁文件摘要外，须记录 `host/src`、`migrations` 和 `web` 构建产物各自的文件树摘要。验收前分别与本次构建输入和包内实际内容核对，拒绝锁文件相同但代码或资源过期的包。
 - 应用二进制、用户 Workspace、应用数据根、日志、缓存和临时目录分离。
 - 数据根保持 ~/.syncore-ylx 或对应平台等价受管目录，不写死开发机路径。
 - 安装、升级和卸载不得删除用户 Workspace；卸载是否删除应用数据必须单独显式选择。

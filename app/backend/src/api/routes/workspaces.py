@@ -5,7 +5,14 @@ from fastapi import APIRouter, Request, Response
 from api.constants import WORKSPACE_PICK_ROUTE
 from api.dependencies import services
 from api.security import require_local_request
-from schemas import ArchiveDTO, WorkspaceCreate, WorkspaceDTO, WorkspaceUpdate
+from schemas import (
+    ArchiveDTO,
+    WorkspaceCreate,
+    WorkspaceDTO,
+    WorkspaceRuntimeConfigDTO,
+    WorkspaceRuntimeConfigUpdate,
+    WorkspaceUpdate,
+)
 
 router = APIRouter()
 
@@ -51,6 +58,38 @@ def reveal_workspace(workspace_id: str, request: Request):
 @router.patch("/workbench/workspaces/{workspace_id}", response_model=WorkspaceDTO)
 def update_workspace(workspace_id: str, body: WorkspaceUpdate, request: Request):
     return services(request).workspace_commands.update(workspace_id, body.name, body.a2ui_enabled)
+
+
+@router.get(
+    "/workbench/workspaces/{workspace_id}/runtime-config",
+    response_model=WorkspaceRuntimeConfigDTO,
+)
+def workspace_runtime_config(workspace_id: str, request: Request):
+    return services(request).workspaces.runtime_config(workspace_id)
+
+
+@router.patch(
+    "/workbench/workspaces/{workspace_id}/runtime-config",
+    response_model=WorkspaceRuntimeConfigDTO,
+)
+async def update_workspace_runtime_config(
+    workspace_id: str,
+    body: WorkspaceRuntimeConfigUpdate,
+    request: Request,
+):
+    fields = body.model_fields_set
+    return await services(request).workspace_commands.update_runtime_config(
+        workspace_id,
+        prompt=body.prompt,
+        provider_id=body.provider_id,
+        provider_set="provider_id" in fields,
+        model=body.model,
+        thinking=body.thinking,
+        thinking_set="thinking" in fields,
+        reasoning_level=body.reasoning_level,
+        reasoning_level_set="reasoning_level" in fields,
+        expected_revision=body.expected_revision,
+    )
 
 
 @router.post("/workbench/workspaces/{workspace_id}/archive", response_model=WorkspaceDTO)

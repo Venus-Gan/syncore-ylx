@@ -104,7 +104,7 @@ export function ComposerDock({
             />
             <div className="composer-actions">
               <div className="composer-context">
-                <span className="composer-harness"><MessageSquare size={14} />本地 Harness</span>
+                <span className="composer-harness"><MessageSquare size={14} />工作台</span>
                 <ModelPicker
                   providers={providers}
                   providerId={providerId}

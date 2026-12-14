@@ -33,17 +33,16 @@ test('groups the sidebar by workspace and keeps the active item marked', async (
     .locator('.workspace-group', {hasText: workspaces[0].name})
     .locator('.workspace-path');
   await expect(workspacePath).toHaveAttribute('title', workspaces[0].root_path);
-  await expect(workspacePath).toHaveText(/workspace$/);
+  await expect(workspacePath).toHaveText(/workspace(?:-\d+)?$/);
 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.screenshot({path: output + '/desktop-dark.png', fullPage: true, animations: 'disabled'});
   await sidebar.screenshot({path: output + '/sidebar-dark.png', animations: 'disabled'});
 
-  await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
-  await page.getByRole('complementary', {name: '设置导航'}).getByRole('button', {name: '外观'}).click();
+  await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '外观与交互'}).click();
   await page.getByRole('radio', {name: /明亮/}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('button', {name: '返回对话'}).click();
+  await page.getByRole('navigation', {name: '工作空间导航'}).getByRole('button', {name: '对话', exact: true}).click();
   await expect(sidebar).toBeVisible();
   await page.screenshot({path: output + '/desktop-light.png', fullPage: true, animations: 'disabled'});
   await sidebar.screenshot({path: output + '/sidebar-light.png', animations: 'disabled'});

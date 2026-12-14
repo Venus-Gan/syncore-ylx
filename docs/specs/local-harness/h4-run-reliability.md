@@ -66,6 +66,11 @@ interrupt：停止当前执行并进入可恢复状态
 - 取消、HITL respond 与新输入使用同一条件状态机，迟到响应不能写入新 Run/Attempt。
 - 执行者切换只修改无活动 Run 时的下一 RunComposition；活动 Attempt 不热切换。
 
+### 2.1 事件循环与实例互斥（规划）
+
+- 将 `WorkspaceExpertCommands` 等用例的 SQLite 写事务整体移出 FastAPI 事件循环。用并发写锁验证 `BEGIN IMMEDIATE` 等待至 `busy_timeout` 时，同进程其他 Run 的 SSE 仍可持续推送。
+- 让 `AskExpertService` 与 `RunAdmission` 共用实例锁表和加锁顺序。并发验证主执行准入、子调用与实例变更互斥，取消后释放锁，避免独立锁表演进导致漏锁或死锁。
+
 ## 3. 预算与循环治理
 
 RunBudget 至少包含：

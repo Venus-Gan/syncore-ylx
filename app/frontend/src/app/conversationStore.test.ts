@@ -9,8 +9,8 @@ import type {ApprovalPayload, Conversation, Run, RunEvent, Snapshot} from '../ap
 
 const conversation: Conversation = {
   id: 'conversation-1',
-  profile_id: 'profile-1',
   workspace_id: 'workspace-1',
+  expert_owner_id: null,
   title: '恢复测试',
   title_source: 'auto',
   created_at: '2026-01-01T00:00:00Z',
@@ -41,19 +41,18 @@ const approval: ApprovalPayload = {
 
 function snapshotFor(seq = 8): Snapshot {
   return {
-    profile: {
-      id: 'profile-1',
+    owner: {
+      kind: 'workspace',
+      scope_kind: 'workspace',
+      scope_id: 'workspace-1',
       workspace_id: 'workspace-1',
-      kind: 'default',
+      expert_owner_id: null,
       name: '默认',
       model: 'deepseek-chat',
       provider_id: null,
       thinking: null,
-      prompt: '',
-      workspace: '/workspace',
-      agent_home: '/workspace/.agent',
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
+      reasoning_level: null,
+      runtime_revision: 1,
     },
     conversation,
     runs: [run],

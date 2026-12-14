@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | Provider、Reasoning、Conversation/Run、HITL、SSE、Artifact | Host 已验证 | runtime/application/api | H0 |
 | 存量模块治理与公共策略 | 有局部 seam，内部依赖未治理 | 全部 | H1 |
-| 普通 Workspace、专家直属、WorkspaceExpert | ADR-0028 已接受，代码未迁移 | domain/application/runtime/persistence | H2 |
+| 普通 Workspace、专家直属、WorkspaceExpert | 三类作用域、请求级 RunComposition、WorkspaceExpert 直接主执行者切换与 ask_expert 已实现；团队编排未实现 | domain/application/runtime/persistence | H2 |
 | 文件执行、Shell、沙箱、Diff、测试验证 | Shell 当前禁用，OS jail=false | execution/runtime | H3 |
 | 恢复、副作用、Steering、预算、真实 Eval、完整备份 | 仅部分基础存在 | application/observability/evaluation | H4 |
 | Web Search | Octop 支持多 Provider，当前 web_search_tools=False | integration | H5 |
@@ -51,7 +51,7 @@
 | Headless CLI 与 SDK | 当前只有 Workbench HTTP，缺少无人值守输入输出和退出契约 | headless/api | H7 |
 | 本地专家团与 AgentInvocation 树 | team/subagents 当前禁用，ADR 只保留目标 seam | runtime/application | H7 |
 | 媒体生成、Computer Use、IM 通道 | 上游或参考实现存在，当前禁用且非首要主线 | content/integration | H7 按需 |
-| 桌面打包、签名、更新 | Tauri 工程未初始化 | apps/desktop | H8 |
+| Desktop Shell、打包、签名、更新 | Linux X11 开发态 D0 已验证；Windows/macOS、生产打包、签名与更新未验证 | apps/desktop | D0 / H8 |
 | 多用户、云同步、市场、Kafka/Worker | 平台能力 | services | 暂停 |
 
 ## 4. Web Search、Fetch 与 Browser

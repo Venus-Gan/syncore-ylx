@@ -5,12 +5,20 @@ from pathlib import Path
 from sqlalchemy import desc, select, update
 from sqlalchemy.orm import Session
 
-from db_models import AgentProfileRecord, WorkspaceRecord, iso_now
+from db_models import (
+    WorkspaceRecord,
+    WorkspaceRuntimeConfigRecord,
+    iso_now,
+)
 from errors import WorkbenchError
+from persistence.runtime_identity import (
+    ensure_workspace_runtime_config,
+    find_workspace_runtime_config,
+)
 
 
 class WorkspaceRepository:
-    """Workspace 及其默认 AgentProfile 的持久化细节；事务由调用方持有。"""
+    """Workspace 与 WRC 的持久化细节；事务由调用方持有。"""
 
     def ensure(self, session: Session, root_path: Path | str, name: str, kind: str = "user") -> WorkspaceRecord:
         resolved = Path(root_path).expanduser().resolve()
@@ -62,55 +70,67 @@ class WorkspaceRepository:
             )
         )
 
-    def default_profile(self, session: Session, workspace_id: str) -> AgentProfileRecord | None:
-        return session.scalar(
-            select(AgentProfileRecord).where(
-                AgentProfileRecord.workspace_id == workspace_id,
-                AgentProfileRecord.kind == "default",
-            )
+    def find_runtime_config(self, session: Session, workspace_id: str) -> WorkspaceRuntimeConfigRecord | None:
+        return find_workspace_runtime_config(session, workspace_id)
+
+    def get_runtime_config(self, session: Session, workspace_id: str) -> WorkspaceRuntimeConfigRecord:
+        config = self.find_runtime_config(session, workspace_id)
+        if config is None:
+            raise WorkbenchError("runtime_config_not_found", "Workspace 缺少运行配置", 500)
+        return config
+
+    def ensure_default_runtime_config(
+        self,
+        session: Session,
+        workspace: WorkspaceRecord,
+        *,
+        data_dir: Path,
+        name: str,
+        model: str,
+        prompt: str,
+    ) -> WorkspaceRuntimeConfigRecord:
+        return ensure_workspace_runtime_config(
+            session,
+            workspace,
+            data_dir=data_dir,
+            name=name,
+            model=model,
+            prompt=prompt,
         )
 
-    def get_profile(self, session: Session, profile_id: str) -> AgentProfileRecord:
-        profile = session.get(AgentProfileRecord, profile_id)
-        if profile is None:
-            raise WorkbenchError("profile_not_found", "AgentProfile 不存在", 404)
-        return profile
-
-    def list_profiles(self, session: Session) -> list[AgentProfileRecord]:
-        return list(
+    def runtime_config_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
+        return set(
             session.scalars(
-                select(AgentProfileRecord).order_by(
-                    AgentProfileRecord.workspace_id,
-                    AgentProfileRecord.created_at,
+                select(WorkspaceRuntimeConfigRecord.runtime_id).where(
+                    WorkspaceRuntimeConfigRecord.provider_id == provider_id,
                 )
             )
         )
 
-    def profiles_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return set(session.scalars(select(AgentProfileRecord.id).where(AgentProfileRecord.provider_id == provider_id)))
-
-    def reference_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
-        return self.profiles_for_provider(session, provider_id)
-
     def detach_provider(self, session: Session, provider_id: str) -> set[str]:
-        """解除当前绑定并返回需要失效的 Profile；历史 Run 快照保持不变。"""
-        profile_ids = self.profiles_for_provider(session, provider_id)
+        """解除 WRC 的当前绑定；Expert 绑定由 ExpertRepository 负责。"""
+        runtime_ids = self.runtime_config_ids_for_provider(session, provider_id)
         session.execute(
-            update(AgentProfileRecord)
-            .where(AgentProfileRecord.provider_id == provider_id)
+            update(WorkspaceRuntimeConfigRecord)
+            .where(WorkspaceRuntimeConfigRecord.provider_id == provider_id)
             .values(
                 provider_id=None,
                 thinking=None,
                 reasoning_level=None,
-                runtime_revision=AgentProfileRecord.runtime_revision + 1,
+                runtime_revision=WorkspaceRuntimeConfigRecord.runtime_revision + 1,
                 updated_at=iso_now(),
             )
         )
-        return profile_ids
+        return runtime_ids
 
-    def bump_runtime_revisions(self, session: Session, profile_ids: set[str]) -> None:
-        if not profile_ids:
+    def bump_runtime_revisions(self, session: Session, runtime_ids: set[str]) -> None:
+        if not runtime_ids:
             return
-        profiles = list(session.scalars(select(AgentProfileRecord).where(AgentProfileRecord.id.in_(profile_ids))))
-        for profile in profiles:
-            profile.runtime_revision = (profile.runtime_revision or 1) + 1
+        session.execute(
+            update(WorkspaceRuntimeConfigRecord)
+            .where(WorkspaceRuntimeConfigRecord.runtime_id.in_(runtime_ids))
+            .values(
+                runtime_revision=WorkspaceRuntimeConfigRecord.runtime_revision + 1,
+                updated_at=iso_now(),
+            )
+        )

@@ -14,6 +14,7 @@ layers:
       - logging_setup
       - observability
       - runtime_request
+      - runtime_homes
       - artifacts
       - system_open
       - reasoning
@@ -29,7 +30,6 @@ layers:
       - application
       - evaluations
       - run_trace
-      - profile_view
       - runtime_port
     may_import: [shared, domain, application]
 
@@ -50,6 +50,11 @@ layers:
       - secret_store
       - sqlite_config
       - migrations_runner
+      - migration_revisions
+      - runtime_data_migration
+      - runtime_sqlite_migration
+      - legacy_contract
+      - contract_gate
       - backup
     may_import: [shared, domain, persistence]
 

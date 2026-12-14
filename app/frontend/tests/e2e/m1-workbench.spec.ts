@@ -12,10 +12,10 @@ test.beforeEach(async ({page, request}) => {
   });
   await page.goto('/');
   await page.locator('.conversation-item', {hasText: title}).click();
-  await expect(page.getByText('让想法')).toBeVisible();
+  await expect(page.getByText('从当前工作区开始')).toBeVisible();
 });
 
-test('renders workspace dialogs through a body portal and settings full-screen at required widths', async ({page, request}) => {
+test('renders workspace dialogs through a body portal and settings in the desktop shell', async ({page, request}) => {
   await mkdir(output, {recursive: true});
   const bootstrap = await request.get('/api/workbench/bootstrap').then(response => response.json());
   const workspace = bootstrap.workspaces.find((item: {id: string}) => item.id === bootstrap.current_workspace_id);
@@ -39,72 +39,45 @@ test('renders workspace dialogs through a body portal and settings full-screen a
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    await page.getByRole('navigation', {name: '一级导航'}).getByRole('button', {name: '设置'}).click();
+    await page.getByRole('navigation', {name: '系统设置导航'}).getByRole('button', {name: '模型与供应商'}).click();
     const settingsPage = page.locator('.settings-page');
     await expect(settingsPage).toBeVisible();
     await expect(page.getByRole('heading', {name: '模型与供应商'})).toBeVisible();
     const settingsBox = await settingsPage.boundingBox();
     expect(settingsBox).not.toBeNull();
     if (settingsBox) {
-      expect(settingsBox.x).toBeLessThanOrEqual(60);
-      expect(settingsBox.width).toBeGreaterThanOrEqual(width - 60);
+      expect(settingsBox.x).toBeGreaterThanOrEqual(200);
+      expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width + 1);
+      expect(settingsBox.width).toBeGreaterThan(width - 360);
     }
     expect(await settingsPage.evaluate(element => element.closest('.navigation-panel') === null)).toBe(true);
     if (width === 1440) {
       await page.screenshot({path: output + '/settings-dark.png', fullPage: true, animations: 'disabled'});
     }
-    await page.getByRole('button', {name: '返回对话'}).click();
+    await page.getByRole('navigation', {name: '工作空间导航'}).getByRole('button', {name: '对话', exact: true}).click();
     await expect(page.getByRole('heading', {name: '模型与供应商'})).toHaveCount(0);
   }
 });
 
-test('resizes, resets, collapses and persists the three-pane layout', async ({page}) => {
-  const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
-  const separator = page.getByRole('separator', {name: '调整左栏宽度'});
-  await expect(separator).toHaveAttribute('aria-valuenow', '238');
-
-  await separator.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(separator).not.toHaveAttribute('aria-valuenow', '238');
-  const resized = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}'),
-  );
-  expect(resized.left).toBe(254);
-
-  await separator.dblclick();
-  await expect(separator).toHaveAttribute('aria-valuenow', '238');
-
-  const box = await separator.boundingBox();
-  expect(box).not.toBeNull();
-  if (box) {
-    await page.mouse.move(box.x + box.width / 2, box.y + 120);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 40, box.y + 120);
-    await page.mouse.up();
-  }
-  await expect(separator).toHaveAttribute('aria-valuenow', '278');
-
-  await separator.dblclick();
-  await expect(separator).toHaveAttribute('aria-valuenow', '238');
-
-  await page.getByRole('button', {name: '收起左栏'}).click();
-  await expect(sidebar).toBeHidden();
-  await expect(page.getByRole('button', {name: '展开左栏'})).toHaveAttribute('aria-pressed', 'false');
-  await page.reload();
-  await expect(page.getByRole('button', {name: '展开左栏'})).toBeVisible();
-  await expect(sidebar).toBeHidden();
-  await page.getByRole('button', {name: '展开左栏'}).click();
-  await expect(sidebar).toBeVisible();
-
+test('collapses and persists the inspector layout', async ({page}) => {
   const inspector = page.locator('.inspector-panel');
+  await expect(inspector).toBeVisible();
+
+  await page.getByRole('button', {name: '收起检查'}).click();
+  await expect(inspector).toBeHidden();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').rightCollapsed)).toBe(true);
+
+  await page.reload();
+  await expect(inspector).toBeHidden();
+  await page.getByRole('button', {name: '展开检查'}).click();
+  await expect(inspector).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('syncore-workbench-layout') ?? '{}').rightCollapsed)).toBe(false);
+
   await page.setViewportSize({width: 1024, height: 900});
-  await page.getByRole('button', {name: '收起右栏'}).click();
+  await page.getByRole('button', {name: '收起检查'}).click();
   await expect(inspector).toBeHidden();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  await expect(page.getByRole('button', {name: '展开右栏'})).toBeVisible();
-  await page.getByRole('button', {name: '展开右栏'}).click();
-  await expect(inspector).toBeVisible();
 });
 
 test('keeps the three-pane reading surface usable at 1024, 1200 and 1440', async ({page}) => {
@@ -118,8 +91,8 @@ test('keeps the three-pane reading surface usable at 1024, 1200 and 1440', async
     expect(sidebar).not.toBeNull();
     expect(inspector).not.toBeNull();
     if (stage && sidebar && inspector) {
-      // 一级导轨占 56px；1024 宽度下主阅读区仍保留 420px 以上可用宽度。
-      expect(stage.width).toBeGreaterThanOrEqual(420);
+      // 1024px 桌面窗口保留全局导航和检查器，主阅读区仍有 400px 以上可用宽度。
+      expect(stage.width).toBeGreaterThanOrEqual(400);
       expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(stage.x + 1);
       expect(stage.x + stage.width).toBeLessThanOrEqual(inspector.x + 1);
       expect(Math.round(inspector.x + inspector.width)).toBeLessThanOrEqual(width);

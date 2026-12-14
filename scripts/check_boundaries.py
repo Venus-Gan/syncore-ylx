@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from boundary_ast import (  # noqa: E402
     ImportRef,
+    absolute_base,
     candidate_modules,
     imports_from_tree,
     module_for_file,
@@ -45,7 +47,9 @@ class Policy:
     roots: dict[str, RootRule]
     source_roots: tuple[Path, ...]
     public_entries: dict[str, tuple[str, ...]]
+    file_imports: dict[Path, dict[str, tuple[str, ...]]]
     excluded_dirs: frozenset[str]
+    excluded_paths: frozenset[Path]
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,13 @@ def _string_list(value: object, field: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise PolicyError(f"{field} 必须是非空字符串列表")
     return tuple(value)
+
+
+def _repository_path(root: Path, value: str) -> Path:
+    path = Path(value)
+    if path.anchor or not path.parts or ".." in path.parts:
+        raise PolicyError(f"必须使用仓库相对路径：{value}")
+    return root / path
 
 
 def load_policy(root: Path, policy_path: Path | None = None) -> Policy:
@@ -122,9 +133,25 @@ def load_policy(root: Path, policy_path: Path | None = None) -> Policy:
         if not isinstance(name, str):
             raise PolicyError("public_entries 的键必须是字符串")
         public_entries[name] = _string_list(value, f"public_entries.{name}")
+    raw_files = raw.get("file_imports", {})
+    if not isinstance(raw_files, dict):
+        raise PolicyError("file_imports 必须是映射")
+    file_imports: dict[Path, dict[str, tuple[str, ...]]] = {}
+    for source, targets in raw_files.items():
+        if not isinstance(source, str) or not source.endswith(".py") or not isinstance(targets, dict):
+            raise PolicyError("file_imports 必须从 Python 文件映射到目标单元及公开入口")
+        path = _repository_path(root, source)
+        file_imports[path] = {}
+        for unit, entries in targets.items():
+            modules = _string_list(entries, f"file_imports.{source}.{unit}")
+            if unit not in public_entries or not set(modules).issubset(public_entries[unit]):
+                raise PolicyError(f"file_imports.{source} 只能引用 {unit} 的公开入口")
+            file_imports[path][unit] = modules
     excluded = raw.get("exclude_dirs", [])
     excluded_dirs = DEFAULT_EXCLUDED_DIRS | frozenset(_string_list(excluded, "exclude_dirs"))
-    return Policy(root, roots, source_roots, public_entries, excluded_dirs)
+    paths = _string_list(raw.get("exclude_paths", []), "exclude_paths")
+    excluded_paths = frozenset(_repository_path(root, item) for item in paths)
+    return Policy(root, roots, source_roots, public_entries, file_imports, excluded_dirs, excluded_paths)
 
 
 def _relative_parts(path: Path, root: Path) -> tuple[str, ...]:
@@ -176,20 +203,19 @@ def _resolve_absolute(policy: Policy, module: str) -> str | None:
     return None
 
 
-def _resolved_module_units(policy: Policy, module: str) -> set[str]:
-    unit = _resolve_absolute(policy, module)
-    return {unit} if unit else set()
-
-
 def _targets_for_import(policy: Policy, ref: ImportRef) -> list[ImportTarget]:
     targets: list[ImportTarget] = []
-    seen: set[tuple[str, str]] = set()
+    base = absolute_base(ref)
     for module in candidate_modules(ref):
-        for unit in _resolved_module_units(policy, module):
-            key = (module, unit)
-            if key not in seen:
-                seen.add(key)
-                targets.append(ImportTarget(module, unit))
+        unit = _resolve_absolute(policy, module)
+        # 显式深层路径按最近可定位的父模块判权；from 的普通符号不能当作子模块。
+        if module == base:
+            parent = module
+            while unit is None and "." in parent:
+                parent = parent.rpartition(".")[0]
+                unit = _resolve_absolute(policy, parent)
+        if unit:
+            targets.append(ImportTarget(module, unit))
     return targets
 
 
@@ -219,6 +245,9 @@ def _check_import(policy: Policy, ref: ImportRef) -> list[Violation]:
         target_root = root_for_unit(target_unit)
         allowed_roots = policy.roots[root_for_unit(source_unit)].may_import
         if target_root not in allowed_roots:
+            entries = policy.file_imports.get(path, {}).get(target_unit, ())
+            if all(item.module in entries for item in group):
+                continue
             modules = ", ".join(sorted({item.module for item in group}))
             violations.append(
                 Violation(
@@ -243,9 +272,14 @@ def _check_import(policy: Policy, ref: ImportRef) -> list[Violation]:
 
 def _python_files(policy: Policy) -> Iterable[Path]:
     for root_rule in policy.roots.values():
-        for path in sorted(root_rule.path.rglob("*.py")):
-            if not set(path.relative_to(root_rule.path).parts[:-1]) & policy.excluded_dirs:
-                yield path
+        for directory, dirs, files in os.walk(root_rule.path):
+            parent = Path(directory)
+            dirs[:] = sorted(
+                name for name in dirs if name not in policy.excluded_dirs and parent / name not in policy.excluded_paths
+            )
+            for name in sorted(files):
+                if name.endswith(".py"):
+                    yield parent / name
 
 
 def check_repository(root: Path, policy_path: Path | None = None) -> list[Violation]:

@@ -85,8 +85,8 @@ async def main() -> None:
                     agent_home = root / f"agent-{protocol}-{level}"
                     workspace.mkdir(parents=True)
                     agent_home.mkdir(parents=True)
-                    profile = SimpleNamespace(
-                        id=f"profile-{protocol}-{level}",
+                    expert = SimpleNamespace(
+                        id=f"expert-{protocol}-{level}",
                         workspace_id=f"workspace-{protocol}-{level}",
                         kind="default",
                         name=provider_id,
@@ -102,7 +102,7 @@ async def main() -> None:
                     text = ""
                     usage = None
                     try:
-                        request = await runtime.prepare_request(profile)
+                        request = await runtime.prepare_request(expert)
                         async for event in runtime.stream(
                             request,
                             f"conversation-{protocol}-{level}-{uuid4().hex}",

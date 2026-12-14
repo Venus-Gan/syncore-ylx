@@ -77,9 +77,9 @@ def main() -> None:
             )
             assert created.status_code == 201, created.text
             bootstrap = client.get("/api/workbench/bootstrap").json()
-            profile = bootstrap["snapshot"]["profile"]
+            workspace_id = bootstrap["current_workspace_id"]
             bound = client.patch(
-                f"/api/workbench/profiles/{profile['id']}",
+                f"/api/workbench/workspaces/{workspace_id}/runtime-config",
                 json={
                     "provider_id": "langfuse-cancel-provider",
                     "model": model,

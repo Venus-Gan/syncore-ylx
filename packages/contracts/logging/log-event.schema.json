@@ -54,6 +54,30 @@
     },
     "operation_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/operation_id" },
     "request_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/request_id" },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Host Run 不透明 ID；同一次用户意图内稳定。"
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "RunAttempt 不透明 ID；恢复或重试会变化。"
+    },
+    "invocation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "AgentInvocation 不透明 ID；用于关联 Run 内子调用。"
+    },
+    "conversation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Conversation 不透明 ID；仅用于关联，不表示响应头 request_id。"
+    },
     "trace_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/trace_id" },
     "span_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/span_id" },
     "client_id": { "$ref": "urn:syncore-ylx:contracts:correlation:ids:v1#/$defs/client_id" },

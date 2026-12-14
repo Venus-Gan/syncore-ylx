@@ -1,0 +1,19 @@
+{
+  "format": "syncore-desktop-portable-runtime",
+  "version": 1,
+  "platform": "linux-x86_64",
+  "python": {
+    "version": "3.13.11",
+    "implementation": "cpython"
+  },
+  "pbs": {
+    "release": "20251209",
+    "asset": "cpython-3.13.11+20251209-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "sha256": "315f01de8ed4d3c986c5b8efc20be8812544d11dc10cfe9769c685a21fb4b97a",
+    "upstream_url": "https://github.com/astral-sh/python-build-standalone/releases/download/20251209/cpython-3.13.11%2B20251209-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+  },
+  "uv": {
+    "python_platform": "x86_64-unknown-linux-gnu",
+    "python_version": "3.13.11"
+  }
+}

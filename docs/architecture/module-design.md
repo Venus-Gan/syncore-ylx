@@ -31,6 +31,8 @@
 | 可观测性 | operation/request/trace/run/attempt/invocation 等关联与脱敏 |
 | 验证与追踪 | 需求 ID、interface 测试、adapter 契约、直接调用方、迁移与真实验收 |
 
+异步执行与进程交付还需说明资源等待和交接期间的不变量及其反例，分别见 [H4 的并发约束](../specs/local-harness/h4-run-reliability.md#21-事件循环与实例互斥规划)和 [H8 的进程与交付边界](../specs/local-harness/h8-local-delivery.md)。
+
 只有目录、字段或成功路径不能视为闭环。spec 的 accepted 表示目标设计已评审，不表示代码已实现或测试已通过。
 
 ## 3. 对象与事实所有权

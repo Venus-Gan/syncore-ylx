@@ -11,7 +11,7 @@ from conftest import make_provider_service
 from artifacts import build_artifact_events, resolve_artifact_path
 from config import Settings
 from coordinator import RunCoordinator
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, ToolEventProjector, UsageEventProjector, _RuntimeEntry
@@ -31,8 +31,10 @@ def fixture_events(event_type: str, scenario: str = "model_tool_custom_usage") -
 
 
 def make_store(tmp_path: Path) -> WorkbenchStore:
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'g2b.db').as_posix()}")
-    run_migrations(store.engine.url.render_as_string(hide_password=False))
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'g2b.db').as_posix()}", tmp_path / "agent")
+    url = store.engine.url.render_as_string(hide_password=False)
+    run_contract_migrations(url)
+    run_migrations(url, "head")
     store.ensure_default("model-a", tmp_path / "workspace")
     return store
 
@@ -56,9 +58,9 @@ def make_runtime(tmp_path: Path) -> OctopRuntime:
     )
 
 
-def profile(tmp_path: Path, *, a2ui_enabled: bool = True) -> SimpleNamespace:
+def expert(tmp_path: Path, *, a2ui_enabled: bool = True) -> SimpleNamespace:
     return SimpleNamespace(
-        id="profile-a",
+        id="expert-a",
         workspace_id="workspace-a",
         workspace=str(tmp_path / "workspace"),
         agent_home=str(tmp_path / "agent-home"),
@@ -199,16 +201,16 @@ def test_workspace_artifact_uses_relative_path_hash_and_legacy_agent_home(tmp_pa
 def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and_missing(tmp_path):
     store = make_store(tmp_path)
     conversation = store.list_conversations()[0]
-    profile = store.get_profile(conversation.profile_id)
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
     run, _ = store.create_run(conversation.id, "artifact-path-12345678", "artifact")
-    workspace = Path(profile.workspace)
+    workspace = Path(store.get_workspace(conversation.workspace_id).root_path)
     target = workspace / "artifacts" / "report.md"
     target.parent.mkdir(parents=True)
     target.write_text("body", encoding="utf-8")
     digest = hashlib.sha256(b"body").hexdigest()
     artifact = store.save_artifact(
         run,
-        profile.id,
+        config.runtime_id,
         "report.md",
         "artifacts/report.md",
         "text/markdown",
@@ -221,14 +223,14 @@ def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
     traversal = store.save_artifact(
-        run, profile.id, "outside.txt", "../outside.txt", "text/plain", 7, root_kind="workspace"
+        run, config.runtime_id, "outside.txt", "../outside.txt", "text/plain", 7, root_kind="workspace"
     )
     with pytest.raises(Exception) as escaped:
         resolve_artifact_path(store, traversal)
     assert getattr(escaped.value, "status_code", None) == 403
 
     unc = store.save_artifact(
-        run, profile.id, "unc.txt", r"\\server\share\unc.txt", "text/plain", 1, root_kind="workspace"
+        run, config.runtime_id, "unc.txt", r"\\server\share\unc.txt", "text/plain", 1, root_kind="workspace"
     )
     with pytest.raises(Exception) as unc_error:
         resolve_artifact_path(store, unc)
@@ -241,14 +243,14 @@ def test_artifact_download_resolves_run_workspace_and_rejects_escape_symlink_and
         link = None
     if link is not None:
         symlink = store.save_artifact(
-            run, profile.id, "link.md", "artifacts/link.md", "text/plain", 7, root_kind="workspace"
+            run, config.runtime_id, "link.md", "artifacts/link.md", "text/plain", 7, root_kind="workspace"
         )
         with pytest.raises(Exception) as symlink_error:
             resolve_artifact_path(store, symlink)
         assert getattr(symlink_error.value, "status_code", None) == 403
 
     missing = store.save_artifact(
-        run, profile.id, "missing.md", "artifacts/missing.md", "text/plain", 0, root_kind="workspace"
+        run, config.runtime_id, "missing.md", "artifacts/missing.md", "text/plain", 0, root_kind="workspace"
     )
     with pytest.raises(Exception) as missing_error:
         resolve_artifact_path(store, missing)
@@ -287,13 +289,13 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
             "VALUES (?,?,?,?,?,?,?,?)",
             ("a1", "p1", "r1", "old.txt", "old.txt", "text/plain", 3, now),
         )
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         workspace = connection.execute("SELECT a2ui_enabled FROM workspaces WHERE id='w1'").fetchone()
         run = connection.execute("SELECT usage,a2ui_enabled FROM runs WHERE id='r1'").fetchone()
         artifact = connection.execute("SELECT root_kind,content_hash FROM artifacts WHERE id='a1'").fetchone()
-    assert version == "0015_reasoning_level"
+    assert version == "0017_h2_rewrite_history_ownership"
     assert workspace == (1,)
     assert run == (None, 1)
     assert artifact == ("agent_home", None)
@@ -302,21 +304,19 @@ def test_migration_backfills_old_runs_and_legacy_artifacts_without_fake_usage(tm
 def test_legacy_agent_home_artifact_download_is_explicit(tmp_path):
     store = make_store(tmp_path)
     conversation = store.list_conversations()[0]
-    profile = store.get_profile(conversation.profile_id)
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
     run, _ = store.create_run(conversation.id, "legacy-artifact-12345678", "legacy")
-    home = Path(profile.agent_home)
+    home = Path(config.runtime_home)
     home.mkdir(parents=True, exist_ok=True)
     target = home / "old.txt"
     target.write_text("old", encoding="utf-8")
-    artifact = store.save_artifact(run, profile.id, "old.txt", "old.txt", "text/plain", 3)
+    artifact = store.save_artifact(run, config.runtime_id, "old.txt", "old.txt", "text/plain", 3)
     assert artifact.root_kind == "agent_home"
     assert resolve_artifact_path(store, artifact) == target
 
 
 def test_workspace_artifact_http_download_streams_large_file(tmp_path):
-    from conftest import authorized_client
-
-    from main import create_app
+    from conftest import authorized_client, create_test_app
 
     settings = Settings(
         _env_file=None,
@@ -325,18 +325,18 @@ def test_workspace_artifact_http_download_streams_large_file(tmp_path):
         runtime="fake",
         stream_delay=0,
     )
-    with authorized_client(create_app(settings)) as client:
+    with authorized_client(create_test_app(settings)) as client:
         data = client.get("/api/workbench/bootstrap").json()
         store = client.app.state.store
         conversation = store.get_conversation(data["snapshot"]["conversation"]["id"])
-        profile = store.get_profile(conversation.profile_id)
+        config = store.runtime_config_for_workspace(conversation.workspace_id)
         run, _ = store.create_run(conversation.id, "large-artifact-12345678", "large")
         body = "x" * (1024 * 1024)
-        target = Path(profile.workspace) / "large.txt"
+        target = Path(store.get_workspace(conversation.workspace_id).root_path) / "large.txt"
         target.write_bytes(body.encode())
         artifact = store.save_artifact(
             run,
-            profile.id,
+            config.runtime_id,
             "large.txt",
             "large.txt",
             "text/plain",
@@ -382,7 +382,7 @@ async def test_coordinator_persists_real_usage_event_into_run_and_snapshot(tmp_p
     conversation = store.list_conversations()[0]
 
     class UsageRuntime(FakeRuntime):
-        async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
             yield {
                 "type": "usage",
                 "payload": {
@@ -411,7 +411,7 @@ async def test_coordinator_persists_real_usage_event_into_run_and_snapshot(tmp_p
 
 async def test_octop_stream_with_a2ui_disabled_does_not_run_parser(tmp_path):
     runtime = make_runtime(tmp_path)
-    request = runtime._build_request(profile(tmp_path, a2ui_enabled=False))[0]
+    request = runtime._build_request(expert(tmp_path, a2ui_enabled=False))[0]
     payload = '{"version":"1.0","createSurface":{"surfaceId":"raw","catalogId":"trusted","components":[]}}'
 
     class Agent:
@@ -448,8 +448,8 @@ async def test_octop_stream_with_a2ui_disabled_does_not_run_parser(tmp_path):
 
 def test_workspace_a2ui_setting_persists_and_disables_prompt_parser_and_run_snapshot(tmp_path):
     runtime = make_runtime(tmp_path)
-    enabled = runtime._build_request(profile(tmp_path, a2ui_enabled=True))[0]
-    disabled = runtime._build_request(profile(tmp_path, a2ui_enabled=False))[0]
+    enabled = runtime._build_request(expert(tmp_path, a2ui_enabled=True))[0]
+    disabled = runtime._build_request(expert(tmp_path, a2ui_enabled=False))[0]
     assert enabled.a2ui_enabled is True
     assert runtime.projector.prompt_snippet in enabled.system_prompt
     assert disabled.a2ui_enabled is False

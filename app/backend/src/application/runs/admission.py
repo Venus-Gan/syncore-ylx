@@ -5,8 +5,8 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
+from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeAdapter
-from application.runs.profile import effective_profile
 from errors import ConflictError
 
 
@@ -15,9 +15,17 @@ class AdmissionStore(Protocol):
 
     def get_conversation(self, conversation_id: str) -> Any: ...
 
-    def get_profile(self, profile_id: str) -> Any: ...
+    def runtime_identity_for_conversation(self, conversation: Any) -> Any: ...
+
+    def resolve_run_composition(self, conversation: Any) -> Any: ...
+
+    def require_workspace_expert_execution(self, workspace_expert_id: str, *, workspace_id: str) -> Any: ...
 
     def get_workspace(self, workspace_id: str) -> Any: ...
+
+    def get_expert(self, expert_id: str) -> Any: ...
+
+    def expert_id_for_workspace_expert(self, workspace_expert_id: str) -> str | None: ...
 
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> Any | None: ...
 
@@ -31,17 +39,30 @@ class AdmissionStore(Protocol):
 
 
 class RunAdmission:
-    """Run 准入：在 Profile 临界区内解析执行配置并持久化 Run。"""
+    """Run 准入：在运行身份临界区内解析执行配置并持久化 Run。"""
 
     def __init__(self, store: AdmissionStore, runtime: RuntimeAdapter):
         self.store = store
         self.runtime = runtime
-        self.profile_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.conversation_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     @asynccontextmanager
-    async def locked_profiles(self, profile_ids):
-        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
-        ordered = [self.profile_locks[profile_id] for profile_id in sorted(set(profile_ids))]
+    async def locked_runtimes(self, runtime_ids):
+        """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
+        ordered = [self.runtime_locks[runtime_id] for runtime_id in sorted(set(runtime_ids))]
+        for lock in ordered:
+            await lock.acquire()
+        try:
+            yield
+        finally:
+            for lock in reversed(ordered):
+                lock.release()
+
+    @asynccontextmanager
+    async def locked_conversations(self, conversation_ids):
+        """组合草稿更新与准入共用会话临界区，避免等待窗口内身份切换。"""
+        ordered = [self.conversation_locks[conversation_id] for conversation_id in sorted(set(conversation_ids))]
         for lock in ordered:
             await lock.acquire()
         try:
@@ -51,25 +72,55 @@ class RunAdmission:
                 lock.release()
 
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
+        async with self.locked_conversations({conversation_id}):
+            return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         conversation = self.store.get_conversation(conversation_id)
-        initial_profile = effective_profile(self.store.get_profile(conversation.profile_id), conversation)
-        async with self.locked_profiles({initial_profile.id}):
+        initial_identity = self.store.runtime_identity_for_conversation(conversation)
+        initial_expert = effective_expert(initial_identity, conversation)
+        lock_ids = {initial_expert.id}
+        if initial_identity.scope_kind == "workspace_expert":
+            owner_id = self.store.expert_id_for_workspace_expert(initial_identity.scope_id)
+            if owner_id:
+                # Expert PATCH/archive 锁 expert_id；WorkspaceExpert 准入也必须持有
+                # 该锁，才能在“检查无活动 Run → 写入 Snapshot”窗口内阻止定义漂移。
+                lock_ids.add(owner_id)
+        async with self.locked_runtimes(lock_ids):
             current = self.store.get_conversation(conversation_id)
             if current.archived_at is not None:
                 raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
-            # 锁外到锁内的等待窗口里 Profile 可能已更新；锁 ID 可以使用初始 Profile，
-            # 但进入临界区后必须重新读取并重建 effective_profile，不能复用旧快照。
-            profile = effective_profile(self.store.get_profile(current.profile_id), current)
-            workspace = self.store.get_workspace(current.profile.workspace_id)
-            if workspace.archived_at is not None:
-                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+            # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
             if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
                 return self.store.create_run(conversation_id, operation_id, message)
-            runtime_request = await self.runtime.prepare_request(profile)
+            # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
+            # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
+            composition, identity = self.store.resolve_run_composition(current)
+            if identity.scope_kind == "expert":
+                expert_record = self.store.get_expert(identity.scope_id)
+                if expert_record.archived_at is not None:
+                    raise ConflictError("expert_archived", "所属 Expert 已归档，请先恢复后再运行")
+            elif identity.scope_kind == "workspace_expert":
+                self.store.require_workspace_expert_execution(
+                    identity.scope_id,
+                    workspace_id=identity.workspace_id,
+                )
+            expert = effective_expert(identity, current)
+            # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
+            # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。
+            if identity.workspace_id:
+                workspace = self.store.get_workspace(identity.workspace_id)
+                if workspace.archived_at is not None:
+                    raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+                return self.store.create_run(conversation_id, operation_id, message)
+            runtime_request = await self.runtime.prepare_request(expert)
             return self.store.create_run(
                 conversation_id,
                 operation_id,
                 message,
                 runtime_request=runtime_request,
+                composition=composition,
+                identity=identity,
             )

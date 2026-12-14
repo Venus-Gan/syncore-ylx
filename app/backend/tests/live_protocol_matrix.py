@@ -115,8 +115,8 @@ async def main() -> None:
                 agent_home = root / "agents" / protocol
                 workspace.mkdir(parents=True)
                 agent_home.mkdir(parents=True)
-                profile = SimpleNamespace(
-                    id=f"profile-{protocol}",
+                expert = SimpleNamespace(
+                    id=f"expert-{protocol}",
                     workspace_id=f"workspace-{protocol}",
                     kind="default",
                     name=f"Live {protocol}",
@@ -132,7 +132,7 @@ async def main() -> None:
                 error: str | None = None
                 try:
                     async for event in runtime.stream(
-                        profile,
+                        expert,
                         f"conversation-{protocol}",
                         f"run-{protocol}",
                         "只回复 OK",

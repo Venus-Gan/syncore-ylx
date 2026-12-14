@@ -3,7 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from application.views import HomeFailure, HostHome, ProfileSummary, WorkspaceView
+from application.views import (
+    HomeFailure,
+    HostHome,
+    RuntimeHomeSummary,
+    WorkspaceRuntimeConfigView,
+    WorkspaceView,
+)
 
 
 class WorkspaceReader(Protocol):
@@ -13,11 +19,28 @@ class WorkspaceReader(Protocol):
 
     def get(self, workspace_id: str) -> WorkspaceView: ...
 
+    def runtime_config(self, workspace_id: str) -> WorkspaceRuntimeConfigView: ...
+
 
 class WorkspaceWriter(Protocol):
     def create(self, root_path: str, name: str | None) -> WorkspaceView: ...
 
     def update(self, workspace_id: str, name: str | None, a2ui_enabled: bool | None) -> WorkspaceView: ...
+
+    def update_runtime_config(
+        self,
+        workspace_id: str,
+        *,
+        prompt: str | None,
+        provider_id: str | None,
+        provider_id_set: bool,
+        model: str | None,
+        thinking: bool | None,
+        thinking_set: bool,
+        reasoning_level: str | None,
+        reasoning_level_set: bool,
+        expected_revision: int | None,
+    ) -> WorkspaceRuntimeConfigView: ...
 
     def activate(self, workspace_id: str) -> WorkspaceView: ...
 
@@ -39,7 +62,7 @@ class WorkspaceDeletionStore(Protocol):
 
     def current_id(self) -> str: ...
 
-    def profiles_for_workspace(self, workspace_id: str) -> list[ProfileSummary]: ...
+    def runtime_homes_for_workspace(self, workspace_id: str) -> list[RuntimeHomeSummary]: ...
 
     def conversation_ids_for_workspace(self, workspace_id: str) -> list[str]: ...
 
@@ -58,7 +81,7 @@ class WorkspaceDeletionStore(Protocol):
     def record_retention(
         self,
         workspace: WorkspaceView,
-        profile_id: str,
+        runtime_id: str,
         agent_home: Path,
         reason: str,
         detail: str,

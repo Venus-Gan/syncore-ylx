@@ -21,35 +21,121 @@ class WorkspaceView:
 
 
 @dataclass(frozen=True)
-class ProfileView:
+class ExpertView:
+    id: str
+    kind: str
+    name: str
+    description: str | None
+    prompt: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    agent_home: str
+    archived_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class WorkspaceExpertView:
     id: str
     workspace_id: str
+    expert_id: str
+    expert_revision: int
+    config_overrides: dict[str, Any]
+    runtime_home: str
+    archived_at: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class MemoryCommitView:
+    id: str
+    owner_kind: str
+    owner_id: str
+    source_conversation_id: str | None
+    source_run_id: str | None
+    source_attempt_id: str | None
+    actor_kind: str
+    actor_id: str
+    content: str
+    content_hash: str
+    revision: int
+    review_status: str
+    created_at: str
+    supersedes_id: str | None
+    copied_from_id: str | None
+    reviewed_at: str | None
+    reviewed_by_kind: str | None
+    reviewed_by_id: str | None
+    revoked: bool
+    revoked_at: str | None
+    revoked_by_kind: str | None
+    revoked_by_id: str | None
+    deleted: bool
+    deleted_at: str | None
+    deleted_by_kind: str | None
+    deleted_by_id: str | None
+
+
+@dataclass(frozen=True)
+class ConversationOwnerView:
+    """一个 Conversation 的显式运行所有者；Workspace 与 Expert 二选一。"""
+
     kind: str
+    scope_kind: str
+    scope_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
+    name: str
+    model: str
+    provider_id: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+
+
+@dataclass(frozen=True)
+class WorkspaceRuntimeConfigView:
+    workspace_id: str
+    runtime_id: str
     name: str
     model: str
     provider_id: str | None
     thinking: bool | None
     reasoning_level: str | None
     prompt: str
-    workspace: str
-    agent_home: str
+    runtime_revision: int
     created_at: str
     updated_at: str
-    runtime_revision: int = 1
-    a2ui_enabled: bool = True
 
 
 @dataclass(frozen=True)
-class ProfileSummary:
+class RuntimeHomeSummary:
+    runtime_id: str
+    runtime_home: str
+
+
+@dataclass(frozen=True)
+class ConversationParticipantView:
     id: str
-    agent_home: str
+    conversation_id: str
+    workspace_expert_id: str
+    role: str
+    created_at: str
+    expert_id: str
+    expert_name: str
+    workspace_expert_archived_at: str | None
 
 
 @dataclass(frozen=True)
 class ConversationView:
     id: str
-    profile_id: str
-    workspace_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     title: str
     title_source: str
     provider_id: str | None
@@ -62,6 +148,8 @@ class ConversationView:
     archived_at: str | None
     created_at: str
     updated_at: str
+    participants: list[ConversationParticipantView] = field(default_factory=list)
+    next_composition: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +234,61 @@ class SecretStoreStatusView:
 
 
 @dataclass(frozen=True)
+class RunCompositionView:
+    primary_kind: str
+    primary_id: str
+    participant_workspace_expert_ids: list[str]
+    requested_revision: int
+    created_at: str
+    hash: str
+
+
+@dataclass(frozen=True)
+class ExecutionSnapshotView:
+    id: str
+    scope_kind: str
+    scope_id: str
+    workspace_id: str | None
+    runtime_id: str
+    provider_id: str | None
+    model: str
+    thinking: bool | None
+    reasoning_level: str | None
+    runtime_revision: int
+    config_hash: str
+    prompt_hash: str
+    policy_hash: str
+    resolved_capabilities: dict[str, Any]
+    working_root: str
+    runtime_home: str
+    memory_namespace: str
+    a2ui_enabled: bool
+    composition: RunCompositionView | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class RunAttemptView:
+    id: str
+    run_id: str
+    execution_snapshot_id: str
+    attempt_no: int
+    parent_attempt_id: str | None
+    status: str
+    error: str | None
+    usage: dict[str, Any] | None
+    unknown_side_effects: bool
+    unknown_settled_at: str | None
+    unknown_settled_by: str | None
+    unknown_settlement_result: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+    updated_at: str
+    snapshot: ExecutionSnapshotView | None = None
+
+
+@dataclass(frozen=True)
 class RunView:
     id: str
     conversation_id: str
@@ -158,6 +301,9 @@ class RunView:
     usage: dict[str, Any] | None
     created_at: str
     updated_at: str
+    composition: RunCompositionView | None = None
+    active_attempt_id: str | None = None
+    attempts: list[RunAttemptView] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -179,6 +325,22 @@ class RunTraceStepView:
 
 
 @dataclass(frozen=True)
+class RunInvocationView:
+    id: str
+    run_id: str
+    attempt_id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
+    invocation_thread_id: str
+    status: str
+    usage: dict[str, Any] | None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True)
 class RunTraceView:
     run_id: str
     status: str
@@ -186,6 +348,7 @@ class RunTraceView:
     started_at: str
     ended_at: str | None
     steps: list[RunTraceStepView]
+    invocations: list[RunInvocationView] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -212,8 +375,10 @@ class A2UIView:
 @dataclass(frozen=True)
 class ArtifactView:
     id: str
-    profile_id: str
+    workspace_id: str | None
+    expert_owner_id: str | None
     run_id: str
+    attempt_id: str | None
     name: str
     root_kind: str | None
     relative_path: str
@@ -226,6 +391,7 @@ class ArtifactView:
 @dataclass(frozen=True)
 class ApprovalView:
     approval_id: str
+    attempt_id: str | None
     title: str
     description: str
     action: str
@@ -243,7 +409,7 @@ class ApprovalView:
 
 @dataclass(frozen=True)
 class SnapshotView:
-    profile: ProfileView
+    owner: ConversationOwnerView
     conversation: ConversationView
     runs: list[RunView]
     messages: list[MessageView]
@@ -260,7 +426,7 @@ class BootstrapView:
     workspaces: list[WorkspaceView]
     providers: list[ProviderView]
     current_workspace_id: str
-    profiles: list[ProfileView]
+    experts: list[ExpertView]
     conversations: list[ConversationView]
     snapshot: SnapshotView
     runtime: str
@@ -286,13 +452,13 @@ class ContextUsageView:
 
 @dataclass(frozen=True)
 class HostHome:
-    profile_id: str
+    runtime_id: str
     path: Path
 
 
 @dataclass(frozen=True)
 class HomeFailure:
-    profile_id: str
+    runtime_id: str
     path: Path
     detail: str
 

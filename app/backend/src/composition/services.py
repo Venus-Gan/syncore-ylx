@@ -7,18 +7,24 @@ from typing import Any
 
 from application.artifacts.use_cases import ArtifactDownloads
 from application.conversations.use_cases import ConversationCommands, ConversationQueries
-from application.profiles.use_cases import ProfileCommands, ProfileQueries
+from application.experts.use_cases import ExpertCommands, ExpertQueries
+from application.memory_commits.use_cases import MemoryCommitCommands, MemoryCommitQueries
 from application.providers.use_cases import ProviderCommands, ProviderQueries
 from application.runs.api_use_cases import RunCommands, RunQueries
 from application.workbench.use_cases import ArchiveQueries, BootstrapQueries
+from application.workspace_experts.use_cases import (
+    WorkspaceExpertCommands,
+    WorkspaceExpertQueries,
+)
 from application.workspaces.use_cases import WorkspaceCommands, WorkspaceQueries
 from composition.adapters import (
     ArtifactAdapter,
-    ConversationProfilesAdapter,
+    ConversationExpertsAdapter,
     ConversationRuntimeAdapter,
     ConversationStoreAdapter,
-    ProfileRuntimeAdapter,
-    ProfileStoreAdapter,
+    ExpertRuntimeAdapter,
+    ExpertStoreAdapter,
+    MemoryCommitStoreAdapter,
     ProviderBindingAdapter,
     ProviderCatalogAdapter,
     ProviderReferenceAdapter,
@@ -30,8 +36,13 @@ from composition.adapters import (
     RunReaderAdapter,
     RunTraceAdapter,
     WorkspaceDirectoryAdapter,
+    WorkspaceExpertRuntimeAdapter,
+    WorkspaceExpertStoreAdapter,
     WorkspaceStoreAdapter,
 )
+from persistence.expert_service import ExpertService
+from persistence.memory_commit_service import MemoryCommitService
+from persistence.workspace_expert_service import WorkspaceExpertService
 
 
 @dataclass(frozen=True)
@@ -40,8 +51,12 @@ class ApplicationServices:
     archives: ArchiveQueries
     workspaces: WorkspaceQueries
     workspace_commands: WorkspaceCommands
-    profiles: ProfileQueries
-    profile_commands: ProfileCommands
+    experts: ExpertQueries
+    expert_commands: ExpertCommands
+    workspace_experts: WorkspaceExpertQueries
+    workspace_expert_commands: WorkspaceExpertCommands
+    memory_commits: MemoryCommitQueries
+    memory_commit_commands: MemoryCommitCommands
     conversations: ConversationQueries
     conversation_commands: ConversationCommands
     providers: ProviderQueries
@@ -60,11 +75,22 @@ def build_services(
     secret_store: Any,
     coordinator: Any,
     settings: Any,
+    expert_lifecycle: ExpertService | None = None,
+    workspace_expert_lifecycle: WorkspaceExpertService | None = None,
 ) -> ApplicationServices:
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
-    profile_store = ProfileStoreAdapter(store)
+    lifecycle = expert_lifecycle or ExpertService(store.sessions, settings.data_dir, settings.openai_model)
+    expert_store = ExpertStoreAdapter(store, lifecycle)
+    instance_lifecycle = workspace_expert_lifecycle or WorkspaceExpertService(
+        store.sessions,
+        settings.data_dir,
+    )
+    lifecycle.cleanup_pending()
+    instance_lifecycle.cleanup_pending()
+    workspace_expert_store = WorkspaceExpertStoreAdapter(instance_lifecycle)
+    memory_commit_store = MemoryCommitStoreAdapter(MemoryCommitService(store.sessions))
     conversation_store = ConversationStoreAdapter(store, conversations, coordinator)
-    conversation_profiles = ConversationProfilesAdapter(store)
+    conversation_experts = ConversationExpertsAdapter(store)
     conversation_runtime = ConversationRuntimeAdapter(coordinator)
     binding = ProviderBindingAdapter(providers)
     provider_catalog = ProviderCatalogAdapter(providers, secret_store)
@@ -75,7 +101,7 @@ def build_services(
     return ApplicationServices(
         bootstrap=BootstrapQueries(
             workspace_store,
-            profile_store,
+            expert_store,
             conversation_store,
             conversation_store,
             provider_catalog,
@@ -89,21 +115,31 @@ def build_services(
             WorkspaceDirectoryAdapter(),
             workspace_store,
             coordinator,
+            binding,
+            settings.openai_model,
         ),
-        profiles=ProfileQueries(profile_store),
-        profile_commands=ProfileCommands(
-            profile_store,
-            profile_store,
-            ProfileRuntimeAdapter(coordinator),
+        experts=ExpertQueries(expert_store),
+        expert_commands=ExpertCommands(
+            expert_store,
+            expert_store,
+            ExpertRuntimeAdapter(coordinator, store),
             binding,
             coordinator,
             settings.openai_model,
         ),
-        conversations=ConversationQueries(conversation_store, conversation_profiles, conversation_runtime),
+        workspace_experts=WorkspaceExpertQueries(workspace_expert_store),
+        workspace_expert_commands=WorkspaceExpertCommands(
+            workspace_expert_store,
+            WorkspaceExpertRuntimeAdapter(coordinator),
+            coordinator,
+        ),
+        memory_commits=MemoryCommitQueries(memory_commit_store),
+        memory_commit_commands=MemoryCommitCommands(memory_commit_store),
+        conversations=ConversationQueries(conversation_store, conversation_experts, conversation_runtime),
         conversation_commands=ConversationCommands(
             conversation_store,
             conversation_store,
-            conversation_profiles,
+            conversation_experts,
             conversation_runtime,
             binding,
             coordinator,

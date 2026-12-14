@@ -4,7 +4,7 @@
 > 代码路径：`apps/cli`  
 > 状态：开发中  
 > 维护责任：暂未指定  
-> 最后核对：2026-12-09
+> 最后核对：2026-12-14
 
 ## 1. 功能与目标
 
@@ -19,6 +19,7 @@
 | 应用与基础设施启动 | 已实现 | `ylx dev` 联合启动 FastAPI 与 Vite |
 | 契约生成 | 已实现 | `ylx generate contracts` 生成 OpenAPI 与 TypeScript 产物 |
 | P0 测试编排 | 已实现 | `ylx test` 执行工作台、直接调用方、契约、交付根与后端内部 AST 检查；`--changed` 仍属 P1 |
+| 提交前检查安装 | 已实现 | `ylx install-hooks` 启用仓库 `.githooks`，提交前运行跨平台静态检查 |
 | 日志查询 | 规划 | `ylx logs ...`，等待日志 Schema 和查询接口 |
 | 数据库状态与迁移 | 规划 | `ylx db ...`，等待各模块迁移执行器和恢复验证 |
 
@@ -26,6 +27,7 @@
 
 - **负责**：命令行接口、参数校验、环境检查、退出码、调用项目原生工具。
 - **不负责**：业务规则、长期状态、服务进程内部逻辑、替代 pnpm/uv/Cargo/Docker Compose。
+- **Host 依赖**：CLI 只能编排 Host 进程，不得导入后端实现或启动入口。[交付根策略](../../../architecture-policy.yaml)按文件授权 Desktop 便携启动适配器：[launch.py](../../../apps/desktop/packaging/assets/launch.py) 只可导入 `contract_gate`，[staging_host.py](../../../apps/desktop/packaging/assets/staging_host.py) 只可导入 `main`。授权不含子模块，也不扩展到同目录脚本。
 - **代码归属**：`apps/cli/src/syncore_ylx_cli`；测试位于 `apps/cli/tests`。
 
 ## 3. 图形视图
@@ -83,6 +85,7 @@ flowchart LR
 | `ylx dev` | CLI | 已实现 | 联合启动前后端，退出时清理子进程 |
 | `ylx generate contracts` | CLI | 已实现 | 调用真实生成脚本并传播失败 |
 | `ylx test` | CLI | 已实现 | 执行当前 P0 最小必测集合，含交付根与后端内部 AST 门禁；`--changed`/`--all` 尚未注册 |
+| `ylx install-hooks` | CLI | 已实现 | 设置 `core.hooksPath=.githooks`；缺少钩子文件时返回 1 |
 | `ylx logs [operation_id]` | CLI | 规划 | 尚未注册 |
 | `ylx db <action>` | CLI | 规划 | 尚未注册；迁移与恢复流程见数据库 Runbook |
 
@@ -107,11 +110,12 @@ flowchart LR
 
 - 单元测试：版本回调、命令帮助、根目录查找、工具检查成功与缺失。
 - 安装 Smoke：隔离环境安装后执行 `ylx --version` 和 `ylx --help`。
-- P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`；均调用真实工程命令并传播非零退出码。
-- `ylx test` 启动前清理旧固定 `.pytest_tmp`，随后依次调用 `scripts/check_cross_platform_paths.py`、`scripts/check_boundaries.py` 与 `scripts/check_internal_architecture.py`；路径检查拒绝测试中的 POSIX 绝对路径，后两者检查交付根边界、后端 layer、hard deny、重复 port 与 legacy baseline 漂移。
+- P0 命令：`ylx setup`、`ylx dev`、`ylx generate contracts`、`ylx test`、`ylx install-hooks`；均调用真实工程命令并传播非零退出码。
+- `ylx test` 启动前清理旧固定 `.pytest_tmp`，随后依次调用 `scripts/check_cross_platform_paths.py`、`scripts/verify_cross_platform_registry.py`、`scripts/check_boundaries.py` 与 `scripts/check_internal_architecture.py`；路径检查跳过本地 staging 和包缓存，拒绝项目测试中的 POSIX 绝对路径，后两者检查交付根边界、后端 layer、hard deny、重复 port 与 legacy baseline 漂移。
+- [交付根检查器](../../../scripts/check_boundaries.py)扫描 Python 静态导入；按仓库相对路径跳过 `apps/desktop/dist` 和 `app/frontend/dist`，其他源码中的同名目录仍受检查。[边界回归](../../../apps/cli/tests/test_boundaries.py)使用真实策略和临时源码树验证启动授权、越界与生成目录排除。
 - 后续新增命令：补参数、成功、失败和退出码测试；跨工程命令增加契约或集成测试。
 - 安装、升级和排障见[CLI 使用手册](../../runbooks/cli.md)。
 
 ## 10. 历史
 
-参见[模块历史](history.md)。
+参见[模块历史](../../history/cli/README.md)。

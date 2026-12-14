@@ -71,6 +71,7 @@ def test_workbench_catalog_is_closed_to_one_custom_component():
     assert catalog["$defs"]["anyFunction"] == {"not": {}}
     assert set(catalog["components"]).isdisjoint({"Script", "Html", "Iframe", "WebView"})
 
+
 def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
     schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
     assert "a2ui_enabled" in schemas["WorkspaceDTO"]["properties"]
@@ -99,3 +100,68 @@ def test_openapi_exposes_local_token_contract():
     token_schema = schema["components"]["schemas"]["LocalTokenResponse"]
     assert token_schema["required"] == ["token"]
     assert token_schema["properties"]["token"]["type"] == "string"
+
+
+def test_openapi_exposes_memory_commit_lifecycle():
+    schema = load("openapi/workbench-openapi.json")
+    paths = schema["paths"]
+    assert "/api/workbench/memory-commits" in paths
+    assert "/api/workbench/memory-commits/{commit_id}" in paths
+    for suffix in ("review", "revoke", "copy"):
+        assert "/api/workbench/memory-commits/{commit_id}/" + suffix in paths
+    commit = schema["components"]["schemas"]["MemoryCommitDTO"]["properties"]
+    assert {
+        "owner_kind",
+        "owner_id",
+        "source_conversation_id",
+        "source_run_id",
+        "source_attempt_id",
+        "actor_kind",
+        "actor_id",
+        "content_hash",
+        "revision",
+        "review_status",
+        "supersedes_id",
+        "revoked",
+        "deleted",
+    } <= set(commit)
+    create = schema["components"]["schemas"]["MemoryCommitCreate"]
+    assert {"owner_kind", "owner_id", "content"} <= set(create["required"])
+    assert set(create["properties"]["owner_kind"]["enum"]) == {"expert", "workspace"}
+    review = schema["components"]["schemas"]["MemoryCommitReview"]
+    assert set(review["properties"]["decision"]["enum"]) == {"approved", "rejected"}
+
+
+def test_openapi_exposes_workspace_expert_lifecycle():
+    schema = load("openapi/workbench-openapi.json")
+    paths = schema["paths"]
+    assert "/api/workbench/workspace-experts" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}/sync" in paths
+    assert "/api/workbench/workspace-experts/{workspace_expert_id}/archive" in paths
+    instance = schema["components"]["schemas"]["WorkspaceExpertDTO"]["properties"]
+    assert {
+        "workspace_id",
+        "expert_id",
+        "expert_revision",
+        "config_overrides",
+        "runtime_home",
+        "archived_at",
+    } <= set(instance)
+    create = schema["components"]["schemas"]["WorkspaceExpertCreate"]
+    assert {"workspace_id", "expert_id"} <= set(create["required"])
+    overrides = schema["components"]["schemas"]["WorkspaceExpertConfigOverrides"]
+    assert set(overrides["properties"]) == {
+        "prompt",
+        "model",
+        "provider_id",
+        "thinking",
+        "reasoning_level",
+    }
+    assert overrides["additionalProperties"] is False
+    assert overrides.get("required", []) == []
+    assert instance["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+    assert create["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+    update = schema["components"]["schemas"]["WorkspaceExpertUpdate"]
+    assert update["required"] == ["config_overrides"]
+    assert update["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")

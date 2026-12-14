@@ -8,11 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import authorized_client
+from conftest import authorized_client, create_test_app
 
 from config import Settings
 from coordinator import RunCoordinator
-from main import create_app
 from observability import DisabledObservability
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
 from runtime_request import RuntimeRequest
@@ -47,8 +46,8 @@ class SpyRuntime(FakeRuntime):
     async def reset(self) -> None:
         self.reset_calls += 1
 
-    async def delete_conversation(self, profile, conversation_id: str) -> None:
-        del profile
+    async def delete_conversation(self, expert, conversation_id: str) -> None:
+        del expert
         self.deleted_conversations.append(conversation_id)
 
 
@@ -101,8 +100,8 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
             {"type": "vendor.unknown_future_event", "payload": {"safe": True}},
         ]
     )
-    profile = SimpleNamespace(
-        id="fixture-profile",
+    expert = SimpleNamespace(
+        id="fixture-expert",
         name="fixture",
         workspace=str(settings.workspace_dir),
         agent_home=str(settings.workspace_dir / "agent-home"),
@@ -113,7 +112,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
         thinking=None,
     )
     request = RuntimeRequest(
-        runtime_id="fixture-profile",
+        runtime_id="fixture-expert",
         workspace_id="fixture-workspace",
         workspace_dir=str(settings.workspace_dir),
         agent_home=str(settings.workspace_dir / "agent-home"),
@@ -124,7 +123,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
         runtime_revision=1,
         config_hash="0" * 64,
     )
-    runtime._build_request = lambda _profile: (request, [], {})
+    runtime._build_request = lambda _expert: (request, [], {})
 
     async def ensure_agent(_request, _providers, _fingerprints):
         return _RuntimeEntry(
@@ -137,7 +136,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
     runtime._ensure_agent = ensure_agent
 
     projected = []
-    async for event in runtime.stream(profile, "fixture-conversation", "fixture-run", "fixture", None):
+    async for event in runtime.stream(expert, "fixture-conversation", "fixture-run", "fixture", None):
         projected.append(event)
 
     assert {event["type"] for event in projected} >= {"text", "reasoning", "hitl_required"}
@@ -146,7 +145,7 @@ async def test_runtime_adapter_ignores_unknown_events(settings):
 
 def test_provider_change_does_not_reset_unrelated_runtime(settings):
     runtime = SpyRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         created = client.post(
             "/api/workbench/providers",
             json={
@@ -162,7 +161,7 @@ def test_provider_change_does_not_reset_unrelated_runtime(settings):
 
 def test_workspace_delete_does_not_require_loading_runtime(settings):
     runtime = SpyRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         initial_workspace = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
         workspace = client.post(
             "/api/workbench/workspaces",

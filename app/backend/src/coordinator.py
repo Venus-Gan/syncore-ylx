@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from pydantic import TypeAdapter
 
 from application.runs.admission import RunAdmission
+from application.runs.ask_expert import AskExpertService
 from application.runs.journal import (
     DURABLE_EXCLUSIONS,
     SUBSCRIBER_CLOSED,
@@ -43,6 +44,7 @@ class RunCoordinator:
         buffer_size: int = 2048,
         heartbeat_seconds: float = 15.0,
         cancel_timeout_seconds: float = 1.0,
+        ask_expert_timeout_seconds: float = 300.0,
     ):
         self.store = store
         self.runtime = runtime
@@ -53,12 +55,22 @@ class RunCoordinator:
             heartbeat_seconds=heartbeat_seconds,
             snapshot_provider=self.public_snapshot,
         )
+        self.ask_expert = AskExpertService(
+            store,
+            runtime,
+            self.journal.emit,
+            timeout_seconds=ask_expert_timeout_seconds,
+        )
+        binder = getattr(runtime, "bind_ask_expert_backend", None)
+        if callable(binder):
+            binder(self.ask_expert)
         self.loop = ExecutionLoop(
             store,
             runtime,
             self.journal,
             normalize_hitl_event=normalize_hitl_event,
             cancel_timeout_seconds=cancel_timeout_seconds,
+            ask_expert=self.ask_expert,
         )
 
     # 以下属性只暴露既有测试/调用方使用的观察面，写入方仍是唯一所有者。
@@ -95,19 +107,23 @@ class RunCoordinator:
         return self.loop.pending_tool_calls
 
     @property
-    def profile_locks(self) -> dict:
-        return self.admission.profile_locks
+    def runtime_locks(self) -> dict:
+        return self.admission.runtime_locks
 
     @property
     def closing(self) -> bool:
         return self.loop.closing
 
-    def locked_profiles(self, profile_ids):
-        """按 ID 排序获取多个 Profile 临界区，避免配置变更与 Run 准入交错。"""
-        return self.admission.locked_profiles(profile_ids)
+    def locked_runtimes(self, runtime_ids):
+        """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
+        return self.admission.locked_runtimes(runtime_ids)
+
+    def locked_conversations(self, conversation_ids):
+        """组合草稿更新与 Run 准入共用会话临界区。"""
+        return self.admission.locked_conversations(conversation_ids)
 
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        """在同一 Profile 锁内生成配置快照并持久化 Run。"""
+        """在同一运行身份锁内生成配置快照并持久化 Run。"""
         return await self.admission.admit_run(conversation_id, operation_id, message)
 
     def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
@@ -115,6 +131,25 @@ class RunCoordinator:
 
     async def cancel(self, run_id: str) -> None:
         await self.loop.cancel(run_id)
+
+    async def retry(self, run_id: str) -> None:
+        run, message = self.store.retry_run(run_id)
+        self.loop.start_run(run.id, message)
+
+    async def settle_unknown(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        result: str,
+        note: str | None,
+    ) -> None:
+        self.store.settle_unknown_side_effects(
+            run_id,
+            actor=actor,
+            result=result,
+            note=note,
+        )
 
     async def approve(
         self,

@@ -1,0 +1,10 @@
+# gitleaks 配置：在默认规则基础上，仅豁免测试夹具里被 generic-api-key 误报的假幂等键。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "F07 MemoryCommit 测试使用的假幂等键，不是真实凭据"
+regexes = [
+  '''f07-isolation-key''',
+  '''f07-create-1''',
+]

@@ -79,9 +79,9 @@ def _run_case(settings: Settings, provider_base: str, provider_env: dict[str, st
         )
         assert created.status_code == 201, created.text
         bootstrap = client.get("/api/workbench/bootstrap").json()
-        profile = bootstrap["snapshot"]["profile"]
+        workspace_id = bootstrap["current_workspace_id"]
         bound = client.patch(
-            f"/api/workbench/profiles/{profile['id']}",
+            f"/api/workbench/workspaces/{workspace_id}/runtime-config",
             json={
                 "provider_id": "resilience-provider",
                 "model": provider_env.get("OPENAI_MODEL_NAME", "deepseek-v4.1-flash"),

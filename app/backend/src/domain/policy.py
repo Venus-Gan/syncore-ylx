@@ -31,6 +31,7 @@ ALLOWED_TOOL_NAMES: tuple[str, ...] = (
     "glob",
     "grep",
     "ask_user_question",
+    "ask_expert",
 )
 DISABLED_TOOL_NAMES: tuple[str, ...] = (
     "bash",

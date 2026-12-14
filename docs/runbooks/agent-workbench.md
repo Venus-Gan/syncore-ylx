@@ -112,7 +112,7 @@ mise exec -- python scripts/check_docs.py
 
 `ylx test` 已包含交付根与后端内部 AST 检查；单独运行内部检查用于定位 layer、hard deny、重复 port 或 legacy baseline 漂移。CI 在有 PR base / push before 时追加 `--baseline-base-ref`，禁止通过新增 source+target 或增加计数扩大基线；同 target rekey 仍按新增拒绝。
 
-当前已验证：后端 41 项、公共契约 22 项、Web 42 项、CLI 15 项测试，以及 16 条浏览器 E2E。Ruff、TypeScript、Vite 构建、UI 和文档检查通过；旧 `0001_initial` 数据、真实 `.var/agent` 副本迁移与 0003 降级/升级通过。
+当前验证结论、未验证边界和生产 revision 统一见[项目当前状态](../status.md)；H2 的数字、证据索引和复现命令见[H2 收尾](../work/h2/closeout.md)与[H2 证据](../work/h2/evidence/README.md)。本节命令用于重放验证，不代表每次文档维护都要执行全量业务测试。
 
 浏览器 E2E 首次需要安装 Chromium：
 
@@ -145,23 +145,15 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 - Langfuse：默认 `SYNCore_LANGFUSE_ENABLED=false`，不构造客户端且零上报。显式开启时安装 `observability` dependency group，配置 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 或对应 secret_ref；运行 metadata 包含 operation/run/conversation/workspace/config hash。初始化、上报和 flush 失败只降级，不改变本地 Run 终态。
 - `migration-legacy.json`：仅由旧数据迁移脚本生成，记录迁移来源、目标与告警。
 
-默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个默认专家，Conversation 通过 Profile 的 `workspace_id` 派生归属。
+默认用户 Workspace 位于 `~/syncore-workspace/`，与数据根和 Agent Home 分离；仓库内不再创建运行数据。一个 Workspace 恰好有一个 WorkspaceRuntimeConfig；Conversation 直接保存 `workspace_id` 或 `expert_owner_id`，09 后不再有 `profile_id`。
 
-旧开发数据需要显式迁移，启动过程不会扫描或覆盖旧目录：
-
-```bash
-# 先停止后端；目标目录必须为空
-mise exec -- uv run --directory app/backend --no-sync python ../../../scripts/migrate_legacy_workbench.py \
-  --source .var/agent \
-  --target ~/.syncore-ylx \
-  --workspace-root ~/syncore-workspace
-```
-
-脚本先用 SQLite backup 复制数据库，再执行 Alembic 升级，把旧 Workspace 文件复制到目标 Workspace，把 runtime/artifacts 复制到 `agents/<profile-id>/`，最后写入迁移清单。`--dry-run` 只检查计划；目标非空或源库不是 `0001_initial` 时直接拒绝。
+09 的 0018 只能由显式 contract 命令应用：普通 Host 启动检测到旧 Profile/映射数据时会停在 0017 并失败，不自动迁移、不删除旧 Home。先按 [H2 迁移手册](h2-expert-migration.md) 执行 `scripts/h2_contract_apply.py --prepare`、创建 E0 备份与 E4/恢复演练报告，再用 `--apply` 完成受控删除。旧开发数据不再提供自动导入；`scripts/migrate_legacy_workbench.py` 只做只读检查并输出恢复指引，不会写目标库或复制旧目录。
 
 后端重启不会自动续跑，历史非终态 Run 会标记为 `interrupted`。页面重连先获取含 draft 和 last_seq 的快照，再续订 SSE；token delta 不进入数据库。
 
 不要执行会删除未跟踪本地数据的 `git clean -xfd`。备份和恢复操作前同时考虑应用 SQLite 与 Agent Home，不用 Git 回滚替代数据恢复。
+
+H2 Expert 迁移前必须在停写窗口建立基线：备份 Host DB 和显式 checkpoint DB，记录 schema、表计数、关系与 runtime_id 映射、Agent Home 文件 hash，并在新目录完成恢复验证。06 起备份 manifest 为 v3，只接受迁移后 WRC/Expert 新表与新所有权，v2 迁移前备份需用旧版本代码复核。步骤、失败停止和人工恢复入口见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
 ## 8. 排障
 

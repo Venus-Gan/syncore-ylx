@@ -124,6 +124,6 @@ mise exec -- uv run --directory app/backend --no-sync python tests/live_tool_hit
 
 - [Agent 工作台总览](../modules/agent-workbench/overview.md)
 - [启动、配置与恢复](agent-workbench.md)
-- [工作台历史](../modules/agent-workbench/history.md)
+- [工作台历史](../history/agent-workbench/README.md)
 - [同类实现参考](../architecture/reference-implementations.md)
 - [工具链版本治理](../architecture/toolchain-versioning.md)

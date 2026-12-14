@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from application.conversations.ports import ConversationReader, ConversationWriter
-from application.profiles.ports import ProfileReader
+from application.experts.ports import ExpertReader
 from application.providers.ports import ProviderCatalog
 from application.views import ArchiveView, BootstrapView
 from application.workspaces.ports import WorkspaceReader
@@ -13,14 +13,14 @@ class BootstrapQueries:
     def __init__(
         self,
         workspaces: WorkspaceReader,
-        profiles: ProfileReader,
+        experts: ExpertReader,
         conversations: ConversationReader,
         conversation_writer: ConversationWriter,
         providers: ProviderCatalog,
         runtime: str,
     ):
         self.workspaces = workspaces
-        self.profiles = profiles
+        self.experts = experts
         self.conversations = conversations
         self.conversation_writer = conversation_writer
         self.providers = providers
@@ -29,7 +29,7 @@ class BootstrapQueries:
     def load(self) -> BootstrapView:
         workspaces = self.workspaces.list()
         current_workspace_id = self.workspaces.current_id()
-        profiles = self.profiles.list()
+        experts = self.experts.list()
         conversations = self.conversations.list()
         current_conversation = next(
             (item for item in conversations if item.workspace_id == current_workspace_id),
@@ -43,11 +43,11 @@ class BootstrapQueries:
             workspaces=workspaces,
             providers=self.providers.list(),
             current_workspace_id=current_workspace_id,
-            profiles=profiles,
+            experts=experts,
             conversations=conversations,
             snapshot=snapshot,
             runtime=self.runtime,
-            model=snapshot.profile.model,
+            model=snapshot.owner.model,
         )
 
 

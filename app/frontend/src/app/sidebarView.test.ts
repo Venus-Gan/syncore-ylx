@@ -3,6 +3,7 @@ import type {Conversation} from '../api/types';
 import {
   ALL_WORKSPACES,
   SIDEBAR_FILTERS,
+  conversationOwnerName,
   conversationStatusKey,
   countByFilter,
   groupConversations,
@@ -14,8 +15,8 @@ import {
 
 function conversation(overrides: Partial<Conversation> & Pick<Conversation, 'id' | 'title'>): Conversation {
   return {
-    profile_id: 'profile-1',
     workspace_id: 'workspace-a',
+    expert_owner_id: null,
     title_source: 'auto',
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -27,6 +28,8 @@ const names = new Map([
   ['workspace-a', '工作区 A'],
   ['workspace-b', '工作区 B'],
 ]);
+
+const expertNames = new Map([['expert-a', '调研专家']]);
 
 const now = new Date(2026, 0, 5, 12, 0);
 const at = (day: number, hour: number) => new Date(2026, 0, day, hour, 0).toISOString();
@@ -115,12 +118,19 @@ describe('排序与搜索', () => {
     expect(sortConversations([older, newer], 'title').map(item => item.id)).toEqual(['newer', 'older']);
   });
 
-  it('搜索同时命中标题与工作区名', () => {
+  it('搜索同时命中标题、工作区名与 Expert 名', () => {
     const inB = conversation({id: 'b', title: '无关标题', workspace_id: 'workspace-b'});
-    const list = [older, inB];
+    const direct = conversation({
+      id: 'direct',
+      title: '直属会话',
+      workspace_id: null,
+      expert_owner_id: 'expert-a',
+    });
+    const list = [older, inB, direct];
     expect(searchConversations(list, 'beta', names).map(item => item.id)).toEqual(['older']);
     expect(searchConversations(list, '工作区 B', names).map(item => item.id)).toEqual(['b']);
-    expect(searchConversations(list, '  ', names)).toHaveLength(2);
+    expect(searchConversations(list, '调研专家', names, expertNames).map(item => item.id)).toEqual(['direct']);
+    expect(searchConversations(list, '  ', names)).toHaveLength(3);
   });
 });
 
@@ -148,6 +158,20 @@ describe('分组', () => {
     expect(groups.map(group => group.title)).toEqual(['工作区 A', '工作区 B', '未归属']);
     expect(groups[2].unassigned).toBe(true);
     expect(groups[0].workspaceId).toBe('workspace-a');
+  });
+
+  it('Expert 直属会话按专家单独成组且显示专家名', () => {
+    const direct = conversation({
+      id: 'expert-direct',
+      title: '专家直属',
+      workspace_id: null,
+      expert_owner_id: 'expert-a',
+    });
+    const groups = groupConversations([direct, today], 'workspace', names, now, {}, expertNames);
+    expect(groups.map(group => group.title)).toEqual(['工作区 A', '专家 · 调研专家']);
+    expect(groups[1].expertId).toBe('expert-a');
+    expect(groups[1].unassigned).toBeUndefined();
+    expect(conversationOwnerName(direct, names, expertNames)).toBe('专家 · 调研专家');
   });
 
   it('按状态分组时等待审批排在终态之前', () => {

@@ -85,9 +85,9 @@
 ## 当前架构落点
 
 - [config.py](../../app/backend/src/config.py) 已使用 `Path.home() / ".syncore-ylx"`，并支持 `SYNCore_DATA_DIR` 覆盖与 `0700/0600` 权限。
-- [main.py](../../app/backend/src/main.py) 已装配数据根、Workspace、默认专家与 Agent Home；不再创建仓库内 `.var/agent`。
-- [store.py](../../app/backend/src/store.py) 已由 Workspace 记录和 `agent_home` 归属替代 Profile 绝对 workspace。
-- [迁移脚本](../../scripts/migrate_legacy_workbench.py) 提供显式旧数据迁移，目标非空时拒绝覆盖。
+- [main.py](../../app/backend/src/main.py) 已装配数据根、Workspace/Expert 运行 Home 与旧 Home 清理；不再创建仓库内 `.var/agent`，也不再写旧 default Profile 镜像。
+- [store.py](../../app/backend/src/store.py) 以 WorkspaceRuntimeConfig/Expert 的所有权与运行 Home 替代 Profile 绝对 workspace；具体身份迁移见 ADR-0030。
+- [迁移脚本](../../scripts/migrate_legacy_workbench.py) 只做只读检查与备份恢复指引；09 后不再自动导入旧表或复制旧目录。
 - Workspace、专家和 Agent Home 的关系由 [ADR-0013](0013-workspace-profile-agent-home.md) 定义。
 - 总体架构见[总体架构](../architecture/overview.md)，模块状态见[Agent 工作台总览](../modules/agent-workbench/overview.md)。
 

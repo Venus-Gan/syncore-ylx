@@ -29,11 +29,20 @@ cross_unit_imports: public_only
 
 # 跨单元导入只允许命中公开入口；空列表表示该根尚无公开 Python 入口。
 public_entries:
-  app: []
+  app:
+    - main
+    - contract_gate
   apps: []
   services: []
   packages:
     - packages
+
+# 仅为便携启动适配器逐文件授权；入口精确匹配，不包含子模块。
+file_imports:
+  apps/desktop/packaging/assets/launch.py:
+    app: [contract_gate]
+  apps/desktop/packaging/assets/staging_host.py:
+    app: [main]
 
 # 运行时、缓存和本地资料目录不属于源码边界检查范围。
 exclude_dirs:
@@ -44,3 +53,8 @@ exclude_dirs:
   - __pycache__
   - node_modules
   - .local
+
+# 构建产物按仓库相对路径排除；源码中的同名目录仍要扫描。
+exclude_paths:
+  - apps/desktop/dist
+  - app/frontend/dist

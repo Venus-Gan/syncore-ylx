@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>长期记忆 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="memory"></c-nav>
+  <main class="main">
+    <c-topbar title="长期记忆" subtitle="显式提交、审查与撤销，不等同于 checkpoint"></c-topbar>
+    <div class="content"><div class="page">
+      <div class="page-heading"><div><h1>长期记忆</h1><p>只展示用户或运行时显式提交的内容；每次审查、撤销与来源都可追溯。</p></div><div class="page-actions"><button class="run-button" type="button"><svg class="icon"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>提交记忆</button></div></div>
+      <div class="filterbar"><input class="text-input" aria-label="搜索记忆" placeholder="搜索内容或来源"><select class="select-input" aria-label="所有者"><option>全部所有者</option><option>默认工作区</option><option>代码审查专家</option></select><select class="select-input" aria-label="审查状态"><option>全部状态</option><option>待审查</option><option>已通过</option><option>已撤销</option></select></div>
+      <section class="data-card" aria-label="记忆列表">
+        <div class="data-row header"><span>内容与所有者</span><span>来源</span><span>版本</span><span>状态</span><span>操作</span></div>
+        <div class="data-row"><div><strong>UI 重构不得改变业务契约</strong><small>默认工作区 · 2026-12-11 13:18</small></div><div><strong>Run #8AC7D837</strong><small>Attempt 01</small></div><span>v2</span><span class="run-chip warn">待审查</span><div class="row-actions"><a class="ghost-button" href="run.html">审查</a></div></div>
+        <div class="data-row"><div><strong>删除前先关闭 runtime</strong><small>代码审查专家 · 2026-12-11 12:06</small></div><div><strong>人工提交</strong><small>本地用户</small></div><span>v1</span><span class="run-chip good">已通过</span><div class="row-actions"><a class="ghost-button" href="run.html">查看</a></div></div>
+        <div class="data-row"><div><strong>旧 Profile 命名映射</strong><small>代码审查专家 · 2026-12-09 16:42</small></div><div><strong>迁移任务</strong><small>已撤销来源</small></div><span>v4</span><span class="run-chip">已撤销</span><div class="row-actions"><a class="ghost-button" href="run.html">查看</a></div></div>
+      </section>
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

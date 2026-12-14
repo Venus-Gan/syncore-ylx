@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 from application.conversations.ports import (
-    ConversationProfiles,
+    ConversationExperts,
     ConversationReader,
     ConversationRuntime,
     ConversationWriter,
-    ProviderBindings,
 )
-from application.ports import ProfileLocks
-from application.views import ContextUsageView, ConversationView, SnapshotView
+from application.ports import RuntimeLocks
+from application.providers.ports import ProviderBindings
+from application.views import (
+    ContextUsageView,
+    ConversationParticipantView,
+    ConversationView,
+    SnapshotView,
+)
+from domain.conversation_composition import normalize_next_composition
 from errors import WorkbenchError
 
 
@@ -18,23 +24,37 @@ class ConversationQueries:
     def __init__(
         self,
         conversations: ConversationReader,
-        profiles: ConversationProfiles,
+        experts: ConversationExperts,
         runtime: ConversationRuntime,
     ):
         self.conversations = conversations
-        self.profiles = profiles
+        self.experts = experts
         self.runtime = runtime
 
-    def list(self, profile_id: str | None = None, archived: bool = False) -> list[ConversationView]:
-        return self.conversations.list(profile_id, archived=archived)
+    def list(
+        self,
+        workspace_id: str | None = None,
+        expert_owner_id: str | None = None,
+        archived: bool = False,
+    ) -> list[ConversationView]:
+        if workspace_id and expert_owner_id:
+            raise WorkbenchError(
+                "conversation_owner_conflict",
+                "不能同时按 Workspace 与 Expert 过滤会话",
+                422,
+            )
+        return self.conversations.list(workspace_id, expert_owner_id, archived=archived)
 
     def snapshot(self, conversation_id: str) -> SnapshotView:
         return self.conversations.snapshot(conversation_id)
 
+    def participants(self, conversation_id: str) -> list[ConversationParticipantView]:
+        return self.conversations.participants(conversation_id)
+
     async def context_usage(self, conversation_id: str) -> ContextUsageView:
-        profile = self.profiles.effective_profile(conversation_id)
+        expert = self.experts.effective_expert(conversation_id)
         try:
-            usage = await self.runtime.context_usage(profile, conversation_id)
+            usage = await self.runtime.context_usage(expert, conversation_id)
         except Exception:
             usage = None
         if not usage:
@@ -57,27 +77,37 @@ class ConversationCommands:
         self,
         conversations: ConversationReader,
         writer: ConversationWriter,
-        profiles: ConversationProfiles,
+        experts: ConversationExperts,
         runtime: ConversationRuntime,
         providers: ProviderBindings,
-        locks: ProfileLocks,
+        locks: RuntimeLocks,
     ):
         self.conversations = conversations
         self.writer = writer
-        self.profiles = profiles
+        self.experts = experts
         self.runtime = runtime
         self.providers = providers
         self.locks = locks
 
-    def create(self, workspace_id: str | None, title: str) -> ConversationView:
-        return self.writer.create(workspace_id, title)
+    async def create(
+        self,
+        workspace_id: str | None,
+        title: str,
+        *,
+        expert_owner_id: str | None = None,
+    ) -> ConversationView:
+        if expert_owner_id is None:
+            return self.writer.create(workspace_id, title)
+        # 与 Expert 归档共用同一运行身份锁，避免归档检查与新建会话交错。
+        async with self.locks.locked_runtimes({expert_owner_id}):
+            return self.writer.create(workspace_id, title, expert_owner_id=expert_owner_id)
 
     def rename(self, conversation_id: str, title: str) -> ConversationView:
         return self.writer.rename(conversation_id, title)
 
     async def archive(self, conversation_id: str) -> ConversationView:
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             return self.writer.archive(conversation_id)
 
     def unarchive(self, conversation_id: str) -> ConversationView:
@@ -95,8 +125,8 @@ class ConversationCommands:
         if provider_id is None or model is None:
             raise WorkbenchError("model_selection_required", "必须同时选择 Provider 和模型", 422)
         conversation = self.conversations.get(conversation_id)
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             self.providers.validate_binding(provider_id, model)
             next_level = (
                 reasoning_level
@@ -115,9 +145,37 @@ class ConversationCommands:
                 reasoning_level_set,
             )
 
+    async def attach_participant(
+        self,
+        conversation_id: str,
+        workspace_expert_id: str,
+    ) -> ConversationParticipantView:
+        async with self.locks.locked_conversations({conversation_id}):
+            return self.writer.attach_participant(conversation_id, workspace_expert_id)
+
+    async def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
+        async with self.locks.locked_conversations({conversation_id}):
+            self.writer.detach_participant(conversation_id, workspace_expert_id)
+
+    async def update_next_composition(
+        self,
+        conversation_id: str,
+        primary_workspace_expert_id: str | None,
+        participant_workspace_expert_ids: list[str],
+    ) -> ConversationView:
+        try:
+            next_composition = normalize_next_composition(
+                primary_workspace_expert_id,
+                participant_workspace_expert_ids,
+            )
+        except ValueError as exc:
+            raise WorkbenchError("next_composition_invalid", str(exc), 422) from exc
+        async with self.locks.locked_conversations({conversation_id}):
+            return self.writer.update_next_composition(conversation_id, next_composition)
+
     async def delete(self, conversation_id: str) -> None:
-        profile = self.profiles.effective_profile(conversation_id)
-        async with self.locks.locked_profiles({profile.id}):
+        expert = self.experts.effective_expert(conversation_id)
+        async with self.locks.locked_runtimes({expert.id}):
             self.writer.ensure_deletable(conversation_id)
-            await self.runtime.delete_conversation(profile, conversation_id)
+            await self.runtime.delete_conversation(expert, conversation_id)
             self.writer.delete(conversation_id)

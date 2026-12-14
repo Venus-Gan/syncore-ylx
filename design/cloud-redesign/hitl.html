@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>等待人工确认 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="workbench"></c-nav>
+  <main class="main">
+    <c-topbar title="修改并验证代码" subtitle="Run #8AC7D837 · 等待你决定"></c-topbar>
+    <div class="workspace-main">
+      <div class="content">
+        <div class="conversation">
+          <div class="run-summary"><span class="run-chip warn">需要人工确认</span><div><strong>云灵汐已暂停执行</strong><small>在你作出决定前，不会写入文件或执行命令</small></div></div>
+          <div class="message-list">
+            <article class="message user"><div class="avatar">你</div><div class="bubble"><div class="bubble-meta">你 · 13:26</div><p>重构工作台的信息架构，并保留现有业务契约。</p></div></article>
+            <article class="message"><div class="avatar">灵</div><div class="bubble"><div class="bubble-meta">云灵汐 · 13:27</div><p>我已完成现状审计并准备修改 `App.tsx` 与相关样式。下一步将调整组件结构，随后运行前端测试。</p></div></article>
+          </div>
+        </div>
+      </div>
+      <section class="hitl" aria-labelledby="approval-title">
+        <div class="hitl-head"><div><div class="eyebrow">写入前确认</div><h2 class="hitl-title" id="approval-title">允许修改 4 个前端文件？</h2><p class="hitl-copy">操作范围仅限于 `app/frontend/src`；不会修改后端、数据库或供应商凭据。</p></div></div>
+        <div class="command">src/app/App.tsx
+src/app/Sidebar.tsx
+src/styles/tokens.css
+src/styles/app.css</div>
+        <div class="hitl-actions"><a class="run-button" href="run.html"><svg class="icon"><use href="icons.svg#ic-tabler-check-outline"></use></svg>批准并继续</a><a class="danger-button" href="workbench.html">拒绝</a><a class="ghost-button" href="run.html">查看完整差异</a></div>
+      </section>
+      <c-composer prompt="请补充你希望调整的范围或约束…"></c-composer>
+    </div>
+  </main>
+</div>
+</body>
+</html>

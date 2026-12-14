@@ -20,9 +20,9 @@
 
 | 类别 | 示例 | 当前状态 | 事实源 |
 | --- | --- | --- | --- |
-| 语言运行时 | Python、Node.js、Rust | Python/Node 开发基线已选定；Rust 未定 | 版本管理器或工程配置 |
-| 框架与库 | FastAPI、React、octop-harness、A2UI | 本地工作台初始组合已选定，完整验证待完成 | 各工程 manifest 与锁文件 |
-| 包管理器 | uv、pnpm、Cargo、npm | uv/pnpm 开发版本已选定；其余未定 | 版本管理器、根 `package.json` 与 CI |
+| 语言运行时 | Python、Node.js、Rust | Python/Node/Rust 开发基线已选定 | 版本管理器或工程配置 |
+| 框架与库 | FastAPI、React、octop-harness、A2UI | 当前组合已选定；各环境验证范围见项目状态 | 各工程 manifest 与锁文件 |
+| 包管理器 | uv、pnpm、Cargo、npm | uv/pnpm 开发版本已选定；Cargo 随 Rust 工具链 | 版本管理器、根 `package.json` 与 CI |
 | 数据与中间件 | SQLite、PostgreSQL、Redis、Kafka、ELK Stack | 当前使用本地 SQLite；服务与镜像版本未定 | 工程配置、Compose/部署配置及兼容测试 |
 | 构建与生成器 | OpenAPI/Schema 生成工具 | 未选型 | 生成配置与锁文件 |
 | CI 工具 | Actions、扫描器、测试运行器 | 只在 CI 声明实际使用版本 | `.github/workflows` |
@@ -34,12 +34,13 @@
 
 | 技术 | 推荐开发版本 | 锁定方式 | 当前验证状态 |
 | --- | --- | --- | --- |
-| Python | `3.13` | minor 固定，允许 patch 更新 | Windows 本机后端安装、导入和 16 项测试通过；Linux CI 待运行 |
-| uv | `0.13.9` | 开发与 CI 固定具体版本 | 项目内安装与冻结同步通过；CI 待运行 |
-| Node.js | `26` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite 构建和 Chrome E2E 通过；CI 待运行 |
-| pnpm | `12.21.0` | `mise.toml` 与根 `packageManager` 一致性固定 | 冻结安装、构建与测试通过；CI 待运行 |
+| Python | `3.13` | minor 固定，允许 patch 更新 | Linux/Windows 后端与 CI 已通过；范围见项目状态 |
+| uv | `0.13.9` | 开发与 CI 固定具体版本 | 冻结同步与 CI 通过 |
+| Node.js | `26` LTS | minor 固定，允许 patch 更新 | TypeScript、Vite、Chrome E2E 与 CI 通过 |
+| pnpm | `12.21.0` | `mise.toml` 与根 `packageManager` 一致性固定 | 冻结安装、构建、测试与 CI 通过 |
+| Rust | `stable`（当前 1.100 基线；工程最低 `1.90`，允许 patch/minor 兼容更新） | `mise.toml` 使用 stable channel；`Cargo.toml` 声明最低版本与 lockfile | Linux D0 构建、测试与窗口验收通过 |
 
-`app/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
+`app/backend` 初始化时使用 `requires-python = ">=3.13"` 声明最低实现条件，开发环境和 CI 选择 `3.13`。Desktop Shell 的 `rust-version = "1.90"` 是该工程最低实现条件，不是全项目其他 Rust 工具的统一承诺。现有 `apps/cli` 与 `packages/contracts` 的 `>=3.11` 仍是各自包的实现条件，不自动抬高为全项目最低支持版本。
 
 ### 3.2 Python 依赖
 
@@ -56,7 +57,7 @@
 | a2ui-core | `==0.8.0` | 0.8.0 | 精确锁定 |
 | a2ui-agent-sdk | `==0.13.0` | 0.13.0 | 精确锁定 |
 
-上述组合已在 Python 3.13 下完成一次仅解析、不安装的依赖求解，共解出 103 个包，没有发现版本冲突。该结果不是安装、导入、CI 或真实模型验证。DeepAgents、LangChain、LangGraph、Starlette 等传递依赖由 `uv.lock` 固定，不在 manifest 重复钉死；代码直接 import 的包必须显式声明为直接依赖。
+传递依赖由 `uv.lock` 固定，不在 manifest 重复钉死；代码直接 import 的包必须显式声明为直接依赖。实际验证范围见[项目当前状态](../status.md)。
 
 ### 3.3 TypeScript 与 A2UI Web 依赖
 
@@ -72,17 +73,23 @@
 | A2UI protocol | `v1.0` | 独立协议版本，不等于任何 npm/PyPI 包版本 |
 | syncore-ylx Catalog | 独立版本 | 随受信组件契约演进，不随包号推断 |
 
-A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React 19.2、TypeScript 6 和 Vite 8。上述版本是当前选型，Node 26 安装、前端构建及 A2UI 端到端验证尚未完成。
+A2UI 协议版本与 npm/PyPI 包版本分别管理；当前前端安装、构建与 A2UI 浏览器链路已验证。
 
 ### 3.4 哪些版本允许范围，哪些必须精确
 
-- 语言 runtime 固定 minor；包管理器固定具体版本。
+- Python/Node 语言 runtime 固定 minor；Rust 跟随 stable channel、由工程声明最低版本和 lockfile 固定实际解析；包管理器固定具体版本。
 - octop-harness、A2UI 包、React/react-dom 使用精确版本。
 - FastAPI、Pydantic、Uvicorn 限定 minor；成熟依赖可以使用有边界的兼容范围。
 - 所有应用的直接和传递依赖最终由 lockfile 精确固定。
 - 对外发布的公共库使用兼容范围，不能用应用 lockfile 限制其消费者。
 - Docker 镜像在生产部署时固定版本，重要交付固定 digest；当前不提前选择。
 - 模型 ID、provider preset 属于运行配置，不作为工具链版本锁定。
+
+### 3.5 Linux staging 便携运行时
+
+`apps/desktop/packaging/runtime-lock.json` 固定 Linux x86_64 spike 的 PBS `20251209`、CPython `3.13.11`、目标 triple 和资产 SHA-256；它与开发 Python 3.13 保持同 minor，但仅属于本次 staging 验证组合，不是生产支持承诺。`scripts/check_toolchain.py` 校验 minor、PBS 元数据和摘要完整性。
+
+构建使用冻结 uv 导出、wheel-only `--target` 安装与目标依赖版本/import 验收。其他平台不继承该组合；PBS、CPython patch 或目标变化必须重新构建并执行重定位 smoke。
 
 ## 4. 当前实现条件与未验证事项
 
@@ -91,9 +98,9 @@ A2UI 官方 React renderer 声明支持 React 17–19，官方示例使用 React
 - CLI 的 Typer 等依赖以下限和 `apps/cli/uv.lock` 记录；contracts 测试依赖由 `packages/contracts/uv.lock` 固定。
 - 后端内部 AST 门禁 `scripts/check_internal_architecture.py` 复用 CLI 开发环境已有的 PyYAML，只在 `ylx test` 和 CI 的 CLI 作业执行，不向 `app/backend` 增加运行时依赖。
 - CI 的内部边界步骤使用 `fetch-depth: 0`，在 PR 使用 base SHA、push 使用 before SHA 做 baseline 净增长比较；`workflow_dispatch` 或无可用 before 时只执行当前扫描，不把“无 base”当作全局放行。
-- `app/backend`、根 TypeScript 工作区及其 manifest/lockfile 已初始化并完成本机安装构建；真实模型验证尚未完成。
-- workbench CI 在 Ubuntu 与 Windows 两个平台执行，matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台；跨平台路径由 `scripts/check_cross_platform_paths.py` 在测试入口检查。
-- Rust、Docker、Git、部署镜像和生产版本仍未决策；Windows 本机验证不自动扩展为完整操作系统支持矩阵，`ylx doctor` 只按正式事实源校验。
+- `app/backend` 与 TypeScript 工作区已完成安装构建；真实外部 Provider 的已验证范围见[项目当前状态](../status.md)，不在此重复登记。
+- workbench CI 在 Ubuntu 与 Windows 两个平台执行，matrix 使用 `fail-fast: false`，一个平台失败不会取消另一个平台；跨平台路径与 runtime Home SQLite 句柄由 `scripts/check_cross_platform_paths.py` 在测试入口检查（Windows 上 `with sqlite3.connect` 不关闭连接，会触发 `WinError 32`）。
+- Docker、Git、部署镜像和生产版本仍未决策；Windows 本机验证不自动扩展为完整操作系统支持矩阵，`ylx doctor` 只按正式事实源校验。
 
 ## 5. 正式确定或升级一个版本时
 
@@ -120,8 +127,8 @@ octop-harness 或 A2UI 升级还必须验证 runtime 初始化、流式事件、
 
 开发工具采用以下事实源分工：
 
-- `mise.toml` 管理 Python、Node.js、uv 和 pnpm 的开发运行时；根 `packageManager` 声明同一份 pnpm 版本并做一致性检查。
-- `mise.toml` 锁定各工具版本：语言 runtime 固定 minor（Python `3.13`、Node `26`，允许 patch 更新），包管理器 uv/pnpm 固定具体版本；初始化和 CI 使用 `mise install`，命令通过 `mise exec` 运行，不做全局版本切换。
+- `mise.toml` 管理 Python、Node.js、Rust、uv 和 pnpm 的开发运行时；根 `packageManager` 声明同一份 pnpm 版本并做一致性检查。
+- `mise.toml` 锁定各工具版本：Python `3.13`、Node `26` 固定 minor 并允许 patch 更新，Rust 使用 `stable` channel（当前基线 1.100，工程最低 1.90），包管理器 uv/pnpm 固定具体版本；初始化和 CI 使用 `mise install`，命令通过 `mise exec` 运行，不做全局版本切换。
 - 依赖下载镜像由使用者按网络环境自行选择，项目在配置、脚本和文档中都不固定镜像源。任何镜像都只改变下载通道，不得改变锁定版本或 hash；切换镜像不需要修改仓库文件。
 - `app/backend/pyproject.toml` 与 `app/backend/uv.lock` 管理本地后端依赖；`.venv` 在本机生成，不建立包含所有 Python 工具的巨型根环境。
 - 根 `package.json`、`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 管理 Web 和 `packages/typescript` 的项目依赖；`node_modules` 在本机生成。

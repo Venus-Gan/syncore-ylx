@@ -96,10 +96,10 @@
         }
       }
     },
-    "/api/workbench/profiles": {
+    "/api/workbench/experts": {
       "get": {
-        "summary": "Profiles",
-        "operationId": "profiles_api_workbench_profiles_get",
+        "summary": "Experts",
+        "operationId": "experts_api_workbench_experts_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -107,10 +107,46 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProfileDTO"
+                    "$ref": "#/components/schemas/ExpertDTO"
                   },
                   "type": "array",
-                  "title": "Response Profiles Api Workbench Profiles Get"
+                  "title": "Response Experts Api Workbench Experts Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Expert",
+        "operationId": "create_expert_api_workbench_experts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -118,18 +154,55 @@
         }
       }
     },
-    "/api/workbench/profiles/{profile_id}": {
-      "patch": {
-        "summary": "Update Profile",
-        "operationId": "update_profile_api_workbench_profiles__profile_id__patch",
+    "/api/workbench/experts/{expert_id}": {
+      "get": {
+        "summary": "Expert",
+        "operationId": "expert_api_workbench_experts__expert_id__get",
         "parameters": [
           {
-            "name": "profile_id",
+            "name": "expert_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Profile Id"
+              "title": "Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Expert",
+        "operationId": "update_expert_api_workbench_experts__expert_id__patch",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
             }
           }
         ],
@@ -138,7 +211,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProfileUpdate"
+                "$ref": "#/components/schemas/ExpertUpdate"
               }
             }
           }
@@ -149,7 +222,962 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileDTO"
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Expert",
+        "description": "永久删除必须已归档、显式确认且无活动 Run/WorkspaceExpert 引用。",
+        "operationId": "delete_expert_api_workbench_experts__expert_id__delete",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
+            }
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Confirm"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/experts/{expert_id}/archive": {
+      "post": {
+        "summary": "Archive Expert",
+        "operationId": "archive_expert_api_workbench_experts__expert_id__archive_post",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/experts/{expert_id}/unarchive": {
+      "post": {
+        "summary": "Unarchive Expert",
+        "operationId": "unarchive_expert_api_workbench_experts__expert_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/experts/{expert_id}/conversations": {
+      "post": {
+        "summary": "Create Expert Conversation",
+        "operationId": "create_expert_conversation_api_workbench_experts__expert_id__conversations_post",
+        "parameters": [
+          {
+            "name": "expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertConversationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts": {
+      "get": {
+        "summary": "Workspace Experts",
+        "operationId": "workspace_experts_api_workbench_workspace_experts_get",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                  },
+                  "title": "Response Workspace Experts Api Workbench Workspace Experts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Workspace Expert",
+        "operationId": "create_workspace_expert_api_workbench_workspace_experts_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceExpertCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}": {
+      "get": {
+        "summary": "Workspace Expert",
+        "operationId": "workspace_expert_api_workbench_workspace_experts__workspace_expert_id__get",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Workspace Expert",
+        "operationId": "update_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__patch",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceExpertUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Workspace Expert",
+        "operationId": "delete_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__delete",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}/sync": {
+      "post": {
+        "summary": "Sync Workspace Expert",
+        "operationId": "sync_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__sync_post",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/workspace-experts/{workspace_expert_id}/archive": {
+      "post": {
+        "summary": "Archive Workspace Expert",
+        "operationId": "archive_workspace_expert_api_workbench_workspace_experts__workspace_expert_id__archive_post",
+        "parameters": [
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceExpertDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits": {
+      "get": {
+        "summary": "Memory Commits",
+        "operationId": "memory_commits_api_workbench_memory_commits_get",
+        "parameters": [
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "review_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Review Status"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Revoked"
+            }
+          },
+          {
+            "name": "include_deleted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Deleted"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryCommitDTO"
+                  },
+                  "title": "Response Memory Commits Api Workbench Memory Commits Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Memory Commit",
+        "operationId": "create_memory_commit_api_workbench_memory_commits_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}": {
+      "get": {
+        "summary": "Memory Commit",
+        "operationId": "memory_commit_api_workbench_memory_commits__commit_id__get",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Revoked"
+            }
+          },
+          {
+            "name": "include_deleted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Deleted"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Memory Commit",
+        "operationId": "delete_memory_commit_api_workbench_memory_commits__commit_id__delete",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "name": "actor_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "runtime"
+              ],
+              "type": "string",
+              "default": "user",
+              "title": "Actor Kind"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "local-user",
+              "title": "Actor Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/review": {
+      "post": {
+        "summary": "Review Memory Commit",
+        "operationId": "review_memory_commit_api_workbench_memory_commits__commit_id__review_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/revoke": {
+      "post": {
+        "summary": "Revoke Memory Commit",
+        "operationId": "revoke_memory_commit_api_workbench_memory_commits__commit_id__revoke_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          },
+          {
+            "name": "owner_kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "expert",
+                "workspace"
+              ],
+              "type": "string",
+              "title": "Owner Kind"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitActor"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/memory-commits/{commit_id}/copy": {
+      "post": {
+        "summary": "Copy Memory Commit",
+        "operationId": "copy_memory_commit_api_workbench_memory_commits__commit_id__copy_post",
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Commit Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCommitCopy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCommitDTO"
                 }
               }
             }
@@ -173,7 +1201,7 @@
         "operationId": "conversations_api_workbench_conversations_get",
         "parameters": [
           {
-            "name": "profile_id",
+            "name": "workspace_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -185,7 +1213,23 @@
                   "type": "null"
                 }
               ],
-              "title": "Profile Id"
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "expert_owner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expert Owner Id"
             }
           },
           {
@@ -496,6 +1540,92 @@
         }
       }
     },
+    "/api/workbench/workspaces/{workspace_id}/runtime-config": {
+      "get": {
+        "summary": "Workspace Runtime Config",
+        "operationId": "workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_get",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRuntimeConfigDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Workspace Runtime Config",
+        "operationId": "update_workspace_runtime_config_api_workbench_workspaces__workspace_id__runtime_config_patch",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceRuntimeConfigUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRuntimeConfigDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/workspaces/{workspace_id}/archive": {
       "post": {
         "summary": "Archive Workspace",
@@ -628,6 +1758,186 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/participants": {
+      "get": {
+        "summary": "Conversation Participants",
+        "operationId": "conversation_participants_api_workbench_conversations__conversation_id__participants_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationParticipantDTO"
+                  },
+                  "title": "Response Conversation Participants Api Workbench Conversations  Conversation Id  Participants Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach Conversation Participant",
+        "operationId": "attach_conversation_participant_api_workbench_conversations__conversation_id__participants_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationParticipantCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationParticipantDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/participants/{workspace_expert_id}": {
+      "delete": {
+        "summary": "Detach Conversation Participant",
+        "operationId": "detach_conversation_participant_api_workbench_conversations__conversation_id__participants__workspace_expert_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "workspace_expert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Expert Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/next-composition": {
+      "patch": {
+        "summary": "Update Conversation Next Composition",
+        "operationId": "update_conversation_next_composition_api_workbench_conversations__conversation_id__next_composition_patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationNextCompositionUpdate"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1477,6 +2787,94 @@
         }
       }
     },
+    "/api/workbench/runs/{run_id}/retry": {
+      "post": {
+        "summary": "Retry",
+        "operationId": "retry_api_workbench_runs__run_id__retry_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/runs/{run_id}/settle-unknown": {
+      "post": {
+        "summary": "Settle Unknown",
+        "operationId": "settle_unknown_api_workbench_runs__run_id__settle_unknown_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnknownSideEffectSettlementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/runs/{run_id}/approval": {
       "post": {
         "summary": "Approval",
@@ -1681,6 +3079,17 @@
             "type": "string",
             "title": "Approval Id"
           },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -1883,13 +3292,42 @@
             "type": "string",
             "title": "Id"
           },
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
           },
           "run_id": {
             "type": "string",
             "title": "Run Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
           },
           "name": {
             "type": "string",
@@ -1937,7 +3375,8 @@
         "type": "object",
         "required": [
           "id",
-          "profile_id",
+          "workspace_id",
+          "expert_owner_id",
           "run_id",
           "name",
           "relative_path",
@@ -1967,12 +3406,12 @@
             "type": "string",
             "title": "Current Workspace Id"
           },
-          "profiles": {
+          "experts": {
             "items": {
-              "$ref": "#/components/schemas/ProfileDTO"
+              "$ref": "#/components/schemas/ExpertDTO"
             },
             "type": "array",
-            "title": "Profiles"
+            "title": "Experts"
           },
           "conversations": {
             "items": {
@@ -1998,7 +3437,7 @@
           "workspaces",
           "providers",
           "current_workspace_id",
-          "profiles",
+          "experts",
           "conversations",
           "snapshot",
           "runtime",
@@ -2077,13 +3516,27 @@
             "type": "string",
             "title": "Id"
           },
-          "profile_id": {
-            "type": "string",
-            "title": "Profile Id"
-          },
           "workspace_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
           },
           "title": {
             "type": "string",
@@ -2136,6 +3589,23 @@
               }
             ],
             "title": "Reasoning Level"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationParticipantDTO"
+            },
+            "type": "array",
+            "title": "Participants"
+          },
+          "next_composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationNextCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "active_run_status": {
             "anyOf": [
@@ -2220,8 +3690,8 @@
         "type": "object",
         "required": [
           "id",
-          "profile_id",
           "workspace_id",
+          "expert_owner_id",
           "title",
           "title_source",
           "created_at",
@@ -2283,10 +3753,237 @@
         "type": "object",
         "title": "ConversationModelUpdate"
       },
+      "ConversationNextCompositionDTO": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionDTO"
+      },
+      "ConversationNextCompositionUpdate": {
+        "properties": {
+          "primary_workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Workspace Expert Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Participant Workspace Expert Ids"
+          }
+        },
+        "type": "object",
+        "title": "ConversationNextCompositionUpdate"
+      },
+      "ConversationOwnerDTO": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "expert"
+            ],
+            "title": "Kind"
+          },
+          "scope_kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "expert"
+            ],
+            "title": "Scope Kind"
+          },
+          "scope_id": {
+            "type": "string",
+            "title": "Scope Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "expert_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Owner Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "scope_kind",
+          "scope_id",
+          "workspace_id",
+          "expert_owner_id",
+          "name",
+          "model",
+          "provider_id",
+          "thinking",
+          "reasoning_level",
+          "runtime_revision"
+        ],
+        "title": "ConversationOwnerDTO"
+      },
+      "ConversationParticipantCreate": {
+        "properties": {
+          "workspace_expert_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workspace Expert Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_expert_id"
+        ],
+        "title": "ConversationParticipantCreate"
+      },
+      "ConversationParticipantDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "workspace_expert_id": {
+            "type": "string",
+            "title": "Workspace Expert Id"
+          },
+          "role": {
+            "type": "string",
+            "const": "participant",
+            "title": "Role"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expert_id": {
+            "type": "string",
+            "title": "Expert Id"
+          },
+          "expert_name": {
+            "type": "string",
+            "title": "Expert Name"
+          },
+          "workspace_expert_archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Expert Archived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "workspace_expert_id",
+          "role",
+          "created_at",
+          "expert_id",
+          "expert_name"
+        ],
+        "title": "ConversationParticipantDTO"
+      },
       "ConversationSnapshot": {
         "properties": {
-          "profile": {
-            "$ref": "#/components/schemas/ProfileDTO"
+          "owner": {
+            "$ref": "#/components/schemas/ConversationOwnerDTO"
           },
           "conversation": {
             "$ref": "#/components/schemas/ConversationDTO"
@@ -2352,7 +4049,7 @@
         },
         "type": "object",
         "required": [
-          "profile",
+          "owner",
           "conversation",
           "runs",
           "messages",
@@ -2501,43 +4198,26 @@
         ],
         "title": "DiscoverModelsResponse"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
-      "LocalTokenResponse": {
-        "properties": {
-          "token": {
-            "type": "string",
-            "title": "Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "title": "LocalTokenResponse"
-      },
-      "MessageDTO": {
+      "ExecutionSnapshotDTO": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
           },
-          "conversation_id": {
+          "scope_kind": {
             "type": "string",
-            "title": "Conversation Id"
+            "enum": [
+              "workspace",
+              "workspace_expert",
+              "expert"
+            ],
+            "title": "Scope Kind"
           },
-          "run_id": {
+          "scope_id": {
+            "type": "string",
+            "title": "Scope Id"
+          },
+          "workspace_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -2546,58 +4226,11 @@
                 "type": "null"
               }
             ],
-            "title": "Run Id"
-          },
-          "role": {
-            "type": "string",
-            "title": "Role"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "conversation_id",
-          "run_id",
-          "role",
-          "content",
-          "status",
-          "created_at"
-        ],
-        "title": "MessageDTO"
-      },
-      "ProfileDTO": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "workspace_id": {
-            "type": "string",
             "title": "Workspace Id"
           },
-          "kind": {
+          "runtime_id": {
             "type": "string",
-            "title": "Kind"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
+            "title": "Runtime Id"
           },
           "provider_id": {
             "anyOf": [
@@ -2609,6 +4242,10 @@
               }
             ],
             "title": "Provider Id"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
           },
           "thinking": {
             "anyOf": [
@@ -2632,17 +4269,273 @@
             ],
             "title": "Reasoning Level"
           },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision"
+          },
+          "config_hash": {
+            "type": "string",
+            "title": "Config Hash"
+          },
+          "prompt_hash": {
+            "type": "string",
+            "title": "Prompt Hash"
+          },
+          "policy_hash": {
+            "type": "string",
+            "title": "Policy Hash"
+          },
+          "resolved_capabilities": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Resolved Capabilities"
+          },
+          "working_root": {
+            "type": "string",
+            "title": "Working Root"
+          },
+          "runtime_home": {
+            "type": "string",
+            "title": "Runtime Home"
+          },
+          "memory_namespace": {
+            "type": "string",
+            "title": "Memory Namespace"
+          },
+          "a2ui_enabled": {
+            "type": "boolean",
+            "title": "A2Ui Enabled"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scope_kind",
+          "scope_id",
+          "workspace_id",
+          "runtime_id",
+          "provider_id",
+          "model",
+          "thinking",
+          "reasoning_level",
+          "runtime_revision",
+          "config_hash",
+          "prompt_hash",
+          "policy_hash",
+          "working_root",
+          "runtime_home",
+          "memory_namespace",
+          "a2ui_enabled",
+          "created_at"
+        ],
+        "title": "ExecutionSnapshotDTO"
+      },
+      "ExpertConversationCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "default": "新的会话"
+          }
+        },
+        "type": "object",
+        "title": "ExpertConversationCreate"
+      },
+      "ExpertCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "source_workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Workspace Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "prompt"
+        ],
+        "title": "ExpertCreate"
+      },
+      "ExpertDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "prompt": {
             "type": "string",
             "title": "Prompt"
           },
-          "workspace": {
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
             "type": "string",
-            "title": "Workspace"
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision",
+            "default": 1
           },
           "agent_home": {
             "type": "string",
             "title": "Agent Home"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "created_at": {
             "type": "string",
@@ -2656,21 +4549,19 @@
         "type": "object",
         "required": [
           "id",
-          "workspace_id",
           "kind",
           "name",
-          "model",
-          "provider_id",
-          "thinking",
           "prompt",
-          "workspace",
+          "provider_id",
+          "model",
+          "thinking",
           "agent_home",
           "created_at",
           "updated_at"
         ],
-        "title": "ProfileDTO"
+        "title": "ExpertDTO"
       },
-      "ProfileUpdate": {
+      "ExpertUpdate": {
         "properties": {
           "name": {
             "anyOf": [
@@ -2684,6 +4575,18 @@
               }
             ],
             "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "prompt": {
             "anyOf": [
@@ -2745,7 +4648,568 @@
           }
         },
         "type": "object",
-        "title": "ProfileUpdate"
+        "title": "ExpertUpdate"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "LocalTokenResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "LocalTokenResponse"
+      },
+      "MemoryCommitActor": {
+        "properties": {
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          }
+        },
+        "type": "object",
+        "title": "MemoryCommitActor"
+      },
+      "MemoryCommitCopy": {
+        "properties": {
+          "source_owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Source Owner Kind"
+          },
+          "source_owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Source Owner Id"
+          },
+          "target_owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Target Owner Kind"
+          },
+          "target_owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Target Owner Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_owner_kind",
+          "source_owner_id",
+          "target_owner_kind",
+          "target_owner_id"
+        ],
+        "title": "MemoryCommitCopy"
+      },
+      "MemoryCommitCreate": {
+        "properties": {
+          "owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Owner Kind"
+          },
+          "owner_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Owner Id"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Attempt Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "supersedes_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Id"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "owner_kind",
+          "owner_id",
+          "content"
+        ],
+        "title": "MemoryCommitCreate"
+      },
+      "MemoryCommitDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "owner_kind": {
+            "type": "string",
+            "enum": [
+              "expert",
+              "workspace"
+            ],
+            "title": "Owner Kind"
+          },
+          "owner_id": {
+            "type": "string",
+            "title": "Owner Id"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
+          },
+          "source_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Run Id"
+          },
+          "source_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Attempt Id"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind"
+          },
+          "actor_id": {
+            "type": "string",
+            "title": "Actor Id"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Review Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "supersedes_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Id"
+          },
+          "copied_from_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copied From Id"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Kind"
+          },
+          "reviewed_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Id"
+          },
+          "revoked": {
+            "type": "boolean",
+            "title": "Revoked"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By Kind"
+          },
+          "revoked_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By Id"
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "deleted_by_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted By Kind"
+          },
+          "deleted_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted By Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "owner_kind",
+          "owner_id",
+          "source_conversation_id",
+          "source_run_id",
+          "source_attempt_id",
+          "actor_kind",
+          "actor_id",
+          "content",
+          "content_hash",
+          "revision",
+          "review_status",
+          "created_at",
+          "supersedes_id",
+          "copied_from_id",
+          "reviewed_at",
+          "reviewed_by_kind",
+          "reviewed_by_id",
+          "revoked",
+          "revoked_at",
+          "revoked_by_kind",
+          "revoked_by_id",
+          "deleted",
+          "deleted_at",
+          "deleted_by_kind",
+          "deleted_by_id"
+        ],
+        "title": "MemoryCommitDTO"
+      },
+      "MemoryCommitReview": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Decision"
+          },
+          "actor_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "runtime"
+            ],
+            "title": "Actor Kind",
+            "default": "user"
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "default": "local-user"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "MemoryCommitReview"
+      },
+      "MessageDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "run_id",
+          "role",
+          "content",
+          "status",
+          "created_at"
+        ],
+        "title": "MessageDTO"
       },
       "ProviderCreate": {
         "properties": {
@@ -3188,6 +5652,216 @@
         "type": "object",
         "title": "ProviderUpdate"
       },
+      "RunAttemptDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "execution_snapshot_id": {
+            "type": "string",
+            "title": "Execution Snapshot Id"
+          },
+          "attempt_no": {
+            "type": "integer",
+            "title": "Attempt No"
+          },
+          "parent_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attempt Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "waiting_for_approval",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unknown_side_effects": {
+            "type": "boolean",
+            "title": "Unknown Side Effects",
+            "default": false
+          },
+          "unknown_settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled At"
+          },
+          "unknown_settled_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settled By"
+          },
+          "unknown_settlement_result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_effect",
+                  "handled",
+                  "abandoned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Settlement Result"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionSnapshotDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "execution_snapshot_id",
+          "attempt_no",
+          "parent_attempt_id",
+          "status",
+          "error",
+          "created_at",
+          "started_at",
+          "ended_at",
+          "updated_at"
+        ],
+        "title": "RunAttemptDTO"
+      },
+      "RunCompositionDTO": {
+        "properties": {
+          "primary_kind": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "workspace_expert",
+              "expert"
+            ],
+            "title": "Primary Kind"
+          },
+          "primary_id": {
+            "type": "string",
+            "title": "Primary Id"
+          },
+          "participant_workspace_expert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Participant Workspace Expert Ids"
+          },
+          "requested_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Requested Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "primary_kind",
+          "primary_id",
+          "requested_revision",
+          "created_at",
+          "hash"
+        ],
+        "title": "RunCompositionDTO"
+      },
       "RunCreate": {
         "properties": {
           "message": {
@@ -3309,6 +5983,34 @@
           "updated_at": {
             "type": "string",
             "title": "Updated At"
+          },
+          "composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunCompositionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Attempt Id"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/RunAttemptDTO"
+            },
+            "type": "array",
+            "title": "Attempts"
           }
         },
         "type": "object",
@@ -3323,6 +6025,123 @@
           "updated_at"
         ],
         "title": "RunDTO"
+      },
+      "RunInvocationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "attempt_id": {
+            "type": "string",
+            "title": "Attempt Id"
+          },
+          "parent_invocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Invocation Id"
+          },
+          "workspace_expert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Expert Id"
+          },
+          "invocation_thread_id": {
+            "type": "string",
+            "title": "Invocation Thread Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "timed_out",
+              "interrupted"
+            ],
+            "title": "Status"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "attempt_id",
+          "parent_invocation_id",
+          "workspace_expert_id",
+          "invocation_thread_id",
+          "status",
+          "error",
+          "created_at",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "RunInvocationDTO"
       },
       "RunTraceDTO": {
         "properties": {
@@ -3375,6 +6194,13 @@
             },
             "type": "array",
             "title": "Steps"
+          },
+          "invocations": {
+            "items": {
+              "$ref": "#/components/schemas/RunInvocationDTO"
+            },
+            "type": "array",
+            "title": "Invocations"
           }
         },
         "type": "object",
@@ -3500,6 +6326,43 @@
           "fallback"
         ],
         "title": "SecretStoreStatusDTO"
+      },
+      "UnknownSideEffectSettlementRequest": {
+        "properties": {
+          "actor": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Actor"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "no_effect",
+              "handled",
+              "abandoned"
+            ],
+            "title": "Result"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actor",
+          "result"
+        ],
+        "title": "UnknownSideEffectSettlementRequest"
       },
       "UsageDTO": {
         "properties": {
@@ -3721,6 +6584,323 @@
           "updated_at"
         ],
         "title": "WorkspaceDTO"
+      },
+      "WorkspaceExpertConfigOverrides": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkspaceExpertConfigOverrides",
+        "description": "实例可覆盖的执行配置；未知字段在 schema 边界失败，运行时仍保留白名单。"
+      },
+      "WorkspaceExpertCreate": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workspace Id"
+          },
+          "expert_id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Expert Id"
+          },
+          "config_overrides": {
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "expert_id"
+        ],
+        "title": "WorkspaceExpertCreate"
+      },
+      "WorkspaceExpertDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "title": "Workspace Id"
+          },
+          "expert_id": {
+            "type": "string",
+            "title": "Expert Id"
+          },
+          "expert_revision": {
+            "type": "integer",
+            "title": "Expert Revision",
+            "default": 1
+          },
+          "config_overrides": {
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
+          },
+          "runtime_home": {
+            "type": "string",
+            "title": "Runtime Home"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "expert_id",
+          "runtime_home",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WorkspaceExpertDTO"
+      },
+      "WorkspaceExpertUpdate": {
+        "properties": {
+          "config_overrides": {
+            "$ref": "#/components/schemas/WorkspaceExpertConfigOverrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config_overrides"
+        ],
+        "title": "WorkspaceExpertUpdate"
+      },
+      "WorkspaceRuntimeConfigDTO": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "runtime_revision": {
+            "type": "integer",
+            "title": "Runtime Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "name",
+          "model",
+          "provider_id",
+          "thinking",
+          "reasoning_level",
+          "prompt",
+          "runtime_revision",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WorkspaceRuntimeConfigDTO"
+      },
+      "WorkspaceRuntimeConfigUpdate": {
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Level"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          }
+        },
+        "type": "object",
+        "title": "WorkspaceRuntimeConfigUpdate"
       },
       "WorkspaceUpdate": {
         "properties": {

@@ -16,7 +16,7 @@ ADR-0005 让 Tauri/Rust 承担本地 SQLite 与业务后端，会在已有 Pytho
 1. 桌面阶段复用 app/frontend 构建产物，并将同一 Python Host 打为 sidecar。
 2. Tauri 只负责窗口、原生权限、进程生命周期、安全 token 注入、崩溃回收和安装集成，不实现第二套业务或数据层。
 3. Host 继续拥有 SQLite、Provider、Conversation/Run、HITL、事件与 Artifact 语义；桌面通过既有 HTTP/SSE 使用业务能力。
-4. 当前不初始化桌面工程、不定义空 IPC 契约、不实施打包。
+4. 2026-12-11 进入 Desktop D0：只初始化开发态壳与真实验收，不定义空 IPC 契约、不实施生产打包。
 
 ## 备选方案
 
@@ -32,8 +32,8 @@ ADR-0005 让 Tauri/Rust 承担本地 SQLite 与业务后端，会在已有 Pytho
 
 ## 当前架构落点
 
-当前 apps/desktop 尚未初始化；目标前端与后端见 ADR-0016。当前没有桌面 runtime 验收记录。
+`apps/desktop/src-tauri` 已建立 D0 工程；前端复用 `app/frontend/dist`，Host 启动入口为 `app/scripts/run_desktop_host.py`。Linux X11 开发态已完成窗口、HTTP/SSE 与正常/信号退出验收；边界和复现入口见[desktop-local 总览](../modules/desktop-local/overview.md)与[D0 手册](../runbooks/desktop-d0-linux.md)。
 
 ## 验证与复审
 
-真实桌面阶段必须验证 sidecar 启动/关闭、token、SSE、崩溃回收、原生权限、升级与签名。只有出现独立桌面业务需求时才复审边界。
+Linux D0 已验证开发态 Host 启动/关闭、token 与 SSE。崩溃强杀回收、原生权限、生产 sidecar、升级、签名和 Windows/macOS 仍须分别验证。只有出现独立桌面业务需求时才复审边界。

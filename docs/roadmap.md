@@ -1,6 +1,6 @@
 # 本地 Harness 总体路线
 
-> 当前阶段：**H2 专家双作用域（准备与讨论）**。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
+> 当前阶段：见[项目当前状态](status.md)。本文件只维护当前基线、阶段优先级和未来方向，不重复功能 head、生产 revision 或完成清单。整个当前周期属于本地 Harness 阶段：单本地用户、单 FastAPI 进程、本地数据与本地工具执行；平台级能力暂停，不进入当前设计、契约或验收。
 > 目标模块见[本地 Harness 架构](architecture/local-harness.md)，模块与 spec 闭环规则见[模块设计规范](architecture/module-design.md)，阶段目标见[正式 spec](specs/local-harness/README.md)，完整能力与现状见[能力地图](architecture/local-harness-capabilities.md)，专家执行组合见[ADR-0028](adr/0028-workspace-run-composition-and-memory.md)，能力依赖见[ADR-0029](adr/0029-local-capability-dependency-resolution.md)。
 
 ## 路线原则
@@ -15,13 +15,13 @@
 ## H0 当前基线
 
 - 产品根为 app/，包含 frontend、backend、scripts；没有旧 apps/web 双写。
-- 当前代码关系为 Workspace → AgentProfile → Conversation → Run，ADR-0028 的执行组合与记忆目标尚未迁移。octop-harness 是唯一 Agent 内核。
+- 代码关系为 Workspace → Conversation/Run 与 Expert → 直属 Conversation/Run；Expert 使用稳定来源 Workspace/工作根，0018 contract 后旧 Profile 结构与映射不可回退。H2 的切片完成情况、迁移和验证边界见[项目当前状态](status.md)；ADR-0028 的团队编排仍待实施。octop-harness 是唯一 Agent 内核。
 - Runtime 隔离、执行快照、EventJournal/SSE reset、真实 HITL/tool/usage/Artifact、取消删除和本地 API 安全已落地。
 - Provider 权威配置在 Host SQLite，密钥由独立 SecretStore 管理；三种协议、Reasoning adapter、真实用量和真实文件工具审批已验证。
 - 确定性 Eval、SQLite 在线备份、Runtime/AST 交付根边界和默认关闭的 Langfuse 已落地。
 - 真实 OS 进程崩溃恢复、多进程删除竞争、Linux Secret Service、本地 Langfuse 全场景和 Linux 原生目录选择器已验收。
 - 当前 web_search_tools=False、MCP 为空、team/subagents 禁用，browser/web_fetch/媒体等工具均在禁用列表；上游能力不视为 Host 已实现。
-- 具体验证证据见[工作台历史](modules/agent-workbench/history.md)，本文件不重复完成清单。
+- 具体验证证据见[工作台历史](history/agent-workbench/README.md)，本文件不重复完成清单。
 
 ## H1 存量治理与公共内核
 
@@ -46,13 +46,37 @@
 
 - 按 Expand/Contract 回填 Conversation.workspace_id，引入 expert_owner_id、WorkspaceExpert 与 ConversationParticipant；旧 default Profile 不自动变成专家。
 - 保留普通无专家对话；实现本地 Expert CRUD/归档、专家直属多 Conversation，以及 Workspace 单专家参与的首个垂直切片。
-- 引入 RunComposition 与 RunAttempt：普通主 Agent 与单专家可在无活动 Run 时切换，下一 Attempt 固化执行者、能力和权限，历史 Attempt 不变。
-- WorkspaceExpert 固定专家版本、支持显式同步；多专家参与关系可持久化，但本阶段不实现专家互调或 Teams。
+- RunComposition 与 RunAttempt：F09/0027 已在准入时冻结请求级主执行者、参与者 roster、revision 与 hash，并投影到 ExecutionSnapshot；普通主 Agent 与单专家可在无活动 Run 时切换，历史 Attempt 不变。
+- WorkspaceExpert 通过显式同步更新固定的专家版本与执行配置，主执行者与 `ask_expert` 使用同一份实例配置。多专家参与关系可持久化，本阶段不实现专家互调或 Teams。
 - 只实现 Expert 直属记忆与 Workspace 共享记忆两类长期 namespace；WorkspaceExpert 保留独立 checkpoint/runtime，但不拥有私有长期记忆。
 - 重写 Expert、Workspace、Conversation、WorkspaceExpert 的归档删除和 Artifact/checkpoint/memory 清理规则；Workspace 记忆写入显式提交并记录来源。
 - Host SQLite 继续统一保存对话读模型；目录只保存 runtime 私有状态。
 
 **退出条件**：旧数据迁移与回滚演练、重启恢复、并发删除、契约生成和三类作用域隔离测试通过；任何删除都不误伤另一所有者的数据。
+
+## 云灵汐 UI/UX redesign
+
+**目标**：在复用现有 React 与业务契约的前提下，统一云灵汐的品牌、信息架构、设计系统和核心交互，避免把不理想的 Web 体验直接装入 Desktop Shell。
+
+关键结果：
+
+- 统一云灵汐产品品牌、工作台模块、本地 Harness 架构、Python Host 与 octop-harness 的术语层级。
+- 建立覆盖导航、会话、Composer、检查器、设置、HITL、空态/加载/失败态的统一设计系统和可访问性规则。
+- 用隔离 fake runtime 验证核心流程、键盘操作、响应式布局与错误恢复，不以截图或单页视觉稿代替真实交互验收。
+- 合并前按[集成计划](work/h2/integration-plan.md)分别复验 H2、工作台界面、Linux X11 D0 和便携 staging，结果见[证据索引](work/h2/evidence/README.md)。合并后再启动 H3。
+- D0 当前边界：Tauri 复用前端构建产物与 Python Host sidecar，未新增 IPC；生产打包、强杀/崩溃回收、Wayland 和跨平台结果不得由 Linux 结果推导。
+
+## 文档冗长与重复清理
+
+**目标**：只清理文档中过度冗长、重复和已经过时的内容，保留必要契约、历史背景与验证边界；不设置严格篇幅指标，不做 A/B/C 消融。
+
+关键结果：
+
+- 优先收敛重复的实现细节、过期“未初始化/待验证”描述和同义重复段落。
+- 每个事实只保留一个当前入口；必要历史保留在模块 history，不为了缩短删除兼容与恢复约束。
+- 用文档检查和受影响模块的针对性回归验证链接与事实一致性，不追求全文重写。
+
+**redesign 退出条件**：核心 UI 流程与前端/浏览器回归通过，设计稿和实现一致，未解决体验问题明确登记；Desktop D0 不在 redesign 内冒充完成。
 
 ## H3 安全 Shell 与编码验证闭环
 
@@ -162,4 +186,4 @@
 
 ## 路线维护
 
-roadmap 只保留当前基线、正在推进的阶段和未来关键结果。完成事项进入[工作台历史](modules/agent-workbench/history.md)与[项目变更记录](changelog.md)后从本文件移除，不追加执行流水账。阶段顺序表示主要依赖，不禁止独立的源码研究、原型验证或不冲突的文档工作。
+roadmap 只保留当前基线、正在推进的阶段和未来关键结果。完成事项进入[工作台历史](history/agent-workbench/README.md)与[项目变更记录](changelog.md)后从本文件移除，不追加执行流水账。阶段顺序表示主要依赖，不禁止独立的源码研究、原型验证或不冲突的文档工作。

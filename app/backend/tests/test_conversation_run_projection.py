@@ -65,7 +65,8 @@ def test_conversation_projection_batches_real_run_states_and_cleans_up(client, s
         event.remove(store.engine, "before_cursor_execute", record_select)
 
     assert response.status_code == 200, response.text
-    assert len(statements) <= 2, statements
+    # Conversation 列表、Run 状态批投影、待处理审批、参与者与 next_composition 都是批量读取。
+    assert len(statements) <= 5, statements
     items = {item["id"]: item for item in response.json()}
     assert statuses(items[initial["id"]]) == (None, None)
     assert statuses(items[waiting["id"]]) == ("waiting_for_approval", "failed")
@@ -158,7 +159,7 @@ def test_pending_approval_kind_separates_confirmations_from_questions(client):
         event.remove(store.engine, "before_cursor_execute", record_select)
 
     assert response.status_code == 200, response.text
-    assert len(statements) <= 2, statements
+    assert len(statements) <= 5, statements
     items = {item["id"]: item for item in response.json()}
     assert items[confirmation["id"]]["pending_approval_kind"] == "approval"
     assert items[question["id"]]["pending_approval_kind"] == "question"

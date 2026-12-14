@@ -35,7 +35,7 @@ async def main() -> None:
                 "这是一次数值装配检查，请只回复 OK。",
             )
             assert not replay
-            request = coordinator.runtime.request_from_run(run, store.get_profile(conversation.profile_id))
+            request = coordinator.runtime.request_from_run(run, store.runtime_identity_for_conversation(conversation))
             counts: Counter[str] = Counter()
             text_length = 0
             async for event in coordinator.runtime.stream(

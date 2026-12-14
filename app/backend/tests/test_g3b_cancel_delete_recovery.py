@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import authorized_client, make_provider_service
+from conftest import authorized_client, create_test_app, make_provider_service, runtime_sqlite
 from sqlalchemy import select
 
 from config import Settings
 from coordinator import RunCoordinator
 from db_models import ApprovalRecord, RunRecord, WorkspaceRecord, WorkspaceRetentionRecord
 from errors import WorkbenchError
-from main import create_app
-from migrations_runner import run_migrations
+from migrations_runner import run_contract_migrations, run_migrations
 from observability import DisabledObservability
 from providers import ProviderModel, ProviderRecord
 from runtime_adapter import FakeRuntime, OctopRuntime, _RuntimeEntry
@@ -86,12 +84,12 @@ def test_g3b_migration_creates_retention_table_and_is_repeatable(tmp_path):
     database = tmp_path / "g3b-migration.db"
     url = f"sqlite:///{database.as_posix()}"
     run_migrations(url, "0010_g2b_tools_artifacts")
-    run_migrations(url)
-    run_migrations(url)
-    with sqlite3.connect(database) as connection:
+    run_contract_migrations(url)
+    run_contract_migrations(url)
+    with runtime_sqlite(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         indexes = {row[1] for row in connection.execute("PRAGMA index_list('workspace_retention_records')")}
-    assert version == "0015_reasoning_level"
+    assert version == "0018_h2_contract_cleanup"
     assert "ix_workspace_retention_records_workspace_id" in indexes
 
 
@@ -125,7 +123,7 @@ class ControlledRuntime(FakeRuntime):
         self.entered = asyncio.Event()
         self.cancel_calls: list[str] = []
 
-    async def stream(self, profile, conversation_id, run_id, message, resume_decision):
+    async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         if self.mode == "before_tool":
             self.entered.set()
             await asyncio.Event().wait()
@@ -152,10 +150,10 @@ class ControlledRuntime(FakeRuntime):
             self.entered.set()
             await asyncio.Event().wait()
         if self.mode == "hitl":
-            async for event in super().stream(profile, conversation_id, run_id, "请求审批", resume_decision):
+            async for event in super().stream(expert, conversation_id, run_id, "请求审批", resume_decision):
                 yield event
 
-    def cancel(self, profile, conversation_id: str) -> None:
+    def cancel(self, expert, conversation_id: str) -> None:
         self.cancel_calls.append(conversation_id)
 
 
@@ -245,8 +243,8 @@ class DeleteRuntime(ControlledRuntime):
         self.deleted: list[str] = []
         self.fail_ids: set[str] = set()
 
-    async def delete_conversation(self, profile, conversation_id: str) -> None:
-        del profile
+    async def delete_conversation(self, expert, conversation_id: str) -> None:
+        del expert
         if conversation_id in self.fail_ids:
             raise WorkbenchError("runtime_checkpoint_delete_failed", "checkpoint 删除失败", 409)
         self.deleted.append(conversation_id)
@@ -257,7 +255,7 @@ def test_conversation_delete_failure_keeps_host_row_and_retry_succeeds(tmp_path)
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         conversation = client.get("/api/workbench/bootstrap").json()["snapshot"]["conversation"]
         assert client.post(f"/api/workbench/conversations/{conversation['id']}/archive").status_code == 200
         runtime.fail_ids.add(conversation["id"])
@@ -280,14 +278,15 @@ def test_conversation_delete_leaves_unmanaged_artifact_file_and_returns_404(tmp_
     file_path = tmp_path / "workspace" / "kept.txt"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text("retained", encoding="utf-8")
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         store = client.app.state.store
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "artifact-delete-12345678", "artifact")
         store.transition(run.id, "pending", "cancelled")
+        config = store.runtime_config_for_workspace(conversation.workspace_id)
         artifact = store.save_artifact(
             store.get_run(run.id),
-            conversation.profile_id,
+            config.runtime_id,
             "kept.txt",
             "kept.txt",
             "text/plain",
@@ -324,18 +323,10 @@ def test_workspace_delete_removes_agent_homes_without_loading_runtime(tmp_path):
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         workspace, _conversations = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
-        with store.sessions() as session:
-            from db_models import AgentProfileRecord
-
-            homes = [
-                Path(profile.agent_home)
-                for profile in session.scalars(
-                    select(AgentProfileRecord).where(AgentProfileRecord.workspace_id == workspace["id"])
-                )
-            ]
+        homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
         assert homes and all(path.is_dir() for path in homes)
         assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
         assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
@@ -352,18 +343,10 @@ def test_workspace_delete_with_agent_home_removes_only_agent_home(tmp_path):
         data_dir=tmp_path / "agent", workspace_dir=tmp_path / "workspace", runtime="fake", stream_delay=0
     )
     runtime = DeleteRuntime(settings)
-    with authorized_client(create_app(settings, runtime=runtime)) as client:
+    with authorized_client(create_test_app(settings, runtime=runtime)) as client:
         workspace, _ = _create_second_workspace(client, tmp_path)
         store = client.app.state.store
-        with store.sessions() as session:
-            from db_models import AgentProfileRecord
-
-            homes = [
-                Path(profile.agent_home)
-                for profile in session.scalars(
-                    select(AgentProfileRecord).where(AgentProfileRecord.workspace_id == workspace["id"])
-                )
-            ]
+        homes = [Path(store.runtime_config_for_workspace(workspace["id"]).runtime_home)]
         assert homes and all(path.is_dir() for path in homes)
         assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
         assert client.delete(f"/api/workbench/workspaces/{workspace['id']}").status_code == 204
@@ -395,23 +378,31 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         ),
         "test-key",
     )
-    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real-delete.db').as_posix()}")
+    store = WorkbenchStore(f"sqlite:///{(tmp_path / 'real-delete.db').as_posix()}", settings.data_dir)
     store.create_all()
-    profile, _conversation = store.ensure_default("checkpoint-model", settings.workspace_dir)
-    store.update_profile(
-        profile.id,
-        None,
-        None,
+    expert, _conversation = store.ensure_default("checkpoint-model", settings.workspace_dir)
+    store.update_workspace_runtime_config(
+        expert.workspace_id,
+        prompt=None,
         provider_id="local-checkpoint",
-        model="checkpoint-model",
         provider_id_set=True,
+        model="checkpoint-model",
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
     )
-    profile = store.get_profile(profile.id)
+    expert = store.get_runtime_identity(
+        expert.runtime_id,
+        scope_kind="workspace",
+        scope_id=expert.workspace_id,
+    )
     runtime = OctopRuntime(settings, service, DisabledObservability())
     try:
-        await runtime.prepare_request(profile)
-        entry = runtime.entries[profile.id]
-        assert entry.agent_id == profile.id
+        await runtime.prepare_request(expert)
+        entry = runtime.entries[expert.id]
+        assert entry.agent_id == expert.id
         agent = runtime._manager.get_agent(entry.agent_id).agent
         assert agent.checkpointer
         thread_id = "real-manager-thread"
@@ -419,10 +410,10 @@ async def test_real_octop_manager_deletes_actual_thread_checkpoint_and_is_repeat
         await agent.graph.aupdate_state(config, {"messages": [HumanMessage(content="checkpoint body")]})
         before = await agent.graph.aget_state(config)
         assert before.values.get("messages")
-        await runtime.delete_conversation(profile, thread_id)
+        await runtime.delete_conversation(expert, thread_id)
         after = await agent.graph.aget_state(config)
         assert not after.values.get("messages")
-        await runtime.delete_conversation(profile, thread_id)
+        await runtime.delete_conversation(expert, thread_id)
     finally:
         await runtime.close()
 
@@ -434,7 +425,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
     system_dir = agent_home / ".octop"
     system_dir.mkdir(parents=True)
     database = system_dir / "checkpoints.sqlite"
-    with sqlite3.connect(database) as connection:
+    with runtime_sqlite(database) as connection:
         SqliteSaver(connection).setup()
         connection.execute(
             "INSERT INTO checkpoints "
@@ -450,7 +441,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
         observability=DisabledObservability(),
     )
     request = RuntimeRequest(
-        runtime_id="profile-offline",
+        runtime_id="expert-offline",
         workspace_id="workspace-offline",
         workspace_dir=str(tmp_path / "workspace"),
         agent_home=str(agent_home),
@@ -463,7 +454,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
     )
     asyncio.run(runtime.delete_conversation(request, "thread-offline"))
 
-    with sqlite3.connect(database) as connection:
+    with runtime_sqlite(database) as connection:
         assert (
             connection.execute("SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?", ("thread-offline",)).fetchone()[
                 0
@@ -474,7 +465,7 @@ def test_offline_checkpoint_delete_without_provider(tmp_path):
 
 def test_runtime_checkpoint_delete_unsupported_raises_instead_of_success(tmp_path):
     request = RuntimeRequest(
-        runtime_id="profile-x",
+        runtime_id="expert-x",
         workspace_id="workspace-x",
         workspace_dir=str(tmp_path / "workspace"),
         agent_home=str(tmp_path / "home"),

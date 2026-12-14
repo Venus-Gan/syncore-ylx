@@ -12,6 +12,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 STATUS_PATTERN = re.compile(r"\[(目录|文件|规划|本地)(?::[^\]]+)?\]")
+STATUS_FILE = ROOT / "docs/status.md"
+MIGRATION_REVISIONS = ROOT / "app/backend/src/migration_revisions.py"
+STATUS_HEAD_PATTERN = re.compile(
+    r"^>\s*FUNCTIONAL_HEAD[：:]\s*`?([^`\s]+)`?\s*$", re.MULTILINE | re.IGNORECASE
+)
 ADR_STATUSES = {"proposed", "accepted", "rejected", "deprecated", "superseded"}
 
 
@@ -32,6 +37,56 @@ def check_markdown_links(failures: list[str]) -> None:
             clean = target.split("#", 1)[0]
             if clean and not (source.parent / clean).resolve().exists():
                 failures.append(f"{source.relative_to(ROOT)}: 链接不存在 -> {target}")
+
+
+def check_status(failures: list[str]) -> None:
+    """状态文件是当前版本事实源，并必须与迁移链的功能 head 一致。"""
+    if not STATUS_FILE.is_file():
+        failures.append("docs/status.md: 当前状态文件不存在")
+        return
+
+    status_text = STATUS_FILE.read_text(encoding="utf-8")
+    head_match = STATUS_HEAD_PATTERN.search(status_text)
+    if not head_match:
+        failures.append("docs/status.md: 缺少 FUNCTIONAL_HEAD 声明")
+        return
+
+    migration_text = MIGRATION_REVISIONS.read_text(encoding="utf-8")
+    revision_name = re.search(
+        r"^FUNCTIONAL_HEAD\s*=\s*(REVISION_[A-Z0-9_]+)\s*$",
+        migration_text,
+        re.MULTILINE,
+    )
+    revision_value = (
+        re.search(
+            rf"^{re.escape(revision_name.group(1))}\s*=\s*\"([^\"]+)\"",
+            migration_text,
+            re.MULTILINE,
+        )
+        if revision_name
+        else None
+    )
+    if not revision_value:
+        failures.append("app/backend/src/migration_revisions.py: 无法解析 FUNCTIONAL_HEAD")
+        return
+
+    declared = head_match.group(1).strip().strip("`")
+    expected = revision_value.group(1)
+    if declared != expected:
+        failures.append(
+            f"docs/status.md: FUNCTIONAL_HEAD={declared} 与迁移链 {expected} 不一致"
+        )
+
+
+def check_history_indexes(failures: list[str]) -> None:
+    """每个模块历史目录都必须有索引，避免归档后失去入口。"""
+    history_dir = ROOT / "docs/history"
+    if not history_dir.is_dir():
+        failures.append("docs/history: 模块历史目录不存在")
+        return
+    for module_dir in sorted(path for path in history_dir.iterdir() if path.is_dir()):
+        if not (module_dir / "README.md").is_file():
+            failures.append(f"{module_dir.relative_to(ROOT)}: 缺少模块历史索引 README.md")
 
 
 def check_no_machine_paths(failures: list[str]) -> None:
@@ -203,6 +258,8 @@ def check_local_paths(failures: list[str]) -> None:
 
 def main() -> int:
     failures: list[str] = []
+    check_status(failures)
+    check_history_indexes(failures)
     check_markdown_links(failures)
     check_no_machine_paths(failures)
     check_readme_tree(failures)
@@ -215,7 +272,7 @@ def main() -> int:
         for failure in failures:
             print(f"- {failure}", file=sys.stderr)
         return 1
-    print("文档链接、目录状态、模块路径、ADR、Runbook 和本地路径检查通过。")
+    print("文档状态、历史索引、链接、目录、模块路径、ADR、Runbook 和本地路径检查通过。")
     return 0
 
 

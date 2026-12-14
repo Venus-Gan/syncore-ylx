@@ -97,7 +97,7 @@ def test_merge_preserves_manual_field_only():
 def test_reasoning_migration_upgrades_and_rolls_back(tmp_path):
     url = f"sqlite:///{(tmp_path / 'reasoning.db').as_posix()}"
     run_migrations(url, "0014_workspace_conversation_archive")
-    run_migrations(url)
+    run_migrations(url, "0017_h2_rewrite_history_ownership")
 
     with sqlite3.connect(tmp_path / "reasoning.db") as connection:
         for table in ("agent_profiles", "conversations", "runs"):
@@ -171,9 +171,9 @@ def _prepare_provider_for_delete(client, provider_id="delete-provider"):
     )
     assert created.status_code == 201, created.text
     bootstrap = client.get("/api/workbench/bootstrap").json()
-    profile = bootstrap["snapshot"]["profile"]
+    workspace_id = bootstrap["current_workspace_id"]
     bound = client.patch(
-        f"/api/workbench/profiles/{profile['id']}",
+        f"/api/workbench/workspaces/{workspace_id}/runtime-config",
         json={"provider_id": provider_id, "model": "model-a"},
     )
     assert bound.status_code == 200, bound.text
@@ -192,27 +192,35 @@ def test_delete_provider_detaches_current_bindings_and_preserves_history(client,
     historical, _ = store.create_run(conversation_id, "delete-history-0001", "hello")
     store.transition(historical.id, ["pending"], "running")
     store.transition(historical.id, ["running"], "succeeded")
-    profile_id = client.get("/api/workbench/bootstrap").json()["snapshot"]["profile"]["id"]
+    workspace_id = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
+    runtime_id = store.get_workspace_runtime_config(workspace_id).runtime_id
     invalidated = []
 
-    async def invalidate(profile_ids):
-        invalidated.append(set(profile_ids))
+    async def invalidate(runtime_ids):
+        invalidated.append(set(runtime_ids))
 
-    monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_profiles", invalidate)
+    monkeypatch.setattr(client.app.state.coordinator.runtime, "invalidate_runtimes", invalidate)
 
+    denied = client.delete("/api/workbench/providers/delete-provider")
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["error"]["code"] == "provider_in_use"
+
+    cleared = client.patch(
+        f"/api/workbench/workspaces/{workspace_id}/runtime-config",
+        json={"provider_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
     deleted = client.delete("/api/workbench/providers/delete-provider")
 
     assert deleted.status_code == 204, deleted.text
     assert client.get("/api/workbench/providers").json() == []
     bootstrap = client.get("/api/workbench/bootstrap").json()
-    assert bootstrap["snapshot"]["profile"]["provider_id"] is None
-    assert bootstrap["snapshot"]["profile"]["reasoning_level"] is None
     assert bootstrap["snapshot"]["conversation"]["provider_id"] is None
     assert bootstrap["snapshot"]["conversation"]["model"] is None
     assert bootstrap["snapshot"]["conversation"]["reasoning_level"] is None
     assert store.get_run(historical.id).provider_id == "delete-provider"
     assert store.get_run(historical.id).model == "model-a"
-    assert invalidated == [{profile_id}]
+    assert invalidated == [{runtime_id}]
 
 
 def test_delete_provider_is_rejected_only_for_active_run(client):

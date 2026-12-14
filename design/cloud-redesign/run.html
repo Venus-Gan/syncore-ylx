@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop 1280x800"><title>运行中 · 云灵汐</title>
+  <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-nav active="workbench"></c-nav>
+  <main class="main">
+    <c-topbar title="梳理当前项目" subtitle="Run #8AC7D837 · 正在执行"></c-topbar>
+    <div class="workspace-main has-inspector">
+      <div class="content">
+        <div class="conversation">
+          <div class="run-summary"><span class="status-dot"></span><div><strong>云灵汐正在梳理项目</strong><small>已用 18 秒 · 当前可随时取消</small></div><button class="run-button stop" type="button"><svg class="icon"><use href="icons.svg#ic-tabler-player-stop-outline"></use></svg>停止</button></div>
+          <div class="timeline" aria-label="执行阶段"><span class="timeline-step done">✓ 准入与快照</span><span class="timeline-line"></span><span class="timeline-step current">● 阅读与归纳</span><span class="timeline-line"></span><span class="timeline-step">结果验证</span></div>
+          <div class="message-list">
+            <article class="message user"><div class="avatar">你</div><div class="bubble"><div class="bubble-meta">你 · 13:24</div><p>请梳理当前项目的模块职责、最近变更和主要风险。</p></div></article>
+            <article class="message"><div class="avatar">灵</div><div class="bubble"><div class="bubble-meta">云灵汐 · 正在生成</div><p>我会先读取项目入口、文档索引和近期历史，再对照实际代码与测试。不会只根据文档中的完成声明下结论。</p></div></article>
+            <article class="message"><div class="avatar">灵</div><div class="bubble"><div class="bubble-meta">云灵汐 · 已检查 8 个文件</div><p>目前已确认工作台由 React、FastAPI Host 和进程内 octop-harness 组成。接下来核对最近删除生命周期的改动及其 Windows 验证边界。</p></div></article>
+          </div>
+        </div>
+      </div>
+      <form class="composer" action="hitl.html">
+        <div class="composer-inner"><textarea aria-label="继续输入" placeholder="运行中可继续输入；发送后将结束当前运行并创建新的 Attempt…">请重点关注 UI 重构会影响哪些业务契约。</textarea><div class="composer-toolbar"><button class="tool-chip" type="button">运行中</button><button class="tool-chip" type="button">deepseek-chat</button><button class="run-button stop" type="submit"><svg class="icon"><use href="icons.svg#ic-tabler-player-stop-outline"></use></svg>停止运行</button></div></div>
+        <div class="composer-note"><span>发送新输入会打断当前运行</span><span>历史 Attempt 保持不变</span></div>
+      </form>
+      <c-inspector></c-inspector>
+    </div>
+  </main>
+</div>
+</body>
+</html>

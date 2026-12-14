@@ -1,7 +1,7 @@
 # 本地 Harness 实施 Spec 索引
 
 > 文档性质：H1–H8 的共享目标 spec  
-> 状态：跨阶段骨架已接受；实现状态以[模块索引](../../modules/README.md)为准  
+> 状态：跨阶段骨架已接受；实施阶段见[项目当前状态](../../status.md)，模块能力见[模块索引](../../modules/README.md)\
 > 设计规范：[模块设计、目录与 spec 闭环规范](../../architecture/module-design.md)  
 > 非目标：平台市场、云同步、多用户、Kafka/Worker 与远程控制面
 
@@ -16,9 +16,9 @@
 
 | 阶段 | 文档 | 目标内容 | 当前实现 |
 | --- | --- | --- | --- |
-| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | 未迁移 |
+| 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | RunAttempt/Snapshot/Invocation 基础已由 0021、next_composition 已由 0022、WorkspaceExpert 下一 Attempt 主执行者切换已由 F06/0026、请求级 RunComposition 与 Snapshot 参与者投影已由 F09/0027 实现；SetupRequest 未实现 |
 | H1 | [模块治理](h1-module-governance.md) | 分层、调用方 ports、facade 迁移、目录与 AST | 已实现（PR #4） |
-| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 未开始 |
+| H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 创建和显式同步时固定实例版本与执行配置，主执行者与 `ask_expert` 读取同一份实例快照。参见[合并前集成计划](../../work/h2/integration-plan.md)和[分轮证据](../../work/h2/evidence/README.md)。团队编排不属于 H2 |
 | H3 | [执行沙箱](h3-execution-sandbox.md) | Execution、Output、bubblewrap、进程与编码验证 | 未开始 |
 | H4 | [运行可靠性](h4-run-reliability.md) | Attempt 恢复、副作用、Steering、预算与真实 Eval | 未开始 |
 | H5 | [Web/Browser/内容](h5-web-browser-knowledge.md) | Search/Fetch、Browser、附件、Office 与知识 | 未开始 |
@@ -35,5 +35,5 @@
 
 - 跨阶段对象、状态、ID、目录或依赖规则变化时，必须同时审查所有阶段消费者。
 - 阶段内部新增细节不得违反执行模型与模块设计规范。
-- spec 的 accepted 不代表实现或验证完成；实现状态只在根 README 与模块索引登记。
+- spec 的 accepted 不代表实现或验证完成；实施阶段与验证边界以[项目当前状态](../../status.md)为准。
 - 任何阶段若出现未定义的所有权、状态、失败或迁移分支，先补 spec 再实施，不用代码反推并掩盖缺口。

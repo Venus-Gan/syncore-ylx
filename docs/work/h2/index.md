@@ -1,7 +1,7 @@
 # H2 专家双作用域工作区
 
 > 阶段：H2 专家双作用域
-> 状态：已完成；当前阶段、head 与生产 revision 见[项目当前状态](../../status.md)
+> 状态：已完成并合入 main；当前阶段、head 与生产 revision 见[项目当前状态](../../status.md)
 > 交付结论：[closeout.md](closeout.md)
 > 目标与验收矩阵：[H2 spec](../../specs/local-harness/h2-expert-scopes.md)
 
@@ -42,7 +42,7 @@ H2 按下列条件关闭：
 | 迁移与恢复步骤 | [H2 迁移手册](../../runbooks/h2-expert-migration.md) |
 | 证据摘要与复现命令 | [evidence/README.md](evidence/README.md) |
 | 交付结论 | [closeout.md](closeout.md) |
-| 合并前加固、回归与 PR 集成 | [执行计划与接手记录](integration-plan.md) |
+| 合并加固、回归与 PR 集成记录 | [执行计划与接手记录](integration-plan.md) |
 | 工作台历史 | [2026-12](../../history/agent-workbench/2026-12.md) |
 
 ## 4. 票

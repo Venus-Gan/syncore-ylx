@@ -2,6 +2,12 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-14 — H2 合入主线、修复合并后 Windows E2E 并清理分支
+
+- [PR #6](https://github.com/Venus-Gan/syncore-ylx/pull/6) 合并 H2 专家双作用域、云灵汐 UI/UX redesign、Linux D0 与便携 staging，合并提交 `239b862`。生产数据根仍为 `0028_h2_snapshot_prompt`，0029 生产升级未执行。
+- 合并后 [main CI](https://github.com/Venus-Gan/syncore-ylx/actions/runs/49242122808) 的 Windows 工作台作业失败，定位为 E2E 会话切换竞态。[PR #7](https://github.com/Venus-Gan/syncore-ylx/pull/7) 让用例等待目标会话快照生效，合并为 `c655be1`；新 [main CI](https://github.com/Venus-Gan/syncore-ylx/actions/runs/49250580257) 的 7 项检查全部通过。
+- 清理 27 个已合入主干的本地分支和 3 个远端已合并分支，仓库只保留 `main` 主线；同步更新[项目当前状态](status.md)、[H2 集成计划](work/h2/integration-plan.md)与[工作台历史](history/agent-workbench/2026-12.md)。无契约、迁移或产品行为变化。
+
 ## 2026-12-14 — H2 合并前复核与加固
 
 - [合并前审计](work/h2/evidence/integration-2026-12-14.md#合并前审计整改复验)统一实例覆盖语义，变更提交后释放旧 runtime，恢复受限日志诊断，并排除本地依赖引起的跨平台门禁误报。

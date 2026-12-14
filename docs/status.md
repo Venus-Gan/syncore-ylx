@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-14
-> 当前阶段：H2 审计整改回归通过，新版 staging 待重建，尚未合并，H3 未开始
+> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，main CI 全绿，H3 未开始
 > FUNCTIONAL_HEAD：`0029_h2_workspace_expert_config`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：按更新后的 Host 重建并复验 staging，核对候选改动归属与最终版本的 CI
+> 活动业务工作：无；H3 启动前另行立项。合并后分支清理与文档收口已完成
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)。
 
@@ -13,8 +13,8 @@
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
-| H2 专家双作用域 | 本地复验通过 | F01–F10 已实现，补验了[原收尾记录](work/h2/closeout.md)遗漏的未同步实例执行配置 |
-| 云灵汐 UI/UX redesign | 本地复验通过 | 在同一工作树复验 Web 与浏览器流程，视觉基线用例按条件跳过 |
+| H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
+| 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 未开始 | 目标见[路线](roadmap.md)，未进入当前实现或验收 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
@@ -46,9 +46,13 @@ Linux x86_64 上的候选工作树以 `b6b9ba8` 为基线，包含用户原有�
 | Linux X11 D0 | Rust 8 项、fmt、Clippy 与构建通过。真实窗口关闭和 SIGTERM 两种模式下的双端日志、进程回收和两张窗口截图目检均通过 |
 | Linux x86_64 便携 staging | 打包测试 21 项通过。审计整改后已重新完整构建并重定位验收：110 个锁定分发、7 个关键导入与 14 项验收通过，数据库、日志、缓存和运行数据位于隔离根，安装树初始化和退出后均为零变化 |
 
+### 2026-12-14 合并后 CI
+
+PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`cc5925e`）修复后合入 `c655be1`，该提交的 [main CI](https://github.com/Venus-Gan/syncore-ylx/actions/runs/49250580257) 7/7 通过：Windows 工作台作业 9m13s，ubuntu 作业 5m16s。失败运行 [49242122808](https://github.com/Venus-Gan/syncore-ylx/actions/runs/49242122808) 作为修复前证据保留。
+
 ### 历史验收
 
-下表仅记录各次验收时的结果。PR #6 的 [7 项 CI 检查](https://github.com/Venus-Gan/syncore-ylx/actions/runs/48714237971)只覆盖 `3a60caf`，未覆盖后续 redesign、D0 和本轮候选工作树。
+下表仅记录各次验收时的结果。PR #6 在 `3a60caf` 上的 [7 项 CI 检查](https://github.com/Venus-Gan/syncore-ylx/actions/runs/48714237971)只覆盖该提交；合并后的最终覆盖见上节。
 
 | 范围 | 结果 |
 | --- | --- |
@@ -68,7 +72,7 @@ Linux x86_64 上的候选工作树以 `b6b9ba8` 为基线，包含用户原有�
 ## 4. 未验证与已知风险
 
 - 0029 只回填与专家定义同版的实例。落后且无法还原配置的旧实例保留原版本和覆盖，阻止新执行，须显式同步。此次仅使用隔离数据，未验证真实生产副本升级到 0029，未升级生产，也未复验真实外部 Provider。
-- 本轮没有 Windows 或 macOS 验收。以往 Windows CI 结果仅适用于对应的历史提交。
+- Windows CI 已覆盖 `c655be1` 的工作台后端与浏览器 E2E；未做 Windows/macOS 桌面端、安装包或真实产品验收，CI 结果不等同于桌面支持。
 - Desktop Shell 仅 Linux X11 开发态通过；staging spike 不等同生产 sidecar。Wayland、Windows/macOS、Tauri bundle、生产 Python sidecar、真实 Provider 桌面链路、强杀/崩溃回收、原生权限、安装包、签名、Updater 和完整升级恢复未验证。
 - 删除前关闭顺序已通过 HTTP 与 fake runtime port 及 Windows CI 验证，但真实 Octop `aremove_agent` 的内部资源释放仍未单独做 Windows 真实 Octop 验收。
 - 团队编排不属于 H2，未实现也未验收。
@@ -78,7 +82,7 @@ Linux x86_64 上的候选工作树以 `b6b9ba8` 为基线，包含用户原有�
 
 ## 5. 活动工作
 
-[审计整改复验](work/h2/evidence/integration-2026-12-14.md#合并前审计整改复验)、新版 Linux staging 重建与串行 Playwright 全量均已通过，按[集成计划 WP5/WP6](work/h2/integration-plan.md)拆分提交并推进 PR #6 与远端 CI 核验。暂停新业务功能，H3 留待合并后另行启动。
+H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线；H3 另行启动。
 
 ## 6. 维护规则
 

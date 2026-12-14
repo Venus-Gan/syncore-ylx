@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from application.artifacts.ports import ArtifactBytes, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
 from application.views import (
@@ -48,6 +50,8 @@ from composition.records import (
 )
 from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
 from errors import WorkbenchError
+from execution.spool import ExecutionSpool
+from persistence.repositories.spool import authorized_spool_root
 from providers import ProviderModel, ProviderRecord, ProviderService
 from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
@@ -814,14 +818,38 @@ class ArtifactAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def resolve(self, artifact_id: str) -> ArtifactDownload:
+    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactDownload | ArtifactBytes:
+        options = options or ArtifactRead()
         with self.store.sessions() as session:
             item = session.get(ArtifactRecord, artifact_id)
             if item is None:
                 raise WorkbenchError("artifact_not_found", "Artifact 不存在", 404)
+            if item.root_kind == "execution_spool":
+                return self._spool(session, item, options)
+            if options.paged:
+                raise WorkbenchError("artifact_range_invalid", "普通产物不支持字节分页", 416)
             candidate = resolve_artifact_path(self.store, item)
             return ArtifactDownload(
                 path=candidate,
                 content_type=item.content_type,
                 filename=item.name,
             )
+
+    def _spool(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
+        try:
+            root = authorized_spool_root(session, self.store.data_dir, item, options.conversation_id)
+        except (WorkbenchError, ValueError) as exc:
+            raise WorkbenchError("artifact_forbidden", "执行输出不可读取", 403) from exc
+        offset = options.offset if options.offset is not None else 0
+        if offset > item.size:
+            raise WorkbenchError("artifact_range_invalid", "偏移量超出已存储字节数", 416)
+        limit = options.limit if options.limit is not None else (65536 if options.paged else None)
+        try:
+            if sys.platform != "linux":
+                raise PermissionError("非 Linux 平台")
+            content = ExecutionSpool(root, item.attempt_id).read_verified(
+                item.id, size=item.size, sha256=item.content_hash, offset=offset, limit=limit
+            )
+        except (ValueError, OSError) as exc:
+            raise WorkbenchError("artifact_forbidden", "执行输出不可读取", 403) from exc
+        return ArtifactBytes(content, f"{item.stream}.bin", item.size)

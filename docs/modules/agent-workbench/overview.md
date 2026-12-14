@@ -60,7 +60,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 受管文件不使用普通下载路径。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
+| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 校验历史快照及已发布流摘要后，按会话提供二进制分页或完整附件，不使用普通下载路径。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
@@ -228,7 +228,7 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | 取消 Run | `POST /api/workbench/runs/{run_id}/cancel` | v1 | Web / backend | OpenAPI 快照 |
 | HITL decision | `POST /api/workbench/runs/{run_id}/approval` | v1 | Web / backend | OpenAPI 快照 |
 | A2UI action | `POST /api/workbench/conversations/{conversation_id}/actions` | A2UI v1.0 | Web / backend | A2UI 消息 + 工作台信封 |
-| Artifact 读取 | `GET /api/workbench/artifacts/{artifact_id}` | v1 | backend / Web | DTO 以 `workspace_id|expert_owner_id` 表达归属，不返回 `profile_id`；下载仍按 Run 持久运行身份解析 |
+| Artifact 读取 | `GET /api/workbench/artifacts/{artifact_id}` | v1 | backend / Web | DTO 以 `workspace_id|expert_owner_id` 表达归属，不返回 `profile_id`；普通下载按 Run 持久身份解析；受管输出须传所属会话，见[下载契约](../../contracts/README.md#受管输出下载) |
 
 Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operation_id`、`seq`、`type` 和 `payload`。RunEvent v1 事件类型包括：
 

@@ -1,3 +1,4 @@
+import type {paths} from '@syncore-ylx/contracts';
 import type {
   ConversationParticipant,
   ConversationNextCompositionUpdate,
@@ -33,6 +34,8 @@ import type {
   WorkspaceRuntimeConfig,
   WorkspaceRuntimeConfigUpdate,
 } from './types';
+
+type ArtifactQuery = paths['/api/workbench/artifacts/{artifact_id}']['get']['parameters']['query'];
 
 const API = '/api/workbench';
 const TOKEN_HEADER = 'X-Syncore-Token';
@@ -392,8 +395,13 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({action, operation_id: operationId}),
     }),
-  artifactBlob: async (artifactId: string) => {
-    const response = await authorizedFetch(API + '/artifacts/' + artifactId);
+  artifactBlob: async (artifactId: string, query: ArtifactQuery = {}) => {
+    const params = new URLSearchParams();
+    if (query.conversation_id != null) params.set('conversation_id', query.conversation_id);
+    if (query.offset != null) params.set('offset', String(query.offset));
+    if (query.limit != null) params.set('limit', String(query.limit));
+    const url = API + '/artifacts/' + encodeURIComponent(artifactId);
+    const response = await authorizedFetch(params.size ? url + '?' + params : url);
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new ApiError(

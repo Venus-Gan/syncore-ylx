@@ -12,6 +12,23 @@ def load(relative: str):
     return json.loads((ROOT / relative).read_text(encoding="utf-8"))
 
 
+def test_artifact_download_preserves_optional_query_and_binary_page_bounds():
+    operation = load("openapi/workbench-openapi.json")["paths"]["/api/workbench/artifacts/{artifact_id}"]["get"]
+    query = {p["name"]: p for p in operation["parameters"] if p["in"] == "query"}
+    assert set(query) == {"conversation_id", "offset", "limit"}
+    assert all(not param["required"] for param in query.values())
+    for name, minimum, maximum in (("offset", 0, 2**63 - 1), ("limit", 1, 65536)):
+        schema = query[name]["schema"]
+        for value in (minimum, maximum):
+            jsonschema.validate(value, schema)
+        for value in (minimum - 1, maximum + 1):
+            assert not jsonschema.Draft202012Validator(schema).is_valid(value)
+    responses = operation["responses"]
+    assert {"200", "403", "404", "416", "422"} <= set(responses)
+    assert responses["200"]["content"]["application/octet-stream"]["schema"]["format"] == "binary"
+    assert responses["200"]["headers"]["X-Artifact-Size"]["schema"]["type"] == "integer"
+
+
 def event(event_type="run.started", payload=None):
     return {
         "version": "1",

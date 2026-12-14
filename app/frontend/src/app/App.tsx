@@ -900,7 +900,7 @@ export function App() {
     setArtifactDownloadId(artifact.id);
     let objectUrl = '';
     try {
-      const blob = await workbenchApi.artifactBlob(artifact.id);
+      const blob = await workbenchApi.artifactBlob(artifact.id, {conversation_id: snapshot?.conversation.id});
       objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = objectUrl;

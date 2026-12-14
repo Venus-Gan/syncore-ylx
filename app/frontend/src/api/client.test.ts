@@ -211,6 +211,24 @@ describe('local token authorization', () => {
     expect(calls[4].init?.method).toBe('POST');
   });
 
+  it('scopes spool downloads and zero-based byte pages to the current conversation', async () => {
+    const fetchMock = installFetch(async () => new Response(new Uint8Array([0, 255]), {
+      headers: {'Content-Type': 'application/octet-stream', 'X-Artifact-Size': '9'},
+    }));
+    await workbenchApi.artifactBlob('spool-1', {conversation_id: 'owner:1'});
+    const page = await workbenchApi.artifactBlob('spool-1', {conversation_id: 'owner:1', offset: 0, limit: 2});
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/workbench/artifacts/spool-1?conversation_id=owner%3A1');
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/workbench/artifacts/spool-1?conversation_id=owner%3A1&offset=0&limit=2');
+    expect(headerOf(fetchMock.mock.calls[2][1], 'X-Syncore-Token')).toBe('local-secret');
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(page);
+    });
+    expect(new Uint8Array(buffer)).toEqual(new Uint8Array([0, 255]));
+  });
+
   it('downloads an artifact as an authorized Blob', async () => {
     const fetchMock = installFetch(async (url) => {
       if (url.endsWith('/artifacts/artifact-1')) {

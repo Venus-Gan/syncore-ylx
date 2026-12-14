@@ -2976,6 +2976,7 @@
     "/api/workbench/artifacts/{artifact_id}": {
       "get": {
         "summary": "Artifact",
+        "description": "下载附件；仅 execution_spool 支持字节分页，指定 offset 或 limit 即分页，否则完整下载。",
         "operationId": "artifact_api_workbench_artifacts__artifact_id__get",
         "parameters": [
           {
@@ -2986,16 +2987,94 @@
               "type": "string",
               "title": "Artifact Id"
             }
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "execution_spool 必填，必须是所属 Run 的会话",
+              "title": "Conversation Id"
+            },
+            "description": "execution_spool 必填，必须是所属 Run 的会话"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "字节起点，分页默认 0",
+              "title": "Offset"
+            },
+            "description": "字节起点，分页默认 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 65536,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "每页 1–65536 字节，分页默认 65536",
+              "title": "Limit"
+            },
+            "description": "每页 1–65536 字节，分页默认 65536"
           }
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "普通附件或 execution_spool 原始字节；末页可短读，offset 等于存储大小时返回空页。",
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Artifact-Size": {
+                "description": "仅受管输出：存储总字节数",
+                "schema": {
+                  "type": "integer"
+                }
               }
             }
+          },
+          "403": {
+            "description": "无权读取、关联无效或文件校验失败"
+          },
+          "404": {
+            "description": "产物不存在"
+          },
+          "416": {
+            "description": "offset 超出已存储字节数或普通产物不支持分页"
           },
           "422": {
             "description": "Validation Error",

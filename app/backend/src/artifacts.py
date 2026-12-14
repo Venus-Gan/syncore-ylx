@@ -96,6 +96,8 @@ def build_artifact_events(
         if classified is None:
             continue
         root_kind, parts = classified
+        if root_kind == "agent_home" and "execution_spool" in parts:
+            continue
         if _is_sensitive(parts) or (root_kind, parts) in seen:
             continue
         seen.add((root_kind, parts))
@@ -136,6 +138,8 @@ def artifact_root(store, record) -> Path:
 
 
 def resolve_artifact_path(store, record) -> Path:
+    if record.root_kind == "execution_spool":
+        raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
     parts = _relative_parts(record.relative_path)
     if _is_sensitive(parts):
         raise WorkbenchError("artifact_forbidden", "Artifact 不可读取", 403)
@@ -156,6 +160,12 @@ def resolve_artifact_path(store, record) -> Path:
         raise WorkbenchError("artifact_not_found", "Artifact 文件不存在", 404) from exc
     except (OSError, ValueError) as exc:
         raise WorkbenchError("artifact_forbidden", "Artifact 路径越界", 403) from exc
+    # 普通 Workspace 允许同名目录，但不得从包含 Host Home 的工作区绕过受管读取。
+    data_dir = store.data_dir.resolve()
+    if resolved.is_relative_to(data_dir):
+        relative = resolved.relative_to(data_dir).parts
+        if relative and relative[0] in ("workspaces", "experts") and "execution_spool" in relative:
+            raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
     if not resolved.is_file():
         raise WorkbenchError("artifact_not_found", "Artifact 文件不存在", 404)
     return resolved

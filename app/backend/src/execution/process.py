@@ -31,13 +31,20 @@ class ProcessRef:
         if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
             with suppress(OSError):
                 self._fd = os.pidfd_open(pid)
-        self.identity = _identity(execution_id, pid, self._fd is not None)
+        try:
+            self.identity = _identity(execution_id, pid, self._fd is not None)
+        except BaseException:
+            self.close()
+            raise
 
     @classmethod
     def supported(cls) -> bool:
         # 无 pidfd 时，复核与数字 PID 信号之间仍可能发生复用，故启动前拒绝。
-        with closing(cls("probe", os.getpid())) as probe:
-            return probe.identity.pidfd_available and probe.identity.boot_id is not None
+        try:
+            with closing(cls("probe", os.getpid())) as probe:
+                return probe.identity.pidfd_available and probe.identity.boot_id is not None
+        except (OSError, ValueError):
+            return False
 
     def _check(self) -> None:
         i = self.identity

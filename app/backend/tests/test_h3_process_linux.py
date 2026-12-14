@@ -14,6 +14,7 @@ import pytest
 from test_h3_execution_bwrap import _request
 
 from execution.bwrap import BwrapExecutionBackend, SandboxExecutionError
+from execution.process import ProcessRef
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
 PROC = Path(Path.cwd().anchor) / "proc"
@@ -172,6 +173,40 @@ async def test_without_pidfd_rejects_before_launch(tmp_path, monkeypatch):
     with pytest.raises(SandboxExecutionError) as caught:
         await BwrapExecutionBackend().start(_request(tmp_path))
     assert caught.value.code == "sandbox_unavailable"
+
+
+@pytest.mark.parametrize("fault", ["invalid_pgrp", "unreadable"])
+async def test_invalid_probe_releases_pidfd_and_rejects_before_launch(tmp_path, monkeypatch, fault):
+    stat = PROC / str(os.getpid()) / "stat"
+    read_bytes = Path.read_bytes
+
+    def faulty_stat(path):
+        if path != stat:
+            return read_bytes(path)
+        if fault == "unreadable":
+            raise PermissionError("proc stat unavailable")
+        comm, rest = read_bytes(path).rsplit(b")", 1)
+        fields = rest.split()
+        fields[2] = b"0"
+        return comm + b") " + b" ".join(fields)
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("无法确认进程身份时不应启动沙箱")
+
+    monkeypatch.setattr(Path, "read_bytes", faulty_stat)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", forbidden)
+    backend = BwrapExecutionBackend()
+    request = _request(tmp_path)
+    before = len(os.listdir(PROC / "self/fd"))
+    try:
+        assert ProcessRef.supported() is False
+        with pytest.raises(SandboxExecutionError) as caught:
+            await backend.start(request)
+        assert caught.value.code == "sandbox_unavailable"
+    finally:
+        await backend.close()
+        assert backend.active_execution_count == 0
+        assert len(os.listdir(PROC / "self/fd")) == before
 
 
 def _children(pid):

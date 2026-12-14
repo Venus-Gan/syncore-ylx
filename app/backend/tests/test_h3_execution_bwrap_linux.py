@@ -41,6 +41,25 @@ async def test_bwrap_preserves_absolute_cwd_and_confines_writes(tmp_path):
     assert not outside.exists()
 
 
+async def test_bwrap_private_home_and_tmpdir_are_writable(tmp_path):
+    request = _request(
+        tmp_path,
+        command=(
+            "/bin/sh",
+            "-c",
+            'printf home > "$HOME/home-write" && printf tmp > "$TMPDIR/tmp-write" '
+            '&& test "$(cat "$HOME/home-write")" = home '
+            '&& test "$(cat "$TMPDIR/tmp-write")" = tmp',
+        ),
+    )
+    backend = BwrapExecutionBackend()
+    handle = await backend.start(request)
+    result = await handle.wait()
+    await backend.close()
+
+    assert result.exit_code == 0, result.stderr_preview
+
+
 async def test_bwrap_network_namespace_contains_only_loopback(tmp_path):
     request = _request(tmp_path, command=("cat", "/proc/net/dev"))
     backend = BwrapExecutionBackend()
@@ -105,6 +124,27 @@ async def test_bwrap_rejects_unsupported_escalation_before_launch(tmp_path, monk
     with pytest.raises(SandboxExecutionError) as caught:
         await BwrapExecutionBackend().start(request)
     assert caught.value.code == "sandbox_unavailable"
+
+
+async def test_bwrap_rejects_unrepresented_roots_before_launch(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+    root = request.scope.working_root
+    extra = tmp_path / "extra-root"
+    extra.mkdir()
+    policies = (
+        replace(request.policy, readable_roots=(root, extra), writable_roots=(root, extra)),
+        replace(request.policy, readable_roots=(root, extra), writable_roots=(root,)),
+    )
+
+    async def forbidden_launch(*args, **kwargs):
+        raise AssertionError("未表示 roots 拒绝前不得创建进程")
+
+    monkeypatch.setattr("execution.bwrap.asyncio.create_subprocess_exec", forbidden_launch)
+    for policy in policies:
+        scoped_request = replace(request, scope=replace(request.scope, policy=policy))
+        with pytest.raises(SandboxExecutionError) as caught:
+            await BwrapExecutionBackend().start(scoped_request)
+        assert caught.value.code == "sandbox_unrepresentable"
 
 
 async def test_bwrap_rejects_gitfile_and_sensitive_symlink(tmp_path):

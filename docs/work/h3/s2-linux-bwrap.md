@@ -12,12 +12,13 @@
 
 ## 真实 Linux 安全矩阵
 
-- 工作根内写入成功，嵌套 cwd 的 `pwd` 保持宿主绝对路径；写 `/etc` 和工作根外失败。
+- 工作根内写入成功，嵌套 cwd 的 `pwd` 保持宿主绝对路径；私有 `$HOME` 与 `$TMPDIR` 同时写入、回读成功；写 `/etc` 和工作根外失败。
+- 额外 writable root 与 working root 外 readable root 均在创建任何进程前以 `sandbox_unrepresentable` 拒绝。
 - `/proc/net/dev` 仅包含 loopback；宿主 secret 和代理环境不可见，根级/嵌套敏感文件无内容或不可访问。
 - 真实 Git 仓库内 `status/diff/log` 成功，直接写 `.git` 失败。
 - network=enabled、danger_full_access、gitfile、敏感 symlink 和缺失 bwrap 在进程创建前拒绝。
 - 损坏 bwrap 返回非零，Host sentinel 未创建；取消、超时、truncate 和显式 terminate 均通过 S1 共享契约。
-- 正常、非零退出、取消和超时日志携带 operation/run/attempt/execution/tool_call ID，不记录命令输出或环境值。
+- 正常、非零退出、取消和超时日志携带 operation/run/attempt/execution/tool_call ID，不记录命令输出或环境值；`operation_id` 有逐记录断言。
 
 ## 验证命令与结果
 
@@ -30,6 +31,7 @@ mise exec -- uv run --directory apps/cli --no-sync --extra dev python ../../scri
 ```
 
 - 后端全量：584 项通过，8 条既有 Octop DeprecationWarning。
+- Lead 验收补充后，两组 bwrap 相关测试 16 项通过（含 HOME/TMPDIR、额外 roots 和 operation_id 回归），无需修改挂载实现。
 - Ruff check/format、跨平台路径（104 个测试文件）通过。
 - 内部架构：16 条 legacy 基线，0 新增，0 过期。
 - 新 worktree 依赖经清华 PyPI 镜像同步；锁文件未改。

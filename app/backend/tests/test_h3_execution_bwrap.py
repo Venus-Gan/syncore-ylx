@@ -255,6 +255,7 @@ async def test_bwrap_logs_lifecycle_with_correlation_and_no_sensitive_payload(tm
     assert "execution.bwrap.cancelled" in messages
     assert "execution.bwrap.timed_out" in messages
     for record in caplog.records:
+        assert record.operation_id == "op-1"
         assert record.run_id == "run-1"
         assert record.attempt_id == "attempt-1"
         assert record.execution_id == "exec-1"

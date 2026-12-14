@@ -294,8 +294,10 @@ async function waitForSettledRuns(
 async function openConversation(page: Page, title: string) {
   await page.goto('/');
   const sidebar = page.getByRole('complementary', {name: '工作区与会话'});
-  await sidebar.locator('.conversation-item', {hasText: title}).first().click();
-  await expect(page.locator('.stage-ruler')).toContainText('CONVERSATION');
+  const item = sidebar.locator('.conversation-item').filter({has: page.getByTitle(title, {exact: true})});
+  await item.click();
+  // 切换期间旧快照仍可发送消息，等目标会话的快照生效后再继续。
+  await expect(item).toHaveAttribute('aria-current', 'true');
 }
 
 async function sendPrompt(page: Page, text: string) {

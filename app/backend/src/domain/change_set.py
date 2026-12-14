@@ -238,7 +238,10 @@ class ChangeSetSeries:
             raise ValueError("ChangeSetSeries.aggregate 必须属于同一 Run")
         if self.aggregate.attempt_id != self.attempts[-1].attempt_id:
             raise ValueError("ChangeSetSeries.aggregate 必须关联最后一个 Attempt")
-        if self.aggregate.baseline_digest != self.attempts[0].baseline_digest:
+        if (
+            self.aggregate.baseline_kind == "git_tree"
+            and self.aggregate.baseline_digest != self.attempts[0].baseline_digest
+        ):
             raise ValueError("ChangeSetSeries.aggregate 必须使用首个 Attempt 基线")
         if self.aggregate.complete and not all(item.complete for item in self.attempts):
             raise ValueError("存在不完整 Attempt 时 aggregate 不能声明完整")

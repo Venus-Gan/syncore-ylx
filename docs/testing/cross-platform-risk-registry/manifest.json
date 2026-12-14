@@ -20,7 +20,7 @@
       "id": "git-private-change-set",
       "status": "manual",
       "spec": "git-private-change-set.md",
-      "check": "real temp Git repo snapshot/diff tests",
+      "check": "real temp Git repo plumbing/filter tests",
       "scope": "H3 ChangeSet"
     },
     {

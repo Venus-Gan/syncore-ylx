@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import POSIX_ONLY, assert_private_mode
 
+import execution.change_set as change_set_module
 from domain.change_set import ChangeSet
 from domain.ownership import RuntimeScope
 from domain.policy import workspace_sandbox_policy
@@ -120,7 +121,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
         (repo / "large.txt").write_bytes(b"L" * 4097)
         (repo / "ignored.log").write_text("changed ignored\n", encoding="utf-8")
         after_worktree_state = {
-            path.relative_to(repo).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            path.relative_to(repo).as_posix(): (hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mtime_ns)
             for path in repo.rglob("*")
             if path.is_file() and ".git" not in path.parts
         }
@@ -135,7 +136,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     assert change_set.attempt_id == "attempt-1"
     assert change_set.execution_id == "exec-1"
     assert change_set.baseline_kind == "git_tree"
-    assert change_set.complete is True
+    assert change_set.complete is False
     assert "ignored_shell_writes" in change_set.limitations
     assert change_set.baseline_digest and len(change_set.baseline_digest) == 64
     assert change_set.patch_sha256 == hashlib.sha256(change_set.patch).hexdigest()
@@ -173,7 +174,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     assert _state(repo) == before_state
     assert (repo / "unchanged.txt").stat().st_mtime_ns == watcher_mtime
     after_finish = {
-        path.relative_to(repo).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        path.relative_to(repo).as_posix(): (hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_mtime_ns)
         for path in repo.rglob("*")
         if path.is_file() and ".git" not in path.parts
     }
@@ -323,7 +324,272 @@ async def test_symlink_file_is_captured_by_target_text_without_following(tmp_pat
     finally:
         await recorder.close()
     link = next(item for item in change_set.files if item.path == "link.txt")
-    assert link.status == "type_changed" or link.status == "modified"
+    assert link.status == "type_changed"
     patch = change_set.patch.decode("utf-8")
     assert str(outside) in patch
     assert "secret outside" not in patch
+
+
+@POSIX_ONLY
+@needs_git
+async def test_repository_clean_filter_and_index_hook_are_never_executed(tmp_path):
+    repo, _ = _repo(tmp_path)
+    marker = tmp_path / "host-command-marker"
+    filter_script = tmp_path / "clean-filter.sh"
+    filter_script.write_text(f"#!/bin/sh\nprintf filter >> {marker}\ncat\n", encoding="utf-8")
+    filter_script.chmod(0o755)
+    process_script = tmp_path / "process-filter.sh"
+    process_script.write_text(f"#!/bin/sh\nprintf process >> {marker}\ncat\n", encoding="utf-8")
+    process_script.chmod(0o755)
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    hook = hooks / "post-index-change"
+    hook.write_text(f"#!/bin/sh\nprintf hook >> {marker}\n", encoding="utf-8")
+    hook.chmod(0o755)
+    _git(repo, "config", "filter.evil.clean", str(filter_script))
+    _git(repo, "config", "filter.evil.process", str(process_script))
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    (repo / ".gitattributes").write_text("*.txt filter=evil\n", encoding="utf-8")
+    recorder = ChangeSetRecorder(_scope(repo, tmp_path / "runtime"))
+    (tmp_path / "runtime").mkdir()
+    try:
+        baseline = await recorder.begin(run_id="run-f", attempt_id="attempt-f", execution_id="exec-f")
+        (repo / "tracked.txt").write_text("filtered after\n", encoding="utf-8")
+        await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    assert not marker.exists()
+
+
+@POSIX_ONLY
+@needs_git
+async def test_assume_unchanged_and_skip_worktree_do_not_hide_worktree_changes(tmp_path):
+    repo, _ = _repo(tmp_path)
+    _git(repo, "update-index", "--assume-unchanged", "tracked.txt")
+    _git(repo, "update-index", "--skip-worktree", "unchanged.txt")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-i", attempt_id="attempt-i", execution_id="exec-i")
+        (repo / "tracked.txt").write_text("assume after\n", encoding="utf-8")
+        (repo / "unchanged.txt").write_text("skip after\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    paths = {item.path for item in change_set.files}
+    assert "tracked.txt" in paths
+    assert "unchanged.txt" in paths
+
+
+@POSIX_ONLY
+@needs_git
+async def test_new_ignore_rule_does_not_report_preexisting_untracked_file_as_deleted(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "pre.log").write_text("preexisting\n", encoding="utf-8")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-g", attempt_id="attempt-g", execution_id="exec-g")
+        (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    files = {item.path: item for item in change_set.files}
+    assert "pre.log" not in files
+    assert files[".gitignore"].status == "modified"
+    assert change_set.complete is False
+    assert "ignored_shell_writes" in change_set.limitations
+
+
+@POSIX_ONLY
+@needs_git
+async def test_file_to_directory_swap_does_not_put_oversized_child_in_patch(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "swap").write_text("small\n", encoding="utf-8")
+    _git(repo, "add", "swap")
+    _git(repo, "commit", "-qm", "swap file")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home), max_file_bytes=8)
+    try:
+        baseline = await recorder.begin(run_id="run-s", attempt_id="attempt-s", execution_id="exec-s")
+        (repo / "swap").unlink()
+        (repo / "swap").mkdir()
+        (repo / "swap" / "large.txt").write_bytes(b"L" * 32)
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    files = {item.path: item for item in change_set.files}
+    assert files["swap"].status == "deleted"
+    assert files["swap/large.txt"].status == "added"
+    assert files["swap/large.txt"].oversized is True
+    assert "submodule_unattributed" not in change_set.limitations
+    patch = change_set.patch.decode("utf-8")
+    assert "swap/large.txt" not in patch
+
+
+@POSIX_ONLY
+@needs_git
+async def test_git_loss_makes_run_aggregate_incomplete_instead_of_raising(tmp_path):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        first = await recorder.begin(run_id="run-l", attempt_id="attempt-1", execution_id="exec-1")
+        (repo / "first.txt").write_text("first\n", encoding="utf-8")
+        await recorder.finish(first)
+        git_dir = repo / ".git"
+        hidden = repo / ".git.hidden"
+        git_dir.rename(hidden)
+        second = await recorder.begin(run_id="run-l", attempt_id="attempt-2", execution_id="exec-2")
+        assert second.baseline_kind == "unavailable"
+        (repo / "second.txt").write_text("second\n", encoding="utf-8")
+        await recorder.finish(second)
+        series = await recorder.aggregate("run-l")
+    finally:
+        if (repo / ".git.hidden").exists():
+            (repo / ".git.hidden").rename(repo / ".git")
+        await recorder.close()
+    assert series.aggregate.complete is False
+    assert "non_git_workspace" in series.aggregate.limitations
+    assert [item.attempt_id for item in series.attempts] == ["attempt-1", "attempt-2"]
+
+
+@POSIX_ONLY
+@needs_git
+async def test_git_loss_and_return_keeps_aggregate_incomplete_with_all_attempts(tmp_path):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        first = await recorder.begin(run_id="run-r", attempt_id="attempt-1", execution_id="exec-1")
+        (repo / "first.txt").write_text("first\n", encoding="utf-8")
+        await recorder.finish(first)
+        git_dir = repo / ".git"
+        hidden = repo / ".git.hidden"
+        git_dir.rename(hidden)
+        second = await recorder.begin(run_id="run-r", attempt_id="attempt-2", execution_id="exec-2")
+        (repo / "second.txt").write_text("second\n", encoding="utf-8")
+        await recorder.finish(second)
+        hidden.rename(git_dir)
+        third = await recorder.begin(run_id="run-r", attempt_id="attempt-3", execution_id="exec-3")
+        (repo / "third.txt").write_text("third\n", encoding="utf-8")
+        await recorder.finish(third)
+        series = await recorder.aggregate("run-r")
+    finally:
+        if (repo / ".git.hidden").exists():
+            (repo / ".git.hidden").rename(repo / ".git")
+        await recorder.close()
+    assert series.aggregate.complete is False
+    assert "non_git_workspace" in series.aggregate.limitations
+    assert [item.attempt_id for item in series.attempts] == ["attempt-1", "attempt-2", "attempt-3"]
+
+
+@needs_git
+async def test_close_cleanup_failure_is_stable_and_retryable(tmp_path, monkeypatch):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    baseline = await recorder.begin(run_id="run-c", attempt_id="attempt-c", execution_id="exec-c")
+    (repo / "tracked.txt").write_text("cleanup\n", encoding="utf-8")
+    await recorder.finish(baseline)
+    scratch = recorder._scratch
+    assert scratch is not None
+    original = shutil.rmtree
+
+    def fail_cleanup(*args, **kwargs):
+        raise OSError("cleanup blocked")
+
+    monkeypatch.setattr(change_set_module.shutil, "rmtree", fail_cleanup)
+    with pytest.raises(ChangeSetError) as error:
+        await recorder.close()
+    assert error.value.code == "change_set_cleanup_failed"
+    assert scratch.exists()
+    monkeypatch.setattr(change_set_module.shutil, "rmtree", original)
+    await recorder.close()
+    assert not scratch.exists()
+
+
+@POSIX_ONLY
+@needs_git
+async def test_runtime_home_file_fails_with_stable_scratch_error(tmp_path):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime-file"
+    runtime_home.write_text("not a directory", encoding="utf-8")
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    with pytest.raises(ChangeSetError) as error:
+        await recorder.begin(run_id="run-h", attempt_id="attempt-h", execution_id="exec-h")
+    assert error.value.code == "change_set_scratch_unsafe"
+
+
+def test_git_subprocess_environment_has_fixed_path_and_private_home(tmp_path, monkeypatch):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    monkeypatch.setenv("PATH", "/tmp/evil-host-path")
+    monkeypatch.setenv("HOME", "/tmp/evil-home")
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    environment = recorder._base_env()
+    assert environment["PATH"] == "/usr/bin:/bin"
+    assert environment["HOME"] == str(runtime_home)
+    assert environment["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert environment["GIT_CONFIG_GLOBAL"] == os.devnull
+
+
+@POSIX_ONLY
+@needs_git
+async def test_execution_changes_file_fails_with_stable_scratch_error(tmp_path):
+    repo, _ = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    (runtime_home / "execution_changes").write_text("not a directory", encoding="utf-8")
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    with pytest.raises(ChangeSetError) as error:
+        await recorder.begin(run_id="run-e", attempt_id="attempt-e", execution_id="exec-e")
+    assert error.value.code == "change_set_scratch_unsafe"
+
+
+@needs_git
+async def test_working_root_below_repository_root_uses_workspace_relative_tree(tmp_path):
+    repo, _ = _repo(tmp_path)
+    workspace = repo / "sub"
+    workspace.mkdir()
+    (workspace / "inside.txt").write_text("inside before\n", encoding="utf-8")
+    _git(repo, "add", "sub/inside.txt")
+    _git(repo, "commit", "-qm", "sub workspace")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(workspace, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-sub", attempt_id="attempt-sub", execution_id="exec-sub")
+        (workspace / "inside.txt").write_text("inside after\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    assert {item.path for item in change_set.files} == {"inside.txt"}
+    assert "sub/inside.txt" not in change_set.patch.decode("utf-8")
+
+
+@needs_git
+async def test_patch_keeps_exact_path_with_spaces(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "space name.txt").write_text("before\n", encoding="utf-8")
+    _git(repo, "add", "space name.txt")
+    _git(repo, "commit", "-qm", "space path")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-space", attempt_id="attempt-space", execution_id="exec-space")
+        (repo / "space name.txt").write_text("after\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    patch = change_set.patch.decode("utf-8")
+    assert "diff --git a/space name.txt b/space name.txt" in patch
+    assert "+after" in patch

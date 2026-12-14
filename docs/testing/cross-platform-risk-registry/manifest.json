@@ -17,6 +17,13 @@
       "scope": "H3 bwrap"
     },
     {
+      "id": "git-private-change-set",
+      "status": "manual",
+      "spec": "git-private-change-set.md",
+      "check": "real temp Git repo snapshot/diff tests",
+      "scope": "H3 ChangeSet"
+    },
+    {
       "id": "posix-absolute-path",
       "status": "implemented",
       "spec": "POSIX-absolute-paths.md",

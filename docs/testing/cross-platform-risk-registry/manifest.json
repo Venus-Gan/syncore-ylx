@@ -3,6 +3,13 @@
   "description": "跨平台兼容风险登记表：每类风险先登记，再实现自动检查或转为人工核对项。",
   "risks": [
     {
+      "id": "linux-execution-spool",
+      "status": "manual",
+      "spec": "linux-execution-spool.md",
+      "check": "Linux bwrap spool and quota tests",
+      "scope": "H3 execution_spool"
+    },
+    {
       "id": "linux-process-identity",
       "status": "manual",
       "spec": "linux-process-identity.md",

@@ -300,7 +300,7 @@ def test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap(
     assert "execute" not in ALLOWED_TOOL_NAMES
     execution_root = Path(execution.fake.__file__).parent
     implementation_files = sorted(path.name for path in execution_root.glob("*.py"))
-    assert implementation_files == ["__init__.py", "bwrap.py", "fake.py", "process.py"]
+    assert implementation_files == ["__init__.py", "bwrap.py", "fake.py", "process.py", "spool.py"]
     for path in (execution_root / "__init__.py", execution_root / "fake.py"):
         source = path.read_text(encoding="utf-8")
         for forbidden in ("subprocess", "create_subprocess", "bwrap"):

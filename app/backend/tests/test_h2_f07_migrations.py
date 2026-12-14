@@ -340,6 +340,7 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
     assert recovered.integrity_check == "ok" and recovered.foreign_key_violations == 0
     copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
     assert current_migration_revision(copy_url) == REVISION_0030
+    legacy_config_hash = "d" * 64
     with sqlite3.connect(recovered.database_path) as connection:
         connection.execute(
             "INSERT INTO runs (id, conversation_id, operation_id, status, seq, created_at, updated_at) "
@@ -347,12 +348,16 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
             (owner, NOW, NOW),
         )
         connection.execute(
-            "INSERT INTO execution_snapshots (id, run_id, scope_kind, scope_id, runtime_id, model, created_at) "
+            "INSERT INTO execution_snapshots "
+            "(id, run_id, scope_kind, scope_id, runtime_id, model, config_hash, created_at) "
             "VALUES ('snapshot-0031-recovery', 'run-0031-recovery', 'workspace', ?, "
-            "'runtime-0031-recovery', 'model-0031-recovery', ?)",
-            (conversation.workspace_id, NOW),
+            "'runtime-0031-recovery', 'model-0031-recovery', ?, ?)",
+            (conversation.workspace_id, legacy_config_hash, NOW),
         )
         connection.commit()
+        assert connection.execute(
+            "SELECT config_hash FROM execution_snapshots WHERE id='snapshot-0031-recovery'"
+        ).fetchone() == (legacy_config_hash,)
     for _ in range(2):
         run_migrations(copy_url, "head")
         assert current_migration_revision(copy_url) == REVISION_0031
@@ -360,7 +365,8 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()
             row = connection.execute(
-                "SELECT toolchain, toolchain_manifest_hash FROM execution_snapshots WHERE id='snapshot-0031-recovery'"
+                "SELECT toolchain, toolchain_manifest_hash, config_hash "
+                "FROM execution_snapshots WHERE id='snapshot-0031-recovery'"
             ).fetchone()
-            assert row == (None, "")
+            assert row == (None, "", legacy_config_hash)
     assert current_migration_revision(database_url) == REVISION_0030

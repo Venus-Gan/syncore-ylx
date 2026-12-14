@@ -502,6 +502,12 @@ class WorkbenchStore:
                         "ExecutionSnapshot ToolchainGrant hash 不一致",
                         500,
                     )
+            elif snapshot.toolchain_manifest_hash:
+                raise WorkbenchError(
+                    "execution_snapshot_toolchain_invalid",
+                    "ExecutionSnapshot 声明 toolchain hash 但缺少 ToolchainGrant",
+                    500,
+                )
             return {"run": run, "attempt": attempt, "snapshot": snapshot, "toolchain": toolchain}
 
     def current_attempt_id(self, run_id: str) -> str | None:

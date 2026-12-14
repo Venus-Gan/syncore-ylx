@@ -149,6 +149,25 @@ def test_retry_rejects_tampered_frozen_grant(tmp_path):
         store.retry_run(run.id)
 
 
+@pytest.mark.parametrize("raw_toolchain", [None, {}])
+def test_execution_context_rejects_manifest_hash_without_grant(tmp_path, raw_toolchain):
+    from db_models import ExecutionSnapshotRecord
+    from errors import WorkbenchError
+
+    store = _store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, operation_id("b2-hash-without-grant"), "hello")
+    attempt = store.attempts_for_run(run.id)[0]
+    with store.sessions.begin() as session:
+        snapshot = session.get(ExecutionSnapshotRecord, attempt.execution_snapshot_id)
+        snapshot.toolchain = raw_toolchain
+        snapshot.toolchain_manifest_hash = "a" * 64
+
+    with pytest.raises(WorkbenchError) as caught:
+        store.execution_context_for_run(run.id)
+    assert caught.value.code == "execution_snapshot_toolchain_invalid"
+
+
 async def test_old_snapshot_without_grant_stays_fail_closed_for_shell(tmp_path):
     store = _store(tmp_path)
     conversation = store.list_conversations()[0]
@@ -373,10 +392,11 @@ def test_grant_from_dict_requires_schema_version_and_manifest_hash(tmp_path):
     empty_hash["manifest_hash"] = ""
     with pytest.raises(ValueError, match="manifest_hash"):
         ToolchainGrant.from_dict(empty_hash)
-    unsupported_schema = grant.to_dict()
-    unsupported_schema["schema_version"] = 2
-    with pytest.raises(ValueError, match="schema_version"):
-        ToolchainGrant.from_dict(unsupported_schema)
+    for invalid_schema in (2, "1", True, False, 1.0):
+        unsupported_schema = grant.to_dict()
+        unsupported_schema["schema_version"] = invalid_schema
+        with pytest.raises(ValueError, match="schema_version"):
+            ToolchainGrant.from_dict(unsupported_schema)
 
 
 def test_octop_config_hash_binds_toolchain_manifest_hash(tmp_path):

@@ -77,7 +77,7 @@ SYNCore_TOOLCHAIN_MANIFEST=/srv/syncore/toolchain.json
 }
 ```
 
-`requirements` 至少一项，工具名不得重复；可选 `version_args`、`mount_path`、`root_mount_path` 和 `env`。manifest 缺失、JSON 无效、声明越界、工具版本/内容不符或 symlink 都会在 Run 准入前失败关闭，HTTP 返回 `503` 与 `toolchain_unavailable`，不会回退到系统 Shell 或宿主默认工具链。完整 grant 只保存在 Host SQLite，API 只暴露 manifest hash。
+`requirements` 至少一项，工具名不得重复；可选 `version_args`、`mount_path`、`root_mount_path` 和 `env`。manifest 路径不是字面绝对路径、经过 symlink，或无法在 Host 启动期构造 resolver 时，Host 启动失败，不开始接收 Run。文件缺失/不可读、JSON 无效、声明越界或 doctor 校验发现的工具版本/内容不符，才在 Run 准入时失败关闭，HTTP 返回 `503` 与 `toolchain_unavailable`，不会回退到系统 Shell 或宿主默认工具链。完整 grant 只保存在 Host SQLite，API 只暴露 manifest hash。
 
 也可以在左栏“本地运行信息”底部打开“模型与密钥”配置 Provider：支持内置预设和自定义服务、`openai-chat`/`openai-responses`/`anthropic-messages` 三种请求格式、模型发现、手工模型元数据；模型选择和思考开关在主对话输入区并按会话保存，Provider 设置不再显示专家身份。上游 `/models` 不返回 token 元数据时，上下文、最大输出、thinking 和输入能力保持未知；应用安全预算独立，不伪装成模型真实上限。Provider 权威配置位于 Host SQLite 的 `provider_accounts/provider_models`，0012 启动迁移会校验、去重并备份旧 `providers.yaml`，验证所有引用后写成功标记，YAML/JSON 仅作导入导出。密钥由独立 SecretStore 管理：优先 OS Keychain，显式选择时使用 `0600`、加锁、原子替换和备份的受限文件回退，开发期可用 Env；SQLite 只保存 `secret_ref`，界面只显示 `secret_configured`，不回显密钥或末四位。敏感 header 同样只保存引用。
 

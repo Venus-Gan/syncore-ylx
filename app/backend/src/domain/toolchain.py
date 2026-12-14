@@ -252,6 +252,8 @@ class ToolchainGrant:
         # schema_version 与 manifest_hash 是失败关闭契约的一部分，不能从
         # 当前常量或内容重新推导；缺失/空值时直接拒绝持久化事实。
         schema_version = payload["schema_version"]
+        if type(schema_version) is not int or schema_version != SCHEMA_VERSION:
+            raise ValueError(f"schema_version 必须是整数 {SCHEMA_VERSION}")
         manifest_hash = _sha256(str(payload["manifest_hash"]), "manifest_hash")
         return cls(
             grant_id=str(payload["grant_id"]),
@@ -262,7 +264,7 @@ class ToolchainGrant:
             roots=roots,
             path=path,
             env={str(key): str(value) for key, value in dict(payload.get("env") or {}).items()},
-            schema_version=int(schema_version),
+            schema_version=schema_version,
             manifest_hash=manifest_hash,
         )
 

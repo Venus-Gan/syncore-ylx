@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
+import codecs
 import logging
 import os
 from collections.abc import AsyncIterator, Callable
@@ -20,6 +20,7 @@ from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
 from execution.fake import _bounded_preview
 from execution.process import ProcessRef
+from execution.spool import ExecutionSpool, SpoolStream
 
 _LOGGER = logging.getLogger("syncore.workbench.execution")
 _DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -228,22 +229,37 @@ def build_bwrap_plan(request: ExecutionRequest, *, executable: str | Path = "/us
 
 
 class _StreamState:
-    def __init__(self, stream: Literal["stdout", "stderr"], policy: OutputPolicy) -> None:
+    def __init__(self, stream: Literal["stdout", "stderr"], policy: OutputPolicy, store: ExecutionSpool) -> None:
         self.stream = stream
         self.policy = policy
         self.raw = bytearray()
+        self.spool = SpoolStream(store, policy)
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="ignore")
         self.observed = 0
         self.emitted = 0
-        self.allowance = min(policy.spool_bytes_per_stream, policy.spool_bytes_total_per_attempt // 2)
 
-    def add(self, chunk: bytes) -> str:
+    async def add(self, chunk: bytes) -> str:
         self.observed += len(chunk)
-        remaining = max(0, self.allowance - len(self.raw))
-        self.raw.extend(chunk[:remaining])
+        # 保留首尾各一个 preview 窗口，不依赖 spool 写入是否被截断。
+        limit = self.policy.preview_bytes_per_stream
+        self.raw.extend(chunk)
+        if len(self.raw) > 2 * limit:
+            del self.raw[limit:-limit]
+        await self.spool.write(chunk)
         preview_remaining = max(0, self.policy.preview_bytes_per_stream - self.emitted)
         visible = chunk[:preview_remaining]
         self.emitted += len(visible)
-        return visible.decode("utf-8", errors="ignore")
+        return self.decoder.decode(visible)
+
+    def metadata(self) -> SpoolMetadata:
+        return SpoolMetadata(
+            stream=self.stream,
+            observed_bytes=self.observed,
+            stored_bytes=self.spool.stored,
+            artifact_truncated=self.spool.stored < self.observed,
+            sha256=self.spool.digest.hexdigest(),
+            artifact_id=self.spool.artifact_id if self.spool.stored else None,
+        )
 
 
 class _BwrapExecutionHandle:
@@ -252,6 +268,7 @@ class _BwrapExecutionHandle:
         request: ExecutionRequest,
         process: asyncio.subprocess.Process,
         policy: OutputPolicy,
+        store: ExecutionSpool,
         on_settled: Callable[[], None],
     ) -> None:
         self._request = request
@@ -268,8 +285,8 @@ class _BwrapExecutionHandle:
         self._cancel_requested = asyncio.Event()
         self._grace_seconds = 0.1
         self._output_limit_reached = False
-        self._stdout = _StreamState("stdout", policy)
-        self._stderr = _StreamState("stderr", policy)
+        self._stdout = _StreamState("stdout", policy, store)
+        self._stderr = _StreamState("stderr", policy, store)
         self._task = asyncio.create_task(self._run())
 
     def _next_sequence(self) -> int:
@@ -283,8 +300,12 @@ class _BwrapExecutionHandle:
 
     async def _read_stream(self, reader: asyncio.StreamReader, state: _StreamState) -> None:
         while chunk := await reader.read(_READ_CHUNK_BYTES):
-            data = state.add(chunk)
-            if state.observed > state.allowance and state.policy.on_spool_limit == "terminate":
+            data = await state.add(chunk)
+            if (
+                state.spool.limit_reached
+                and state.policy.on_spool_limit == "terminate"
+                and not self._cancel_requested.is_set()
+            ):
                 self._output_limit_reached = True
                 self._cancel_requested.set()
             if data:
@@ -307,8 +328,10 @@ class _BwrapExecutionHandle:
         try:
             done, _ = await asyncio.wait({wait_task, cancel_task}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
             if wait_task not in done:
-                timed_out = cancel_task not in done
-                cancelled = not timed_out
+                cancelled = self._cancel_requested.is_set()
+                timed_out = not cancelled
+                # 先固定终止原因；TERM 处理器追加的输出不能将超时改写为配额取消。
+                self._cancel_requested.set()
                 unknown = await self._launcher.stop(wait_task, self._grace_seconds)
             # 身份失配或内核拒绝信号时不能无限等 EOF，也不能关闭整个
             # subprocess transport（其 close 会再次向数字 PID 发送 KILL）。
@@ -328,7 +351,7 @@ class _BwrapExecutionHandle:
         returncode = self._process.returncode
         await self._settle(
             returncode,
-            timed_out=timed_out and not self._output_limit_reached,
+            timed_out=timed_out,
             cancelled=cancelled or self._output_limit_reached,
             output_limit_reached=self._output_limit_reached,
             unknown_side_effects=unknown or returncode is None or returncode < 0,
@@ -347,21 +370,13 @@ class _BwrapExecutionHandle:
         stderr_raw = bytes(self._stderr.raw)
         stdout_preview, stdout_omitted = _bounded_preview(stdout_raw, self._policy.preview_bytes_per_stream)
         stderr_preview, stderr_omitted = _bounded_preview(stderr_raw, self._policy.preview_bytes_per_stream)
-        stdout_spool = SpoolMetadata(
-            stream="stdout",
-            observed_bytes=self._stdout.observed,
-            stored_bytes=len(stdout_raw),
-            artifact_truncated=len(stdout_raw) < self._stdout.observed,
-            sha256=hashlib.sha256(stdout_raw).hexdigest(),
-        )
-        stderr_spool = SpoolMetadata(
-            stream="stderr",
-            observed_bytes=self._stderr.observed,
-            stored_bytes=len(stderr_raw),
-            artifact_truncated=len(stderr_raw) < self._stderr.observed,
-            sha256=hashlib.sha256(stderr_raw).hexdigest(),
-        )
+        stdout_spool = self._stdout.metadata()
+        stderr_spool = self._stderr.metadata()
         for state, spool in ((self._stdout, stdout_spool), (self._stderr, stderr_spool)):
+            if state.spool.error:
+                self._emit(
+                    ProcessEvent.failed(sequence=self._next_sequence(), data=f"{state.spool.error}:{state.stream}")
+                )
             if state.observed > state.emitted or spool.artifact_truncated:
                 self._emit(ProcessEvent.truncated(sequence=self._next_sequence(), data=state.stream))
         combined, combined_omitted = _bounded_preview(
@@ -449,7 +464,14 @@ class _BwrapExecutionHandle:
 
 
 class BwrapExecutionBackend:
-    def __init__(self, *, executable: str | Path = "/usr/bin/bwrap", output_policy: OutputPolicy | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        executable: str | Path = "/usr/bin/bwrap",
+        output_policy: OutputPolicy | None = None,
+        spool_root: Path | None = None,
+    ) -> None:
+        self._spool_root = spool_root
         self._executable = executable
         self._output_policy = output_policy
         self._active: set[_BwrapExecutionHandle] = set()
@@ -483,6 +505,17 @@ class BwrapExecutionBackend:
         plan = build_bwrap_plan(request, executable=self._executable)
         if not ProcessRef.supported():
             raise SandboxExecutionError("sandbox_unavailable", "bwrap 生命周期需要 Linux pidfd 和可读的 procfs")
+        root = self._spool_root or request.scope.runtime_home / "execution_spool"
+        # Host 产物不可经工作根或只读系统 bind 暴露给沙箱。
+        mounted = (request.scope.working_root, Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"))
+        if (
+            root.anchor != "/"
+            or ".." in root.parts
+            or any(root.is_relative_to(path) or path.is_relative_to(root) for path in mounted)
+        ):
+            raise SandboxExecutionError("sandbox_unrepresentable", "spool 根必须为沙箱挂载之外的 Host 绝对目录")
+        _reject_symlink_components(root)
+        store = ExecutionSpool(root, request.attempt_id)
         try:
             process = await asyncio.create_subprocess_exec(
                 *plan.argv,
@@ -495,7 +528,7 @@ class BwrapExecutionBackend:
         except (FileNotFoundError, PermissionError, OSError) as exc:
             raise SandboxExecutionError("sandbox_start_failed", "bwrap 启动失败；未执行 Host 命令") from exc
         policy = self._output_policy or OutputPolicy.from_legacy_limit(self._request_output_limit(request))
-        handle = _BwrapExecutionHandle(request, process, policy, lambda: self._active.discard(handle))
+        handle = _BwrapExecutionHandle(request, process, policy, store, lambda: self._active.discard(handle))
         self._active.add(handle)
         return handle
 

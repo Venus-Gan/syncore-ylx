@@ -10,14 +10,17 @@ import hashlib
 import json
 import os
 import re
+import selectors
 import signal
 import stat
 import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from types import MappingProxyType
 from typing import Literal
 
@@ -566,23 +569,9 @@ class ToolchainDoctor:
             )
         except OSError as exc:
             raise ToolchainUnavailable(f"工具 {name} 无法启动") from exc
-        try:
-            stdout, stderr = process.communicate(timeout=self._timeout_seconds)
-        except subprocess.TimeoutExpired as exc:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                process.kill()
-            try:
-                process.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.communicate()
-            raise ToolchainUnavailable(f"工具 {name} 版本探测超时") from exc
+        stdout = self._read_bounded_probe(process, name=name)
         if process.returncode != 0:
             raise ToolchainUnavailable(f"工具 {name} 版本探测失败")
-        if len(stdout) > self._max_output_bytes or len(stderr) > self._max_output_bytes:
-            raise ToolchainUnavailable(f"工具 {name} 版本输出超过上限")
         text = stdout.decode("utf-8", errors="replace").strip()
         if not text:
             raise ToolchainUnavailable(f"工具 {name} 没有版本输出")
@@ -590,6 +579,91 @@ class ToolchainDoctor:
         if len(versions) != 1:
             raise ToolchainUnavailable(f"工具 {name} 版本输出不唯一")
         return versions[0]
+
+    def _read_bounded_probe(self, process: subprocess.Popen[bytes], *, name: str) -> bytes:
+        """按流有界读取；任一超限立即杀整个探测进程组并 drain。"""
+        selector = selectors.DefaultSelector()
+        buffers = {"stdout": bytearray(), "stderr": bytearray()}
+        streams: dict[str, object] = {}
+        deadline = monotonic() + self._timeout_seconds
+        try:
+            for label, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+                if stream is None:
+                    raise ToolchainUnavailable(f"工具 {name} 缺少探测管道")
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ, label)
+                streams[label] = stream
+            while selector.get_map():
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise ToolchainUnavailable(f"工具 {name} 版本探测超时")
+                for key, _ in selector.select(remaining):
+                    stream = key.fileobj
+                    label = key.data
+                    buffer = buffers[label]
+                    room = self._max_output_bytes + 1 - len(buffer)
+                    if room <= 0:
+                        raise ToolchainUnavailable(f"工具 {name} 版本输出超过上限")
+                    try:
+                        chunk = os.read(stream.fileno(), min(8192, room))
+                    except BlockingIOError:
+                        continue
+                    if not chunk:
+                        selector.unregister(stream)
+                        stream.close()
+                        continue
+                    buffer.extend(chunk)
+                    if len(buffer) > self._max_output_bytes:
+                        raise ToolchainUnavailable(f"工具 {name} 版本输出超过上限")
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise ToolchainUnavailable(f"工具 {name} 版本探测超时")
+            try:
+                process.wait(timeout=remaining)
+            except subprocess.TimeoutExpired as exc:
+                raise ToolchainUnavailable(f"工具 {name} 版本探测超时") from exc
+        except ToolchainUnavailable:
+            self._terminate_and_drain(process, selector, streams)
+            raise
+        except OSError as exc:
+            self._terminate_and_drain(process, selector, streams)
+            raise ToolchainUnavailable(f"工具 {name} 探测管道失败") from exc
+        finally:
+            selector.close()
+            for stream in streams.values():
+                stream.close()
+        return bytes(buffers["stdout"])
+
+    def _terminate_and_drain(
+        self,
+        process: subprocess.Popen[bytes],
+        selector: selectors.BaseSelector,
+        streams: dict[str, object],
+    ) -> None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            with suppress(OSError):
+                process.kill()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            with suppress(OSError):
+                process.kill()
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=1)
+        deadline = monotonic() + 0.5
+        while selector.get_map() and monotonic() < deadline:
+            for key, _ in selector.select(max(0.0, deadline - monotonic())):
+                stream = key.fileobj
+                try:
+                    chunk = os.read(stream.fileno(), 8192)
+                except (BlockingIOError, OSError):
+                    continue
+                if chunk:
+                    continue
+                selector.unregister(stream)
+                stream.close()
 
     def _hash_executable(self, executable: Path) -> str:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)

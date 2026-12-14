@@ -317,3 +317,43 @@ def test_verify_rejects_symlink_replacement_and_forbidden_workspace(tmp_path):
     clean_grant = ToolchainDoctor().doctor(_declaration(tmp_path / "clean"))
     with pytest.raises(ToolchainUnavailable):
         ToolchainDoctor().verify(clean_grant, workspace_roots=(tmp_path / "clean",))
+
+
+def test_doctor_bounds_probe_output_and_kills_group_immediately(tmp_path):
+    from time import monotonic, sleep
+
+    from execution.toolchain import (
+        ToolchainDeclaration,
+        ToolchainDoctor,
+        ToolchainUnavailable,
+        ToolRequirement,
+    )
+
+    root = tmp_path / "overflow"
+    executable = root / "bin" / "python"
+    executable.parent.mkdir(parents=True)
+    executable.write_text(
+        "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 1000 ]; do\n  printf 'x'\n  i=$((i + 1))\ndone\n/bin/sleep 30\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    declaration = ToolchainDeclaration(
+        toolchain_version="mise-test-1",
+        requirements=(
+            ToolRequirement(
+                name="python",
+                executable=executable,
+                root=root,
+                declared_version="3.13.18",
+            ),
+        ),
+    )
+
+    started = monotonic()
+    with pytest.raises(ToolchainUnavailable) as raised:
+        ToolchainDoctor(timeout_seconds=5.0, max_output_bytes=64).doctor(declaration)
+    elapsed = monotonic() - started
+    sleep(0.1)
+
+    assert raised.value.code == "toolchain_unavailable"
+    assert elapsed < 2.0, f"输出超限后仍等待了 {elapsed:.2f}s"

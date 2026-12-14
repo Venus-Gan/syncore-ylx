@@ -32,7 +32,7 @@
 
 1. 调用方必须给出已经定位到实际版本目录的 canonical executable 与 root；doctor 不读取 `PATH`、不调用 `shutil.which`、不执行登录 profile，也不在模块内解析 mise shim。
 2. 路径必须是绝对路径、无 `..`、无任何 symlink 组件；缺失、非普通文件、不可执行、不是目录的 root 都拒绝。
-3. 版本探测使用显式 argv、`shell=False`、固定 cwd `/`、最小 env（仅 PATH=工具目录、LANG/LC_ALL），2 秒超时并有输出上限；版本必须从首行提取出唯一的完整 `major.minor.patch` 并与声明精确相等。
+3. 版本探测使用显式 argv、`shell=False`、固定 cwd `/`、最小 env（仅 PATH=工具目录、LANG/LC_ALL），2 秒超时；stdout/stderr 分别按 `max_output_bytes + 1` 有界读取，任一超过上限立即 SIGKILL 整个探测进程组、限时 drain 并返回 `toolchain_unavailable`，不会等完整输出结束。版本必须从成功输出的首行提取出唯一的完整 `major.minor.patch` 并与声明精确相等。
 4. 每个工具的 host 路径必须位于声明的 root 内；root 与 executable 均拒绝 workspace、writable root，以及 `.ssh`、`.aws`、`.config`、`.octop`、SecretStore 等敏感目录。
 5. 父链与文件只允许 root 或当前 euid 拥有；非当前 egid 的 group-writable 与普通 world-writable 拒绝。root/当前 uid 所有的 sticky 公共目录（如 `/tmp`）仅作为公共命名空间放行，已有条目不因 sticky 位被其他用户改名或删除；这不是对普通 0777 目录的放行。
 6. 探测前后比较文件 dev/inode/mode/uid/gid/size/mtime/ctime；sha256 通过 `O_NOFOLLOW` 读取并在读取后复核 fingerprint。doctor 结束前调用 `verify()` 再核对 grant hash、root 与 executable 内容。spawn 前的最终复核仍由阶段 B 调用。
@@ -63,7 +63,7 @@ uv run --no-sync ruff check src/execution/toolchain.py tests/test_h3_toolchain.p
 uv run --no-sync ruff format --check src/execution/toolchain.py tests/test_h3_toolchain.py
 ~~~
 
-阶段 A 定向结果：11 项 pytest 通过；Ruff check/format 通过；后端全量 pytest 通过。真实本机 doctor 另以临时 Python 脚本跑通四个工具并输出 manifest hash。
+阶段 A 定向结果：12 项 pytest 通过；其中真实超限输出回归使用 5 秒超时预算，断言在 2 秒内拒绝，证明不会等待完整超大输出。Ruff check/format 通过；后端全量 pytest 通过。真实本机 doctor 另以临时 Python 脚本跑通四个工具并输出 manifest hash。
 
 既有 `tests/test_h1_execution_values.py::test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap` 对 `execution/*.py` 使用精确文件白名单；本阶段已按 Lead 扩展 Boundary，仅把 `toolchain.py` 加入预期清单，bash/execute 关闭、Fake 禁止 Host API 与其他安全断言保持不变。
 

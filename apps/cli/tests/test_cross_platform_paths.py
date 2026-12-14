@@ -1,6 +1,6 @@
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 CHECKER = ROOT / "scripts" / "check_cross_platform_paths.py"
@@ -28,6 +28,27 @@ def test_hardcoded_posix_absolute_path_is_rejected(tmp_path: Path):
     assert "tmp_path" in result.stderr
 
 
+def test_local_staging_and_package_store_are_excluded_but_project_tests_are_checked(
+    tmp_path: Path,
+):
+    source = 'from pathlib import Path\nPath("/workspace")\n'
+    for directory in (".var", ".pnpm-store"):
+        dependency = tmp_path / directory / "package" / "tests" / "smoke.py"
+        dependency.parent.mkdir(parents=True)
+        dependency.write_text(source, encoding="utf-8")
+
+    result = run_checker(tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    project = tmp_path / "app" / "backend" / "tests" / "test_project.py"
+    project.parent.mkdir(parents=True)
+    project.write_text(source, encoding="utf-8")
+    result = run_checker(tmp_path)
+    assert result.returncode == 1
+    assert "test_project.py:2" in result.stderr
+    assert "smoke.py" not in result.stderr
+
+
 def test_platform_neutral_paths_are_accepted(tmp_path: Path):
     (tmp_path / "test_ok.py").write_text(
         "from pathlib import Path\n\n"
@@ -41,6 +62,7 @@ def test_platform_neutral_paths_are_accepted(tmp_path: Path):
 
     assert result.returncode == 0
     assert "跨平台路径检查通过" in result.stdout
+
 
 def test_unclosed_runtime_sqlite_connection_is_rejected(tmp_path: Path):
     """runtime Home 的 SQLite 在 Windows 上被删除前必须关闭，with 不会关闭连接。"""

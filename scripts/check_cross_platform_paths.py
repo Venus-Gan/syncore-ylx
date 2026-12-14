@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 """检查测试代码是否硬编码 POSIX 绝对路径，避免只在 Windows CI 暴露。"""
 
 from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -15,9 +15,11 @@ EXCLUDED_DIRS = frozenset(
     {
         ".git",
         ".local",
+        ".pnpm-store",
         ".pytest_cache",
         ".pytest_tmp",
         ".scratch",
+        ".var",
         ".venv",
         "__pycache__",
         "build",
@@ -36,7 +38,22 @@ def _display(path: Path) -> str:
 
 
 def _is_test_file(path: Path) -> bool:
-    return path.name.startswith("test_") or path.name == "conftest.py" or "tests" in path.parts
+    return (
+        path.name.startswith("test_")
+        or path.name == "conftest.py"
+        or "tests" in path.parts
+    )
+
+
+def _iter_sources(root: Path, suffix: str) -> Iterator[Path]:
+    # 在进入子目录前剪枝，避免遍历本地缓存和隔离包中的第三方文件。
+    if any(part in EXCLUDED_DIRS for part in root.parts):
+        return
+    for directory, subdirs, files in os.walk(root):
+        subdirs[:] = [name for name in subdirs if name not in EXCLUDED_DIRS]
+        for name in files:
+            if name.endswith(suffix):
+                yield Path(directory) / name
 
 
 def _iter_test_files(root: Path) -> Iterator[Path]:
@@ -44,16 +61,14 @@ def _iter_test_files(root: Path) -> Iterator[Path]:
         if root.suffix == ".py":
             yield root
         return
-    for path in root.rglob("*.py"):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
-            continue
+    for path in _iter_sources(root, ".py"):
         if _is_test_file(path):
             yield path
 
 
-
-
-def _enclosing_functions(tree: ast.AST) -> list[tuple[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef]]:
+def _enclosing_functions(
+    tree: ast.AST,
+) -> list[tuple[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef]]:
     pairs: list[tuple[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef]] = []
     for func in ast.walk(tree):
         if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -63,10 +78,21 @@ def _enclosing_functions(tree: ast.AST) -> list[tuple[ast.AST, ast.FunctionDef |
     return pairs
 
 
-def _function_is_posix_guarded(func: ast.FunctionDef | ast.AsyncFunctionDef, source: str) -> bool:
-    decorators = "".join(ast.get_source_segment(source, d) or "" for d in func.decorator_list)
+def _function_is_posix_guarded(
+    func: ast.FunctionDef | ast.AsyncFunctionDef, source: str
+) -> bool:
+    decorators = "".join(
+        ast.get_source_segment(source, d) or "" for d in func.decorator_list
+    )
     body = ast.get_source_segment(source, func) or ""
-    markers = ("sys.platform", "platform.system", "os.name", "POSIX_ONLY", "assert_private_mode", "assert_mode")
+    markers = (
+        "sys.platform",
+        "platform.system",
+        "os.name",
+        "POSIX_ONLY",
+        "assert_private_mode",
+        "assert_mode",
+    )
     blob = decorators + "\n" + body
     return any(marker in blob for marker in markers)
 
@@ -89,12 +115,12 @@ def _find_python_mode_violations(tree: ast.AST, path: Path, source: str) -> list
 
 def _iter_typescript_tests(root: Path) -> Iterator[Path]:
     if root.is_file():
-        if root.suffix == ".ts" and ("tests" in root.parts or root.name.endswith((".spec.ts", ".test.ts"))):
+        if root.suffix == ".ts" and (
+            "tests" in root.parts or root.name.endswith((".spec.ts", ".test.ts"))
+        ):
             yield root
         return
-    for path in root.rglob("*.ts"):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
-            continue
+    for path in _iter_sources(root, ".ts"):
         if "tests" in path.parts or path.name.endswith((".spec.ts", ".test.ts")):
             yield path
 
@@ -116,11 +142,12 @@ def _find_typescript_violations(path: Path) -> list[str]:
         if match:
             line = text.count("\n", 0, match.start()) + 1
             return [
-                f"{_display(path)}:{line}: 测试中硬编码 POSIX venv 路径 .venv/bin；"
-                "Windows 上应为 Scripts/python.exe，请按 process.platform 分支"
+                (
+                    f"{_display(path)}:{line}: 测试中硬编码 POSIX venv 路径 .venv/bin；"
+                    "Windows 上应为 Scripts/python.exe，请按 process.platform 分支"
+                )
             ]
     return []
-
 
 
 def _handle_closed_in_finally(tree: ast.AST, name: str) -> bool:
@@ -164,7 +191,13 @@ def _sqlite_connect_violation(node: ast.Call) -> bool:
     )
 
 
-_RUNTIME_HOME_MARKERS = (".octop", "memory.sqlite", "checkpoints.sqlite", "runtime_home", "runtime/")
+_RUNTIME_HOME_MARKERS = (
+    ".octop",
+    "memory.sqlite",
+    "checkpoints.sqlite",
+    "runtime_home",
+    "runtime/",
+)
 
 
 def _assignment_sources(tree: ast.AST, source: str) -> dict[str, str]:
@@ -175,13 +208,20 @@ def _assignment_sources(tree: ast.AST, source: str) -> dict[str, str]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     assignments[target.id] = value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            if isinstance(node.target, ast.Name):
-                assignments[node.target.id] = ast.get_source_segment(source, node.value) or ""
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+        ):
+            assignments[node.target.id] = (
+                ast.get_source_segment(source, node.value) or ""
+            )
     return assignments
 
 
-def _touches_runtime_home(node: ast.Call, source: str, assignments: dict[str, str]) -> bool:
+def _touches_runtime_home(
+    node: ast.Call, source: str, assignments: dict[str, str]
+) -> bool:
     """识别直接路径和简单变量赋值推导出的 runtime Home SQLite。"""
 
     def matches(segment: str, seen: set[str]) -> bool:
@@ -192,7 +232,11 @@ def _touches_runtime_home(node: ast.Call, source: str, assignments: dict[str, st
         except SyntaxError:
             return False
         for item in ast.walk(expression):
-            if not isinstance(item, ast.Name) or item.id in seen or item.id not in assignments:
+            if (
+                not isinstance(item, ast.Name)
+                or item.id in seen
+                or item.id not in assignments
+            ):
                 continue
             assigned = assignments[item.id]
             if matches(assigned, seen | {item.id}):
@@ -233,7 +277,11 @@ def _find_violations(path: Path) -> list[str]:
                     with_context_calls.add(id(item.context_expr))
                     if isinstance(item.optional_vars, ast.Name):
                         with_handles.add(item.optional_vars.id)
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Call)
+            and len(node.targets) == 1
+        ):
             target = node.targets[0]
             if (
                 isinstance(target, ast.Name)
@@ -266,7 +314,11 @@ def _find_violations(path: Path) -> list[str]:
             or not _touches_runtime_home(node, source, assignments)
         ):
             continue
-        if id(node) in with_context_calls or id(node) in closing_calls or id(node) in assign_closed:
+        if (
+            id(node) in with_context_calls
+            or id(node) in closing_calls
+            or id(node) in assign_closed
+        ):
             continue
         violations.append(
             f"{_display(path)}:{node.lineno}: 测试中 sqlite3.connect 未显式 close；"
@@ -294,7 +346,10 @@ def main(argv: list[str] | None = None) -> int:
         help="要扫描的目录或文件；缺省扫描仓库根目录下的测试文件。",
     )
     args = parser.parse_args(argv)
-    roots = [path.resolve() for path in args.roots] or [ROOT, ROOT / "app" / "backend" / "src" / "runtime_fake.py"]
+    roots = [path.resolve() for path in args.roots] or [
+        ROOT,
+        ROOT / "app" / "backend" / "src" / "runtime_fake.py",
+    ]
 
     violations: list[str] = []
     scanned = 0

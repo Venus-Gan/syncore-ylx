@@ -1,4 +1,5 @@
 mod cli;
+mod desktop_log;
 mod host;
 mod linux_webview;
 #[cfg(unix)]
@@ -16,19 +17,24 @@ pub fn run() {
         std::process::exit(2);
     });
 
-    let host = Arc::new(
-        HostProcess::spawn(HostOptions::from(&options)).unwrap_or_else(|error| {
-            eprintln!("云灵汐无法启动 Python Host：{error}");
-            std::process::exit(1);
-        }),
-    );
     #[cfg(unix)]
-    unix_signals::install(host.clone());
+    let signals = unix_signals::register().unwrap_or_else(|_| {
+        eprintln!("注册 Unix 终止信号失败");
+        std::process::exit(1);
+    });
+    let host = HostProcess::spawn(HostOptions::from(&options), |_host| {
+        #[cfg(unix)]
+        unix_signals::install(signals, _host)?;
+        Ok(())
+    })
+    .unwrap_or_else(|error| {
+        eprintln!("云灵汐无法启动 Python Host：{error}");
+        std::process::exit(1);
+    });
 
     let origin = host.origin().to_owned();
-    let endpoint = host.health_endpoint().to_owned();
     let application = tauri::Builder::default()
-        .manage(host)
+        .manage(host.clone())
         .setup(move |app| {
             let window = app.get_webview_window("main").ok_or("main 窗口不存在")?;
             linux_webview::require_loopback_only(&window)?;
@@ -44,18 +50,20 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .unwrap_or_else(|error| {
-            eprintln!("云灵汐 Desktop Shell 初始化失败：{error}");
+        .unwrap_or_else(|_| {
+            host.fail("DESKTOP_INIT_FAILED");
+            host.stop();
+            eprintln!("云灵汐 Desktop Shell 初始化失败");
             std::process::exit(1);
         });
 
-    eprintln!("云灵汐 Host 健康检查通过：{endpoint}");
     application.run(|app, event| match event {
         RunEvent::WindowEvent {
             event: WindowEvent::CloseRequested { .. },
             ..
         }
-        | RunEvent::ExitRequested { .. } => {
+        | RunEvent::ExitRequested { .. }
+        | RunEvent::Exit => {
             if let Some(host) = app.try_state::<Arc<HostProcess>>() {
                 host.stop();
             }

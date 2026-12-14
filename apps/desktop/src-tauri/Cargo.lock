@@ -4592,6 +4592,7 @@ dependencies = [
 name = "yunlingxi-desktop"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "libc",
  "serde",
  "serde_json",
@@ -4600,6 +4601,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "ureq",
+ "uuid",
  "webkit2gtk",
 ]
 

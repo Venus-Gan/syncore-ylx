@@ -34,17 +34,24 @@ from domain.execution import (
     RUN_TRANSITIONS,
     TERMINAL_STATUSES,
     ExecutionRequest,
+    ExecutionSnapshot,
     ProcessResult,
     run_transition_sources,
 )
 from domain.execution_events import check_execution_event, check_execution_ids
-from domain.ownership import WorkspaceExpertExecution
-from domain.policy import policy_hash, workspace_sandbox_policy
+from domain.ownership import RuntimeScope, WorkspaceExpertExecution
+from domain.policy import ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
 from domain.run_composition import (
     CompositionParticipant,
     RunComposition,
     validate_composition_participants,
+)
+from domain.shell import (
+    ShellApprovalError,
+    ShellApprovalRequest,
+    ShellToolContext,
+    ShellToolRequest,
 )
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -59,6 +66,7 @@ from persistence.repositories.run import (
     RunRepository,
     project_conversation_run_status,
 )
+from persistence.repositories.shell_approval import ShellApprovalRepository
 from persistence.repositories.workspace import WorkspaceRepository
 from persistence.runtime_identity import (
     RuntimeIdentity,
@@ -121,6 +129,7 @@ class WorkbenchStore:
         self._attempts = AttemptRepository()
         self._events = EventRepository()
         self._approvals = ApprovalRepository()
+        self._shell_approvals = ShellApprovalRepository()
         self._artifacts = ArtifactRepository()
 
     def create_all(self) -> None:
@@ -949,10 +958,19 @@ class WorkbenchStore:
             raise ValueError("执行不属于当前 Attempt")
         snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
         scope = request.scope
+        policy_authorized = snapshot is not None and (
+            snapshot.policy_hash == request.policy_hash
+            or self._shell_approvals.authorizes_execution(
+                session,
+                request,
+                snapshot,
+                require_unexpired=starting,
+            )
+        )
         if (
             snapshot is None
             or snapshot.run_id != run.id
-            or snapshot.policy_hash != request.policy_hash
+            or not policy_authorized
             or (scope.kind, scope.id) != (snapshot.scope_kind, snapshot.scope_id)
             or (scope.kind != "expert" and scope.workspace_id != snapshot.workspace_id)
             or scope.working_root != Path(snapshot.working_root)
@@ -1065,6 +1083,247 @@ class WorkbenchStore:
         """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
         with self.sessions() as session:
             return self._approvals.claimed_resume(session, run_id)
+
+    def create_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        now=None,
+    ) -> dict:
+        """只为精确升级创建一次性审批；standing 命令不进入审批表。"""
+        if not request.requires_approval:
+            raise ShellApprovalError("shell_approval_not_required", "standing sandbox 命令不需要升级审批")
+        approval = ShellApprovalRequest.create(request, context, now=now)
+        with self.sessions.begin() as session:
+            run = self._validate_shell_context(session, context)
+            return self._shell_approvals.create(
+                session,
+                approval,
+                context,
+                conversation_id=run.conversation_id,
+                now=now,
+            )
+
+    def _validate_shell_context(self, session, context: ShellToolContext):
+        """审批各阶段都从 Store 复核活动 Attempt、Run 状态与冻结 Snapshot。"""
+        run = self._runs.get(session, context.run_id)
+        if run.status not in {"pending", "running", "waiting_for_approval"}:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于可执行的 Run 状态")
+        active = self._attempts.active(session, run.id)
+        if active is None or active.id != context.attempt_id:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于当前活动 Attempt")
+        snapshot = self._attempts.snapshot(session, active.execution_snapshot_id)
+        if snapshot is None or snapshot.id != context.snapshot.execution_snapshot_id:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批 Snapshot 不属于当前 Attempt")
+        if (
+            snapshot.scope_kind != context.scope.kind
+            or snapshot.scope_id != context.scope.id
+            or Path(snapshot.working_root) != context.scope.working_root
+            or Path(snapshot.runtime_home) != context.scope.runtime_home
+            or (snapshot.config_hash and snapshot.config_hash != context.snapshot.config_hash)
+            or snapshot.policy_hash != context.snapshot.policy_hash
+            or (snapshot.toolchain_manifest_hash or "") != context.snapshot.toolchain_manifest_hash
+        ):
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批与当前 ExecutionSnapshot 不一致")
+        return run
+
+    def validate_shell_context(self, context: ShellToolContext) -> None:
+        """公开的 standing/审批共同上下文门禁。"""
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+
+    def reject_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            return self._shell_approvals.reject(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+            )
+
+    def pending_shell_approval(self, run_id: str) -> dict | None:
+        with self.sessions() as session:
+            record = self._shell_approvals.pending_for_run(session, run_id)
+            return self._shell_approvals.public(record) if record is not None else None
+
+    def pending_shell_approval_payload(self, run_id: str) -> dict | None:
+        record = self.pending_shell_approval(run_id)
+        if record is None:
+            return None
+        payload = dict(record["payload"])
+        return {
+            "approval_id": record["approval_id"],
+            "attempt_id": record["attempt_id"],
+            "tool_call_id": record["tool_call_id"],
+            "title": "允许执行 Shell 命令？",
+            "description": "请审查完整脱敏命令后决定是否执行。",
+            "action": "shell",
+            "kind": "approval",
+            "tool_name": "shell",
+            "parameters": {
+                "command_display": payload.get("command_display"),
+                "description": payload.get("description"),
+                "justification": payload.get("justification"),
+                "timeout_ms": payload.get("timeout_ms"),
+                "sandbox_permissions": payload.get("sandbox_permissions"),
+            },
+            "paths": [],
+            "allowed_decisions": ["approve", "reject"],
+            "action_hash": record["action_hash"],
+            "expires_at": record["expires_at"],
+        }
+
+    def shell_context_for_approval(self, run_id: str, tool_call_id: str) -> ShellToolContext:
+        context = self.execution_context_for_run(run_id)
+        snapshot = context["snapshot"]
+        data = dict(snapshot.policy or {})
+        policy = SandboxPolicy(
+            mode=data["mode"],
+            readable_roots=tuple(Path(value) for value in data.get("readable_roots", [])),
+            writable_roots=tuple(Path(value) for value in data.get("writable_roots", [])),
+            network=data.get("network", "disabled"),
+            env_allowlist=frozenset(data.get("env_allowlist", [])),
+            additional_toolchain_roots=tuple(Path(value) for value in data.get("additional_toolchain_roots", [])),
+            limits=ExecutionLimits(**dict(data.get("limits") or {})),
+        )
+        scope_values = {
+            "working_root": Path(snapshot.working_root),
+            "runtime_home": Path(snapshot.runtime_home),
+            "policy": policy,
+        }
+        if snapshot.scope_kind == "workspace":
+            scope = RuntimeScope.workspace(workspace_id=snapshot.scope_id, **scope_values)
+        elif snapshot.scope_kind == "workspace_expert":
+            scope = RuntimeScope.workspace_expert(
+                workspace_expert_id=snapshot.scope_id,
+                workspace_id=snapshot.workspace_id,
+                **scope_values,
+            )
+        else:
+            scope = RuntimeScope.expert(expert_id=snapshot.scope_id, **scope_values)
+        frozen = ExecutionSnapshot.create(
+            execution_snapshot_id=snapshot.id,
+            scope=scope,
+            runtime_revision=snapshot.runtime_revision,
+            config_hash=snapshot.config_hash or "0" * 64,
+            toolchain=context["toolchain"],
+        )
+        return ShellToolContext(
+            run_id=run_id,
+            attempt_id=context["attempt"].id,
+            tool_call_id=tool_call_id,
+            scope=scope,
+            snapshot=frozen,
+        )
+
+    def decide_shell_approval_human(
+        self,
+        run_id: str,
+        tool_call_id: str,
+        decision: str,
+        expected_action_hash: str,
+    ) -> dict:
+        context = self.shell_context_for_approval(run_id, tool_call_id)
+        claimed: dict | None = None
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            if decision == "approve":
+                claimed = self._shell_approvals.claim(
+                    session,
+                    None,
+                    context,
+                    expected_action_hash=expected_action_hash,
+                )
+            elif decision == "reject":
+                return self._shell_approvals.reject(
+                    session,
+                    None,
+                    context,
+                    expected_action_hash=expected_action_hash,
+                )
+            else:
+                raise ShellApprovalError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
+        if claimed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return claimed
+
+    def claim_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+        now=None,
+    ) -> dict:
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            claimed = self._shell_approvals.claim(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+                now=now,
+            )
+        if claimed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return claimed
+
+    def consume_shell_approval_for_spawn(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+        now=None,
+    ) -> dict:
+        """spawn 前最后一跳；条件更新 consumed 保证同一审批最多启动一次。"""
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            consumed = self._shell_approvals.consume_for_spawn(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+                now=now,
+            )
+        if consumed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return consumed
+
+    def shell_approval(self, run_id: str, tool_call_id: str) -> dict | None:
+        with self.sessions() as session:
+            record = self._shell_approvals.get(session, run_id, tool_call_id)
+            if record is None:
+                return None
+            return {
+                "approval_id": record.id,
+                "run_id": record.run_id,
+                "attempt_id": record.attempt_id,
+                "tool_call_id": record.tool_call_id,
+                "status": record.status,
+                "action_hash": record.action_hash,
+                "payload": dict(record.action_payload or {}),
+                "expires_at": record.expires_at,
+                "claimed_at": record.claimed_at,
+                "consumed_at": record.consumed_at,
+                "error_code": record.error_code,
+            }
+
+    def cancel_shell_approval(self, run_id: str, tool_call_id: str) -> int:
+        with self.sessions.begin() as session:
+            return self._shell_approvals.cancel_one(session, run_id, tool_call_id)
+
+    def cancel_shell_approvals(self, run_id: str) -> int:
+        with self.sessions.begin() as session:
+            return self._shell_approvals.cancel(session, run_id)
 
     def resolve_approval(self, run_id: str, success: bool) -> None:
         with self.sessions.begin() as session:

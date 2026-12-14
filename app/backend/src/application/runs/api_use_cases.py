@@ -9,8 +9,10 @@ from application.runs.api_ports import (
     RunEventStream,
     RunReader,
     RunTraceReader,
+    ShellApprovalDecisions,
 )
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from errors import ValidationError
 
 
 class RunQueries:
@@ -34,9 +36,15 @@ class RunQueries:
 class RunCommands:
     """Run 准入、执行启动、取消与审批恢复。"""
 
-    def __init__(self, admission: RunAdmission, control: RunControl):
+    def __init__(
+        self,
+        admission: RunAdmission,
+        control: RunControl,
+        shell_decisions: ShellApprovalDecisions | None = None,
+    ):
         self.admission = admission
         self.control = control
+        self.shell_decisions = shell_decisions
 
     async def create(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
         result = await self.admission.admit(conversation_id, operation_id, message)
@@ -73,6 +81,22 @@ class RunCommands:
         expected_action_hash: str | None,
         expected_interrupt_id: str | None,
     ) -> None:
+        shell = self.shell_decisions.pending(run_id) if self.shell_decisions is not None else None
+        if shell is not None:
+            if decision not in ("approve", "reject"):
+                raise ValidationError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
+            if not expected_action_hash:
+                raise ValidationError("shell_approval_hash_required", "Shell 审批必须携带 expected_action_hash")
+            self.shell_decisions.decide(run_id, shell["tool_call_id"], decision, expected_action_hash)
+            # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
+            await self.control.approve(
+                run_id,
+                decision,
+                answer=None,
+                expected_action_hash=None,
+                expected_interrupt_id=None,
+            )
+            return
         await self.control.approve(
             run_id,
             decision,

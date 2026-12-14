@@ -3175,6 +3175,17 @@
             ],
             "title": "Attempt Id"
           },
+          "tool_call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Call Id"
+          },
           "title": {
             "type": "string",
             "title": "Title"

@@ -69,6 +69,7 @@ API_FORBIDDEN_STATE_ACCESS = (
     "ArtifactRecord",
     "effective_expert",
     "coordinator.runtime",
+    "use_cases.store",
 )
 
 
@@ -109,6 +110,14 @@ def test_api_routes_do_not_bypass_application_use_cases():
             if marker in source:
                 offenders.append(f"{path.relative_to(SRC)}: 直接访问 {marker}")
     assert offenders == []
+
+
+def test_application_services_do_not_expose_store_or_shell():
+    from composition.services import ApplicationServices
+
+    fields = set(ApplicationServices.__dataclass_fields__)
+    assert "store" not in fields
+    assert "shell" not in fields
 
 
 def test_generated_openapi_is_byte_identical_to_snapshot():

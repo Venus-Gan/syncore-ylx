@@ -31,6 +31,7 @@ from db_models import (
     RunAttemptRecord,
     RunEventRecord,
     RunRecord,
+    ShellApprovalRecord,
     WorkspaceExpertRecord,
     WorkspaceRecord,
     iso_now,
@@ -235,6 +236,9 @@ class ExpertService:
                     )
 
                 if conversation_ids:
+                    session.query(ShellApprovalRecord).filter(
+                        ShellApprovalRecord.conversation_id.in_(conversation_ids)
+                    ).delete(synchronize_session=False)
                     session.query(ApprovalRecord).filter(ApprovalRecord.conversation_id.in_(conversation_ids)).delete(
                         synchronize_session=False
                     )

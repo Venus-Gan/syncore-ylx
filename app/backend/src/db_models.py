@@ -664,6 +664,37 @@ class ApprovalRecord(Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
+class ShellApprovalRecord(Base):
+    """一次性 Shell 升级审批；payload 保存完整脱敏命令与哈希事实，原始秘密不入库。"""
+
+    __tablename__ = "shell_approvals"
+    __table_args__ = (
+        UniqueConstraint("run_id", "tool_call_id", name="uq_shell_approval_call"),
+        Index("ix_shell_approvals_pending_run", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        deferred=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    tool_call_id: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    action_hash: Mapped[str] = mapped_column(String(64))
+    action_payload: Mapped[dict] = mapped_column(JSON)
+    expires_at: Mapped[str] = mapped_column(String(40))
+    claimed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consumed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    resolved_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
 class RunEventRecord(Base):
     __tablename__ = "run_events"
 

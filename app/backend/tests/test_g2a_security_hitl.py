@@ -609,7 +609,7 @@ async def test_real_octop_manager_reject_does_not_write(tmp_path):
         assert store.pending_approval_payload(run.id)["tool_name"] == "write_file"
         await coordinator.approve(run.id, "reject")
         await asyncio.gather(*list(coordinator.tasks.values()))
-        assert store.get_run(run.id).status == "succeeded"
+        assert store.get_run(run.id).status == "failed"
         assert not target.exists()
     finally:
         await coordinator.close()

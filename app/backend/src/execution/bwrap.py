@@ -162,8 +162,12 @@ def build_bwrap_plan(
     _reject_symlink_components(cwd)
     if root not in policy.readable_roots:
         raise SandboxExecutionError("sandbox_unrepresentable", "working_root 不在 readable_roots 内")
-    if any(item != root for item in policy.writable_roots):
-        raise SandboxExecutionError("sandbox_unrepresentable", "S2 只支持 working_root 可写")
+    git_path = root / ".git"
+    writable = set(policy.writable_roots)
+    if not writable <= {root, git_path}:
+        raise SandboxExecutionError("sandbox_unrepresentable", "只允许 working_root 与 .git 升级写入")
+    if git_path in writable and root not in writable:
+        raise SandboxExecutionError("sandbox_unrepresentable", ".git 写入必须有 working_root 写入基础")
     if policy.mode == "read_only" and policy.writable_roots:
         raise SandboxExecutionError("sandbox_unrepresentable", "只读策略不能包含可写根")
     if toolchain is None:
@@ -230,11 +234,11 @@ def build_bwrap_plan(
         argv.extend(("--dir", str(parent)))
     argv.extend(("--bind" if root in policy.writable_roots else "--ro-bind", str(root), str(root)))
 
-    git_path = root / ".git"
     if git_path.is_symlink() or (git_path.exists() and not git_path.is_dir()):
         raise SandboxExecutionError("sandbox_unrepresentable", "gitfile/linked worktree 需要独立保护，S2 拒绝")
     if git_path.is_dir():
-        argv.extend(("--ro-bind", str(git_path), str(git_path)))
+        git_mode = "--bind" if git_path in writable else "--ro-bind"
+        argv.extend((git_mode, str(git_path), str(git_path)))
     for sensitive in _find_sensitive_paths(root):
         if sensitive.is_symlink():
             raise SandboxExecutionError("sandbox_unrepresentable", f"敏感 carveout 不能是 symlink: {sensitive}")
@@ -377,6 +381,8 @@ class _BwrapExecutionHandle:
         wait_task = asyncio.create_task(self._process.wait())
         cancel_task = asyncio.create_task(self._cancel_requested.wait())
         timeout = self._request.policy.limits.wall_seconds
+        if self._request.timeout_seconds is not None:
+            timeout = self._request.timeout_seconds if timeout is None else min(timeout, self._request.timeout_seconds)
         unknown = False
         timed_out = False
         cancelled = False
@@ -617,3 +623,7 @@ class BwrapExecutionBackend:
     @property
     def active_execution_count(self) -> int:
         return len(self._active)
+
+    @property
+    def toolchain_manifest_hash(self) -> str | None:
+        return self._toolchain.manifest_hash if self._toolchain is not None else None

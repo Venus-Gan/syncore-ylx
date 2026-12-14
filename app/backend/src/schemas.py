@@ -619,6 +619,7 @@ class ActionRequest(BaseModel):
 class ApprovalDTO(BaseModel):
     approval_id: str
     attempt_id: str | None = None
+    tool_call_id: str | None = None
     title: str
     description: str
     action: str

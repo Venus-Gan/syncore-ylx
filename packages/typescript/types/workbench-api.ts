@@ -1007,6 +1007,8 @@ export type components = {
             readonly approval_id: string;
             /** Attempt Id */
             readonly attempt_id?: string | null;
+            /** Tool Call Id */
+            readonly tool_call_id?: string | null;
             /** Title */
             readonly title: string;
             /** Description */

@@ -216,6 +216,12 @@ class _FakeExecutionHandle:
     async def _wait_before_exit(self) -> None:
         delay = max(0.0, self._scenario.delay_seconds)
         wall_seconds = self._request.scope.policy.limits.wall_seconds
+        if self._request.timeout_seconds is not None:
+            wall_seconds = (
+                self._request.timeout_seconds
+                if wall_seconds is None
+                else min(wall_seconds, self._request.timeout_seconds)
+            )
         timeout = None
         if wall_seconds is not None:
             timeout = wall_seconds - (monotonic() - self._started_at)

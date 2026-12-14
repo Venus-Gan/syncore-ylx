@@ -25,7 +25,13 @@ def _exit_summary(result: ProcessResult) -> dict:
     }
 
 
-async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, journal: EventJournal) -> dict:
+async def execute_tool(
+    request: ExecutionRequest,
+    *,
+    backend: ExecutionBackend,
+    journal: EventJournal,
+    include_preview: bool = False,
+) -> dict:
     """仅供已准入的 Host 调用；不注册 Shell 工具，不向模型返回原始输出或路径。"""
     run = journal.store.run_for_execution(request)
     correlation = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
@@ -146,6 +152,10 @@ async def execute_tool(request: ExecutionRequest, *, backend: ExecutionBackend, 
             summary["spool_errors"] = sorted(errors)
         failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
         await emit("tool.failed" if failed else "tool.completed", name="shell", **summary)
+        # 只投影给 Agent 工具结果；不进入持久 RunEvent 契约。
+        if include_preview:
+            summary["stdout_preview"] = result.stdout_preview
+            summary["stderr_preview"] = result.stderr_preview
         return summary
 
     # 外层只负责接收取消。取消后仍须收齐后端在结算时发出的磁盘故障和 exited。

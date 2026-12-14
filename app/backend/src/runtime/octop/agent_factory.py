@@ -35,11 +35,15 @@ class AgentFactory:
         self.entries: dict[str, _RuntimeEntry] = {}
         self.locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.ask_expert_backend = None
+        self.shell_backend = None
 
     def bind_ask_expert_backend(self, backend) -> None:
         """绑定 Host 受控子调用 port；已有 Agent 在后续 ensure_agent 时按配置重建。"""
 
         self.ask_expert_backend = backend
+
+    def bind_shell_backend(self, backend) -> None:
+        self.shell_backend = backend
 
     def manager_instance(self):
         if self.manager is None:
@@ -59,11 +63,15 @@ class AgentFactory:
     def agent_config(self, request: RuntimeRequest, providers: list[Any]):
         from octop_harness import HarnessAgentConfig
 
-        custom_tools = None
+        custom_tools = []
         if request.allow_ask_expert and self.ask_expert_backend is not None:
             from runtime.octop.ask_expert import build_ask_expert_tool
 
-            custom_tools = [build_ask_expert_tool(self.ask_expert_backend)]
+            custom_tools.append(build_ask_expert_tool(self.ask_expert_backend))
+        if request.allow_shell and self.shell_backend is not None:
+            from runtime.octop.shell import build_shell_tool
+
+            custom_tools.append(build_shell_tool(self.shell_backend))
         default_model = request.model_ref or f"{providers[0].id}/{request.model}"
         config = HarnessAgentConfig(
             workspace_dir=Path(request.agent_home),
@@ -87,7 +95,7 @@ class AgentFactory:
             subagents_auto_load=False,
             subagents=None,
             tools_disabled=frozenset(DISABLED_TOOL_NAMES),
-            tools=custom_tools,
+            tools=custom_tools or None,
         )
         return security_policy().apply_to_config(config)
 

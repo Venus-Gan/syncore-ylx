@@ -35,12 +35,15 @@ from composition.adapters import (
     RunEventStreamAdapter,
     RunReaderAdapter,
     RunTraceAdapter,
+    ShellApprovalAdapter,
     SpoolCleanupAdapter,
     WorkspaceDirectoryAdapter,
     WorkspaceExpertRuntimeAdapter,
     WorkspaceExpertStoreAdapter,
     WorkspaceStoreAdapter,
 )
+from composition.host_shell import HostShellExecutor
+from execution.bwrap import BwrapExecutionBackend
 from persistence.expert_service import ExpertService
 from persistence.memory_commit_service import MemoryCommitService
 from persistence.workspace_expert_service import WorkspaceExpertService
@@ -79,6 +82,14 @@ def build_services(
     expert_lifecycle: ExpertService | None = None,
     workspace_expert_lifecycle: WorkspaceExpertService | None = None,
 ) -> ApplicationServices:
+    shell = HostShellExecutor(
+        store,
+        lambda grant: BwrapExecutionBackend(toolchain=grant, require_toolchain=True),
+        coordinator.journal,
+    )
+    shell_binder = getattr(getattr(coordinator, "runtime", None), "bind_shell_backend", None)
+    if callable(shell_binder):
+        shell_binder(shell)
     workspace_store = WorkspaceStoreAdapter(workspaces, store)
     spool_cleanup = SpoolCleanupAdapter(store)
     lifecycle = expert_lifecycle or ExpertService(store.sessions, settings.data_dir, settings.openai_model)
@@ -164,6 +175,7 @@ def build_services(
         run_commands=RunCommands(
             RunAdmissionAdapter(coordinator),
             RunControlAdapter(coordinator),
+            ShellApprovalAdapter(store),
         ),
         artifacts=ArtifactDownloads(ArtifactAdapter(store)),
     )

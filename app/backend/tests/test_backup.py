@@ -146,8 +146,13 @@ def _read_status(database: Path, run_id: str) -> str:
 
 
 def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
+    from test_h3_shell_approval_persistence import _context, _request
+
     database, store, conversation = _host_database(tmp_path)
     run_id = _make_running_run(store, conversation.id, "backup-12345678")
+    run = store.get_run(run_id)
+    shell_context = _context(store, run)
+    store.create_shell_approval(_request(shell_context), shell_context)
     try:
         result = backup_host_database(database, tmp_path / "backups")
         manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
@@ -160,6 +165,7 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
             manifest["database"]["schema"]["required_table_counts"]
         )
         assert "agent_profiles" not in manifest["database"]["schema"]["required_table_counts"]
+        assert manifest["database"]["schema"]["required_table_counts"]["shell_approvals"] == 1
         assert manifest["checkpoint"]["journal_mode"] == "wal"
         assert manifest["coverage"]["host_database"] is True
         assert manifest["coverage"]["octop_memory"] is False
@@ -177,6 +183,11 @@ def test_backup_manifest_restore_and_active_run_recovery(tmp_path):
             assert restored.interrupted_runs == 1
             assert _read_status(restored.database_path, run_id) == "interrupted"
             assert _read_status(database, run_id) == "running"
+            with sqlite3.connect(restored.database_path) as connection:
+                shell_status = connection.execute(
+                    "SELECT status FROM shell_approvals WHERE run_id = ?", (run_id,)
+                ).fetchone()
+            assert shell_status == ("cancelled",)
         finally:
             remove_restore(restored)
     finally:

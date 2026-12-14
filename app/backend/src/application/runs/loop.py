@@ -85,6 +85,8 @@ class ExecutionLoopStore(Protocol):
 
     def cancel_pending_approvals(self, run_id: str) -> None: ...
 
+    def cancel_shell_approvals(self, run_id: str) -> int: ...
+
     def resolve_approval(self, run_id: str, success: bool) -> None: ...
 
 
@@ -231,6 +233,9 @@ class ExecutionLoop:
 
     async def _execute_run(self, run, runtime_request, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
+        execution_failed = False
+        failed_tool_calls: list[str] = []
+        failed_unknown = False
         started = time.perf_counter()
         first_delta_logged = False
         logger.info(
@@ -327,7 +332,11 @@ class ExecutionLoop:
                         "run waiting for approval",
                         extra={"event": "run.approval_required", "context": {"approval_id": approval["approval_id"]}},
                     )
-                    await self.journal.emit(run, "approval.required", approval)
+                    await self.journal.emit(
+                        run,
+                        "approval.required",
+                        self.store.pending_shell_approval_payload(run.id) or approval,
+                    )
                     # 等待审批时执行任务退出，仅保留取消结算所需的请求关联。
                     if not self.closing:
                         self._approval_request_ids[run.id] = current_request_ids()
@@ -367,10 +376,30 @@ class ExecutionLoop:
                             self.pending_tool_calls[run.id].add(call_id)
                         elif event_type in ("tool.completed", "tool.failed"):
                             self.pending_tool_calls[run.id].discard(call_id)
+                    if event_type == "tool.failed" and str(payload.get("name") or "") != "ask_expert":
+                        execution_failed = True
+                        if call_id:
+                            failed_tool_calls.append(call_id)
+                        failed_unknown = failed_unknown or bool(payload.get("unknown_side_effects"))
                     await self.journal.emit(run, event_type, payload)
             current = self.store.get_run(run.id)
             if current.status == "cancelling":
                 await self._settle_cancel(run, "cancel_race")
+                return
+            if execution_failed and not self._has_unknown_invocation(run.id):
+                # 工具失败是 Run 终态；不再产出 message.completed/run.completed，也不回放工具。
+                await self._settle_terminal(
+                    run,
+                    "failed",
+                    "工具执行失败，运行终止",
+                    {
+                        "status": "failed",
+                        "reason": "tool_failed",
+                        "error_code": "tool_execution_failed",
+                        "tool_call_ids": sorted(failed_tool_calls),
+                        "unknown_side_effects": failed_unknown,
+                    },
+                )
                 return
             if self.pending_tool_calls.get(run.id):
                 # 工具已接受但没有结果：不能伪装为成功，也不得自动重放非幂等副作用。
@@ -447,6 +476,8 @@ class ExecutionLoop:
         if target != "succeeded":
             self.store.cancel_pending_approvals(run.id)
             self.store.resolve_approval(run.id, success=False)
+        # 所有终态都不能保留可消费的 Shell 升级审批。
+        self.store.cancel_shell_approvals(run.id)
         if target == "failed":
             logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
         await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
@@ -483,6 +514,7 @@ class ExecutionLoop:
                 return False
             raise
         self.store.cancel_pending_approvals(run.id)
+        self.store.cancel_shell_approvals(run.id)
         self.store.resolve_approval(run.id, success=False)
         self.drafts.pop(run.id, None)
         logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
@@ -508,6 +540,7 @@ class ExecutionLoop:
     async def _cancel_runtime(self, run) -> None:
         run_id = run.id
         self.store.cancel_pending_approvals(run_id)
+        self.store.cancel_shell_approvals(run_id)
         logger.info("run cancellation requested", extra={"event": "run.cancel_requested"})
         conversation = self.store.get_conversation(run.conversation_id)
         expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)

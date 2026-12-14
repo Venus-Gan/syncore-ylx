@@ -596,11 +596,24 @@ class ArtifactRecord(Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")
+    # 0030 扩展列；旧库只读投影不能依赖这些列存在。
+    execution_id: Mapped[str | None] = mapped_column(String(128), deferred=True)
+    tool_call_id: Mapped[str | None] = mapped_column(String(128), deferred=True)
+    stream: Mapped[str | None] = mapped_column(String(6), deferred=True)
+    observed_bytes: Mapped[int | None] = mapped_column(deferred=True)
+    artifact_truncated: Mapped[bool | None] = mapped_column(deferred=True)
     relative_path: Mapped[str] = mapped_column(Text)
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(default=0)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+    @property
+    def complete(self) -> bool | None:
+        """只反映原始文件完整性，不依赖预览是否截断；旧产物没有此事实。"""
+        if self.root_kind != "execution_spool" or self.artifact_truncated is None:
+            return None
+        return not self.artifact_truncated
 
     @property
     def ownership_workspace_id(self) -> str | None:

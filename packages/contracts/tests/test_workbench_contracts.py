@@ -5,7 +5,6 @@ from pathlib import Path
 
 import jsonschema
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -39,13 +38,55 @@ def reset_payload():
     }
 
 
+def execution_event(kind):
+    payload = {"execution_id": "exec-1", "tool_call_id": "tool-1", "attempt_id": "attempt-1"}
+    if kind == "execution.started":
+        payload.update(identity={"pid": 41, "pgid": 41, "start_ticks": 12, "boot_id": "boot", "pidfd_available": True})
+    elif kind == "execution.exited":
+        payload.update(
+            exit_code=0,
+            duration_ms=17,
+            timed_out=False,
+            cancelled=False,
+            unknown_side_effects=False,
+            output_limit_reached=False,
+            output_truncated=False,
+            artifact_ids=[],
+        )
+    else:
+        payload.update(sequence=2, data="日志")
+    return {**event(kind, payload), "attempt_id": "attempt-1"}
+
+
+def test_execution_events_require_scoped_ids_and_closed_payloads():
+    validator = jsonschema.Draft202012Validator(load("workbench/run-event.schema.json"))
+    for kind in ("execution.started", "execution.exited", "execution.stdout", "execution.stderr"):
+        valid = execution_event(kind)
+        validator.validate(valid)
+        assert not validator.is_valid({**valid, "attempt_id": None})
+        for key in ("execution_id", "attempt_id", "tool_call_id"):
+            assert not validator.is_valid({**valid, "payload": {**valid["payload"], key: " "}})
+        assert not validator.is_valid({**valid, "payload": {**valid["payload"], "spool_path": "private"}})
+    for kind, invalid in (
+        ("execution.started", {"identity": {"pid": -1}}),
+        ("execution.exited", {"cancelled": True, "timed_out": True}),
+        ("execution.exited", {"output_limit_reached": True}),
+        ("execution.stdout", {"sequence": 0}),
+        ("execution.stderr", {"data": "a" * 65537}),
+    ):
+        valid = execution_event(kind)
+        assert not validator.is_valid({**valid, "payload": {**valid["payload"], **invalid}})
+
+
 def test_run_event_schema_accepts_first_slice_events():
     schema = load("workbench/run-event.schema.json")
     jsonschema.Draft202012Validator.check_schema(schema)
     validator = jsonschema.Draft202012Validator(schema)
     for event_type in schema["properties"]["type"]["enum"]:
         payload = reset_payload() if event_type == "run.reset" else {}
-        validator.validate(event(event_type, payload))
+        validator.validate(
+            execution_event(event_type) if event_type.startswith("execution.") else event(event_type, payload)
+        )
 
 
 def test_run_reset_requires_reason_latest_seq_and_snapshot():

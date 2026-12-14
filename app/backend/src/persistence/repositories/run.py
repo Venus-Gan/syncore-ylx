@@ -407,6 +407,21 @@ class EventRepository:
         if row is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
+        # 上面的 UPDATE 已取得 SQLite 写锁。占用事实和序号一起提交或回滚；
+        # 即使 Host 在启动后崩溃，也不自动重放可能存在副作用的执行。
+        if event_type == "tool.started" and "execution_id" in payload:
+            if not durable:
+                raise ValueError("执行启动必须持久化")
+            claimed = session.scalar(
+                select(RunEventRecord.seq)
+                .where(
+                    RunEventRecord.type == "tool.started",
+                    RunEventRecord.payload["execution_id"].as_string() == payload["execution_id"],
+                )
+                .limit(1)
+            )
+            if claimed is not None:
+                raise ConflictError("execution_already_started", "该 Execution 已登记，禁止重复启动")
         if durable:
             stored_payload = dict(payload)
             if attempt_id is not None:

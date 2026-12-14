@@ -33,8 +33,11 @@ from domain.execution import (
     RUN_STATUSES,
     RUN_TRANSITIONS,
     TERMINAL_STATUSES,
+    ExecutionRequest,
+    ProcessResult,
     run_transition_sources,
 )
+from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import WorkspaceExpertExecution
 from domain.policy import policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
@@ -878,6 +881,12 @@ class WorkbenchStore:
     ) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
+            if event_type.startswith("execution.") or (event_type.startswith("tool.") and "execution_id" in payload):
+                active = self._attempts.active(session, run_id)
+                if active is None or attempt_id != active.id:
+                    raise ValueError("执行事件不属于当前 Attempt")
+                if event_type.startswith("execution."):
+                    check_execution_event(event_type, payload, active.id, durable=durable)
             resolved = attempt_id or self._attempts.active(session, run_id)
             resolved_id = resolved.id if hasattr(resolved, "id") else resolved
             if resolved_id is None:
@@ -892,6 +901,42 @@ class WorkbenchStore:
     def save_a2ui(self, run: RunRecord, surface_id: str, payload: dict) -> A2UIMessageRecord:
         with self.sessions.begin() as session:
             return self._conversations.add_a2ui(session, run.conversation_id, run.id, surface_id, payload)
+
+    def _execution_run(self, session, request: ExecutionRequest, *, starting: bool) -> RunRecord:
+        check_execution_ids(request.execution_id, request.tool_call_id, request.attempt_id)
+        run = self._runs.get(session, request.run_id)
+        attempt = self._attempts.active(session, run.id)
+        if (
+            run.operation_id != request.operation_id
+            or attempt is None
+            or attempt.id != request.attempt_id
+            or attempt.execution_snapshot_id != request.execution_snapshot_id
+            or (starting and (run.status not in {"pending", "running"} or attempt.status not in {"pending", "running"}))
+        ):
+            raise ValueError("执行不属于当前 Attempt")
+        snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
+        scope = request.scope
+        if (
+            snapshot is None
+            or snapshot.run_id != run.id
+            or snapshot.policy_hash != request.policy_hash
+            or (scope.kind, scope.id) != (snapshot.scope_kind, snapshot.scope_id)
+            or (scope.kind != "expert" and scope.workspace_id != snapshot.workspace_id)
+            or scope.working_root != Path(snapshot.working_root)
+            or scope.runtime_home != Path(snapshot.runtime_home)
+        ):
+            raise ValueError("执行与当前 Snapshot 不匹配")
+        return run
+
+    def run_for_execution(self, request: ExecutionRequest) -> RunRecord:
+        with self.sessions.begin() as session:
+            return self._execution_run(session, request, starting=True)
+
+    def save_execution_spools(self, request: ExecutionRequest, result: ProcessResult) -> None:
+        """两个流同事务保存，绝不将迟到输出转移到重试产生的新 Attempt。"""
+        with self.sessions.begin() as session:
+            run = self._execution_run(session, request, starting=False)
+            self._artifacts.save_execution_spools(session, run, request, result)
 
     def save_artifact(
         self,

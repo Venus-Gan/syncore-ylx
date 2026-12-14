@@ -192,6 +192,50 @@ class ShellApprovalRepository:
         session.refresh(record)
         return _public(record)
 
+    def reject(
+        self,
+        session: Session,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
+        """拒绝与批准使用同一精确 request/context/action_hash 复核。"""
+        current = _now(None)
+        record = self.get(session, context.run_id, context.tool_call_id)
+        if record is None:
+            raise ShellApprovalError("shell_approval_not_found", "没有待处理审批")
+        if record.status not in _ACTIVE_STATUSES:
+            raise ShellApprovalError("shell_approval_unavailable", "审批已消费或不可取消")
+        self._verify_stored(record)
+        if expected_action_hash and expected_action_hash != record.action_hash:
+            raise ShellApprovalError("shell_approval_hash_mismatch", "审批动作摘要不匹配")
+        verify_approval_context(
+            record.action_payload or {},
+            record.action_hash,
+            request,
+            context,
+            now=current,
+        )
+        result = session.execute(
+            ShellApprovalRecord.__table__.update()
+            .where(
+                ShellApprovalRecord.id == record.id,
+                ShellApprovalRecord.status.in_(_ACTIVE_STATUSES),
+            )
+            .values(
+                status="cancelled",
+                resolved_at=current.isoformat(),
+                updated_at=current.isoformat(),
+                error_code="approval_rejected",
+            )
+        )
+        if result.rowcount != 1:
+            raise ShellApprovalError("shell_approval_unavailable", "审批已被消费")
+        session.expire(record)
+        session.refresh(record)
+        return _public(record)
+
     def cancel_one(self, session: Session, run_id: str, tool_call_id: str) -> int:
         current = datetime.now(UTC).isoformat()
         result = session.execute(

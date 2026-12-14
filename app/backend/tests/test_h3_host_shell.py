@@ -3,6 +3,7 @@ from __future__ import annotations
 import platform
 import shutil
 import subprocess
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -55,10 +56,10 @@ def _host(tmp_path: Path, grant):
     return store, run, journal, host
 
 
-def _context(store: WorkbenchStore, run, *, tool_call_id: str) -> ShellToolContext:
+def _context(store: WorkbenchStore, run, *, tool_call_id: str, grant=None) -> ShellToolContext:
     record = store.execution_context_for_run(run.id)
     snapshot_record = record["snapshot"]
-    grant = record["toolchain"]
+    grant = record["toolchain"] if grant is None else grant
     policy = workspace_sandbox_policy(
         Path(snapshot_record.working_root),
         additional_toolchain_roots=tuple(root.host_realpath for root in grant.roots),
@@ -312,6 +313,81 @@ async def test_backend_toolchain_must_match_frozen_snapshot_before_spawn(tmp_pat
             await mismatched.execute(request, context)
         assert caught.value.code == "toolchain_mismatch"
         assert not (root / "toolchain-mismatch-marker").exists()
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_standing_execution_rejects_persisted_toolchain_context_mismatch(tmp_path):
+    grant_a = _grant(tmp_path, marker="a")
+    store, run, _journal, host = _host(tmp_path, grant_a)
+    root = Path(store.execution_context_for_run(run.id)["snapshot"].working_root)
+    context = _context(store, run, tool_call_id="standing-toolchain", grant=_grant(tmp_path, marker="b"))
+    request = _request(context, "touch standing-toolchain-marker")
+    try:
+        with pytest.raises(HostShellError) as caught:
+            await host.execute(request, context)
+        assert caught.value.code == "shell_context_invalid"
+        assert not (root / "standing-toolchain-marker").exists()
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_standing_execution_rejects_persisted_config_context_mismatch(tmp_path):
+    from db_models import ExecutionSnapshotRecord
+
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    snapshot = store.execution_context_for_run(run.id)["snapshot"]
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, snapshot.id).config_hash = "c" * 64
+    context = _context(store, run, tool_call_id="standing-config")
+    context = replace(context, snapshot=replace(context.snapshot, config_hash="d" * 64))
+    root = Path(snapshot.working_root)
+    request = _request(context, "touch standing-config-marker")
+    try:
+        with pytest.raises(HostShellError) as caught:
+            await host.execute(request, context)
+        assert caught.value.code == "shell_context_invalid"
+        assert not (root / "standing-config-marker").exists()
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_approve_and_reject_require_exact_request_context_and_hash(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    context = _context(store, run, tool_call_id="decision-binding")
+    original = _request(context, "touch decision-original-marker", git_write=True)
+    other = _request(context, "touch decision-other-marker", git_write=True)
+    created = host.request_approval(original, context)
+    try:
+        with pytest.raises(HostShellError) as approve_changed:
+            host.approve(other, context)
+        assert approve_changed.value.code == "shell_approval_context_changed"
+        with pytest.raises(HostShellError) as approve_hash:
+            host.approve(original, context, expected_action_hash="0" * 64)
+        assert approve_hash.value.code == "shell_approval_hash_mismatch"
+        assert store.shell_approval(run.id, context.tool_call_id)["status"] == "pending"
+
+        with pytest.raises(HostShellError) as reject_changed:
+            host.reject(other, context)
+        assert reject_changed.value.code == "shell_approval_context_changed"
+        with pytest.raises(HostShellError) as reject_hash:
+            host.reject(original, context, expected_action_hash="0" * 64)
+        assert reject_hash.value.code == "shell_approval_hash_mismatch"
+        assert store.shell_approval(run.id, context.tool_call_id)["status"] == "pending"
+
+        assert (
+            host.reject(
+                original,
+                context,
+                expected_action_hash=created["action_hash"],
+            )["status"]
+            == "cancelled"
+        )
     finally:
         store.engine.dispose()
 

@@ -39,4 +39,6 @@ ExecutionRequest 仍从 ExecutionSnapshot、RuntimeScope、SandboxPolicy 与 Too
 
 ## 5. B2 接缝
 
-Agent B2 只负责工具注册、模型参数到 ShellToolRequest、审批 UI/决策和结果投影；必须调用 HostShellExecutor 的 request_approval/execute，不得自行构造 ExecutionRequest、重解释 policy/roots/toolchain 或直接启动 bwrap。事件与 Artifact 继续使用同一 tool_call_id、execution_id 和 attempt_id。B1 不声称生产白名单开放或真实模型闭环。
+Agent B2 只负责工具注册、模型参数到 ShellToolRequest、结果投影；必须调用 HostShellExecutor 的 request_approval/execute，不得自行构造 ExecutionRequest、重解释 policy/roots/toolchain 或直接启动 bwrap。事件与 Artifact 继续使用同一 tool_call_id、execution_id 和 attempt_id。
+
+approve/reject 只能来自真实人类 UI/HTTP 决策，并绑定当前 approval 的 request/context/action_hash；模型输出、工具参数或 Agent 循环不得映射到这两个方法。B1 不注册 Agent，不声称生产白名单开放或真实模型闭环。

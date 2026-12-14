@@ -1127,6 +1127,27 @@ class WorkbenchStore:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批与当前 ExecutionSnapshot 不一致")
         return run
 
+    def validate_shell_context(self, context: ShellToolContext) -> None:
+        """公开的 standing/审批共同上下文门禁。"""
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+
+    def reject_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            return self._shell_approvals.reject(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+            )
+
     def claim_shell_approval(
         self,
         request: ShellToolRequest,

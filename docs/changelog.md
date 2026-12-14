@@ -4,7 +4,7 @@
 
 ## 2026-12-15 — H3-S6 B1 Host Shell 与真实 standing sandbox
 
-- 新增 HostShellExecutor，standing 命令从冻结快照/策略/ToolchainGrant 构造 ExecutionRequest 并走真实 bwrap；backend 工厂必须返回与冻结 manifest hash 一致的 grant，approve/reject 与 execute 分离，execute 只消费 claimed 审批。git_write 仅单次开放 working_root/.git，普通 .git 仍只读，gitfile fail closed；取消/过期/篡改/上下文变化/二次消费在 spawn 前失败。完整脱敏 command_display、env allowlist 和请求级短超时已纳入契约。
+- 新增 HostShellExecutor，standing 命令从冻结快照/策略/ToolchainGrant 构造 ExecutionRequest 并走真实 bwrap；backend 工厂必须返回与冻结 manifest hash 一致的 grant，standing build/execute 统一校验 Store 上下文；approve/reject 仅由真实人类 UI/HTTP 决策调用、绑定同一 request/context/action_hash，execute 只消费 claimed 审批。git_write 仅单次开放 working_root/.git，普通 .git 仍只读，gitfile fail closed；取消/过期/篡改/上下文变化/二次消费在 spawn 前失败。完整脱敏 command_display、env allowlist 和请求级短超时已纳入契约。
 - 真实 jail 覆盖连续命令、Git 读写、Artifact/RunEvent 关联与越权输入；未接 Agent/模型，生产 bash/execute 白名单仍关闭。详见[B1 证据](work/h3/s6-b1-host-shell.md)。
 
 ## 2026-12-15 — H3-S6 阶段 A Shell 输入与一次性审批

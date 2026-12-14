@@ -35,6 +35,12 @@ class HostShellExecutor:
         self.backend_factory = backend_factory
         self.journal = journal
 
+    def _validate_context(self, context: ShellToolContext) -> None:
+        try:
+            self.store.validate_shell_context(context)
+        except ShellApprovalError as exc:
+            raise HostShellError(exc.code, str(exc)) from exc
+
     def request_approval(
         self,
         request: ShellToolRequest,
@@ -46,25 +52,45 @@ class HostShellExecutor:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
         return self.store.create_shell_approval(request, context, now=now)
 
-    def approve(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+    def approve(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
         """用户批准只领取审批，不执行命令。"""
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
+        self._validate_context(context)
         try:
-            return self.store.claim_shell_approval(request, context)
+            return self.store.claim_shell_approval(
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+            )
         except ShellApprovalError as exc:
             raise HostShellError(exc.code, str(exc)) from exc
 
-    def reject(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
-        """用户拒绝持久化为 cancelled；pending 和 claimed 都不可再执行。"""
+    def reject(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
+        """用户拒绝绑定同一精确请求；pending 和 claimed 都不可再执行。"""
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
-        if self.store.cancel_shell_approval(context.run_id, context.tool_call_id) != 1:
-            raise HostShellError("shell_approval_unavailable", "审批已消费或不可取消")
-        approval = self.store.shell_approval(context.run_id, context.tool_call_id)
-        if approval is None:
-            raise HostShellError("shell_approval_not_found", "没有待处理审批")
-        return approval
+        self._validate_context(context)
+        try:
+            return self.store.reject_shell_approval(
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+            )
+        except ShellApprovalError as exc:
+            raise HostShellError(exc.code, str(exc)) from exc
 
     def build_execution_request(
         self,
@@ -73,6 +99,7 @@ class HostShellExecutor:
         *,
         execution_id: str | None = None,
     ) -> ExecutionRequest:
+        self._validate_context(context)
         run = self.store.get_run(context.run_id)
         policy = request.effective_policy(context)
         scope = replace(context.scope, policy=policy)
@@ -90,8 +117,15 @@ class HostShellExecutor:
             timeout_seconds=request.timeout_ms / 1000,
         )
 
-    async def execute(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+    async def execute(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> dict:
         """standing 直接执行；升级命令只接受已 claim 的审批，并在 spawn 前 consume。"""
+        self._validate_context(context)
         execution = self.build_execution_request(request, context)
         if request.requires_approval:
             approval = self.store.shell_approval(context.run_id, context.tool_call_id)
@@ -114,7 +148,11 @@ class HostShellExecutor:
             if request.requires_approval:
                 try:
                     # spawn 前最后一跳；失败时不启动 bwrap。
-                    self.store.consume_shell_approval_for_spawn(request, context)
+                    self.store.consume_shell_approval_for_spawn(
+                        request,
+                        context,
+                        expected_action_hash=expected_action_hash,
+                    )
                 except ShellApprovalError as exc:
                     raise HostShellError(exc.code, str(exc)) from exc
             return await execute_tool(execution, backend=backend, journal=self.journal)

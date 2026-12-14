@@ -290,7 +290,7 @@ def test_process_event_and_result_expose_bounded_execution_outcomes():
         ProcessResult(exit_code=None, duration_seconds=1, timed_out=True, cancelled=True)
 
 
-def test_h1_execution_keeps_shell_tools_closed_and_has_no_host_backend():
+def test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap():
     from pathlib import Path
 
     import execution.fake
@@ -300,8 +300,8 @@ def test_h1_execution_keeps_shell_tools_closed_and_has_no_host_backend():
     assert "execute" not in ALLOWED_TOOL_NAMES
     execution_root = Path(execution.fake.__file__).parent
     implementation_files = sorted(path.name for path in execution_root.glob("*.py"))
-    assert implementation_files == ["__init__.py", "fake.py"]
-    for path in execution_root.glob("*.py"):
+    assert implementation_files == ["__init__.py", "bwrap.py", "fake.py"]
+    for path in (execution_root / "__init__.py", execution_root / "fake.py"):
         source = path.read_text(encoding="utf-8")
         for forbidden in ("subprocess", "create_subprocess", "bwrap"):
             assert forbidden not in source, f"{path.name} 不应包含 Host 执行实现: {forbidden}"

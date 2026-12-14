@@ -56,13 +56,13 @@ def _check_publication(session: Session, run: RunRecord, item: ArtifactRecord) -
         raise ValueError("执行流不符")
 
 
-def _authorized_spool_root(
-    session: Session,
+def _mapped_home(
     data_dir: Path,
     run: RunRecord,
     owner: ConversationRecord,
     snapshot: ExecutionSnapshotRecord,
 ) -> Path:
+    """只从历史 Snapshot 与当前 Conversation/Run/Attempt owner 确定受管 Home。"""
     if (
         owner is None
         or (owner.workspace_id is None) == (owner.expert_owner_id is None)
@@ -75,16 +75,36 @@ def _authorized_spool_root(
         raise ValueError("执行快照不符")
     # Expert 的来源 Workspace 不是 owner；WorkspaceExpert 则必须属于该 Workspace。
     if snapshot.scope_kind == "expert" and snapshot.scope_id == owner.expert_owner_id:
-        home = expert_runtime_home(data_dir, snapshot.scope_id)
-    elif owner.workspace_id and owner.workspace_id == snapshot.workspace_id == run.workspace_id:
+        return expert_runtime_home(data_dir, snapshot.scope_id)
+    if owner.workspace_id and owner.workspace_id == snapshot.workspace_id == run.workspace_id:
         if snapshot.scope_kind == "workspace" and snapshot.scope_id == owner.workspace_id:
-            home = workspace_runtime_home(data_dir, owner.workspace_id)
-        elif snapshot.scope_kind == "workspace_expert":
-            home = workspace_expert_runtime_home(data_dir, owner.workspace_id, snapshot.scope_id)
-        else:
-            raise ValueError("Workspace 执行身份不符")
-    else:
-        raise ValueError("执行身份不符")
+            return workspace_runtime_home(data_dir, owner.workspace_id)
+        if snapshot.scope_kind == "workspace_expert":
+            return workspace_expert_runtime_home(data_dir, owner.workspace_id, snapshot.scope_id)
+        raise ValueError("Workspace 执行身份不符")
+    raise ValueError("执行身份不符")
+
+
+def _snapshot_home(
+    data_dir: Path,
+    run: RunRecord,
+    owner: ConversationRecord,
+    snapshot: ExecutionSnapshotRecord,
+) -> Path:
+    home = _mapped_home(data_dir, run, owner, snapshot)
+    if snapshot.runtime_home != str(home):
+        raise ValueError("运行根不符")
+    return home
+
+
+def _authorized_spool_root(
+    session: Session,
+    data_dir: Path,
+    run: RunRecord,
+    owner: ConversationRecord,
+    snapshot: ExecutionSnapshotRecord,
+) -> Path:
+    home = _snapshot_home(data_dir, run, owner, snapshot)
     identity = resolve_runtime_identity(
         session,
         snapshot.runtime_id,
@@ -92,7 +112,7 @@ def _authorized_spool_root(
         scope_id=snapshot.scope_id,
         workspace_id=run.workspace_id,
     )
-    if snapshot.runtime_home != str(home) or identity.agent_home != str(home):
+    if identity.agent_home != str(home):
         raise ValueError("运行根不符")
     return home / "execution_spool"
 
@@ -147,7 +167,26 @@ def authorized_spool_root_for_attempt(
     snapshot = session.get(ExecutionSnapshotRecord, attempt.execution_snapshot_id)
     if snapshot is None:
         raise ValueError("执行快照不存在")
-    return _authorized_spool_root(session, data_dir, run, owner, snapshot)
+    if snapshot.runtime_home:
+        home = _snapshot_home(data_dir, run, owner, snapshot)
+    else:
+        # 旧回填根只允许按确定性 owner/scope 映射清理；登记输出会在枚举时失败关闭。
+        home = _mapped_home(data_dir, run, owner, snapshot)
+    return home / "execution_spool"
+
+
+def _has_execution_spool_artifact(session: Session, attempt_id: str) -> bool:
+    return (
+        session.scalar(
+            select(ArtifactRecord.id)
+            .where(
+                ArtifactRecord.attempt_id == attempt_id,
+                ArtifactRecord.root_kind == "execution_spool",
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def authorized_spool_roots_for_conversation(
@@ -169,9 +208,10 @@ def authorized_spool_roots_for_conversation(
     ).all()
     targets: list[tuple[Path, str]] = []
     for attempt_id, run_id, runtime_home in attempts:
-        # 旧 Run 回填的 Attempt 没有真实运行根，也就没有受管 spool 可清理。
-        if not runtime_home:
-            continue
+        # 旧 Run 回填的 Attempt 没有真实运行根；只有证明没有登记受管输出时
+        # 才允许按确定性映射尝试清理孤儿文件。
+        if not runtime_home and _has_execution_spool_artifact(session, attempt_id):
+            raise ValueError("受管输出缺少运行根")
         targets.append(
             (authorized_spool_root_for_attempt(session, data_dir, run_id, attempt_id, conversation_id), attempt_id)
         )

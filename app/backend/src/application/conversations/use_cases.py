@@ -180,7 +180,7 @@ class ConversationCommands:
         expert = self.experts.effective_expert(conversation_id)
         async with self.locks.locked_runtimes({expert.id}):
             self.writer.ensure_deletable(conversation_id)
-            await self.runtime.delete_conversation(expert, conversation_id)
-            # runtime 清理成功后再按 Run/Attempt 删除受管 spool；任一步失败都保留 DB 供重试。
+            # 先完成受管 spool 清理；失败时 checkpoint 与 DB 均保留供重试。
             self.spools.delete_conversation(conversation_id)
+            await self.runtime.delete_conversation(expert, conversation_id)
             self.writer.delete(conversation_id)

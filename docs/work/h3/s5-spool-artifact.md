@@ -26,14 +26,14 @@
 - [文件读取](../../../app/backend/src/execution/spool.py)逐级拒绝符号链接，验证私有权限、常规文件与单链接，在同一描述符分块校验存储长度、SHA-256 并截取返回字节，结束时核对目录项与变更时间。即使读取一页也校验整流；分页只缓冲目标页，完整下载缓冲已登记的限额内文件。跨重启依据内容与元数据验证，不持久化 inode。错误不回显本机路径；原始字节只经授权 HTTP 交给用户，不回流模型。
 ## 阶段 B2b：Workspace/Run 删除生命周期
 
-- Conversation 永久删除在级联 Run/Attempt 前，按会话 owner、Run/Attempt 和历史 ExecutionSnapshot 解析受管根；Workspace 永久删除遍历该 Workspace 的会话。清理只遍历受管 Attempt 目录中的精确 32hex spool 文件，覆盖已发布记录和未登记孤儿，不触碰其他 Attempt、Expert、Workspace 或普通附件。
-- 复用 [ExecutionSpool.delete_attempt](../../../app/backend/src/execution/spool.py) 的受管目录/文件校验；文件或身份校验失败返回 artifact_spool_delete_failed（409），保留数据库和 Home 供幂等重试，回复不泄露路径。成功后才继续原有 runtime/DB/Home 删除；无全局 GC。活动 Run 保护与归档要求不变。
+- Conversation 永久删除顺序为活动/归档检查 → 受管 spool 清理 → runtime checkpoint → DB；Workspace 永久删除在 DB/Home 清理前遍历其会话。删除专用 root 解析只信任历史 Snapshot 与当前 Conversation/Run/Attempt owner 的确定性映射，不要求已删除的 WorkspaceExpert 实例仍存在；B2a 下载仍保留当前运行身份校验。清理只遍历受管 Attempt 目录中的精确 32hex spool 文件，覆盖已发布记录和未登记孤儿，不触碰其他 Attempt、Expert、Workspace 或普通附件。
+- 复用 [ExecutionSpool.delete_attempt](../../../app/backend/src/execution/spool.py) 的受管目录/文件校验；文件或归属校验失败返回 artifact_spool_delete_failed（409），保留 checkpoint、数据库和 Home 供幂等重试，回复不泄露路径。非 Linux 且目标 Attempt 实际存在受管文件时失败关闭，没有文件时沿用原删除流程。已有登记输出但 runtime_home 为空时拒绝删除；无全局 GC。活动 Run 保护与归档要求不变。
 
 ## 验证证据
 
 [B2a 下载测试](../../../app/backend/tests/test_h3_spool_download.py)覆盖真实 bwrap 成功和非零退出、二进制 65535/65536/65537 字节、截断、重启、令牌和三种身份、越权、普通产物兼容、合法硬链接、受管输出及未登记孤儿的硬链接拒绝、symlink spool 不跟随、打开前替换、文件与数据库篡改；普通 Home 的精确受管布局与非受管同名目录兼容见[Artifact 回归](../../../app/backend/tests/test_g2b_tools_artifacts_a2ui.py)，响应描述符关闭见[响应回归](../../../app/backend/tests/test_h3_artifact_file_response.py)。另见 [Web 客户端测试](../../../app/frontend/src/api/client.test.ts)和[公共契约测试](../../../packages/contracts/tests/test_workbench_contracts.py)。
 
-[B2b 删除测试](../../../app/backend/tests/test_h3_spool_deletion.py)覆盖已发布与孤儿 spool、失败 Run、跨会话/跨 Workspace 隔离、普通文件保留、失败注入后重试和重启删除；无全局 GC。
+[B2b 删除测试](../../../app/backend/tests/test_h3_spool_deletion.py)覆盖已发布与孤儿 spool、失败 Run、跨会话/跨 Workspace 隔离、普通文件保留、失败注入后重试、重启删除、非 Linux 无文件/有文件分支、空 runtime_home 反例，以及 Expert/WorkspaceExpert 历史 scope；无全局 GC。
 
 [B1 持久化测试](../../../app/backend/tests/test_h3_spool_persistence.py) 覆盖旧库升级与降级保护、Workspace/Expert 归属、双流事务回滚、无效事件及关联、启动失败及取消、重启读取。Linux 真实 bwrap 测试用 2 MiB stdout 和独立 stderr 验证原始页、退出码、JSON Schema 与持久事件体积。
 

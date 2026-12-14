@@ -6,9 +6,17 @@ from pathlib import Path
 
 import pytest
 from conftest import authorized_client, create_test_app
+from test_h2_f06_workspace_expert_main_switch import (
+    _add_instance,
+    _attach,
+    _composition,
+    _create_conversation,
+    _create_expert,
+)
+from test_h2_ticket07_expert_api import _seed_expert_conversation
 from test_h3_spool_persistence import make_request
 
-from db_models import ArtifactRecord
+from db_models import ArtifactRecord, ExecutionSnapshotRecord
 from domain.execution import ProcessResult, SpoolMetadata
 from execution.spool import ExecutionSpool
 
@@ -89,13 +97,23 @@ def test_conversation_delete_does_not_remove_another_conversation_spool(client):
     assert second_path.read_bytes() == b"second"
 
 
-def test_conversation_spool_delete_failure_keeps_db_and_retry_succeeds(client, monkeypatch):
+def test_conversation_spool_delete_failure_keeps_db_and_checkpoint(client, monkeypatch, tmp_path):
     store = client.app.state.store
     conversation = store.list_conversations()[0]
     request = make_request(store)
     path = _publish(store, request, "e" * 32, b"blocked")
     _finish(store, request)
     _archive_conversation(client, conversation.id)
+    checkpoint = tmp_path / "checkpoint.sqlite"
+    checkpoint.write_bytes(b"checkpoint")
+    runtime = client.app.state.coordinator.runtime
+    original_delete = runtime.delete_conversation
+
+    async def delete_with_checkpoint(expert, conversation_id):
+        checkpoint.unlink()
+        await original_delete(expert, conversation_id)
+
+    monkeypatch.setattr(runtime, "delete_conversation", delete_with_checkpoint)
     original = ExecutionSpool.delete_attempt
 
     def fail(self):
@@ -107,11 +125,13 @@ def test_conversation_spool_delete_failure_keeps_db_and_retry_succeeds(client, m
     assert denied.json()["error"]["code"] == "artifact_spool_delete_failed"
     assert str(path) not in denied.text
     assert path.exists()
+    assert checkpoint.exists()
     assert client.get(f"/api/workbench/conversations/{conversation.id}/snapshot").status_code == 200
 
     monkeypatch.setattr(ExecutionSpool, "delete_attempt", original)
     assert client.delete(f"/api/workbench/conversations/{conversation.id}").status_code == 204
     assert not path.exists()
+    assert not checkpoint.exists()
 
 
 def test_conversation_spool_cleanup_survives_restart(settings):
@@ -125,6 +145,141 @@ def test_conversation_spool_cleanup_survives_restart(settings):
 
     with authorized_client(create_test_app(settings)) as second:
         response = second.delete(f"/api/workbench/conversations/{conversation.id}")
+
+    assert response.status_code == 204, response.text
+    assert not path.exists()
+
+
+def test_non_linux_history_without_spool_deletes_without_linux_spool(client, monkeypatch):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    request = make_request(store)
+    _finish(store, request)
+    _archive_conversation(client, conversation.id)
+    monkeypatch.setattr("composition.adapters.sys.platform", "win32")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("无文件时不得构造 Linux ExecutionSpool")
+
+    monkeypatch.setattr(ExecutionSpool, "__init__", forbidden)
+    response = client.delete(f"/api/workbench/conversations/{conversation.id}")
+    assert response.status_code == 204, response.text
+
+
+def test_non_linux_history_with_managed_file_fails_closed(client, monkeypatch):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    request = make_request(store)
+    path = _spool_path(request, "7" * 32, b"windows")
+    _finish(store, request)
+    _archive_conversation(client, conversation.id)
+    monkeypatch.setattr("composition.adapters.sys.platform", "win32")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("非 Linux 不得构造 Linux ExecutionSpool")
+
+    monkeypatch.setattr(ExecutionSpool, "__init__", forbidden)
+    response = client.delete(f"/api/workbench/conversations/{conversation.id}")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "artifact_spool_delete_failed"
+    assert path.exists()
+
+
+def test_empty_runtime_home_with_registered_spool_fails_closed(client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    request = make_request(store)
+    path = _publish(store, request, "8" * 32, b"registered")
+    _finish(store, request)
+    _archive_conversation(client, conversation.id)
+    with store.sessions.begin() as session:
+        snapshot = session.get(ExecutionSnapshotRecord, request.execution_snapshot_id)
+        original_home = snapshot.runtime_home
+        snapshot.runtime_home = ""
+
+    denied = client.delete(f"/api/workbench/conversations/{conversation.id}")
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "artifact_spool_delete_failed"
+    assert path.exists()
+    with store.sessions() as session:
+        assert session.get(ArtifactRecord, "8" * 32) is not None
+
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, request.execution_snapshot_id).runtime_home = original_home
+    assert client.delete(f"/api/workbench/conversations/{conversation.id}").status_code == 204
+    assert not path.exists()
+
+
+def test_empty_runtime_home_orphan_is_cleaned(client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    request = make_request(store)
+    path = _spool_path(request, "6" * 32, b"orphan")
+    _finish(store, request)
+    _archive_conversation(client, conversation.id)
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, request.execution_snapshot_id).runtime_home = ""
+
+    response = client.delete(f"/api/workbench/conversations/{conversation.id}")
+
+    assert response.status_code == 204, response.text
+    assert not path.exists()
+
+
+def test_expert_scope_delete_removes_spool(client):
+    store = client.app.state.store
+    workspace_id = store.list_conversations()[0].workspace_id
+    _, _, conversation_id = _seed_expert_conversation(store, workspace_id)
+    request = make_request(store, conversation_id)
+    path = _publish(store, request, "9" * 32, b"expert")
+    _finish(store, request)
+    _archive_conversation(client, conversation_id)
+
+    response = client.delete(f"/api/workbench/conversations/{conversation_id}")
+
+    assert response.status_code == 204, response.text
+    assert not path.exists()
+
+
+def _workspace_expert_target(client, workspace_id: str, artifact_id: str):
+    store = client.app.state.store
+    expert = _create_expert(client)
+    instance = _add_instance(client, workspace_id, expert["id"])
+    conversation = _create_conversation(client, workspace_id)
+    _attach(client, conversation["id"], instance["id"])
+    assert _composition(client, conversation["id"], instance["id"], [instance["id"]]).status_code == 200
+    request = make_request(store, conversation["id"])
+    _publish(store, request, artifact_id, b"workspace-expert")
+    _finish(store, request)
+    assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
+    assert client.delete(f"/api/workbench/workspace-experts/{instance['id']}").status_code == 204
+    # 实例 Home 已删除；重新创建历史 spool，验证删除仍按历史 Snapshot 归属解析。
+    path = _spool_path(request, "a" * 32, b"historical")
+    return conversation, path
+
+
+def test_deleted_workspace_expert_history_can_delete_conversation(client):
+    workspace_id = client.app.state.store.list_conversations()[0].workspace_id
+    conversation, path = _workspace_expert_target(client, workspace_id, "b" * 32)
+    _archive_conversation(client, conversation["id"])
+
+    response = client.delete(f"/api/workbench/conversations/{conversation['id']}")
+
+    assert response.status_code == 204, response.text
+    assert not path.exists()
+
+
+def test_deleted_workspace_expert_history_can_delete_workspace(client, tmp_path):
+    initial = client.get("/api/workbench/bootstrap").json()["current_workspace_id"]
+    workspace = client.post(
+        "/api/workbench/workspaces",
+        json={"name": "workspace-expert-delete", "root_path": str(tmp_path / "workspace-expert-delete")},
+    ).json()
+    client.post(f"/api/workbench/workspaces/{initial}/activate")
+    _, path = _workspace_expert_target(client, workspace["id"], "c" * 32)
+    assert client.post(f"/api/workbench/workspaces/{workspace['id']}/archive").status_code == 200
+
+    response = client.delete(f"/api/workbench/workspaces/{workspace['id']}")
 
     assert response.status_code == 204, response.text
     assert not path.exists()

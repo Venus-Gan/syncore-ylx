@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
+import re
+import stat
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -61,6 +65,27 @@ from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
 
 logger = logging.getLogger("syncore.workbench.artifacts")
+_MANAGED_SPOOL_ID = re.compile(r"[0-9a-f]{32}\Z")
+
+
+def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
+    """非 Linux 无法安全删除 Linux spool；仅对实际存在的目标 Attempt 失败关闭。"""
+    attempt = root / hashlib.sha256(attempt_id.encode()).hexdigest()
+    try:
+        info = attempt.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISDIR(info.st_mode):
+        return True
+    try:
+        with os.scandir(attempt) as entries:
+            return any(_MANAGED_SPOOL_ID.fullmatch(entry.name) is not None for entry in entries)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 class SpoolCleanupAdapter:
@@ -107,6 +132,21 @@ class SpoolCleanupAdapter:
         workspace_id: str | None = None,
     ) -> None:
         for root, attempt_id in targets:
+            if sys.platform != "linux":
+                if _attempt_has_managed_entries(root, attempt_id):
+                    logger.warning(
+                        "execution spool requires Linux cleanup",
+                        extra={
+                            "event": "artifact.spool_delete_failed",
+                            "context": {
+                                "conversation_id": conversation_id,
+                                "workspace_id": workspace_id,
+                                "attempt_id": attempt_id,
+                            },
+                        },
+                    )
+                    raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409)
+                continue
             try:
                 ExecutionSpool(root, attempt_id).delete_attempt()
             except (OSError, ValueError) as exc:

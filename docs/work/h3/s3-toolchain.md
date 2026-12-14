@@ -1,6 +1,6 @@
 # H3-S3 ToolchainGrant 阶段 A/B1/B2：manifest、doctor、bwrap 与 Snapshot 生产链
 
-> 状态：阶段 A/B1/B2 实现完成；Issue #10 的实现范围完成，但生产 Shell 仍由 #13/#15 关闭。B2 已接 composition resolver、ExecutionSnapshot、config_hash、API/DTO 与 0031 迁移；未操作 Issue。
+> 状态：阶段 A/B1/B2 实现完成，Issue #10 已集成验收；生产 Shell 仍由 #13/#15 关闭。B2 已接 composition resolver、ExecutionSnapshot、config_hash、API/DTO 与 0031 迁移；未操作 Issue。
 >
 > 依据：[Issue #10](https://github.com/Venus-Gan/syncore-ylx/issues/10)、[H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
@@ -112,4 +112,4 @@ mise exec -- pnpm generate:contracts
 mise exec -- pnpm typecheck
 ~~~
 
-B2 定向与迁移/API 回归通过；真实 bwrap 四工具与只读 roots 沿用 B1 证据。完整后端、契约、生成一致性和架构检查结果以提交前最终运行记录为准。本文只记录 S3 分支实现与隔离验证，不宣告 S3 整票验收；生产 Shell、#13/#14 和真实编码闭环仍需后续票与 #15 验收。
+B2 定向与迁移/API 回归通过；真实 bwrap 四工具与只读 roots 沿用 B1 证据。完整后端、契约、生成一致性和架构检查结果以提交前最终运行记录为准。本文记录 S3 集成验收；生产 Shell、#13/#14 和真实编码闭环仍需后续票与 #15 验收。

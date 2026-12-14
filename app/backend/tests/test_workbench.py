@@ -254,16 +254,18 @@ def test_sse_disconnect_resumes_from_last_sequence(client):
 
 
 class ToolFailureRuntime(FakeRuntime):
+    def __init__(self, settings: Settings, *, include_call_id: bool = True):
+        super().__init__(settings)
+        self.include_call_id = include_call_id
+
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         yield {"type": "text", "content": "准备执行工具。"}
-        yield {
-            "type": "tool.started",
-            "payload": {"tool_call_id": "call-failed", "name": "shell"},
-        }
+        call = {"tool_call_id": "call-failed"} if self.include_call_id else {}
+        yield {"type": "tool.started", "payload": {**call, "name": "shell"}}
         yield {
             "type": "tool.failed",
             "payload": {
-                "tool_call_id": "call-failed",
+                **call,
                 "name": "shell",
                 "error_code": "execution_artifact_failed",
                 "unknown_side_effects": True,
@@ -291,3 +293,22 @@ def test_tool_failure_terminates_run_failed_without_completed(settings):
         assert detail["status"] == "failed"
         assert detail["attempts"][-1]["status"] == "failed"
         assert detail["attempts"][-1]["unknown_side_effects"] is True
+
+
+def test_tool_failure_without_call_id_terminates_run_failed(settings):
+    runtime = ToolFailureRuntime(settings, include_call_id=False)
+    app = create_test_app(settings, runtime=runtime)
+    with authorized_client(app) as client:
+        conversation_id = bootstrap(client)["snapshot"]["conversation"]["id"]
+        run_id = create_run(client, conversation_id, "无 call id 工具失败", operation_id("tool-failure-no-id"))["run"][
+            "id"
+        ]
+        events = read_events(client, run_id, stop="run.failed")
+        assert events[-1]["type"] == "run.failed"
+        assert not any(event["type"] == "message.completed" for event in events)
+        assert not any(event["type"] == "run.completed" for event in events)
+        payload = events[-1]["payload"]
+        assert payload["status"] == "failed"
+        assert payload["error_code"] == "tool_execution_failed"
+        assert payload["tool_call_ids"] == []
+        assert client.get(f"/api/workbench/runs/{run_id}").json()["status"] == "failed"

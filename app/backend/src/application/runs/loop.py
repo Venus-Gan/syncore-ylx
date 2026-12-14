@@ -233,6 +233,7 @@ class ExecutionLoop:
 
     async def _execute_run(self, run, runtime_request, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
+        execution_failed = False
         failed_tool_calls: list[str] = []
         failed_unknown = False
         started = time.perf_counter()
@@ -375,24 +376,17 @@ class ExecutionLoop:
                             self.pending_tool_calls[run.id].add(call_id)
                         elif event_type in ("tool.completed", "tool.failed"):
                             self.pending_tool_calls[run.id].discard(call_id)
-                    if event_type == "tool.failed":
-                        error_code = str(payload.get("error_code") or "")
-                        execution_failure = str(payload.get("name") or "") != "ask_expert" and (
-                            "exit_code" in payload
-                            or "sandbox" in payload
-                            or bool(payload.get("unknown_side_effects"))
-                            or error_code not in ("", "tool_error")
-                        )
-                        if execution_failure:
-                            if call_id:
-                                failed_tool_calls.append(call_id)
-                            failed_unknown = failed_unknown or bool(payload.get("unknown_side_effects"))
+                    if event_type == "tool.failed" and str(payload.get("name") or "") != "ask_expert":
+                        execution_failed = True
+                        if call_id:
+                            failed_tool_calls.append(call_id)
+                        failed_unknown = failed_unknown or bool(payload.get("unknown_side_effects"))
                     await self.journal.emit(run, event_type, payload)
             current = self.store.get_run(run.id)
             if current.status == "cancelling":
                 await self._settle_cancel(run, "cancel_race")
                 return
-            if failed_tool_calls and not self._has_unknown_invocation(run.id):
+            if execution_failed and not self._has_unknown_invocation(run.id):
                 # 工具失败是 Run 终态；不再产出 message.completed/run.completed，也不回放工具。
                 await self._settle_terminal(
                     run,

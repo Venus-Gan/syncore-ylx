@@ -5,7 +5,7 @@
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
 > 最后核对：2026-12-14
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
+> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
 > 当前实施状态：[项目当前状态](../../status.md)；H2 过程材料与证据：[H2 工作区](../../work/h2/index.md)。本总览只维护稳定设计与模块边界，不重复当前 head、生产 revision 或验证清单。
 
 ## 1. 功能与目标
@@ -346,6 +346,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 内置文件工具默认拒绝 `/.octop/**` 与敏感环境文件；runtime 自身的私有读写不经过该工具通道。
 - `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 进入 RuntimeRequest.config_hash 与审批 action_hash，只覆盖结构字段与 env allowlist 名称，不包含环境变量值；`ExecutionRequest.env` 必须是 scope.policy.env_allowlist 子集，越界键明确失败；H1 未把 Shell 加入工具白名单。
 - H1 只定义执行值对象、application port 与 Fake，不新增 Host ExecutionBackend；Fake 不调用宿主进程 API，输出受 policy `output_bytes` 与内部硬上限约束，取消宽限期后仍未退出才强制回收并显式标记未知副作用。
+- H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。上述为目标设计，当前 Shell 仍未开放，真实 adapter 与验收由 H3 实施票完成。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
 - 沙箱权限由独立 `SandboxPolicy` 表达，默认 `workspace_only`；追加目录或 host 级权限属于后续能力，不能靠修改 Workspace 字符串绕过。

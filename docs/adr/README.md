@@ -25,6 +25,7 @@ ADR 记录重要架构与技术决策的背景、备选方案、选择理由和�
 | [ADR-0029](0029-local-capability-dependency-resolution.md) | 本地能力依赖统一解析并保持市场外置 | agent-workbench、integration、marketplace | accepted |
 | [ADR-0030](0030-h2-expert-naming-and-identity-migration.md) | H2 内完成 AgentProfile 到 Expert 的命名与身份迁移 | agent-workbench、data、contracts | accepted |
 | [ADR-0031](0031-portable-python-staging.md) | 采用目录型便携 Python staging 验证桌面交付 | desktop | accepted |
+| [ADR-0032](0032-h3-sandboxed-coding-evidence.md) | H3 采用沙箱内自主执行与分级编码证据 | agent-workbench、execution、contracts | accepted |
 
 ## 历史与被替代决策
 

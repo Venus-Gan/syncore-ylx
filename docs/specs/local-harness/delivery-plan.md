@@ -26,21 +26,25 @@
 | 9 | H2-E-B WorkspaceExpert | 实例生命周期、revision、目录与 namespace | 多 Workspace 隔离、显式同步与删除 |
 | 10 | H2-E-C 单专家参与与切换 | RunComposition/RunAttempt、ask_expert、AgentInvocation、Run 事件 | 直接切换与子调用分离，独立 runtime，历史 Attempt 不变 |
 | 11 | H2-E4 Contract | 消费者切换、旧字段与目录收缩评审 | 无 legacy 所有权读取，完整迁移回归 |
-| 12 | H3-S1 Execution/Output | Fake port、ProcessEvent、spool、ChangeSet | Fake/真实契约、长输出有界 |
-| 13 | H3-S2 bwrap 与策略 | mount/env/network/toolchain、fail closed | Linux 安全矩阵，无 Host fallback |
-| 14 | H3-S3 进程生命周期 | 超时、取消、后代、PID 身份、unknown | 进程树与故障注入 |
-| 15 | H3-S4 编码闭环 | Shell 工具接入、Diff、测试与报告 | 真实仓库迭代成功，多任务回归 |
-| 16 | H4-R1 恢复与副作用 | SideEffectRecord、resume/retry、对账 | 崩溃与未知副作用安全恢复 |
-| 17 | H4-R2 Steering/预算 | 排队、安全点插话、RunBudget | 状态机、超限与迟到事件回归 |
-| 18 | H4-R3 Trace/备份/Eval | 完整 trace、所有权备份、真实数据集 | 恢复演练与真实成功率基线 |
-| 19 | H5a Web Search/Fetch | 搜索 Provider、SSRF、流式 Fetch、来源与 Artifact | 公开搜索/重定向/私网/限流/超限矩阵 |
-| 20 | H5b Browser 与内容 | CDP Profile、动作、附件、Office、知识 | 真实页面、模态投影、文档与所有权隔离 |
-| 21 | H6 Skills/MCP | 不可变 SkillVersion、统一依赖/readiness、stdio/HTTP MCP、可信扩展 | 工具/资源/密钥/设置/离线/重连/取消/删除矩阵 |
-| 22 | H7 自动化 | BackgroundJob、PTY、ScheduledTask、Goal、LSP | 后台/定时/无人审批/重启与资源清理 |
-| 23 | H7 Headless/专家团 | CLI、NDJSON、SDK、TeamDefinition/WorkspaceTeam、AgentInvocation 树 | 同一业务事实、退出码、成员同步/递归/取消与共享记忆隔离 |
-| 24 | H8 本地交付 | 桌面/sidecar、安装、升级回滚、离线恢复与平台支持矩阵 | 各目标安装包、崩溃/迁移/恢复与完整能力回归 |
+| 12 | H3-S1 Fake Execution/Output | OutputPolicy、preview、spool 元数据、Fake/真实同契约 | 有界输出、分流、一次性结算与 close |
+| 13 | H3-S2 Linux bwrap 最小执行 | 宿主路径镜像、mount/env/network、fail closed | Linux 安全矩阵，无 Host fallback |
+| 14 | H3-S3 ToolchainGrant | 显式清单、doctor、只读工具链与 manifest hash | 锁定工具可用，不可替换/版本不符拒绝 |
+| 15 | H3-S4 进程身份与生命周期 | ProcessIdentity、超时、取消、后代、PID 身份、close、unknown | 进程树、Host 关闭与故障注入 |
+| 16 | H3-S5 Spool Artifact 与事件 | 8/16 MiB、truncate/terminate、Artifact、三层事件 | 大输出有界、授权读取与关联 ID |
+| 17 | H3-S6 Shell 与精确审批 | 最小工具参数、standing policy、action_hash/TTL | 自主执行、篡改/过期/二次领取拒绝 |
+| 18 | H3-S7 ChangeSet 与报告 | Git tree、dirty/multi-Attempt、非 Git 限制、patch、RunTrace | 只归因本次变化，报告证据完整 |
+| 19 | H3-S8 真实编码闭环 | 真实模型、多任务采样、生产白名单门禁 | 修改→失败→自修→通过→Diff，未通过不开放 |
+| 20 | H4-R1 恢复与副作用 | SideEffectRecord、resume/retry、对账 | 崩溃与未知副作用安全恢复 |
+| 21 | H4-R2 Steering/预算 | 排队、安全点插话、RunBudget | 状态机、超限与迟到事件回归 |
+| 22 | H4-R3 Trace/备份/Eval | 完整 trace、所有权备份、真实数据集 | 恢复演练与真实成功率基线 |
+| 23 | H5a Web Search/Fetch | 搜索 Provider、SSRF、流式 Fetch、来源与 Artifact | 公开搜索/重定向/私网/限流/超限矩阵 |
+| 24 | H5b Browser 与内容 | CDP Profile、动作、附件、Office、知识 | 真实页面、模态投影、文档与所有权隔离 |
+| 25 | H6 Skills/MCP | 不可变 SkillVersion、统一依赖/readiness、stdio/HTTP MCP、可信扩展 | 真实工具/资源/密钥/设置/离线/重连/取消/删除矩阵 |
+| 26 | H7 自动化 | BackgroundJob、PTY、ScheduledTask、Goal、LSP | 无人审批、重启与资源清理 |
+| 27 | H7 Headless/专家团 | CLI、NDJSON、SDK、TeamDefinition/WorkspaceTeam、AgentInvocation 树 | 同一业务事实、退出码、成员同步/递归/取消与共享记忆隔离 |
+| 28 | H8 本地交付 | 桌面/sidecar、安装、升级回滚、离线恢复与平台支持矩阵 | 各目标安装包、崩溃/迁移/恢复与完整能力回归 |
 
-H2-E4 可与后续不冲突工作并行准备，但旧字段未收缩前必须持续验证兼容。H3 未通过 S2/S3 前，不得为了 S4 演示而绕过安全门禁。
+H2-E4 可与后续不冲突工作并行准备，但旧字段未收缩前必须持续验证兼容。H3 未通过 S2/S4 前不得为了后续演示绕过安全门禁，未通过 S8 真实编码验收前不得开放生产 Shell 白名单。
 
 ## 2. 推荐首批实际开发切片
 

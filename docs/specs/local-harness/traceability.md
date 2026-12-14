@@ -39,7 +39,11 @@
 | LH-H2-001 Expert 命名与身份迁移 | [H2](h2-expert-scopes.md)、[ADR-0030](../../adr/0030-h2-expert-naming-and-identity-migration.md) | experts、workspace_runtime_configs、application、API、backup、runtime | 旧到新 ID 映射、历史 checkpoint/memory、API/目录删除与备份恢复 |
 | LH-H2-002 WorkspaceExpert 配置版本固定 | [H2 验收矩阵](h2-expert-scopes.md#7-验收矩阵) | [实例创建与同步](../../../app/backend/src/persistence/workspace_expert_service.py)、[运行身份](../../../app/backend/src/persistence/runtime_identity.py)、[0029 迁移](../../runbooks/h2-expert-migration.md#21-0029-固定-workspaceexpert-执行配置) | [主执行者](../../../app/backend/tests/test_h2_f06_workspace_expert_main_switch.py)与[子调用](../../../app/backend/tests/test_h2_f05_ask_expert.py)对比同步前后的实际配置和版本；目标覆盖实例隔离、覆盖优先、历史不变、存量回填与拒绝执行 |
 | LH-H2-005 ask_expert 受控子调用 | [H2](h2-expert-scopes.md) | application/runs、runtime/octop、AgentInvocation、Run trace | run/attempt/invocation 关联、Workspace/Expert 校验、memory/thread 继承；主/子调用权限、跨 Workspace、取消整树、超时与未知副作用 |
-| LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ProcessManager | 沙箱逃逸、secret、网络、取消、无 Host fallback |
+| LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ToolchainGrant | 沙箱逃逸、secret、网络、工具链、无 Host fallback |
+| LH-H3-002 进程身份与统一生命周期 | [H3](h3-execution-sandbox.md) | ProcessManager、ProcessIdentity、ExecutionHandle | 超时、取消、Host 关闭、后代、PID 复用、unknown_side_effects |
+| LH-H3-003 有界输出与执行 Artifact | [H3](h3-execution-sandbox.md) | OutputStore、execution_spool、三层事件 | 8/16 MiB、truncate/terminate、分流、授权读取、关联 ID |
+| LH-H3-004 Shell 自主执行与精确审批 | [H3](h3-execution-sandbox.md) | Shell tool、Approval、ExecutionSnapshot | standing policy、action_hash/TTL、篡改/过期/二次领取 |
+| LH-H3-005 ChangeSet 与编码证据 | [H3](h3-execution-sandbox.md) | ChangeSet、change_set_patch、RunTrace | dirty/untracked/ignored、多 Attempt、非 Git complete=false、真实编码闭环 |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
 | LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |
 | LH-MCP-001 MCP 生命周期 | [H6](h6-skills-mcp.md) | MCP connection/tool generation | stdio/HTTP、OAuth、重连、取消、写不重放 |

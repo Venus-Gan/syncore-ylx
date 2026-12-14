@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import ToolException, tool
+from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
@@ -46,6 +47,16 @@ def _safe_preview(value: object, context: ShellToolContext) -> str:
     return text
 
 
+def _failed(summary: dict) -> bool:
+    return (
+        summary.get("exit_code") != 0
+        or bool(summary.get("error"))
+        or bool(summary.get("timed_out"))
+        or bool(summary.get("cancelled"))
+        or bool(summary.get("unknown_side_effects"))
+    )
+
+
 def _public_result(summary: dict, context: ShellToolContext) -> str:
     return json.dumps(
         {
@@ -53,7 +64,9 @@ def _public_result(summary: dict, context: ShellToolContext) -> str:
             "timed_out": bool(summary.get("timed_out")),
             "cancelled": bool(summary.get("cancelled")),
             "unknown_side_effects": bool(summary.get("unknown_side_effects")),
+            "output_limit_reached": bool(summary.get("output_limit_reached")),
             "output_truncated": bool(summary.get("output_truncated")),
+            "sandbox": summary.get("sandbox"),
             "stdout_preview": _safe_preview(summary.get("stdout_preview"), context),
             "stderr_preview": _safe_preview(summary.get("stderr_preview"), context),
             "artifact_ids": list(summary.get("artifact_ids") or []),
@@ -87,7 +100,11 @@ async def run_shell_arguments(
     try:
         request = ShellToolRequest.from_model_arguments(arguments, context)
         if not request.requires_approval:
-            return _public_result(await backend.execute_for_agent(request, context), context)
+            summary = await backend.execute_for_agent(request, context)
+            payload = _public_result(summary, context)
+            if _failed(summary):
+                raise ToolException(payload)
+            return payload
 
         approval = backend.request_approval(request, context)
         response = interrupt_fn(_hitl_request(ShellArgs(**arguments), approval))
@@ -95,8 +112,12 @@ async def run_shell_arguments(
         decision = decisions[0] if isinstance(decisions, list) and decisions else None
         if not isinstance(decision, dict) or decision.get("type") != "approve":
             raise ToolException("shell_approval_rejected: 用户未批准 Shell 命令")
-        return _public_result(await backend.execute(request, context), context)
-    except ToolException:
+        summary = await backend.execute_for_agent(request, context)
+        payload = _public_result(summary, context)
+        if _failed(summary):
+            raise ToolException(payload)
+        return payload
+    except (ToolException, GraphBubbleUp):
         raise
     except Exception as exc:
         code = getattr(exc, "code", None) or "shell_failed"

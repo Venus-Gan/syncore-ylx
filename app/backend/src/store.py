@@ -1232,23 +1232,28 @@ class WorkbenchStore:
         expected_action_hash: str,
     ) -> dict:
         context = self.shell_context_for_approval(run_id, tool_call_id)
+        claimed: dict | None = None
         with self.sessions.begin() as session:
             self._validate_shell_context(session, context)
             if decision == "approve":
-                return self._shell_approvals.claim(
+                claimed = self._shell_approvals.claim(
                     session,
                     None,
                     context,
                     expected_action_hash=expected_action_hash,
                 )
-            if decision == "reject":
+            elif decision == "reject":
                 return self._shell_approvals.reject(
                     session,
                     None,
                     context,
                     expected_action_hash=expected_action_hash,
                 )
-            raise ShellApprovalError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
+            else:
+                raise ShellApprovalError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
+        if claimed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return claimed
 
     def claim_shell_approval(
         self,

@@ -11,7 +11,7 @@ from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from application.runs.record_execution import execute_tool
 from domain.execution import ExecutionRequest
-from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest
+from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest, shell_action_hash
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 
 
@@ -53,6 +53,17 @@ class HostShellExecutor:
     ) -> dict:
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
+        existing = self.store.shell_approval(context.run_id, context.tool_call_id)
+        if existing is not None:
+            stored_expiry = datetime.fromisoformat(existing["expires_at"])
+            expected_hash = shell_action_hash(request.approval_payload(context, expires_at=stored_expiry))
+            if expected_hash != existing["action_hash"]:
+                raise HostShellError("shell_approval_context_changed", "同 tool_call 的审批请求已变化")
+            if existing["status"] in ("pending", "claimed"):
+                return existing
+            if existing["status"] == "consumed":
+                raise HostShellError("shell_approval_consumed", "审批已消费，不能重放")
+            raise HostShellError("shell_approval_unavailable", "审批已取消或过期")
         return self.store.create_shell_approval(request, context, now=now)
 
     def approve(

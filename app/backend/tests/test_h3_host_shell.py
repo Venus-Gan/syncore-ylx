@@ -13,6 +13,7 @@ import pytest
 from langchain_core.tools import ToolException
 
 from api.routes.runs import approval as approval_route
+from application.runs.api_use_cases import RunCommands
 from application.runs.journal import EventJournal
 from composition.host_shell import HostShellError, HostShellExecutor
 from domain.execution import ExecutionSnapshot
@@ -461,6 +462,8 @@ async def test_agent_shell_tool_standing_consecutive_and_args_are_strict(tmp_pat
             "stderr_preview",
             "artifact_ids",
             "error",
+            "sandbox",
+            "output_limit_reached",
         }
         with pytest.raises(ToolException) as caught:
             await run_shell_arguments(host, {"command": "true", "description": "越权", "decision": "approve"}, first)
@@ -497,7 +500,35 @@ async def test_agent_shell_tool_escalation_requires_real_human_decision(tmp_path
             )
         )
         assert result["exit_code"] == 0
+        assert result["sandbox"] == "workspace_write"
+        assert result["stdout_preview"] == ""
         assert (root / "agent-approved-marker").exists()
+
+        output_context = _context(store, run, tool_call_id="agent-human-output")
+
+        def human_output(_payload):
+            pending = store.pending_shell_approval(run.id)
+            store.decide_shell_approval_human(run.id, pending["tool_call_id"], "approve", pending["action_hash"])
+            return {"decisions": [{"type": "approve"}]}
+
+        output_result = json.loads(
+            await run_shell_arguments(
+                host,
+                {
+                    "command": "printf approved-output; printf approved-error >&2",
+                    "description": "批准输出",
+                    "timeout_ms": 5000,
+                    "sandbox_permissions": "git_write",
+                    "justification": "输出预览",
+                },
+                output_context,
+                interrupt_fn=human_output,
+            )
+        )
+        assert output_result["exit_code"] == 0
+        assert "approved-output" in output_result["stdout_preview"]
+        assert "approved-error" in output_result["stderr_preview"]
+        assert output_result["sandbox"] == "workspace_write"
 
         self_approved = _context(store, run, tool_call_id="agent-self-approve")
         with pytest.raises(ToolException) as caught:
@@ -577,13 +608,13 @@ async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_
     created = host.request_approval(request, context)
     calls = []
 
-    class Commands:
-        async def approve(self, run_id, decision, **kwargs):
-            calls.append((run_id, decision, kwargs))
+    class Control:
+        async def approve(self, run_id, decision, *, answer, expected_action_hash, expected_interrupt_id):
+            calls.append((run_id, decision, answer, expected_action_hash, expected_interrupt_id))
 
     services = SimpleNamespace(
         store=store,
-        run_commands=Commands(),
+        run_commands=RunCommands(object(), Control()),
         runs=SimpleNamespace(get=lambda run_id: {"id": run_id}),
     )
     fake_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
@@ -608,6 +639,78 @@ async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_
         )
         assert result == {"id": run.id}
         assert calls and calls[0][1] == "approve"
+        assert calls[0][2:] == (None, None, None)
         assert store.shell_approval(run.id, "route-shell")["status"] == "claimed"
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_agent_shell_tool_failure_is_tool_error_with_structured_result(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    try:
+        context = _context(store, run, tool_call_id="agent-failure")
+        with pytest.raises(ToolException) as caught:
+            await run_shell_arguments(
+                host,
+                {"command": "printf failed-output; exit 7", "description": "失败结果", "timeout_ms": 5000},
+                context,
+            )
+        payload = json.loads(str(caught.value))
+        assert payload["exit_code"] == 7
+        assert payload["sandbox"] == "workspace_write"
+        assert "failed-output" in payload["stdout_preview"]
+        events = [event for event in store.durable_events(run.id, 0) if event.type in ("tool.failed", "tool.completed")]
+        assert [event.type for event in events] == ["tool.failed"]
+    finally:
+        store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_same_tool_call_approval_request_is_idempotent_and_hash_bound(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    context = _context(store, run, tool_call_id="idempotent-shell")
+    request = _request(context, "touch idempotent-marker", git_write=True)
+    try:
+        first = host.request_approval(request, context)
+        second = host.request_approval(request, context)
+        assert first["approval_id"] == second["approval_id"]
+        assert first["action_hash"] == second["action_hash"]
+
+        changed = _request(context, "touch changed-marker", git_write=True)
+        with pytest.raises(HostShellError) as mismatch:
+            host.request_approval(changed, context)
+        assert mismatch.value.code == "shell_approval_context_changed"
+        assert store.pending_shell_approval(run.id)["tool_call_id"] == "idempotent-shell"
+
+        host.approve(request, context)
+        claimed = host.request_approval(request, context)
+        assert claimed["status"] == "claimed"
+        assert (await host.execute(request, context))["exit_code"] == 0
+        with pytest.raises(HostShellError) as consumed:
+            host.request_approval(request, context)
+        assert consumed.value.code == "shell_approval_consumed"
+    finally:
+        store.engine.dispose()
+
+
+def test_human_decision_expired_claim_fails_closed(tmp_path):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    try:
+        context = _context(store, run, tool_call_id="human-expired")
+        request = _request(context, "touch expired-human-marker", git_write=True)
+        approval = host.request_approval(request, context, now=datetime.now(UTC) - timedelta(seconds=600))
+        with pytest.raises(ShellApprovalError) as caught:
+            store.decide_shell_approval_human(
+                run.id,
+                context.tool_call_id,
+                "approve",
+                approval["action_hash"],
+            )
+        assert caught.value.code == "shell_approval_expired"
+        assert store.shell_approval(run.id, context.tool_call_id)["status"] == "expired"
     finally:
         store.engine.dispose()

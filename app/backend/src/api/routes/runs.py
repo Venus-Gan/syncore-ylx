@@ -68,7 +68,13 @@ async def approval(run_id: str, body: ApprovalRequest, request: Request):
             body.expected_action_hash,
         )
         # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
-        await use_cases.run_commands.approve(run_id, body.decision)
+        await use_cases.run_commands.approve(
+            run_id,
+            body.decision,
+            answer=None,
+            expected_action_hash=None,
+            expected_interrupt_id=None,
+        )
         return use_cases.runs.get(run_id)
     await use_cases.run_commands.approve(
         run_id,

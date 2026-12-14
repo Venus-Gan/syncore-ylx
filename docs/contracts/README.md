@@ -24,6 +24,12 @@
 
 旧事件形状不变。严格穷举类型的客户端应先更新[生成的类型](../../packages/typescript/types/workbench-events.ts)再接收新事件。载荷约束以 JSON Schema 为准，TypeScript 的事件名联合不替代运行时校验。无新增 HTTP 接口；Artifact ID 不是下载授权。
 
+### 受管输出下载
+
+[FastAPI 路由](../../app/backend/src/api/routes/artifacts.py)沿用现有 Artifact GET 和本地令牌。普通文件仍可仅凭原请求下载，响应保留其登记的 `item.content_type`。`execution_spool` 额外要求显式传入与 Run 一致的 `conversation_id`，服务端检查唯一 owner、历史 Attempt、执行与工具事实；受管输出返回 `application/octet-stream`，模型只接收 ID 和摘要，不能据此自行读取。
+
+不传分页参数时下载全部**已存储**字节。指定 `offset` 或 `limit` 任一项即按零基字节分页，默认起点 0、页长 65536，页长范围 1–65536。普通附件完整下载返回 200 并保留实际媒体类型；受管输出完整与分页返回 200 二进制附件，`X-Artifact-Size` 为存储总字节数；末页可短，恰在末尾返回空页。超出末尾或普通附件请求分页返回 416，参数不合法返回 422。授权或校验不通过返回 403，未知 ID 返回 404。200 响应在 OpenAPI 中同时以 `*/*` 覆盖普通附件、以 `application/octet-stream` 描述受管输出。见 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 和[生成类型](../../packages/typescript/types/workbench-api.ts)；Web 用 Blob 消费，不按 JSON 或文本解码。
+
 ## 草案到采用
 
 1. `draft`：结构和校验测试存在，可以评审和试验，不承诺长期兼容。

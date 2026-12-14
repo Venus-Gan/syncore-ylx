@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0031_h3_toolchain_snapshot`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S3 ToolchainGrant 的阶段 A/B1/B2 已完成隔离验收，生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S5 执行输出登记、事件与授权读取已同步，非整票验收；S3 ToolchainGrant 的阶段 A/B1/B2 已完成隔离验收，生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -39,7 +39,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-15 H3-S5 分支验证
 
-[执行输出与事件](work/h3/s5-spool-artifact.md)：仅在隔离 SQLite 库验证 0029 → 0030、旧产物兼容、降级保护和重启读取；Linux 真实 bwrap 覆盖双流原始字节与事件分层。后端 675 项、公共契约 29 项、Web API 7 项及类型检查通过。未验证生产副本，未执行生产迁移，未开放生产 Shell；授权下载与删除编排不在本次验证范围。
+[执行输出、事件与授权读取](work/h3/s5-spool-artifact.md)：仅在隔离 SQLite 库验证 0029 → 0030、旧产物兼容、降级保护和重启读取；Linux 真实 bwrap 覆盖双流、事件分层、三种运行身份、二进制分页与完整下载、跨会话拒绝、普通合法硬链接与受管输出硬链接拒绝、文件替换。后端 712 项、公共契约 30 项、Web API 8 项、重复生成一致性及类型检查通过。未验证生产副本，未执行生产迁移，未开放生产 Shell；未做删除编排或 GC。
 
 ### 2026-12-14 本地集成复验
 

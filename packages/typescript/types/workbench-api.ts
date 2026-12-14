@@ -958,7 +958,10 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** Artifact */
+        /**
+         * Artifact
+         * @description 下载附件；仅 execution_spool 支持字节分页，指定 offset 或 limit 即分页，否则完整下载。
+         */
         readonly get: operations["artifact_api_workbench_artifacts__artifact_id__get"];
         readonly put?: never;
         readonly post?: never;
@@ -4392,7 +4395,14 @@ export interface operations {
     };
     readonly artifact_api_workbench_artifacts__artifact_id__get: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                /** @description execution_spool 必填，必须是所属 Run 的会话 */
+                readonly conversation_id?: string | null;
+                /** @description 字节起点，分页默认 0 */
+                readonly offset?: number | null;
+                /** @description 每页 1–65536 字节，分页默认 65536 */
+                readonly limit?: number | null;
+            };
             readonly header?: never;
             readonly path: {
                 readonly artifact_id: string;
@@ -4401,14 +4411,38 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
-            /** @description Successful Response */
+            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，末页可短读，offset 等于存储大小时返回空页。 */
             readonly 200: {
                 headers: {
+                    /** @description 仅受管输出：存储总字节数 */
+                    readonly "X-Artifact-Size"?: number;
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": unknown;
+                    readonly "application/octet-stream": string;
+                    readonly "*/*": string;
                 };
+            };
+            /** @description 无权读取、关联无效或文件校验失败 */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 产物不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description offset 超出已存储字节数或普通产物不支持分页 */
+            readonly 416: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             readonly 422: {

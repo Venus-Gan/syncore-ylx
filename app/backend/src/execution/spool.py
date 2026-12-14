@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import hashlib
+import io
 import os
 import re
 import stat
@@ -69,16 +70,55 @@ class ExecutionSpool:
             raise PermissionError("spool 必须为 Host 私有的常规文件")
 
     def read_page(self, artifact_id: str, *, offset: int, limit: int) -> bytes:
-        self._check_id(artifact_id)
         if type(offset) is not int or not 0 <= offset < 2**63 or type(limit) is not int or not 1 <= limit <= 65536:
             raise ValueError("无效的 spool 分页范围")
+        with self._open_read(artifact_id) as fd:
+            return os.pread(fd, limit, offset)
+
+    @contextmanager
+    def _open_read(self, artifact_id: str) -> Iterator[int]:
+        self._check_id(artifact_id)
         with self._directory() as directory:
             fd = os.open(artifact_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             try:
-                self._check_file(os.fstat(fd))
-                return os.pread(fd, limit, offset)
+                before = os.fstat(fd)
+                self._check_file(before)
+                yield fd
+                after = os.stat(artifact_id, dir_fd=directory, follow_symlinks=False)
+                self._check_file(after)
+                if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+                    raise PermissionError("spool 文件已变更")
             finally:
                 os.close(fd)
+
+    def read_verified(
+        self, artifact_id: str, *, size: int, sha256: str, offset: int = 0, limit: int | None = None
+    ) -> bytes:
+        """一次顺序读取同时校验全部存储字节并截取所需区间，不按路径二次打开。"""
+        if (
+            type(offset) is not int
+            or not 0 <= offset <= size
+            or (limit is not None and (type(limit) is not int or not 1 <= limit <= 65536))
+        ):
+            raise ValueError("无效的 spool 分页范围")
+        end = size if limit is None else min(size, offset + limit)
+        digest = hashlib.sha256()
+        output = io.BytesIO()
+        with self._open_read(artifact_id) as fd:
+            if os.fstat(fd).st_size != size:
+                raise PermissionError("spool 文件长度不符")
+            pos = 0
+            while pos < size:
+                chunk = os.read(fd, min(size - pos, 65536))
+                if not chunk:
+                    raise PermissionError("spool 文件不完整")
+                digest.update(chunk)
+                if pos < end and pos + len(chunk) > offset:
+                    output.write(chunk[max(0, offset - pos) : end - pos])
+                pos += len(chunk)
+        if digest.hexdigest() != sha256:
+            raise PermissionError("spool 文件摘要不符")
+        return output.getvalue()
 
     def delete(self, artifact_id: str) -> None:
         self._delete(artifact_id, expected=None)

@@ -4409,7 +4409,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
-            /** @description 普通附件或 execution_spool 原始字节；末页可短读，offset 等于存储大小时返回空页。 */
+            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，末页可短读，offset 等于存储大小时返回空页。 */
             readonly 200: {
                 headers: {
                     /** @description 仅受管输出：存储总字节数 */
@@ -4418,6 +4418,7 @@ export interface operations {
                 };
                 content: {
                     readonly "application/octet-stream": string;
+                    readonly "*/*": string;
                 };
             };
             /** @description 无权读取、关联无效或文件校验失败 */

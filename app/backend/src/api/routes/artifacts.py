@@ -1,14 +1,41 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import FileResponse
 
 from api.dependencies import services
-from application.artifacts.ports import ArtifactBytes, ArtifactRead
+from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 
 router = APIRouter()
+
+
+class _ArtifactFileResponse(FileResponse):
+    """保留 FileResponse 的 Range 和附件头；所有分支只使用已验证的描述符。"""
+
+    def __init__(self, download: ArtifactFile):
+        self._file = download.file
+        try:
+            super().__init__(
+                "", media_type=download.content_type, filename=download.filename, stat_result=download.info
+            )
+        except BaseException:
+            self._file.close()
+            raise
+
+    @asynccontextmanager
+    async def _open_file(self):
+        yield anyio.wrap_file(self._file)
+
+    async def __call__(self, scope, receive, send):
+        # pathsend 会绕过 _open_file；无效 Range、断连等也必须关闭已打开的文件。
+        extensions = dict(scope.get("extensions", {}))
+        extensions.pop("http.response.pathsend", None)
+        with self._file:
+            await super().__call__({**scope, "extensions": extensions}, receive, send)
 
 
 @router.get(
@@ -16,8 +43,14 @@ router = APIRouter()
     response_class=Response,
     responses={
         200: {
-            "description": "普通附件或 execution_spool 原始字节；末页可短读，offset 等于存储大小时返回空页。",
-            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+            "description": (
+                "普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，"
+                "末页可短读，offset 等于存储大小时返回空页。"
+            ),
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+                "*/*": {"schema": {"type": "string", "format": "binary"}},
+            },
             "headers": {"X-Artifact-Size": {"description": "仅受管输出：存储总字节数", "schema": {"type": "integer"}}},
         },
         403: {"description": "无权读取、关联无效或文件校验失败"},
@@ -44,8 +77,4 @@ def artifact(
                 "X-Artifact-Size": str(download.total_size),
             },
         )
-    return FileResponse(
-        download.path,
-        media_type=download.content_type,
-        filename=download.filename,
-    )
+    return _ArtifactFileResponse(download)

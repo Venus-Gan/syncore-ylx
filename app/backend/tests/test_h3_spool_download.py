@@ -160,6 +160,21 @@ def test_ordinary_files_are_compatible_but_cannot_alias_managed_outputs(client):
     assert _get(client, normal.id, owner, limit=1).status_code == 416
 
 
+def test_ordinary_download_rejects_hard_link_to_managed_output(client):
+    store = client.app.state.store
+    request, owner, _, stderr = _execute(client)
+    run = store.get_run(request.run_id)
+    attempt = hashlib.sha256(request.attempt_id.encode()).hexdigest()
+    spool = request.scope.runtime_home / "execution_spool" / attempt / stderr
+    alias = request.scope.working_root / "report.txt"
+    os.link(spool, alias)
+    item = store.save_artifact(run, run.runtime_id, alias.name, alias.name, "text/plain", 14, root_kind="workspace")
+    for conversation_id in (None, owner):
+        denied = _get(client, item.id, conversation_id)
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "artifact_forbidden"
+        assert "private-output" not in denied.text and str(alias) not in denied.text
+
+
 def test_durable_correlation_and_immutable_runtime_root_are_required(client):
     store = client.app.state.store
     request, owner, stdout, _ = _execute(client)
@@ -186,7 +201,14 @@ def test_durable_correlation_and_immutable_runtime_root_are_required(client):
     with store.sessions.begin() as session:
         snapshot = session.get(ExecutionSnapshotRecord, request.execution_snapshot_id)
         snapshot.runtime_home = str(request.scope.runtime_home)
-        terminal = session.scalar(select(RunEventRecord).where(RunEventRecord.type == "tool.failed"))
+        terminal = session.scalars(
+            select(RunEventRecord).where(
+                RunEventRecord.run_id == request.run_id,
+                RunEventRecord.attempt_id == request.attempt_id,
+                RunEventRecord.type == "tool.failed",
+                RunEventRecord.payload["execution_id"].as_string() == request.execution_id,
+            )
+        ).one()
         terminal.payload = {**terminal.payload, "tool_call_id": "other"}
     _denied(client, stdout, owner)
 

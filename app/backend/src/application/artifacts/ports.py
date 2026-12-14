@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from typing import Protocol
-
-from application.views import ArtifactDownload
+from typing import BinaryIO, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +23,15 @@ class ArtifactBytes:
     total_size: int
 
 
-class ArtifactResolver(Protocol):
-    """普通产物返回安全路径；受管输出只返回已验证的字节。"""
+@dataclass(frozen=True, slots=True)
+class ArtifactFile:
+    file: BinaryIO
+    info: os.stat_result
+    content_type: str
+    filename: str
 
-    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactDownload | ArtifactBytes: ...
+
+class ArtifactResolver(Protocol):
+    """普通产物返回已核对的打开文件；受管输出只返回已验证的字节。"""
+
+    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactFile | ArtifactBytes: ...

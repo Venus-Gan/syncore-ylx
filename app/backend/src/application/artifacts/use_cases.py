@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from application.artifacts.ports import ArtifactBytes, ArtifactRead, ArtifactResolver
-from application.views import ArtifactDownload
+from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead, ArtifactResolver
 
 
 class ArtifactDownloads:
@@ -10,7 +9,7 @@ class ArtifactDownloads:
     def __init__(self, resolver: ArtifactResolver):
         self.resolver = resolver
 
-    def download(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactDownload | ArtifactBytes:
+    def download(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactFile | ArtifactBytes:
         if options is None:
             return self.resolver.resolve(artifact_id)
         return self.resolver.resolve(artifact_id, options)

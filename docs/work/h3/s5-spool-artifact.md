@@ -28,7 +28,7 @@
 
 ## 验证证据
 
-[B2a 下载测试](../../../app/backend/tests/test_h3_spool_download.py)覆盖真实 bwrap 成功和非零退出、二进制 65535/65536/65537 字节、截断、重启、令牌和三种身份、越权、普通产物兼容、文件与数据库篡改。另见 [Web 客户端测试](../../../app/frontend/src/api/client.test.ts)和[公共契约测试](../../../packages/contracts/tests/test_workbench_contracts.py)。
+[B2a 下载测试](../../../app/backend/tests/test_h3_spool_download.py)覆盖真实 bwrap 成功和非零退出、二进制 65535/65536/65537 字节、截断、重启、令牌和三种身份、越权、普通产物兼容、硬链接与打开前替换、文件与数据库篡改；普通 Home 的精确受管布局与非受管同名目录兼容见[Artifact 回归](../../../app/backend/tests/test_g2b_tools_artifacts_a2ui.py)。另见 [Web 客户端测试](../../../app/frontend/src/api/client.test.ts)和[公共契约测试](../../../packages/contracts/tests/test_workbench_contracts.py)。
 
 [B1 持久化测试](../../../app/backend/tests/test_h3_spool_persistence.py) 覆盖旧库升级与降级保护、Workspace/Expert 归属、双流事务回滚、无效事件及关联、启动失败及取消、重启读取。Linux 真实 bwrap 测试用 2 MiB stdout 和独立 stderr 验证原始页、退出码、JSON Schema 与持久事件体积。
 

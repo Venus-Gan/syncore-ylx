@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -313,6 +314,56 @@ def test_legacy_agent_home_artifact_download_is_explicit(tmp_path):
     artifact = store.save_artifact(run, config.runtime_id, "old.txt", "old.txt", "text/plain", 3)
     assert artifact.root_kind == "agent_home"
     assert resolve_artifact_path(store, artifact) == target
+
+
+def test_home_spool_names_only_reserve_the_managed_layout(client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    config = store.runtime_config_for_workspace(conversation.workspace_id)
+    run, _ = store.create_run(conversation.id, "ordinary-home-12345678", "legacy")
+    home = Path(config.runtime_home)
+    workspace = store.get_workspace(conversation.workspace_id).root_path
+    reserved = f"execution_spool/{'a' * 64}/{'b' * 32}"
+    ordinary = ["execution_spool/summary.txt", "reports/execution_spool/summary.txt", f"reports/{reserved}"]
+    changes = [{"path": str(home / relative), "after": "body"} for relative in [*ordinary, reserved]]
+    assert [event["relative_path"] for event in build_artifact_events(workspace, home, changes)] == ordinary
+    for relative in ordinary:
+        target = home / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"body")
+        item = store.save_artifact(run, config.runtime_id, target.name, relative, "text/markdown", 4)
+        url = f"/api/workbench/artifacts/{item.id}"
+        response = client.get(url)
+        assert response.status_code == 200 and response.content == b"body"
+        assert response.headers["content-type"].split(";")[0] == "text/markdown"
+        partial = client.get(url, headers={"Range": "bytes=1-2"})
+        assert partial.status_code == 206 and partial.content == b"od"
+        assert partial.headers["content-range"] == "bytes 1-2/4"
+
+
+def test_ordinary_file_replaced_just_before_open_is_denied(client, monkeypatch):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "ordinary-race-12345678", "ordinary")
+    target = Path(store.get_workspace(conversation.workspace_id).root_path) / "report.txt"
+    target.write_bytes(b"body")
+    replacement = target.with_name("replacement.txt")
+    replacement.write_bytes(b"leak")
+    item = store.save_artifact(run, run.runtime_id, target.name, target.name, "text/plain", 4, root_kind="workspace")
+    real_open = os.open
+
+    def race(path, flags, *args, **kwargs):
+        if path == target and replacement.exists():
+            if hasattr(os, "O_NOFOLLOW"):
+                assert flags & os.O_NOFOLLOW
+            replacement.replace(target)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", race)
+    denied = client.get(f"/api/workbench/artifacts/{item.id}")
+    assert not replacement.exists()
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "artifact_forbidden"
+    assert "leak" not in denied.text and str(target) not in denied.text
 
 
 def test_workspace_artifact_http_download_streams_large_file(tmp_path):

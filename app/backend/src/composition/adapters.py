@@ -7,11 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from application.artifacts.ports import ArtifactBytes, ArtifactRead
+from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
 from application.views import (
-    ArtifactDownload,
     ConversationParticipantView,
     ConversationView,
     ExpertView,
@@ -32,7 +31,7 @@ from application.views import (
     WorkspaceExpertView,
     WorkspaceView,
 )
-from artifacts import resolve_artifact_path
+from artifacts import open_artifact
 from composition.records import (
     conversation_participant_view,
     conversation_view,
@@ -818,7 +817,7 @@ class ArtifactAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactDownload | ArtifactBytes:
+    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactFile | ArtifactBytes:
         options = options or ArtifactRead()
         with self.store.sessions() as session:
             item = session.get(ArtifactRecord, artifact_id)
@@ -828,12 +827,8 @@ class ArtifactAdapter:
                 return self._spool(session, item, options)
             if options.paged:
                 raise WorkbenchError("artifact_range_invalid", "普通产物不支持字节分页", 416)
-            candidate = resolve_artifact_path(self.store, item)
-            return ArtifactDownload(
-                path=candidate,
-                content_type=item.content_type,
-                filename=item.name,
-            )
+            file, info = open_artifact(self.store, item)
+            return ArtifactFile(file, info, item.content_type, item.name)
 
     def _spool(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
         try:

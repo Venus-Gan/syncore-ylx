@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import os
+import re
+import stat
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any
+from typing import Any, BinaryIO
 
 from errors import WorkbenchError
 
@@ -53,6 +55,27 @@ def _is_sensitive(parts: tuple[str, ...]) -> bool:
     )
 
 
+def _spool_file(parts: tuple[str, ...]) -> bool:
+    return (
+        len(parts) == 3
+        and parts[0] == "execution_spool"
+        and re.fullmatch(r"[0-9a-f]{64}", parts[1]) is not None
+        and re.fullmatch(r"[0-9a-f]{32}", parts[2]) is not None
+    )
+
+
+def _managed_spool(path: Path, data_dir: Path) -> bool:
+    # Workspace 可能包含 Host 数据目录；只保留三种运行 Home 的直属受管布局。
+    if not path.is_relative_to(data_dir):
+        return False
+    parts = path.relative_to(data_dir).parts
+    match parts[:-3]:
+        case ("experts", _) | ("workspaces", _, "runtime") | ("workspaces", _, "runtime", "participants", _):
+            return _spool_file(parts[-3:])
+        case _:
+            return False
+
+
 def _classify(raw: str, workspace: Path, agent_home: Path) -> tuple[str, tuple[str, ...]] | None:
     text = str(raw).strip()
     if not text:
@@ -96,7 +119,8 @@ def build_artifact_events(
         if classified is None:
             continue
         root_kind, parts = classified
-        if root_kind == "agent_home" and "execution_spool" in parts:
+        candidate = (agent_home_path if root_kind == "agent_home" else workspace_path).joinpath(*parts)
+        if candidate.is_relative_to(agent_home_path) and _spool_file(candidate.relative_to(agent_home_path).parts):
             continue
         if _is_sensitive(parts) or (root_kind, parts) in seen:
             continue
@@ -137,7 +161,7 @@ def artifact_root(store, record) -> Path:
     return Path(identity.agent_home)
 
 
-def resolve_artifact_path(store, record) -> Path:
+def _resolve_artifact(store, record) -> tuple[Path, os.stat_result]:
     if record.root_kind == "execution_spool":
         raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
     parts = _relative_parts(record.relative_path)
@@ -154,18 +178,45 @@ def resolve_artifact_path(store, record) -> Path:
             raise WorkbenchError("artifact_forbidden", "Artifact 符号链接不可读取", 403)
         current = current.parent
     try:
+        expected = candidate.lstat()
         resolved = candidate.resolve(strict=True)
         resolved.relative_to(root_resolved)
     except FileNotFoundError as exc:
         raise WorkbenchError("artifact_not_found", "Artifact 文件不存在", 404) from exc
     except (OSError, ValueError) as exc:
         raise WorkbenchError("artifact_forbidden", "Artifact 路径越界", 403) from exc
-    # 普通 Workspace 允许同名目录，但不得从包含 Host Home 的工作区绕过受管读取。
-    data_dir = store.data_dir.resolve()
-    if resolved.is_relative_to(data_dir):
-        relative = resolved.relative_to(data_dir).parts
-        if relative and relative[0] in ("workspaces", "experts") and "execution_spool" in relative:
-            raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
-    if not resolved.is_file():
-        raise WorkbenchError("artifact_not_found", "Artifact 文件不存在", 404)
-    return resolved
+    if _managed_spool(resolved, store.data_dir.resolve()):
+        raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
+    if not stat.S_ISREG(expected.st_mode) or expected.st_nlink != 1 or not expected.st_ino:
+        raise WorkbenchError("artifact_forbidden", "Artifact 文件身份不可验证", 403)
+    return resolved, expected
+
+
+def resolve_artifact_path(store, record) -> Path:
+    """仅用于路径检查。下载必须走 open_artifact，不能事后重新按路径打开。"""
+    return _resolve_artifact(store, record)[0]
+
+
+def open_artifact(store, record) -> tuple[BinaryIO, os.stat_result]:
+    """返回唯一已核对的普通文件描述符；响应结束（含取消）时由传输层关闭。"""
+    path, expected = _resolve_artifact(store, record)
+    # Windows 没有 O_NOFOLLOW；同样要求打开前后目录项与描述符是同一单链接常规文件。
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+        try:
+            opened = os.fstat(fd)
+            for info in (opened, path.lstat()):
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_nlink != 1
+                    or not os.path.samestat(expected, info)
+                    or info.st_ctime_ns != expected.st_ctime_ns
+                ):
+                    raise PermissionError("Artifact 文件身份发生变化")
+            return os.fdopen(fd, "rb"), opened
+        except BaseException:
+            os.close(fd)
+            raise
+    except OSError as exc:
+        raise WorkbenchError("artifact_forbidden", "Artifact 文件身份不可验证", 403) from exc

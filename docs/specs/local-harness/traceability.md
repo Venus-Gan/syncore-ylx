@@ -41,7 +41,7 @@
 | LH-H2-005 ask_expert 受控子调用 | [H2](h2-expert-scopes.md) | application/runs、runtime/octop、AgentInvocation、Run trace | run/attempt/invocation 关联、Workspace/Expert 校验、memory/thread 继承；主/子调用权限、跨 Workspace、取消整树、超时与未知副作用 |
 | LH-H3-001 安全执行与单一策略源 | [H3](h3-execution-sandbox.md) | ExecutionBackend、SandboxAdapter、ToolchainGrant | 沙箱逃逸、secret、网络、工具链、无 Host fallback |
 | LH-H3-002 进程身份与统一生命周期 | [H3](h3-execution-sandbox.md) | ProcessManager、ProcessIdentity、ExecutionHandle | 超时、取消、Host 关闭、后代、PID 复用、unknown_side_effects |
-| LH-H3-003 有界输出与执行 Artifact | [H3](h3-execution-sandbox.md) | OutputStore、execution_spool、三层事件 | 8/16 MiB、truncate/terminate、分流、授权读取、关联 ID |
+| LH-H3-003 有界输出与执行 Artifact | [H3](h3-execution-sandbox.md) | OutputStore、execution_spool、三层事件 | 8/16 MiB、truncate/terminate、分流、授权读取、关联 ID；下载回归见[后端测试](../../../app/backend/tests/test_h3_spool_download.py)，契约见[契约测试](../../../packages/contracts/tests/test_workbench_contracts.py) |
 | LH-H3-004 Shell 自主执行与精确审批 | [H3](h3-execution-sandbox.md) | Shell tool、Approval、ExecutionSnapshot | standing policy、action_hash/TTL、篡改/过期/二次领取 |
 | LH-H3-005 ChangeSet 与编码证据 | [H3](h3-execution-sandbox.md) | ChangeSet、change_set_patch、RunTrace | dirty/untracked/ignored、多 Attempt、非 Git complete=false、真实编码闭环 |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |

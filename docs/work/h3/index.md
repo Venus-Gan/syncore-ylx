@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；S1、S2、S3、S4、S5 已完成集成验收。后续边界见各票。
+> 状态：设计已闭环，8 张实施票已发布；S1–S5 已完成集成验收，S6 阶段 A 已完成隔离验证并等待 Lead 验收。后续边界见各票。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -22,7 +22,7 @@
 | H3-S3 | [#10 ToolchainGrant 锁定工具链](https://github.com/Venus-Gan/syncore-ylx/issues/10) | #9 | 显式清单、doctor、只读工具链、Snapshot/config_hash 与失败关闭；[证据](s3-toolchain.md) |
 | H3-S4 | [#11 进程身份与统一生命周期](https://github.com/Venus-Gan/syncore-ylx/issues/11) | #9 | 超时/取消/关闭、后代回收、PID 复用保护 |
 | H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取、删除生命周期与三层事件 |
-| H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | standing sandbox 自主执行、精确 hash/TTL；白名单仍关闭 |
+| H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | 阶段 A 已交付最小输入与一次性 hash/TTL 审批；standing sandbox 自主执行与真实接缝留给 B；[证据](s6-shell-approval.md)，白名单仍关闭 |
 | H3-S7 | [#14 ChangeSet 与编码验证报告](https://github.com/Venus-Gan/syncore-ylx/issues/14) | #13 | 脏工作区、多 Attempt、非 Git 限制、patch 与 RunTrace |
 | H3-S8 | [#15 真实编码闭环验收与生产开放](https://github.com/Venus-Gan/syncore-ylx/issues/15) | #14 | 真实模型、多任务采样，通过后才开放生产 Shell |
 
@@ -34,7 +34,7 @@
           #11 → #12 ─┴→ #13 → #14 → #15
 ~~~
 
-当前 frontier 为 #13；S5 已完成集成验收并释放 #13，再进入共享集成链。S3 已完成集成验收，不提前并行修改同一接缝。
+当前 frontier 为 #13 的阶段 B；S6 阶段 A 已完成隔离验证，真实 Agent/Shell 接缝仍需 Lead 验收后进入共享集成链。S3/S5 已完成集成验收，不提前并行修改同一接缝。
 
 ## 3. 固定边界
 

@@ -46,6 +46,12 @@ from domain.run_composition import (
     RunComposition,
     validate_composition_participants,
 )
+from domain.shell import (
+    ShellApprovalError,
+    ShellApprovalRequest,
+    ShellToolContext,
+    ShellToolRequest,
+)
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
@@ -59,6 +65,7 @@ from persistence.repositories.run import (
     RunRepository,
     project_conversation_run_status,
 )
+from persistence.repositories.shell_approval import ShellApprovalRepository
 from persistence.repositories.workspace import WorkspaceRepository
 from persistence.runtime_identity import (
     RuntimeIdentity,
@@ -121,6 +128,7 @@ class WorkbenchStore:
         self._attempts = AttemptRepository()
         self._events = EventRepository()
         self._approvals = ApprovalRepository()
+        self._shell_approvals = ShellApprovalRepository()
         self._artifacts = ArtifactRepository()
 
     def create_all(self) -> None:
@@ -1065,6 +1073,112 @@ class WorkbenchStore:
         """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
         with self.sessions() as session:
             return self._approvals.claimed_resume(session, run_id)
+
+    def create_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        now=None,
+    ) -> dict:
+        """只为精确升级创建一次性审批；standing 命令不进入审批表。"""
+        if not request.requires_approval:
+            raise ShellApprovalError("shell_approval_not_required", "standing sandbox 命令不需要升级审批")
+        approval = ShellApprovalRequest.create(request, context, now=now)
+        with self.sessions.begin() as session:
+            run = self._validate_shell_context(session, context)
+            return self._shell_approvals.create(
+                session,
+                approval,
+                context,
+                conversation_id=run.conversation_id,
+                now=now,
+            )
+
+    def _validate_shell_context(self, session, context: ShellToolContext):
+        """审批各阶段都从 Store 复核活动 Attempt 与冻结 Snapshot。"""
+        run = self._runs.get(session, context.run_id)
+        active = self._attempts.active(session, run.id)
+        if active is None or active.id != context.attempt_id:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于当前活动 Attempt")
+        snapshot = self._attempts.snapshot(session, active.execution_snapshot_id)
+        if snapshot is None or snapshot.id != context.snapshot.execution_snapshot_id:
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批 Snapshot 不属于当前 Attempt")
+        if (
+            snapshot.scope_kind != context.scope.kind
+            or snapshot.scope_id != context.scope.id
+            or Path(snapshot.working_root) != context.scope.working_root
+            or snapshot.policy_hash != context.snapshot.policy_hash
+            or (snapshot.toolchain_manifest_hash or "") != context.snapshot.toolchain_manifest_hash
+        ):
+            raise ShellApprovalError("shell_context_invalid", "Shell 审批与当前 ExecutionSnapshot 不一致")
+        return run
+
+    def claim_shell_approval(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+        now=None,
+    ) -> dict:
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            claimed = self._shell_approvals.claim(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+                now=now,
+            )
+        if claimed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return claimed
+
+    def consume_shell_approval_for_spawn(
+        self,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+        now=None,
+    ) -> dict:
+        """spawn 前最后一跳；条件更新 consumed 保证同一审批最多启动一次。"""
+        with self.sessions.begin() as session:
+            self._validate_shell_context(session, context)
+            consumed = self._shell_approvals.consume_for_spawn(
+                session,
+                request,
+                context,
+                expected_action_hash=expected_action_hash,
+                now=now,
+            )
+        if consumed is None:
+            raise ShellApprovalError("shell_approval_expired", "审批已过期")
+        return consumed
+
+    def shell_approval(self, run_id: str, tool_call_id: str) -> dict | None:
+        with self.sessions() as session:
+            record = self._shell_approvals.get(session, run_id, tool_call_id)
+            if record is None:
+                return None
+            return {
+                "approval_id": record.id,
+                "run_id": record.run_id,
+                "attempt_id": record.attempt_id,
+                "tool_call_id": record.tool_call_id,
+                "status": record.status,
+                "action_hash": record.action_hash,
+                "payload": dict(record.action_payload or {}),
+                "expires_at": record.expires_at,
+                "claimed_at": record.claimed_at,
+                "consumed_at": record.consumed_at,
+                "error_code": record.error_code,
+            }
+
+    def cancel_shell_approvals(self, run_id: str) -> int:
+        with self.sessions.begin() as session:
+            return self._shell_approvals.cancel(session, run_id)
 
     def resolve_approval(self, run_id: str, success: bool) -> None:
         with self.sessions.begin() as session:

@@ -19,6 +19,7 @@ from db_models import (
     MessageRecord,
     RunEventRecord,
     RunRecord,
+    ShellApprovalRecord,
     WorkspaceRecord,
     WorkspaceRetentionRecord,
     WorkspaceRuntimeConfigRecord,
@@ -286,6 +287,9 @@ class WorkspaceService:
                 )
                 if active is not None:
                     raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，不能删除 Host 映射")
+                session.query(ShellApprovalRecord).filter(
+                    ShellApprovalRecord.conversation_id.in_(conversation_ids)
+                ).delete(synchronize_session=False)
                 session.query(ApprovalRecord).filter(ApprovalRecord.conversation_id.in_(conversation_ids)).delete(
                     synchronize_session=False
                 )

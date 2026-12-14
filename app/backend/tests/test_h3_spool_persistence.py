@@ -16,7 +16,7 @@ from contract_gate import initialize_empty_contract
 from domain.execution import ExecutionRequest, ProcessResult, SpoolMetadata
 from domain.ownership import RuntimeScope
 from domain.policy import workspace_sandbox_policy
-from migration_revisions import FUNCTIONAL_HEAD, REVISION_0029
+from migration_revisions import FUNCTIONAL_HEAD, REVISION_0029, REVISION_0031
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 from store import WorkbenchStore
 
@@ -275,7 +275,8 @@ def test_execution_artifacts_follow_conversation_and_survive_restart(host, exper
         assert artifact.observed_bytes == 9 and artifact.artifact_truncated and not artifact.complete
         with pytest.raises(RuntimeError, match="0030_downgrade_requires_review"):
             downgrade_migrations(url, REVISION_0029)
-        assert current_migration_revision(url) == FUNCTIONAL_HEAD
+        # 0032 是新增表，可先安全降到 0031；0030 的产物守卫随后阻断更早降级。
+        assert current_migration_revision(url) == REVISION_0031
     finally:
         restored.engine.dispose()
 

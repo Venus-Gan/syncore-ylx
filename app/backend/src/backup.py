@@ -35,6 +35,7 @@ from migration_revisions import (
     REVISION_0017,
     REVISION_0021,
     REVISION_0026,
+    REVISION_0032,
     is_at_or_after,
     revision_includes_memory_commits,
     revision_includes_participants,
@@ -73,6 +74,8 @@ ATTEMPT_REQUIRED_TABLES: Final = (
 MEMORY_REQUIRED_TABLES: Final = ("memory_commits",)
 # 0022 参与者表与 0024 是并行分支；旧 0024 备份不要求该表，0025 merge 后才要求。
 PARTICIPANT_REQUIRED_TABLES: Final = ("conversation_participants",)
+# 0032 的一次性 Shell 审批是 Host DB 事实；旧迁移前基线和旧备份不要求该表。
+SHELL_APPROVAL_REQUIRED_TABLES: Final = ("shell_approvals",)
 SECRET_FILENAMES: Final = frozenset(
     {
         ".env",
@@ -140,6 +143,8 @@ def _required_tables_for_revision(revision: str | None) -> tuple[str, ...]:
         required.extend(PARTICIPANT_REQUIRED_TABLES)
     if revision_includes_memory_commits(revision):
         required.extend(MEMORY_REQUIRED_TABLES)
+    if is_at_or_after(revision, REVISION_0032):
+        required.extend(SHELL_APPROVAL_REQUIRED_TABLES)
     return tuple(required)
 
 
@@ -1340,6 +1345,12 @@ def _recover_active_runs(database: Path) -> int:
                 connection.execute(
                     "UPDATE approvals SET status='cancelled', resolved_at=?, updated_at=? "
                     "WHERE status IN ('pending', 'responding')",
+                    (now, now),
+                )
+            if "shell_approvals" in tables:
+                connection.execute(
+                    "UPDATE shell_approvals SET status='cancelled', resolved_at=?, updated_at=? "
+                    "WHERE status IN ('pending', 'claimed')",
                     (now, now),
                 )
             connection.commit()

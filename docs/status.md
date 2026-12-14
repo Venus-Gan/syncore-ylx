@@ -2,9 +2,9 @@
 
 > 更新日期：2026-12-15
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
-> FUNCTIONAL_HEAD：`0031_h3_toolchain_snapshot`
+> FUNCTIONAL_HEAD：`0032_h3_shell_approvals`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S5 执行输出登记、事件、授权读取与删除生命周期已完成隔离验证，待 Lead 验收；S3 ToolchainGrant 的阶段 A/B1/B2 已完成隔离验收，生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S6 阶段 A 的最小 Shell 输入与一次性精确审批已完成隔离验证，待 Lead 验收；S5 与 S3 已完成隔离验收，生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -24,14 +24,18 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0031_h3_toolchain_snapshot` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029、0030 或 0031，B2 未执行生产迁移 |
+| 功能迁移 head | `0032_h3_shell_approvals` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0032，S6 阶段 A 未执行生产迁移 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S6 阶段 A 隔离验证
+
+[H3-S6 阶段 A](work/h3/s6-shell-approval.md)：新增最小 Shell 模型输入和独立的一次性精确升级审批。模型只能提供 command、description、相对 workdir、timeout_ms、sandbox_permissions 与 justification；action_hash 绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL。shell_approvals 以 pending → claimed → consumed 条件更新，claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy、grant 与有效期；篡改、过期、二次领取、二次消费、终态 Run 和上下文变化均拒绝。network/danger 不可升级，git_write 需显式策略和逐次审批，生产 bash/execute 白名单仍关闭。0032 迁移、备份表清单和 Conversation/Workspace/Expert 删除清理已同步；未接 Agent、未执行真实 Shell、未做生产迁移。
 
 ### 2026-12-15 H3-S3 ToolchainGrant B2 隔离验证
 
@@ -90,7 +94,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，依赖与验收见[H3 工作区](work/h3/index.md)。
+H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，S6 阶段 A 已完成隔离验证并等待 Lead 验收；依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

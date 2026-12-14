@@ -192,6 +192,9 @@ def test_workspace_write_escalation_is_only_wider_from_read_only(tmp_path):
         ("git clone https://ghp_1234567890abcdef@github.com/org/repo.git", "ghp_1234567890abcdef"),
         ("curl -H 'X-Custom-Auth: custom-secret-456' https://example.test", "custom-secret-456"),
         ("openssl rsa -passin pass:openssl-pass-789", "openssl-pass-789"),
+        ("aws configure set aws_secret_access_key aws-secret-321", "aws-secret-321"),
+        ("docker login -p docker-pass-654 registry.test", "docker-pass-654"),
+        ("psql -c \"CREATE USER x IDENTIFIED BY PASSWORD 'sql-pass-987'\"", "sql-pass-987"),
     ],
 )
 def test_display_redacts_review_secret_forms_before_persisting_payload(tmp_path, fragment, secret):

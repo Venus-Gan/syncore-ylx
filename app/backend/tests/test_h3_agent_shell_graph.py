@@ -14,7 +14,7 @@ from test_h3_host_shell import _grant, _host
 
 from runtime.octop.shell import build_shell_tool
 
-pytestmark = pytest.mark.skipif(
+needs_bwrap = pytest.mark.skipif(
     platform.system() != "Linux" or shutil.which("bwrap") is None,
     reason="需要 Linux bwrap",
 )
@@ -50,6 +50,7 @@ def _tool_message(tool_call_id: str, arguments: dict) -> AIMessage:
     )
 
 
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_real_graph_pauses_then_human_claim_resumes_and_executes(tmp_path):
     grant = _grant(tmp_path)
@@ -97,6 +98,7 @@ async def test_real_graph_pauses_then_human_claim_resumes_and_executes(tmp_path)
         store.engine.dispose()
 
 
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
     grant = _grant(tmp_path)
@@ -133,6 +135,7 @@ async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
         store.engine.dispose()
 
 
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_real_graph_human_reject_does_not_execute(tmp_path):
     grant = _grant(tmp_path)
@@ -168,6 +171,47 @@ async def test_real_graph_human_reject_does_not_execute(tmp_path):
         status = store.shell_approval(run.id, "graph-human-reject")["status"]
         assert status == "cancelled"
         events = [event.type for event in store.durable_events(run.id, 0)]
+        assert "tool.completed" not in events
+    finally:
+        store.engine.dispose()
+
+
+@needs_bwrap
+@pytest.mark.asyncio
+async def test_real_toolnode_spool_storage_failure_is_error_without_completed(tmp_path, monkeypatch):
+    grant = _grant(tmp_path)
+    store, run, _journal, host = _host(tmp_path, grant)
+    context = store.execution_context_for_run(run.id)
+    config = _config(run, context["attempt"].id, "graph-spool-failure")
+    graph = _graph(host, handle_errors=True)
+
+    def fail_spool(*_args, **_kwargs):
+        raise RuntimeError("simulated spool failure")
+
+    monkeypatch.setattr(store, "save_execution_spools", fail_spool)
+    try:
+        result = await graph.ainvoke(
+            {
+                "messages": [
+                    _tool_message(
+                        "graph-spool-failure",
+                        {
+                            "command": "printf storage-failure-output",
+                            "description": "输出存储失败",
+                            "timeout_ms": 5000,
+                        },
+                    )
+                ]
+            },
+            config=config,
+        )
+        message = result["messages"][-1]
+        assert message.status == "error"
+        payload = json.loads(str(message.content))
+        assert payload["exit_code"] == 0
+        assert payload["error"] == "execution_artifact_failed"
+        events = [event.type for event in store.durable_events(run.id, 0)]
+        assert "tool.failed" in events
         assert "tool.completed" not in events
     finally:
         store.engine.dispose()

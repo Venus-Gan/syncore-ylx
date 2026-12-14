@@ -258,7 +258,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；0021 增加 Attempt 汇总（cancelling 为资源结算宽限期）与两层读取，旧模型/scope 列仍保留为兼容投影 | 用户意图、operation_id 幂等、整体状态与兼容字段；新执行事实以 Attempt/Snapshot 为准 |
 | RunAttempt | 工作台 | 应用 SQLite `run_attempts` | 0021 新增；`(run_id, attempt_no)` 唯一、`execution_snapshot_id` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt；历史 Run 回填第 1 个 Attempt | 一次实际执行的状态、错误、usage、unknown_side_effects 与时间；取消/恢复/重试创建新 Attempt |
 | ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；历史 Snapshot 不就地修改 |
-| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；按 run_id/tool_call_id 唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和完整脱敏 command_display；敏感调用整段 [redacted]，原始秘密不入库；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；不存在命令前缀或 session 授权 |
+| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；按 run_id/tool_call_id 唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；不存在命令前缀或 session 授权 |
 | AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；F05 起由 ask_expert 实际写入并随父 Run 结算 | 父 Run 内受控专家子调用事实；不生成侧栏 Conversation，不冒充 Conversation 主键；首版 parent_invocation_id 为 null，保留未来树形扩展 |
 | MemoryCommit | 工作台 | 应用 SQLite `memory_commits` | 0024 新增；owner 仅 Expert/Workspace；来源 Conversation/Run/Attempt、actor、SHA-256、owner 内 revision、review_status、supersedes/copied_from、撤销/软删除与幂等键 | 显式长期记忆审计；WorkspaceExpert 与 checkpoint 不能成为 owner，也不自动入库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
@@ -390,4 +390,3 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 契约测试覆盖 SSE 顺序、重连、快照降级、敏感字段过滤和 A2UI Catalog。
 - repository 集成测试固定事务归属、事件序号、审批一次性领取、消息归档与 Artifact 元数据。
 - 浏览器验收覆盖 Workspace/Conversation/Run 主链路、专家双作用域、恢复与响应式关键路径。
-- 工具链、OpenAPI/TS 生成一致性与内部 AST 门禁在 CI 与 `ylx test` 中执行。

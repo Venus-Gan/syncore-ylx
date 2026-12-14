@@ -35,7 +35,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-15 H3-S6 B2 Agent Shell 工具与人类审批接线
 
-[H3-S6 B2](work/h3/s6-b2-agent-tool.md)：新增最小 Agent `shell` 工具，参数必须经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停并由 HTTP 人类决策携带 expected_action_hash 后 claim/cancel，再恢复执行。shell_approvals 投影为现有 ApprovalDTO，快照/SSE 优先展示完整脱敏命令；旧 Approval 兼容。B2 复审后由 application `RunCommands.approve` 经 `ShellApprovalDecisions` port 协调 Shell 决策与恢复，路由不再直接访问 Store；命令脱敏补充 token-only URL、redis-cli -a、自定义认证头和 openssl -passin，工具名统一为 shell。工具只返回 preview、Artifact ID/摘要与稳定错误码，preview 替换 Host 路径并脱敏 token；纯 SQLite/路由/白名单测试不再被 bwrap skip。生产 allow_shell 默认 False，bash/execute 白名单不变；未接真实模型，真实闭环属于 #15。
+[H3-S6 B2](work/h3/s6-b2-agent-tool.md)：新增最小 Agent `shell` 工具，参数必须经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停并由 HTTP 人类决策携带 expected_action_hash 后 claim/cancel，再恢复执行。shell_approvals 投影为现有 ApprovalDTO，快照/SSE 优先展示按已定义模式脱敏的命令；旧 Approval 兼容。B2 复审后由 application `RunCommands.approve` 经 `ShellApprovalDecisions` port 协调 Shell 决策与恢复，路由不再直接访问 Store；命令脱敏补充 token-only URL、redis-cli -a、自定义认证头、openssl -passin、aws configure set、docker login -p、SQL PASSWORD；仅承诺覆盖已定义模式，模型不得传入秘密，工具名统一为 shell。工具只返回 preview、Artifact ID/摘要与稳定错误码，preview 替换 Host 路径并脱敏 token；纯 SQLite/路由/白名单测试不再被 bwrap skip。生产 allow_shell 默认 False，bash/execute 白名单不变；未接真实模型，真实闭环属于 #15。
 
 ### 2026-12-15 H3-S6 B1 Host Shell 执行器隔离验证
 

@@ -54,6 +54,8 @@ def _failed(summary: dict) -> bool:
         or bool(summary.get("timed_out"))
         or bool(summary.get("cancelled"))
         or bool(summary.get("unknown_side_effects"))
+        or bool(summary.get("output_limit_reached"))
+        or bool(summary.get("spool_errors"))
     )
 
 
@@ -71,6 +73,7 @@ def _public_result(summary: dict, context: ShellToolContext) -> str:
             "stderr_preview": _safe_preview(summary.get("stderr_preview"), context),
             "artifact_ids": list(summary.get("artifact_ids") or []),
             "error": summary.get("error"),
+            "spool_errors": list(summary.get("spool_errors") or []),
         },
         ensure_ascii=False,
     )

@@ -42,6 +42,7 @@ _SENSITIVE_INVOCATION = re.compile(
         sshpass\b[^\n]*?\s-p\S*|
         mysql\b[^\n]*?\s(?:-p\S*|--password(?:=|\s))|
         redis-cli\b[^\n]*?\s(?:-a\S*|--pass(?:=|\s))|
+        docker\s+login\b[^\n]*?\s-p\S*|
         openssl\b[^\n]*?\s(?:-passin|--passin)(?:=|\s)
     )""",
     re.VERBOSE,
@@ -69,7 +70,7 @@ _SECRET_TEXT = (
     # 通用敏感键名允许前缀/后缀（AWS_SECRET_ACCESS_KEY、MY_APP_TOKEN 等）。
     (
         re.compile(
-            r"""(?i)\b([A-Za-z0-9_.-]*(?:secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential|authorization|cookie|session)[A-Za-z0-9_.-]*)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
+            r"""(?i)\b([A-Za-z0-9_.-]*(?:secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential|authorization|cookie|session)[A-Za-z0-9_.-]*)\s*(?:[:=]\s*|\s+)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
         ),
         r"\1=[redacted]",
     ),

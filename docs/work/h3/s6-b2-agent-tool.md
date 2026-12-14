@@ -12,7 +12,7 @@
 
 ## 2. 人类审批接线
 
-- \`shell_approvals\` 投影为现有 \`ApprovalDTO\`：action/tool_name=shell、完整脱敏 command_display、action_hash、expires_at、tool_call_id。
+- \`shell_approvals\` 投影为现有 \`ApprovalDTO\`：action/tool_name=shell、按已定义模式脱敏的 command_display、action_hash、expires_at、tool_call_id。
 - 快照与 \`approval.required\` SSE 优先返回 shell 投影；旧 Approval 无 shell 行时保持原行为。
 - \`POST /api/workbench/runs/{id}/approval\` 检测 pending shell approval：
   - 只接受 approve/reject；
@@ -23,11 +23,11 @@
 
 ## 3. 工具结果
 
-只返回 exit_code、timed_out、cancelled、unknown_side_effects、output_truncated、stdout_preview、stderr_preview、artifact_ids 与稳定 error。preview 会替换 workspace/runtime 根为占位符并脱敏常见 token/Bearer，不返回 Host 路径或原始秘密。
+只返回 exit_code、timed_out、cancelled、unknown_side_effects、output_limit_reached、output_truncated、sandbox、stdout_preview、stderr_preview、artifact_ids、spool_errors 与稳定 error。preview 会替换 workspace/runtime 根为占位符；脱敏覆盖已定义敏感模式（URL userinfo/token-only、认证头、CLI 参数、常见 token/Bearer 等），不声称识别所有格式。模型不得传入秘密，工具结果不返回 Host 路径或原始秘密。
 
 ## 4. 验证
 
-- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 811 项通过。
+- Agent 参数越权、standing 连续调用、升级人类批准、模型自我批准拒绝、人类拒绝、路由 expected_action_hash 校验；后端全量 815 项通过。
 - 真实 bwrap、审批/persistence、Artifact/RunEvent、快照投影与生产白名单不变；前端 147 项、契约 30 项、typecheck 与生成一致性通过。
 - 旧 Approval 路由无 shell 行时行为不变；前端生成类型通过。
 

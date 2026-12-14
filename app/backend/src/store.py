@@ -46,6 +46,7 @@ from domain.run_composition import (
     RunComposition,
     validate_composition_participants,
 )
+from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
@@ -485,7 +486,29 @@ class WorkbenchStore:
             snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
             if snapshot is None:
                 raise WorkbenchError("execution_snapshot_missing", "RunAttempt 缺少执行快照", 500)
-            return {"run": run, "attempt": attempt, "snapshot": snapshot}
+            toolchain = None
+            if snapshot.toolchain:
+                try:
+                    toolchain = ToolchainGrant.from_dict(snapshot.toolchain)
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise WorkbenchError(
+                        "execution_snapshot_toolchain_invalid",
+                        "ExecutionSnapshot ToolchainGrant 无法复核",
+                        500,
+                    ) from exc
+                if toolchain.manifest_hash != snapshot.toolchain_manifest_hash:
+                    raise WorkbenchError(
+                        "execution_snapshot_toolchain_invalid",
+                        "ExecutionSnapshot ToolchainGrant hash 不一致",
+                        500,
+                    )
+            elif snapshot.toolchain_manifest_hash:
+                raise WorkbenchError(
+                    "execution_snapshot_toolchain_invalid",
+                    "ExecutionSnapshot 声明 toolchain hash 但缺少 ToolchainGrant",
+                    500,
+                )
+            return {"run": run, "attempt": attempt, "snapshot": snapshot, "toolchain": toolchain}
 
     def current_attempt_id(self, run_id: str) -> str | None:
         attempt = self.active_attempt_for_run(run_id)
@@ -694,6 +717,7 @@ class WorkbenchStore:
         *,
         composition: RunComposition | None = None,
         identity: RuntimeIdentity | None = None,
+        toolchain: ToolchainGrant | None = None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
         # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
@@ -745,7 +769,14 @@ class WorkbenchStore:
         snapshot["system_prompt"] = system_prompt
         snapshot["prompt_hash"] = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()
         composition_payload = composition.to_dict()
-        policy = workspace_sandbox_policy(identity.workspace)
+        # Host 在冻结 Snapshot 前把 grant roots 纳入同一策略，确保持久化的
+        # policy_hash 可被原样恢复并交给 bwrap；模型与请求不能扩大该集合。
+        policy = workspace_sandbox_policy(
+            identity.workspace,
+            additional_toolchain_roots=(
+                tuple(root.host_realpath for root in toolchain.roots) if toolchain is not None else ()
+            ),
+        )
         attempt_snapshot = {
             **snapshot,
             "policy_hash": policy_hash(policy),
@@ -755,6 +786,8 @@ class WorkbenchStore:
             "runtime_home": identity.agent_home,
             "memory_namespace": identity.memory_namespace,
             "composition_json": composition_payload,
+            "toolchain": toolchain.to_dict() if toolchain is not None else None,
+            "toolchain_manifest_hash": toolchain.manifest_hash if toolchain is not None else "",
         }
         run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
         run_snapshot["composition_json"] = composition_payload

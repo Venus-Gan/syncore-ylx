@@ -15,6 +15,7 @@ from typing import Literal, cast
 from domain.ownership import RuntimeScope
 from domain.policy import SandboxPolicy
 from domain.policy import policy_hash as _policy_hash
+from domain.toolchain import ToolchainGrant
 
 RunStatus = Literal[
     "pending",
@@ -83,6 +84,8 @@ class ExecutionSnapshot:
     policy_hash: str
     runtime_revision: int
     config_hash: str
+    toolchain: ToolchainGrant | None = None
+    toolchain_manifest_hash: str = ""
 
     def __post_init__(self) -> None:
         for field_name in ("execution_snapshot_id", "config_hash"):
@@ -98,6 +101,10 @@ class ExecutionSnapshot:
         expected = _policy_hash(self.scope.policy)
         if self.policy_hash != expected:
             raise ValueError("ExecutionSnapshot.policy_hash 必须由 scope.policy 派生")
+        if self.toolchain is not None and self.toolchain_manifest_hash != self.toolchain.manifest_hash:
+            raise ValueError("ExecutionSnapshot.toolchain_manifest_hash 与 grant 不一致")
+        if self.toolchain is None and self.toolchain_manifest_hash:
+            raise ValueError("ExecutionSnapshot 缺少 ToolchainGrant 但声明了 manifest hash")
 
     @classmethod
     def create(
@@ -107,6 +114,7 @@ class ExecutionSnapshot:
         scope: RuntimeScope,
         runtime_revision: int,
         config_hash: str,
+        toolchain: ToolchainGrant | None = None,
     ) -> ExecutionSnapshot:
         return cls(
             execution_snapshot_id=execution_snapshot_id,
@@ -114,6 +122,8 @@ class ExecutionSnapshot:
             policy_hash=_policy_hash(scope.policy),
             runtime_revision=runtime_revision,
             config_hash=config_hash,
+            toolchain=toolchain,
+            toolchain_manifest_hash=toolchain.manifest_hash if toolchain is not None else "",
         )
 
     @property

@@ -1,4 +1,4 @@
-"""不可变 ToolchainGrant manifest 与受控 doctor。
+"""受控 Toolchain doctor；manifest 值对象由 domain.toolchain 所有。
 
 阶段 A 只冻结工具链事实，不挂载工具链、不修改 ExecutionSnapshot，也不接
 bwrap。manifest 只信任显式声明和逐项验证结果，不读取 PATH 或登录 profile。
@@ -7,7 +7,6 @@ bwrap。manifest 只信任显式声明和逐项验证结果，不读取 PATH 或
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import selectors
@@ -22,23 +21,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from types import MappingProxyType
-from typing import Literal
+
+from domain.toolchain import (
+    ToolchainExecutable,
+    ToolchainGrant,
+    ToolchainRoot,
+    ToolchainUnavailable,
+)
 
 _SCHEMA_VERSION = 1
-_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _TOOL_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _VERSION_TOKEN_PATTERN = re.compile(r"(?<![0-9A-Za-z._-])v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)(?![0-9A-Za-z._-])")
 _SENSITIVE_DIRECTORIES = frozenset({".aws", ".config", ".octop", ".ssh", "SecretStore"})
-_SENSITIVE_ENV_NAMES = frozenset(
-    {"AUTHORIZATION", "COOKIE", "SSH_AUTH_SOCK", "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY"}
-)
 _MAX_PROBE_OUTPUT_BYTES = 64 * 1024
-
-
-class ToolchainUnavailable(RuntimeError):
-    """统一失败关闭错误；调用方只依赖稳定错误码。"""
-
-    code = "toolchain_unavailable"
 
 
 def _absolute_path(value: Path, field: str) -> Path:
@@ -52,207 +47,6 @@ def _non_empty(value: str, field: str) -> str:
     if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
         raise ValueError(f"{field} 必须是非空单行字符串")
     return value
-
-
-def _sha256(value: str, field: str) -> str:
-    if not isinstance(value, str) or not _SHA256_PATTERN.fullmatch(value):
-        raise ValueError(f"{field} 必须是 64 位小写 sha256")
-    return value
-
-
-@dataclass(frozen=True, slots=True)
-class ToolchainExecutable:
-    """一次 doctor 观察到并可复核的单个工具事实。"""
-
-    name: str
-    host_realpath: Path
-    mount_path: Path
-    version: str
-    sha256: str
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not _TOOL_NAME_PATTERN.fullmatch(self.name):
-            raise ValueError("executable name 必须是小写工具名")
-        object.__setattr__(self, "host_realpath", _absolute_path(self.host_realpath, "host_realpath"))
-        object.__setattr__(self, "mount_path", _absolute_path(self.mount_path, "mount_path"))
-        if self.host_realpath == self.mount_path and self.host_realpath == Path(self.host_realpath.anchor):
-            raise ValueError("host_realpath 不能是文件系统根")
-        if self.mount_path == Path(self.mount_path.anchor):
-            raise ValueError("mount_path 不能是文件系统根")
-        _non_empty(self.version, "version")
-        _sha256(self.sha256, "sha256")
-
-
-@dataclass(frozen=True, slots=True)
-class ToolchainRoot:
-    """只读工具链根；首版 mount 与宿主路径镜像。"""
-
-    host_realpath: Path
-    mount_path: Path
-    read_only: Literal[True] = True
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "host_realpath", _absolute_path(self.host_realpath, "host_realpath"))
-        object.__setattr__(self, "mount_path", _absolute_path(self.mount_path, "mount_path"))
-        if self.read_only is not True:
-            raise ValueError("ToolchainRoot.read_only 首版必须为 true")
-        if self.host_realpath == Path(self.host_realpath.anchor):
-            raise ValueError("toolchain root 不能是文件系统根")
-        if self.mount_path == Path(self.mount_path.anchor):
-            raise ValueError("toolchain root mount path 不能是文件系统根")
-
-
-@dataclass(frozen=True, slots=True)
-class ToolchainGrant:
-    """不可变工具链授权；manifest_hash 绑定除审计身份外的全部事实。"""
-
-    grant_id: str
-    created_at: str
-    toolchain_version: str
-    declared: Mapping[str, str]
-    executables: tuple[ToolchainExecutable, ...]
-    roots: tuple[ToolchainRoot, ...]
-    path: tuple[Path, ...]
-    env: Mapping[str, str]
-    schema_version: int = _SCHEMA_VERSION
-    manifest_hash: str = ""
-
-    def __post_init__(self) -> None:
-        _non_empty(self.grant_id, "grant_id")
-        _non_empty(self.created_at, "created_at")
-        _non_empty(self.toolchain_version, "toolchain_version")
-        if self.schema_version != _SCHEMA_VERSION:
-            raise ValueError(f"schema_version 必须为 {_SCHEMA_VERSION}")
-        executables = tuple(sorted(self.executables, key=lambda item: item.name))
-        roots = tuple(sorted(self.roots, key=lambda item: item.mount_path.as_posix()))
-        path = tuple(_absolute_path(item, "path") for item in self.path)
-        declared = MappingProxyType(
-            {str(key): _non_empty(value, "declared version") for key, value in self.declared.items()}
-        )
-        env = MappingProxyType({str(key): _non_empty(value, "env value") for key, value in self.env.items()})
-        if not executables or not roots or not path:
-            raise ValueError("grant 至少需要一个 executable、root 和 path")
-        _validate_manifest_facts(executables, roots, path, declared, env)
-        object.__setattr__(self, "executables", executables)
-        object.__setattr__(self, "roots", roots)
-        object.__setattr__(self, "path", path)
-        object.__setattr__(self, "declared", declared)
-        object.__setattr__(self, "env", env)
-        expected_hash = hashlib.sha256(self.canonical_bytes()).hexdigest()
-        if self.manifest_hash and (
-            not _SHA256_PATTERN.fullmatch(self.manifest_hash) or self.manifest_hash != expected_hash
-        ):
-            raise ValueError("manifest_hash 与 manifest 内容不一致")
-        object.__setattr__(self, "manifest_hash", expected_hash)
-
-    @classmethod
-    def create(
-        cls,
-        *,
-        grant_id: str,
-        created_at: str,
-        toolchain_version: str,
-        declared: Mapping[str, str],
-        executables: Sequence[ToolchainExecutable],
-        roots: Sequence[ToolchainRoot],
-        path: Sequence[Path],
-        env: Mapping[str, str],
-    ) -> ToolchainGrant:
-        values = {
-            "grant_id": grant_id,
-            "created_at": created_at,
-            "toolchain_version": toolchain_version,
-            "declared": declared,
-            "executables": tuple(executables),
-            "roots": tuple(roots),
-            "path": tuple(path),
-            "env": env,
-        }
-        unsigned = cls(manifest_hash="", **values)
-        return cls(manifest_hash=unsigned.manifest_hash, **values)
-
-    def canonical_payload(self) -> dict[str, object]:
-        """返回参与 manifest hash 的规范化对象；不含 grant_id/created_at。"""
-        return {
-            "schema_version": self.schema_version,
-            "toolchain_version": self.toolchain_version,
-            "declared": dict(sorted(self.declared.items())),
-            "executables": [
-                {
-                    "name": item.name,
-                    "host_realpath": item.host_realpath.as_posix(),
-                    "mount_path": item.mount_path.as_posix(),
-                    "version": item.version,
-                    "sha256": item.sha256,
-                }
-                for item in sorted(self.executables, key=lambda item: item.name)
-            ],
-            "roots": [
-                {
-                    "host_realpath": item.host_realpath.as_posix(),
-                    "mount_path": item.mount_path.as_posix(),
-                    "read_only": True,
-                }
-                for item in sorted(self.roots, key=lambda item: item.mount_path.as_posix())
-            ],
-            "path": [item.as_posix() for item in self.path],
-            "env": dict(sorted(self.env.items())),
-        }
-
-    def canonical_bytes(self) -> bytes:
-        return json.dumps(self.canonical_payload(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-            "utf-8"
-        )
-
-    def verify_integrity(self) -> None:
-        """重新计算 hash；调用方可在 spawn 前再次失败关闭。"""
-        expected = hashlib.sha256(self.canonical_bytes()).hexdigest()
-        if expected != self.manifest_hash:
-            raise ToolchainUnavailable("grant manifest hash 已变化")
-
-
-def _validate_manifest_facts(
-    executables: tuple[ToolchainExecutable, ...],
-    roots: tuple[ToolchainRoot, ...],
-    path: tuple[Path, ...],
-    declared: Mapping[str, str],
-    env: Mapping[str, str],
-) -> None:
-    names = [item.name for item in executables]
-    if len(names) != len(set(names)):
-        raise ValueError("executable name 不能重复")
-    if set(names) != set(declared):
-        raise ValueError("declared 必须与 executable 集合一致")
-    root_pairs = [(item.host_realpath, item.mount_path) for item in roots]
-    if len(root_pairs) != len(set(root_pairs)):
-        raise ValueError("toolchain root 不能重复")
-    if len(path) != len(set(path)):
-        raise ValueError("path 不能重复")
-    for name, version in declared.items():
-        if name not in names:
-            raise ValueError("declared 包含未声明的 executable")
-        _non_empty(version, "declared version")
-    for item in executables:
-        if not any(
-            item.host_realpath.is_relative_to(root.host_realpath) and item.mount_path.is_relative_to(root.mount_path)
-            for root in roots
-        ):
-            raise ValueError(f"executable {item.name} 必须位于声明的 root 内")
-        if item.mount_path.parent not in path:
-            raise ValueError(f"executable {item.name} 的 mount 目录必须出现在 path 中")
-    for item in path:
-        if not any(item.is_relative_to(root.mount_path) for root in roots):
-            raise ValueError("path 越出 toolchain roots")
-    for name, value in env.items():
-        upper = name.upper()
-        if (
-            _SENSITIVE_ENV_NAMES.intersection({upper})
-            or upper.endswith(("_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))
-            or upper.startswith(("AWS_", "AZURE_", "GOOGLE_CLOUD_"))
-        ):
-            raise ValueError(f"env 不能包含敏感变量: {name}")
-        if not isinstance(value, str):
-            raise ValueError("env value 必须是字符串")
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,6 +95,32 @@ class ToolchainDeclaration:
         if len(names) != len(set(names)):
             raise ValueError("tool name 不能重复")
         object.__setattr__(self, "env", MappingProxyType(dict(self.env)))
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, object]) -> ToolchainDeclaration:
+        """从显式 Host manifest 读取声明；路径与版本仍由 doctor 验证。"""
+        raw_requirements = payload.get("requirements", ())
+        if not isinstance(raw_requirements, (list, tuple)) or any(
+            not isinstance(item, Mapping) for item in raw_requirements
+        ):
+            raise ValueError("requirements 必须是 object 列表")
+        requirements = tuple(
+            ToolRequirement(
+                name=str(item["name"]),
+                executable=Path(str(item["executable"])),
+                root=Path(str(item["root"])),
+                declared_version=str(item["declared_version"]),
+                version_args=tuple(str(arg) for arg in item.get("version_args", ("--version",))),
+                mount_path=Path(str(item["mount_path"])) if item.get("mount_path") else None,
+                root_mount_path=Path(str(item["root_mount_path"])) if item.get("root_mount_path") else None,
+            )
+            for item in raw_requirements
+        )
+        return cls(
+            toolchain_version=str(payload["toolchain_version"]),
+            requirements=requirements,
+            env={str(key): str(value) for key, value in dict(payload.get("env") or {}).items()},
+        )
 
 
 class ToolchainDoctor:

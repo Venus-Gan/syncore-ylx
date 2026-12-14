@@ -25,17 +25,46 @@ def test_spool_migration_extends_0029_without_reclassifying_legacy_artifacts(tmp
     url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
     initialize_empty_contract(url, tmp_path)
     run_migrations(url, REVISION_0029)
+    import sqlite3
+
+    database = tmp_path / "workbench.db"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO workspaces (id, name, root_path, kind, last_opened_at, created_at, updated_at) "
+            "VALUES ('workspace-legacy', 'legacy', ?, 'user', ?, ?, ?)",
+            (
+                tmp_path.as_posix(),
+                "2026-12-14T00:00:00+00:00",
+                "2026-12-14T00:00:00+00:00",
+                "2026-12-14T00:00:00+00:00",
+            ),
+        )
+        connection.execute(
+            "INSERT INTO conversations (id, workspace_id, expert_owner_id, title, title_source, provider_id, "
+            "model, thinking, reasoning_level, archived_at, created_at, updated_at) "
+            "VALUES ('conversation-legacy', 'workspace-legacy', NULL, 'legacy', 'manual', NULL, NULL, "
+            "NULL, NULL, NULL, ?, ?)",
+            ("2026-12-14T00:00:00+00:00", "2026-12-14T00:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO runs (id, conversation_id, operation_id, status, seq, created_at, updated_at) "
+            "VALUES ('run-legacy', 'conversation-legacy', 'operation-legacy', 'failed', 0, ?, ?)",
+            ("2026-12-14T00:00:00+00:00", "2026-12-14T00:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO execution_snapshots (id, run_id, scope_kind, scope_id, runtime_id, model, created_at) "
+            "VALUES ('snapshot-legacy', 'run-legacy', 'workspace', 'workspace-legacy', 'runtime-legacy', "
+            "'model', ?)",
+            ("2026-12-14T00:00:00+00:00",),
+        )
+        connection.execute(
+            "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
+            "content_type, size, created_at) VALUES ('legacy', 'workspace-legacy', 'run-legacy', "
+            "'legacy', 'workspace', 'legacy', 'text/plain', 4, '2026-12-14T00:00:00+00:00')"
+        )
+        connection.commit()
     store = WorkbenchStore(url, tmp_path)
     try:
-        store.ensure_default("model", tmp_path)
-        run, _ = store.create_run(store.list_conversations()[0].id, "operation-legacy", "legacy")
-        with store.engine.begin() as connection:
-            connection.exec_driver_sql(
-                "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
-                "content_type, size, created_at) VALUES ('legacy', ?, ?, 'legacy', 'workspace', 'legacy', "
-                "'text/plain', 4, ?)",
-                (run.workspace_id, run.id, run.created_at),
-            )
         run_migrations(url, "head")
         assert current_migration_revision(url) == FUNCTIONAL_HEAD != REVISION_0029
         fields = {"execution_id", "tool_call_id", "stream", "observed_bytes", "artifact_truncated"}

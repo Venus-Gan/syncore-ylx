@@ -1378,6 +1378,8 @@ export type components = {
             readonly prompt_hash: string;
             /** Policy Hash */
             readonly policy_hash: string;
+            /** Toolchain Manifest Hash */
+            readonly toolchain_manifest_hash?: string | null;
             /** Resolved Capabilities */
             readonly resolved_capabilities?: {
                 readonly [key: string]: unknown;

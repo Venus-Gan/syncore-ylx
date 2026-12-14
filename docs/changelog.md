@@ -5,8 +5,13 @@
 ## 2026-12-15 — H3-S5 B2a 受管输出授权下载复审修复
 
 - 普通附件保留原 Content-Type；OpenAPI 同时声明 `*/*` 与 `application/octet-stream`，受管输出仍按二进制附件消费。仅精确的 `execution_spool/<64hex>/<32hex>` 受管布局被保留，普通 Home 中的其他同名目录继续登记和下载。
-- 普通下载改用 `O_NOFOLLOW` 打开单一描述符并核对常规文件、inode 与 `nlink=1`；硬链接和打开前替换返回 `artifact_forbidden`，响应不再按路径二次打开。回归见[下载测试](../app/backend/tests/test_h3_spool_download.py)与[契约测试](../packages/contracts/tests/test_workbench_contracts.py)。
+- 普通下载改用 `O_NOFOLLOW` 打开单一描述符并核对常规文件、inode 与 `nlink=1`；指向受管输出的硬链接和打开前替换返回 `artifact_forbidden`，响应不再按路径二次打开。回归见[下载测试](../app/backend/tests/test_h3_spool_download.py)与[契约测试](../packages/contracts/tests/test_workbench_contracts.py)。
 - 重启、分页、越权、链接、替换、契约生成与 Web 类型测试通过；不包含 B2b 删除编排与 GC。详见[阶段记录](work/h3/s5-spool-artifact.md)。
+
+## 2026-12-15 — H3-S3 ToolchainGrant 接入执行快照
+
+- Host 显式 manifest resolver 进入 composition/admission；完整 ToolchainGrant 与 manifest hash 固化到 ExecutionSnapshot，并纳入 runtime config_hash。0031 迁移旧行不回填，存在 grant 时拒绝降级。
+- API 仅新增可空 `toolchain_manifest_hash`；OpenAPI/TS 生成物同步。生产 Shell、#13 审批和 #14 ChangeSet 仍未开放。详见[阶段证据](work/h3/s3-toolchain.md)。
 
 ## 2026-12-14 — H2 合入主线、修复合并后 Windows E2E 并清理分支
 

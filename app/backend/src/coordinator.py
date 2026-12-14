@@ -14,7 +14,7 @@ from application.runs.journal import (
     EventJournal,
 )
 from application.runs.loop import ExecutionLoop, safe_error
-from application.runs.ports import RuntimeAdapter
+from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from approval_actions import normalize_hitl_event
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
@@ -45,10 +45,11 @@ class RunCoordinator:
         heartbeat_seconds: float = 15.0,
         cancel_timeout_seconds: float = 1.0,
         ask_expert_timeout_seconds: float = 300.0,
+        toolchain_resolver: ToolchainGrantResolver | None = None,
     ):
         self.store = store
         self.runtime = runtime
-        self.admission = RunAdmission(store, runtime)
+        self.admission = RunAdmission(store, runtime, toolchain_resolver)
         self.journal = EventJournal(
             store,
             buffer_size=buffer_size,

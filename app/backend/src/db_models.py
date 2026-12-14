@@ -391,6 +391,9 @@ class ExecutionSnapshotRecord(Base):
     runtime_home: Mapped[str] = mapped_column(Text, default="", server_default="")
     memory_namespace: Mapped[str] = mapped_column(String(160), default="", server_default="")
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    # 0031：完整 Host 审计 grant 与派生 hash；旧 Snapshot 保持 NULL/空串。
+    toolchain: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    toolchain_manifest_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
     @property

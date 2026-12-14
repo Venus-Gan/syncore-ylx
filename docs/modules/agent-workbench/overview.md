@@ -257,7 +257,7 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 | Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id`，0017 起两列是所有权事实源；0018 删除 `profile_id` 并增加“恰好一个所有者”检查约束；0019 增加 Expert 直属会话的部分复合索引 | 必须恰好归属一个 Workspace 或一个 Expert；可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
 | Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；0021 增加 Attempt 汇总（cancelling 为资源结算宽限期）与两层读取，旧模型/scope 列仍保留为兼容投影 | 用户意图、operation_id 幂等、整体状态与兼容字段；新执行事实以 Attempt/Snapshot 为准 |
 | RunAttempt | 工作台 | 应用 SQLite `run_attempts` | 0021 新增；`(run_id, attempt_no)` 唯一、`execution_snapshot_id` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt；历史 Run 回填第 1 个 Attempt | 一次实际执行的状态、错误、usage、unknown_side_effects 与时间；取消/恢复/重试创建新 Attempt |
-| ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace | 模型、scope、policy、runtime_revision、config_hash 的唯一执行事实源；历史 Snapshot 不就地修改 |
+| ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；历史 Snapshot 不就地修改 |
 | AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；F05 起由 ask_expert 实际写入并随父 Run 结算 | 父 Run 内受控专家子调用事实；不生成侧栏 Conversation，不冒充 Conversation 主键；首版 parent_invocation_id 为 null，保留未来树形扩展 |
 | MemoryCommit | 工作台 | 应用 SQLite `memory_commits` | 0024 新增；owner 仅 Expert/Workspace；来源 Conversation/Run/Attempt、actor、SHA-256、owner 内 revision、review_status、supersedes/copied_from、撤销/软删除与幂等键 | 显式长期记忆审计；WorkspaceExpert 与 checkpoint 不能成为 owner，也不自动入库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
@@ -349,9 +349,9 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 内置文件工具默认拒绝 `/.octop/**` 与敏感环境文件；runtime 自身的私有读写不经过该工具通道。
 - `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 进入 RuntimeRequest.config_hash 与审批 action_hash，只覆盖结构字段与 env allowlist 名称，不包含环境变量值；`ExecutionRequest.env` 必须是 scope.policy.env_allowlist 子集，越界键明确失败；H1 未把 Shell 加入工具白名单。
 - H1 只定义执行值对象、application port 与 Fake，不新增 Host ExecutionBackend；Fake 不调用宿主进程 API，输出受 policy `output_bytes` 与内部硬上限约束，取消宽限期后仍未退出才强制回收并显式标记未知副作用。
-- H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。上述为目标设计，当前 Shell 仍未开放，真实 adapter 与验收由 H3 实施票完成。
+- H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。ToolchainGrant 已接入 composition/admission/Snapshot/config_hash，生产 Shell 仍未开放。
 - H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
-- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。生产 Shell 白名单仍关闭，ToolchainGrant 和磁盘 Spool Artifact 分属后续票。
+- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；生产 Shell 白名单仍关闭，#13/#14 未验收。
 - [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close(*, grace_seconds=0.1)`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。

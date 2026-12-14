@@ -1,19 +1,18 @@
-# H3-S3 ToolchainGrant 阶段 A/B1：manifest、doctor 与 bwrap 消费
+# H3-S3 ToolchainGrant 阶段 A/B1/B2：manifest、doctor、bwrap 与 Snapshot 生产链
 
-> 状态：阶段 A 与 B1 实现完成；Issue #10 整票未完成。B1 只让 bwrap 消费显式 grant；仍未接 ExecutionSnapshot、config_hash、composition、HTTP 或生产 Shell，也未操作 Issue。
+> 状态：阶段 A/B1/B2 实现完成，Issue #10 已集成验收；生产 Shell 仍由 #13/#15 关闭。B2 已接 composition resolver、ExecutionSnapshot、config_hash、API/DTO 与 0031 迁移；未操作 Issue。
 >
 > 依据：[Issue #10](https://github.com/Venus-Gan/syncore-ylx/issues/10)、[H3 Spec](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
 ## 1. 范围与公开 seam
 
-阶段 A 新增 [execution/toolchain.py](../../../app/backend/src/execution/toolchain.py)：
+值对象位于 [domain/toolchain.py](../../../app/backend/src/domain/toolchain.py)，执行适配位于 [execution/toolchain.py](../../../app/backend/src/execution/toolchain.py)：
 
-- `ToolchainExecutable`：冻结 name、host realpath、mount path、实际 patch version、sha256。
-- `ToolchainRoot`：冻结 host realpath、mount path 与 `read_only=True`；首版 mount 与宿主路径镜像。
-- `ToolchainGrant`：冻结声明、executables、roots、PATH、非敏感 env 与 `manifest_hash`。
-- `ToolRequirement` / `ToolchainDeclaration`：Host 显式工具清单；空清单或重复工具名在入口拒绝。
-- `ToolchainDoctor`：逐项解析 canonical 路径、探测版本、计算 sha256、校验 roots，并生成 grant；`verify()` 可在 spawn 前复核 hash 与文件事实。
-- `ToolchainUnavailable`：统一 `toolchain_unavailable` 错误码。
+- `domain/toolchain.py` 拥有 `ToolchainExecutable`、`ToolchainRoot`、`ToolchainGrant` 与 `ToolchainUnavailable`；它们只表达不可变 manifest 事实，不访问文件系统或执行 doctor。
+- `ToolchainExecutable` 冻结 name、host realpath、mount path、实际 patch version、sha256；`ToolchainRoot` 冻结 host realpath、mount path 与 `read_only=True`。
+- `ToolchainGrant` 冻结声明、executables、roots、PATH、非敏感 env 与 `manifest_hash`；从持久化 JSON 恢复时 `schema_version`、`manifest_hash` 等必需字段缺失即失败关闭。
+- `execution/toolchain.py` 拥有 `ToolRequirement`、`ToolchainDeclaration` 与 `ToolchainDoctor`：Host 显式工具清单、空清单/重复工具名拒绝、canonical 路径与版本探测、sha256 和 spawn 前复核。
+- 执行 adapter 只依赖 domain 值对象；application/composition 同时可见 port 与 doctor。
 
 阶段 A 是独立 seam；B1 由 [bwrap.py](../../../app/backend/src/execution/bwrap.py) 的可选 `toolchain` 参数消费。没有把 doctor 塞进 CLI 开发诊断，也没有改变无 grant 时既有 S2 的显式系统模式；S4/S5 生命周期与 spool 行为保持不变。
 
@@ -52,7 +51,7 @@
 
 本机验证证明 manifest/doctor 可在真实主机工具链上工作；实际绝对路径、机器相关 sha256 与 manifest hash 不写入仓库，避免把机器事实变成项目版本承诺。单元测试使用临时可执行文件和真实 argv 探测，不硬编码本机 patch。
 
-**不可生成 grant 的范围**：仍没有 composition resolver、RunAdmission 注入、ExecutionSnapshot 字段、config_hash 输入或数据库列。产品 HTTP/API/Run 路径不能自行生成 grant；B1 只提供 backend 级显式注入 seam。未提供 grant 时保留 S2 显式系统模式；提供 grant 时必须与 policy roots 精确一致，grant 缺失或为空时不得回退宿主 PATH。生产 Shell 仍由工具白名单关闭。
+**B2 后的生成与消费链**：Host 通过 `SYNCore_TOOLCHAIN_MANIFEST` 指定显式 JSON manifest，composition resolver 读取并交给 doctor；RunAdmission 在运行身份锁内解析，把 manifest hash 传给 runtime config_hash，把完整 grant 交给 store 写入 ExecutionSnapshot。HTTP/API 只读取 `toolchain_manifest_hash`，不暴露完整宿主路径。未配置 manifest 时保持无 grant 的旧运行配置；Shell 仍未接入生产白名单。
 
 ## 5. 验证
 
@@ -92,3 +91,25 @@ B1 已实现：
 - 版本输出仅解析首行唯一完整 semver；若工具改变输出格式需新增显式解析规则，不能放宽为 startswith。
 - doctor 与 spawn 之间仍有理论 TOCTOU 窗口；B1 在 spawn 前调用 verify，但仍不能把 doctor 结果当作永久文件保证；最终 mount/spawn 语义仍需后续审查。
 - 未接入 mise 版本解析；调用方需提供 canonical 实际路径。该边界是阶段 A/B1 的明确限制，不是 fallback。
+
+## 8. B2 生产链接线与验收
+
+- **resolver**：[composition/toolchain.py](../../../app/backend/src/composition/toolchain.py) 从 Settings 的绝对 manifest 读取 `ToolchainDeclaration`，调用受控 doctor；manifest 缺失、格式错误、工具不可用均失败关闭，不扫描 PATH 反推。
+- **admission**：[application/runs/admission.py](../../../app/backend/src/application/runs/admission.py) 在运行身份锁内调用 resolver，并将 hash 传入 `RuntimeAdapter.prepare_request`、将 grant 传入 `store.create_run`。
+- **config_hash**：Octop 和 Fake runtime 仅在有 grant 时把 `toolchain_manifest_hash` 加入 payload；无 grant 的既有 hash 不变。
+- **Snapshot/DB**：`execution_snapshots.toolchain` 保存完整审计 grant，`toolchain_manifest_hash` 保存派生 hash；Host 在写入前把 grant roots 纳入冻结 policy 与 `policy_hash`，恢复时无需另造策略。[0031 迁移](../../../app/backend/migrations/versions/0031_h3_toolchain_snapshot.py) 对旧行保持 NULL/空串，API 将空串归一为 `null`。
+- **冻结与 retry**：Snapshot 不更新；retry 复制同一 grant/hash 并在复制前复核 manifest hash，新 policy 只影响新 Run/Attempt。旧 Snapshot 无 grant 时 `BwrapExecutionBackend(require_toolchain=True)` 失败关闭。
+- **API**：`ExecutionSnapshotDTO` 增加可空 `toolchain_manifest_hash`；OpenAPI 与 TypeScript 已重新生成，不暴露完整 grant。
+
+B2 验证命令：
+
+~~~bash
+cd app/backend
+uv run --no-sync pytest -q tests/test_h3_toolchain.py tests/test_h3_toolchain_bwrap.py tests/test_h3_toolchain_snapshot.py
+uv run --no-sync pytest -q tests/test_h2_f04_run_attempts.py tests/test_h2_f07_migrations.py tests/test_h2_f09_run_composition.py tests/test_h1_g6_api_application.py
+cd ../..
+mise exec -- pnpm generate:contracts
+mise exec -- pnpm typecheck
+~~~
+
+B2 定向与迁移/API 回归通过；真实 bwrap 四工具与只读 roots 沿用 B1 证据。完整后端、契约、生成一致性和架构检查结果以提交前最终运行记录为准。本文记录 S3 集成验收；生产 Shell、#13/#14 和真实编码闭环仍需后续票与 #15 验收。

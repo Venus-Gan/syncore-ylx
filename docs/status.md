@@ -2,9 +2,9 @@
 
 > 更新日期：2026-12-15
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
-> FUNCTIONAL_HEAD：`0030_h3_execution_spool`
+> FUNCTIONAL_HEAD：`0031_h3_toolchain_snapshot`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；本次同步 S5 执行输出登记、事件与授权读取，非整票验收
+> 活动业务工作：H3 分支验证；S5 执行输出登记、事件与授权读取已同步，非整票验收；S3 ToolchainGrant 的阶段 A/B1/B2 已完成隔离验收，生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -24,14 +24,18 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0030_h3_execution_spool` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级，未升级到 0029 或 0030 |
+| 功能迁移 head | `0031_h3_toolchain_snapshot` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029、0030 或 0031，B2 未执行生产迁移 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S3 ToolchainGrant B2 隔离验证
+
+[ToolchainGrant 阶段 A/B1/B2](work/h3/s3-toolchain.md)：显式 Host manifest resolver 已接入 composition/admission；完整 grant 与 manifest hash 进入 ExecutionSnapshot 持久化、runtime config_hash 和 API 投影。隔离 SQLite 覆盖 0030 → 0031、旧 Snapshot 空值、活动 Attempt 冻结、retry 复用与降级保护；真实 bwrap 在 B1 已验证 Python/Node/uv/pnpm 版本与只读 roots。未执行生产迁移，未开放生产 Shell，未做 #13/#14。
 
 ### 2026-12-15 H3-S5 分支验证
 

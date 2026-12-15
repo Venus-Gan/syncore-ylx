@@ -566,6 +566,7 @@ class WorkbenchStore:
         self,
         invocation_id: str,
         *,
+        expected_attempt_id: str | None = None,
         status: str | None = None,
         usage: dict | None = None,
         error: str | None = None,
@@ -576,6 +577,7 @@ class WorkbenchStore:
             return self._attempts.update_invocation(
                 session,
                 invocation_id,
+                expected_attempt_id=expected_attempt_id,
                 status=status,
                 usage=usage,
                 error=error,
@@ -659,6 +661,10 @@ class WorkbenchStore:
                     "run_unknown_side_effects",
                     "上一次执行存在未知副作用，不能自动重放；请先人工结算",
                 )
+            if run.scope_kind == "workspace_expert" and self._attempts.has_active_execution_for_workspace_expert(
+                session, run.scope_id
+            ):
+                raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
             original = self._conversations.user_message_for_run(session, run.id)
             if original is None:
                 raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
@@ -822,6 +828,11 @@ class WorkbenchStore:
                     return existing, True
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
+                if (
+                    identity.scope_kind == "workspace_expert"
+                    and self._attempts.has_active_execution_for_workspace_expert(session, identity.scope_id)
+                ):
+                    raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
                 run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
                 attempt = self._attempts.create_initial(session, run, attempt_snapshot)
                 self._events.append(
@@ -1597,7 +1608,12 @@ class WorkbenchStore:
                         run.id,
                         attempt.id,
                     )
-                unknown = bool(open_calls or flagged)
+                active_invocations = self._attempts.interrupt_active_invocations(
+                    session,
+                    run.id,
+                    "backend_restart: 后端重启，子调用已中断",
+                )
+                unknown = bool(open_calls or flagged or active_invocations)
                 if open_calls:
                     preview = ", ".join(open_calls[:8])
                     if len(open_calls) > 8:
@@ -1605,6 +1621,8 @@ class WorkbenchStore:
                     error = f"backend_restart: unsettled_tool_calls: {preview}"
                 elif flagged:
                     error = "backend_restart: runtime_reported_unknown_side_effects"
+                elif active_invocations:
+                    error = "backend_restart: active_invocations: 后端重启，子调用已中断"
                 else:
                     error = "backend_restart: 后端重启，运行已中断"
                 run.error = error

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
 from application.runs.expert import effective_expert
+from application.runs.locking import locked_many
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from domain.policy import workspace_sandbox_policy
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
@@ -17,6 +17,12 @@ class AdmissionStore(Protocol):
     """Run 准入所需的最小持久化能力；由外层 facade 注入具体实现。"""
 
     def get_conversation(self, conversation_id: str) -> Any: ...
+
+    def get_run(self, run_id: str) -> Any: ...
+
+    def has_active_execution_for_workspace_expert(self, workspace_expert_id: str) -> bool: ...
+
+    def active_run_for_conversation(self, conversation_id: str) -> Any | None: ...
 
     def runtime_identity_for_conversation(self, conversation: Any) -> Any: ...
 
@@ -42,6 +48,8 @@ class AdmissionStore(Protocol):
         toolchain: ToolchainGrant | None = None,
     ) -> tuple[Any, bool]: ...
 
+    def retry_run(self, run_id: str) -> tuple[Any, str]: ...
+
 
 class RunAdmission:
     """Run 准入：在运行身份临界区内解析执行配置并持久化 Run。"""
@@ -58,23 +66,13 @@ class RunAdmission:
         self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.conversation_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
-    @asynccontextmanager
-    async def locked_runtimes(self, runtime_ids):
+    def locked_runtimes(self, runtime_ids):
         """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
-        ordered = [self.runtime_locks[runtime_id] for runtime_id in sorted(set(runtime_ids))]
-        async with AsyncExitStack() as stack:
-            for lock in ordered:
-                await stack.enter_async_context(lock)
-            yield
+        return locked_many(self.runtime_locks, runtime_ids)
 
-    @asynccontextmanager
-    async def locked_conversations(self, conversation_ids):
+    def locked_conversations(self, conversation_ids):
         """组合草稿更新与准入共用会话临界区，避免等待窗口内身份切换。"""
-        ordered = [self.conversation_locks[conversation_id] for conversation_id in sorted(set(conversation_ids))]
-        async with AsyncExitStack() as stack:
-            for lock in ordered:
-                await stack.enter_async_context(lock)
-            yield
+        return locked_many(self.conversation_locks, conversation_ids)
 
     def _lock_ids_for_identity(self, identity: Any) -> set[str]:
         """运行身份锁集合：实例本身与所属 Expert 必须共用同一把锁。"""
@@ -89,6 +87,13 @@ class RunAdmission:
         """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    async def retry_run(self, run_id: str) -> tuple:
+        """重试沿用主准入的会话锁→运行身份锁顺序，不与子调用或配置变更交错。"""
+        run = self.store.get_run(run_id)
+        lock_ids = self._lock_ids_for_identity(run)
+        async with self.locked_conversations({run.conversation_id}), self.locked_runtimes(lock_ids):
+            return self.store.retry_run(run_id)
 
     def _resolve_toolchain(self, *, working_root: Path, readable_roots, writable_roots):
         """resolver 显式失败关闭；解析失败不得回退到无 grant 的系统模式。"""
@@ -137,6 +142,11 @@ class RunAdmission:
                 identity.scope_id,
                 workspace_id=identity.workspace_id,
             )
+            if (
+                self.store.active_run_for_conversation(conversation_id) is None
+                and self.store.has_active_execution_for_workspace_expert(identity.scope_id)
+            ):
+                raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
         expert = effective_expert(identity, current)
         # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
         # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。

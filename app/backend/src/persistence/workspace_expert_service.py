@@ -22,12 +22,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from db_models import (
-    AgentInvocationRecord,
     ConversationParticipantRecord,
     ConversationRecord,
-    ExecutionSnapshotRecord,
     ExpertRecord,
-    RunAttemptRecord,
     RunRecord,
     WorkspaceExpertRecord,
     WorkspaceRecord,
@@ -36,8 +33,8 @@ from db_models import (
 )
 from domain.conversation_composition import filter_composition
 from domain.execution import ACTIVE_STATUSES
-from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES, ACTIVE_INVOCATION_STATUSES
 from errors import ConflictError, NotFoundError, WorkbenchError
+from persistence.repositories.attempt import workspace_expert_has_active_execution
 from runtime_homes import (
     RuntimeHomeError,
     ensure_private_dir_within,
@@ -130,28 +127,7 @@ class WorkspaceExpertService:
         )
         if active is None and workspace_expert_id is not None:
             # Run 的兼容状态可能滞后；活动 Attempt 与 Invocation 才是可持久复核的占用事实。
-            active = session.scalar(
-                select(RunAttemptRecord.id)
-                .join(
-                    ExecutionSnapshotRecord,
-                    ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
-                )
-                .where(
-                    ExecutionSnapshotRecord.scope_kind == "workspace_expert",
-                    ExecutionSnapshotRecord.scope_id == workspace_expert_id,
-                    RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
-                )
-                .limit(1)
-            )
-        if active is None and workspace_expert_id is not None:
-            active = session.scalar(
-                select(AgentInvocationRecord.id)
-                .where(
-                    AgentInvocationRecord.workspace_expert_id == workspace_expert_id,
-                    AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES),
-                )
-                .limit(1)
-            )
+            active = workspace_expert_has_active_execution(session, workspace_expert_id) or None
         if active is not None:
             raise ConflictError(
                 "workspace_expert_busy",

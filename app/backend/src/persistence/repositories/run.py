@@ -158,6 +158,21 @@ class RunRepository:
         )
         if direct is not None:
             return True
+        direct_attempt = session.scalar(
+            select(RunAttemptRecord.id)
+            .join(
+                ExecutionSnapshotRecord,
+                ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+            )
+            .where(
+                ExecutionSnapshotRecord.scope_kind == "expert",
+                ExecutionSnapshotRecord.scope_id == expert_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .limit(1)
+        )
+        if direct_attempt is not None:
+            return True
         # WorkspaceExpert Run 的当前执行事实只在 Attempt/Snapshot 中；必须经实例
         # 回指 Expert，不能只看 Conversation 的直属 owner。
         workspace_expert = session.scalar(
@@ -420,6 +435,20 @@ class RunRepository:
 class EventRepository:
     """Run 事件序号与持久事件同事务分配；事务由调用方持有。"""
 
+    @staticmethod
+    def _execution_has_exited(session: Session, execution_id: str) -> bool:
+        return (
+            session.scalar(
+                select(RunEventRecord.seq)
+                .where(
+                    RunEventRecord.type == "execution.exited",
+                    RunEventRecord.payload["execution_id"].as_string() == execution_id,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
     def append(
         self,
         session: Session,
@@ -439,6 +468,9 @@ class EventRepository:
         if row is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
+        execution_id = payload.get("execution_id") if isinstance(payload, dict) else None
+        if event_type.startswith("execution.") and execution_id and self._execution_has_exited(session, execution_id):
+            raise ConflictError("execution_already_exited", "该 Execution 已退出，拒绝迟到写入")
         # 上面的 UPDATE 已取得 SQLite 写锁。占用事实和序号一起提交或回滚；
         # 即使 Host 在启动后崩溃，也不自动重放可能存在副作用的执行。
         if event_type == "tool.started" and "execution_id" in payload:

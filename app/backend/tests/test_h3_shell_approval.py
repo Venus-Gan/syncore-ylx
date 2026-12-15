@@ -104,7 +104,7 @@ def test_model_input_accepts_only_minimal_shell_fields_and_resolves_relative_wor
 
     assert request.command == "pytest -q"
     assert request.description == "运行后端测试"
-    assert request.workdir == str(context.scope.working_root / "app/backend")
+    assert request.workdir == (context.scope.working_root / "app/backend").as_posix()
     assert request.timeout_ms == 120_000
     assert request.escalation is None
     assert request.requires_approval is False

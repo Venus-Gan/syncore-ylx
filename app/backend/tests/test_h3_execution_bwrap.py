@@ -87,6 +87,7 @@ async def test_bwrap_backend_executes_command_through_shared_execution_port(tmp_
     await backend.close()
 
 
+@pytest.mark.skipif(platform.system() != "Linux" or shutil.which("bwrap") is None, reason="需要 Linux bwrap")
 async def test_bwrap_backend_rejects_secret_env_before_launching(tmp_path, monkeypatch):
     from dataclasses import replace
 

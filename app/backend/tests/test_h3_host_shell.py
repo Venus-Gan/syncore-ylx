@@ -29,7 +29,6 @@ from runtime_request import RuntimeRequest
 from schemas import ApprovalDTO, ApprovalRequest
 from store import WorkbenchStore
 
-needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="需要 git")
 needs_bwrap = pytest.mark.skipif(
     platform.system() != "Linux" or shutil.which("bwrap") is None or shutil.which("git") is None,
     reason="需要 Linux bwrap 与 git",
@@ -166,7 +165,7 @@ async def test_git_read_only_standing_and_single_approved_git_write(tmp_path):
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_approval_failures_happen_before_spawn(tmp_path):
     grant = _grant(tmp_path)
@@ -290,7 +289,7 @@ async def test_gitfile_worktree_fails_closed_before_spawn(tmp_path):
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.parametrize("forbidden", ["env", "roots", "snapshot", "policy", "action_hash"])
 def test_host_shell_input_rejects_model_supplied_host_context(tmp_path, forbidden):
     grant = _grant(tmp_path)
@@ -312,7 +311,7 @@ def test_host_shell_input_rejects_model_supplied_host_context(tmp_path, forbidde
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_backend_toolchain_must_match_frozen_snapshot_before_spawn(tmp_path):
     grant_a = _grant(tmp_path, marker="a")
@@ -335,7 +334,7 @@ async def test_backend_toolchain_must_match_frozen_snapshot_before_spawn(tmp_pat
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_standing_execution_rejects_persisted_toolchain_context_mismatch(tmp_path):
     grant_a = _grant(tmp_path, marker="a")
@@ -352,7 +351,7 @@ async def test_standing_execution_rejects_persisted_toolchain_context_mismatch(t
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_standing_execution_rejects_persisted_config_context_mismatch(tmp_path):
     from db_models import ExecutionSnapshotRecord
@@ -375,7 +374,7 @@ async def test_standing_execution_rejects_persisted_config_context_mismatch(tmp_
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_approve_and_reject_require_exact_request_context_and_hash(tmp_path):
     grant = _grant(tmp_path)
@@ -590,7 +589,7 @@ async def test_agent_shell_tool_escalation_requires_real_human_decision(tmp_path
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 @pytest.mark.asyncio
 async def test_shell_approval_projects_to_existing_approval_dto(tmp_path):
     grant = _grant(tmp_path)
@@ -716,7 +715,7 @@ async def test_same_tool_call_approval_request_is_idempotent_and_hash_bound(tmp_
         store.engine.dispose()
 
 
-@needs_git
+@needs_bwrap
 def test_human_decision_expired_claim_fails_closed(tmp_path):
     grant = _grant(tmp_path)
     store, run, _journal, host = _host(tmp_path, grant)

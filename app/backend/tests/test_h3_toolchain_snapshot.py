@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ from execution.toolchain import (
 )
 from runtime_adapter import FakeRuntime
 from store import WorkbenchStore
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Toolchain doctor 的首发信任规则只适用于 POSIX")
 
 
 def _grant(tmp_path: Path, *, marker: str = "a") -> ToolchainGrant:

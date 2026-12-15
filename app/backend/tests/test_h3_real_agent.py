@@ -67,7 +67,15 @@ def test_cycle_requires_feedback_before_edit_and_verified_retest():
 def _example_tools_available() -> bool:
     example = Path(__file__).resolve().parents[3] / "docs/work/h3/s8-tools.example.json"
     requirements = json.loads(example.read_text(encoding="utf-8"))["requirements"]
-    return all(Path(tool["executable"]).is_file() for tool in requirements)
+    if not all(Path(tool["executable"]).is_file() for tool in requirements):
+        return False
+    try:
+        from h3_real_agent import _grant
+
+        _grant(Path(__file__).resolve().parents[3])
+    except Exception:
+        return False
+    return True
 
 
 requires_example_tools = pytest.mark.skipif(

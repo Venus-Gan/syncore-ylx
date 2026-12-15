@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -300,7 +301,8 @@ class ShellApprovalRepository:
         timeout_ms = int(round(request.timeout_seconds * 1000)) if request.timeout_seconds is not None else None
         return (
             payload.get("command_sha256") == shell_command_sha256(request.command)
-            and payload.get("cwd") == request.cwd
+            and isinstance(payload.get("cwd"), str)
+            and Path(payload["cwd"]) == Path(request.cwd)
             and payload.get("scope_kind") == request.scope.kind
             and payload.get("scope_id") == request.scope.id
             and payload.get("execution_snapshot_id") == request.execution_snapshot_id

@@ -14,6 +14,10 @@ from pathlib import Path
 import pytest
 from test_h3_execution_bwrap import _request
 
+pytestmark = pytest.mark.skipif(
+    platform.system() != "Linux" or shutil.which("bwrap") is None, reason="需要 Linux bwrap"
+)
+
 
 def _grant(tmp_path: Path):
     from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement

@@ -192,8 +192,10 @@ def collect(store, conversation_id, report):
 
 
 async def run_case(directory, report, task, request):
-    if {"shell", "bash", "execute"}.intersection(ALLOWED_TOOL_NAMES) or not {"bash", "execute"}.issubset(
-        DISABLED_TOOL_NAMES
+    if (
+        "shell" not in ALLOWED_TOOL_NAMES
+        or {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
+        or not {"bash", "execute"}.issubset(DISABLED_TOOL_NAMES)
     ):
         raise Rejected("production_policy_changed")
     root = directory / "workspace"
@@ -269,7 +271,11 @@ async def batch(names, samples, request=None):
             successes += int(report["success"])
             yield {"sample": index, **report}
         totals[name] = {"successes": successes, "failures": samples - successes, "success_rate": successes / samples}
-    yield {"tasks": totals, "mode": "provider" if request else "fixture", "production_shell": "disabled"}
+    yield {
+        "tasks": totals,
+        "mode": "provider" if request else "fixture",
+        "production_shell": "requires_toolchain_grant",
+    }
 
 
 async def main():

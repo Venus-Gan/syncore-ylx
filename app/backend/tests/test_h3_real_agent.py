@@ -2,6 +2,7 @@
 
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 from test_h3_host_shell import _host
@@ -18,7 +19,7 @@ async def test_pytest_in_frozen_grant_collects_unchanged_stub(tmp_path):
 
     root = tmp_path / "workspace"
     _init_repo(root, TASKS["inclusive"])
-    store, run, _, host = _host(tmp_path, _grant(root))
+    store, run, _, host = _host(tmp_path, _grant(root, include_commands=False))
     try:
         context = host.context_for_run(run.id, "pytest-preflight")
         request = ShellToolRequest.from_model_arguments({"command": TEST, "description": "离线检查测试收集"}, context)
@@ -62,7 +63,13 @@ def test_cycle_requires_feedback_before_edit_and_verified_retest():
     assert not _check_cycle([edit, failure, {**repair, "turn": 2}, success], turns, 5, {"last"})
 
 
-@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+requires_example_tools = pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("bwrap") or not Path("/usr/bin/gnucat").is_file(),
+    reason="需要 Linux bwrap 和 S8 示例清单锁定的 GNU 工具",
+)
+
+
+@requires_example_tools
 async def test_explicit_coreutils_only_and_read_only(tmp_path):
     from h3_real_agent import _grant
     from test_h3_toolchain_bwrap import _request_with_grant
@@ -89,7 +96,7 @@ async def test_explicit_coreutils_only_and_read_only(tmp_path):
         await backend.close()
 
 
-@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+@requires_example_tools
 async def test_coordinator_settles_real_pytest_repair(tmp_path):
     import asyncio
 

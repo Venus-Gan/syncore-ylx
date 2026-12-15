@@ -12,6 +12,11 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 SCHEMA_VERSION = 1
+# Host 只能逐项投影系统命令。语言运行时仍使用其显式声明的只读安装根。
+SYSTEM_BIN_DIRS = frozenset(
+    Path(p) for p in ("/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin")
+)
+COMMAND_MOUNT = Path("/opt/h3-bin")
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _TOOL_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _SENSITIVE_ENV_NAMES = frozenset(

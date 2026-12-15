@@ -2,8 +2,7 @@
 
 默认不请求外部 Provider。用 --real 且从仓库外私有环境加载凭据后，每个任务
 创建独立临时 Git/Store/Run，由 Agent 使用受控 shell
-写初版、运行 pytest、读取失败预览并修正。生产 shell 白名单保持关闭，本脚本的 allow_shell
-仅是本测试进程的显式接缝。
+写初版、运行 pytest、读取失败预览并修正。沿用生产 grant 准入与恢复规则。
 """
 
 from __future__ import annotations
@@ -93,7 +92,7 @@ def _init_repo(root: Path, task: dict) -> None:
         _run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *argv], root, env=base_env)
 
 
-def _grant(root: Path):
+def _grant(root: Path, *, include_commands: bool = True):
     lock = Path(__file__).resolve().parents[3] / "mise.toml"
     minor = tomllib.loads(lock.read_text())["tools"]["python"]
     python = Path(sys.executable).resolve(strict=True)
@@ -122,7 +121,7 @@ def _grant(root: Path):
             root_mount_path=target.parent.parent,
         ),
         ToolRequirement("pytest", pytest, venv, pytest_version, version_args=("--version",)),
-        *commands.requirements,
+        *(commands.requirements if include_commands else ()),
     )
     return ToolchainDoctor().doctor(
         ToolchainDeclaration("h3-s8-real-agent", requirements, env={"LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}),
@@ -226,7 +225,6 @@ async def _sample(app, name: str, task: dict) -> dict:
         identity,
         toolchain_manifest_hash=grant.manifest_hash,
     )
-    request = replace(request, allow_shell=True)
     _restrict_agent_config(runtime._agents)
     await runtime._ensure_agent(request, providers, fingerprints)
     run, _ = store.create_run(
@@ -240,11 +238,6 @@ async def _sample(app, name: str, task: dict) -> dict:
     )
     context = store.execution_context_for_run(run.id)
     attempt_id = context["attempt"].id
-    restore = runtime.request_from_run
-
-    def for_sample(*args, **kwargs):
-        return replace(restore(*args, **kwargs), allow_shell=True)
-
     turns, observations = [], []
     host = runtime._agents.shell_backend
     original_execute = host.execute_for_agent
@@ -297,7 +290,6 @@ async def _sample(app, name: str, task: dict) -> dict:
     try:
         with (
             patch.object(host, "execute_for_agent", capture),
-            patch.object(runtime, "request_from_run", for_sample),
             _observe_provider(turns, observations),
         ):
             coordinator = app.state.coordinator
@@ -406,8 +398,10 @@ async def main() -> int:
     base_url = urlsplit(url)
     if base_url.scheme != "https" or not base_url.hostname or base_url.username or base_url.query or base_url.fragment:
         parser.error("HTTPS required")
-    if {"shell", "bash", "execute"}.intersection(ALLOWED_TOOL_NAMES) or not {"bash", "execute"}.issubset(
-        DISABLED_TOOL_NAMES
+    if (
+        "shell" not in ALLOWED_TOOL_NAMES
+        or {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
+        or not {"bash", "execute"}.issubset(DISABLED_TOOL_NAMES)
     ):
         parser.error("production_policy_changed")
     logging.disable(logging.CRITICAL)
@@ -451,7 +445,7 @@ async def main() -> int:
             for r in results
         },
         "mode": "real_agent",
-        "production_shell": "disabled",
+        "production_shell": "requires_toolchain_grant",
     }
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     return int(any(not r["success"] for r in results))

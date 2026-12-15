@@ -19,6 +19,7 @@ from typing import Literal
 from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
 from domain.policy import SandboxPolicy
+from domain.toolchain import COMMAND_MOUNT
 from execution.fake import _bounded_preview
 from execution.process import ProcessRef
 from execution.spool import ExecutionSpool, SpoolStream
@@ -137,7 +138,7 @@ def build_bwrap_plan(
     """从唯一 ExecutionRequest 构建 fail-closed 的 bwrap 参数。
 
     toolchain=None 保留 S2 的显式系统模式；提供 grant 时，policy 必须声明
-    完全相同的 roots，且 PATH/env 只来自 grant。生产 Shell 仍由工具白名单关闭。
+    完全相同的 roots，且 PATH/env 只来自 grant。生产 Shell 强制要求 grant。
     """
     policy = request.policy
     if policy.network != "disabled":
@@ -229,7 +230,7 @@ def build_bwrap_plan(
                 if parent not in created_dirs:
                     argv.extend(("--dir", str(parent)))
                     created_dirs.add(parent)
-            if toolchain_root.mount_path == Path("/opt/h3-bin"):
+            if toolchain_root.mount_path == COMMAND_MOUNT:
                 # 独立命令目录只投影逐项校验的文件，不能把整个系统 bin 加入授权 PATH。
                 target = toolchain_root.mount_path
                 argv.extend(("--tmpfs", str(target)))

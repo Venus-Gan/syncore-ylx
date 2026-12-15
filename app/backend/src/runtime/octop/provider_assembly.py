@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from config import Settings
-from domain.policy import ALLOWED_TOOL_NAMES, policy_hash, security_snapshot, workspace_sandbox_policy
+from domain.policy import allowed_tools_for_run, policy_hash, security_snapshot, workspace_sandbox_policy
 from errors import ValidationError
 from providers import ProviderService, normalize_base_url
 from reasoning import resolve_reasoning_level
@@ -151,6 +151,7 @@ class ProviderModelAssembly:
         revision = max(1, int(getattr(expert, "runtime_revision", 1) or 1))
         reasoning_level = self.resolve_reasoning_level(expert)
         allow_ask_expert = getattr(expert, "kind", None) == "workspace"
+        allow_shell = bool(toolchain_manifest_hash)
         payload = {
             "runtime_id": str(expert.id),
             "workspace_id": expert.workspace_id,
@@ -165,7 +166,7 @@ class ProviderModelAssembly:
             "selected_provider": fingerprints.get(provider_id or configs[0].id),
             "security": security_snapshot(),
             "policy_hash": sandbox_policy_digest,
-            "allowed_tools": list(ALLOWED_TOOL_NAMES),
+            "allowed_tools": list(allowed_tools_for_run(allow_shell=allow_shell)),
             "a2ui_enabled": a2ui_enabled,
             "reasoning_level": reasoning_level,
             "runtime_revision": revision,
@@ -189,5 +190,6 @@ class ProviderModelAssembly:
             reasoning_level=reasoning_level,
             memory_namespace=memory_namespace,
             allow_ask_expert=allow_ask_expert,
+            allow_shell=allow_shell,
         )
         return request, configs, fingerprints

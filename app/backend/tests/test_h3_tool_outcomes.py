@@ -14,6 +14,7 @@ from runtime_adapter import FakeRuntime
         ({"exit_code": 1}, "completed", "succeeded"),
         ({"exit_code": 1}, "failed", "failed"),
         ({"exit_code": 1}, "expert", "failed"),
+        ({"exit_code": 1}, "placeholder", "failed"),
         ({"name": "ask_expert"}, None, "succeeded"),
         ({"unknown_side_effects": True}, "completed", "failed"),
         ({"tool_call_id": None}, "completed", "failed"),
@@ -22,6 +23,7 @@ from runtime_adapter import FakeRuntime
         ({"spool_errors": ["spool_io_error:stdout"]}, "completed", "failed"),
         ({"error_code": "tool_incomplete"}, "completed", "failed"),
         ({"exit_code": 1}, "unsettled", "interrupted"),
+        ({"exit_code": 1}, "unattributed", "interrupted"),
     ],
 )
 async def test_durable_tool_outcome(settings, first, extra, outcome):
@@ -32,14 +34,17 @@ async def test_durable_tool_outcome(settings, first, extra, outcome):
             await app.state.coordinator.journal.emit(
                 run, "tool.failed", {"name": "shell", "tool_call_id": "first", **first}
             )
-            if extra == "unsettled":
+            if extra in {"unsettled", "unattributed"}:
                 await app.state.coordinator.journal.emit(
-                    run, "tool.started", {"name": "shell", "tool_call_id": "missing"}
+                    run, "tool.started", {"name": "shell", "tool_call_id": "missing" if extra == "unsettled" else None}
                 )
             if extra:
                 yield {
                     "type": "tool.failed" if extra == "failed" else "tool.completed",
-                    "payload": {"name": "ask_expert" if extra == "expert" else "shell", "tool_call_id": "second"},
+                    "payload": {
+                        "name": "ask_expert" if extra == "expert" else "shell",
+                        "tool_call_id": "index:0" if extra == "placeholder" else "second",
+                    },
                 }
             yield {"type": "text", "content": "done"}
 

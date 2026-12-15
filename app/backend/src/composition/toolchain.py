@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from application.runs.ports import ToolchainGrantResolver
 from config import Settings
-from domain.toolchain import ToolchainGrant, ToolchainUnavailable
+from domain.toolchain import COMMAND_MOUNT, SYSTEM_BIN_DIRS, ToolchainGrant, ToolchainUnavailable
 from execution.toolchain import ToolchainDeclaration, ToolchainDoctor
 
 
 class NoToolchainGrantResolver:
-    """未配置显式 Host manifest 时的兼容 resolver；Shell 仍由工具白名单关闭。"""
+    """未配置 Host manifest 时不提供 grant，生产请求保持 Shell 关闭。"""
 
     def resolve(
         self,
@@ -61,6 +62,17 @@ class ExplicitToolchainGrantResolver:
             raise ToolchainUnavailable("Toolchain manifest 必须是 JSON object")
         try:
             declaration = ToolchainDeclaration.from_dict(payload)
+            # 旧 manifest 可能只列出 /usr/bin/git。把该文件映射成独立命令，
+            # 不能把未声明的同目录命令一并放入 PATH。
+            declaration = replace(
+                declaration,
+                requirements=tuple(
+                    replace(item, mount_path=COMMAND_MOUNT / item.name, root_mount_path=COMMAND_MOUNT)
+                    if item.mount_path.parent in SYSTEM_BIN_DIRS
+                    else item
+                    for item in declaration.requirements
+                ),
+            )
         except (KeyError, TypeError, ValueError) as exc:
             raise ToolchainUnavailable("Toolchain manifest 声明无效") from exc
         workspace_roots = tuple(dict.fromkeys((Path(working_root), *(Path(item) for item in readable_roots))))

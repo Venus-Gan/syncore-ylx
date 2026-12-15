@@ -7,7 +7,6 @@ import socket
 import subprocess
 import sys
 from contextlib import asynccontextmanager
-from dataclasses import replace
 
 import httpx
 import pytest
@@ -17,7 +16,6 @@ from test_g2a_security_hitl import MockOpenAI
 from test_h3_host_shell import _grant
 
 from config import Settings
-from domain.policy import ALLOWED_TOOL_NAMES
 from domain.shell import ShellApprovalError
 
 pytestmark = pytest.mark.skipif(
@@ -34,7 +32,9 @@ class ApprovalProvider(MockOpenAI):
             writer,
             "shell",
             {
-                "command": "printf approved >> .git/approval-marker",
+                "command": (
+                    "git --version && ! command -v cat && ! command -v ls && printf approved >> .git/approval-marker"
+                ),
                 "description": "检查一次性授权",
                 "sandbox_permissions": "git_write",
                 "justification": "验证精确升级审批",
@@ -64,24 +64,6 @@ async def _http(app):
         finally:
             server.should_exit = True
             await asyncio.wait_for(task, 15)
-
-
-def _enable_for_test(runtime, monkeypatch):
-    # 准入和 Snapshot 恢复都只对本测试显式启用 shell，复用真实 grant 和 Host。
-    assert "shell" not in ALLOWED_TOOL_NAMES
-    build = runtime._build_request
-    restore = runtime.request_from_run
-
-    def prepare(*args, **kwargs):
-        assert kwargs["toolchain_manifest_hash"]
-        request, providers, fingerprints = build(*args, **kwargs)
-        return replace(request, allow_shell=True), providers, fingerprints
-
-    def from_run(*args, **kwargs):
-        return replace(restore(*args, **kwargs), allow_shell=True)
-
-    monkeypatch.setattr(runtime, "_build_request", prepare)
-    monkeypatch.setattr(runtime, "request_from_run", from_run)
 
 
 @pytest.mark.parametrize("decision", ["approve", "reject"])
@@ -132,7 +114,6 @@ async def test_shell_http_claim_resume_and_single_consumption(tmp_path, monkeypa
 async def _exercise(client, app, provider, marker, monkeypatch, decision):
     coordinator = app.state.coordinator
     store = app.state.store
-    _enable_for_test(coordinator.runtime, monkeypatch)
     conversation = store.list_conversations()[0]
     path = f"/api/workbench/conversations/{conversation.id}"
     created = await client.post(f"{path}/runs", json={"message": "检查审批", "operation_id": f"h3-http-{decision}"})
@@ -149,7 +130,7 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
     assert len(action_hash) == 64
     assert not marker.exists()
     assert len(provider.requests) == 1
-    assert any(t["function"]["name"] == "shell" for t in provider.requests[0]["tools"])
+    assert [t["function"]["name"] for t in provider.requests[0]["tools"]].count("shell") == 1
     approval_path = f"{run_path}/approval"
     missing = await client.post(approval_path, json={"decision": decision})
     assert missing.status_code == 422 and missing.json()["error"]["code"] == "shell_approval_hash_required"
@@ -202,3 +183,39 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
         assert "shell_approval_unavailable" in result["content"]
         assert store.shell_approval(run_id, "call-mock")["error_code"] == "approval_rejected"
         assert not any(e.type == "tool.completed" for e in events)
+
+
+async def test_no_grant_omits_shell_from_production_request(tmp_path):
+    class TextProvider(MockOpenAI):
+        def _stream_tool(self, writer, name, args):
+            self._stream_text(writer, "done")
+
+    provider = TextProvider()
+    try:
+        settings = Settings(
+            _env_file=None,
+            data_dir=tmp_path / "data",
+            workspace_dir=tmp_path / "workspace",
+            secret_store="file",
+            runtime="octop",
+            toolchain_manifest=None,
+            openai_model="mock-model",
+            openai_api_key="test-key",
+            openai_base_url=provider.base_url,
+        )
+        app = create_test_app(settings)
+        async with _http(app) as client:
+            conversation = app.state.store.list_conversations()[0]
+            created = await client.post(
+                f"/api/workbench/conversations/{conversation.id}/runs",
+                json={"message": "test", "operation_id": "no-grant-request"},
+            )
+            assert created.status_code == 202
+            run_id = created.json()["run"]["id"]
+            await asyncio.wait_for(asyncio.gather(*list(app.state.coordinator.tasks.values())), 20)
+            assert app.state.store.get_run(run_id).status == "succeeded"
+            assert app.state.store.execution_context_for_run(run_id)["toolchain"] is None
+            names = {t["function"]["name"] for t in provider.requests[0]["tools"]}
+            assert names and names.isdisjoint({"shell", "bash", "execute"})
+    finally:
+        await asyncio.to_thread(provider.close)

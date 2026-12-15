@@ -33,7 +33,15 @@ ALLOWED_TOOL_NAMES: tuple[str, ...] = (
     "grep",
     "ask_user_question",
     "ask_expert",
+    "shell",
 )
+
+
+def allowed_tools_for_run(*, allow_shell: bool) -> tuple[str, ...]:
+    """生产白名单是上限，未冻结工具链时不向模型提供 shell。"""
+    return tuple(name for name in ALLOWED_TOOL_NAMES if name != "shell" or allow_shell)
+
+
 DISABLED_TOOL_NAMES: tuple[str, ...] = (
     "bash",
     "execute",

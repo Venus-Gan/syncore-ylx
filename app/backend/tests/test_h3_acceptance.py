@@ -38,7 +38,8 @@ async def test_git_samples_capture_actual_fail_repair_diff_and_keep_trace_limita
 
     from domain.policy import ALLOWED_TOOL_NAMES
 
-    assert not {"bash", "execute", "shell"}.intersection(ALLOWED_TOOL_NAMES)
+    assert not {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
+    assert "shell" in ALLOWED_TOOL_NAMES
     runs = []
     for task in TASKS:
         report = await sample(task)

@@ -17,6 +17,7 @@ from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
+from domain.toolchain import SYSTEM_BIN_DIRS, ToolchainGrant
 from errors import WorkbenchError
 from logging_setup import current_request_ids, log_context, request_log_context
 from runtime_request import runtime_memory_namespace
@@ -127,23 +128,26 @@ class _ToolOutcome:
         # Host execution 和 Agent 投影可能使用相同 call_id，分别核对结算。
         key = (call_id, str(payload.get("execution_id") or ""))
         if kind == "tool.started":
-            if call_id:
-                self.pending.add(key)
+            self.pending.add(key)
             return
         if kind not in {"tool.completed", "tool.failed"}:
             return
         self.pending.discard(key)
         if payload.get("name") == "ask_expert":
             return
-        self.last_failed = kind == "tool.failed"
         self.unknown |= bool(payload.get("unknown_side_effects"))
+        # 审批恢复流可能附带无实际调用 ID 的 index 占位投影，不能用它证明自修。
+        attributed = bool(call_id) and not call_id.startswith("index:")
+        if kind == "tool.completed" and not attributed:
+            return
+        self.last_failed = kind == "tool.failed"
         if self.last_failed:
             if call_id:
                 self.failed_calls.add(call_id)
             # 无法归因、存储失败或未结算的调用均不能由后续普通成功覆盖。
             codes = (payload.get("error"), payload.get("error_code"))
             self.permanent_failure |= (
-                not call_id
+                not attributed
                 or bool(payload.get("spool_errors"))
                 or any(
                     code in ("execution_artifact_failed", "tool_incomplete", "execution_unsettled", "storage_failed")
@@ -205,9 +209,13 @@ class ExecutionLoop:
         run = context["run"]
         attempt = context["attempt"]
         with log_context(**_run_ids(run, attempt.id)):
-            await self._execute_snapshot(run, attempt, context["snapshot"], message, resume_decision)
+            await self._execute_snapshot(
+                run, attempt, context["snapshot"], message, resume_decision, toolchain=context.get("toolchain")
+            )
 
-    async def _execute_snapshot(self, run, attempt, snapshot, message: str | None, resume_decision: str | None) -> None:
+    async def _execute_snapshot(
+        self, run, attempt, snapshot, message: str | None, resume_decision: str | None, *, toolchain
+    ) -> None:
         expert = self.store.get_runtime_identity(
             snapshot.runtime_id,
             scope_kind=snapshot.scope_kind,
@@ -227,6 +235,9 @@ class ExecutionLoop:
             a2ui_enabled=bool(snapshot.a2ui_enabled),
         )
         runtime_view = SimpleNamespace(
+            shell_granted=isinstance(toolchain, ToolchainGrant)
+            and toolchain.manifest_hash == getattr(snapshot, "toolchain_manifest_hash", "")
+            and SYSTEM_BIN_DIRS.isdisjoint(toolchain.path),
             id=run.id,
             conversation_id=run.conversation_id,
             operation_id=run.operation_id,

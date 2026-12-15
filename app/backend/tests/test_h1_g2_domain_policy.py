@@ -197,7 +197,7 @@ def test_policy_hash_is_stable_and_changes_with_policy_content():
     assert digest != policy_hash(replace(parent, readable_roots=(_abs("workspace"),)))
 
 
-def test_host_security_snapshot_is_owned_by_domain_without_public_content_change():
+def test_host_security_snapshot_only_adds_grant_gated_shell_to_h1_policy():
     import hashlib
     import json
 
@@ -206,6 +206,8 @@ def test_host_security_snapshot_is_owned_by_domain_without_public_content_change
 
     snapshot = approval_actions.security_snapshot()
     assert snapshot == host_security_policy().snapshot()
+    # 保留 H1 的基线摘要，精确验证唯一新增的工具名。
+    assert snapshot["allowed_tools"].pop() == "shell"
     canonical = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == (
         "8e36bc4f923176977524ac9322950a38a6654418b8c9f3778ed60b17c5456a47"

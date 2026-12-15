@@ -612,8 +612,9 @@ async def test_shell_approval_projects_to_existing_approval_dto(tmp_path):
         store.engine.dispose()
 
 
-def test_shell_tool_is_not_in_production_allowlist():
-    assert "shell" not in ALLOWED_TOOL_NAMES
+def test_shell_is_grant_gated_in_production_allowlist():
+    assert "shell" in ALLOWED_TOOL_NAMES
+    assert not {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
     assert RuntimeRequest.__dataclass_fields__["allow_shell"].default is False
 
 

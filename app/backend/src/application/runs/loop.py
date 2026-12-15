@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
@@ -124,6 +125,7 @@ class ExecutionLoop:
         normalize_hitl_event: HitlNormalizer,
         cancel_timeout_seconds: float = 1.0,
         ask_expert: Any | None = None,
+        change_sets: ChangeSetLifecycle | None = None,
     ):
         self.store = store
         self.runtime = runtime
@@ -131,9 +133,12 @@ class ExecutionLoop:
         self.normalize_hitl_event = normalize_hitl_event
         self.cancel_timeout_seconds = cancel_timeout_seconds
         self.ask_expert = ask_expert
+        self.change_sets = change_sets
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
+        self._terminal_locks: dict[str, asyncio.Lock] = {}
+        self._cancel_inflight: set[str] = set()
         self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
 
@@ -456,32 +461,107 @@ class ExecutionLoop:
             self.tasks.pop(run.id, None)
             self.pending_tool_calls.pop(run.id, None)
 
-    async def _settle_terminal(self, run, target: str, error: str | None, payload: dict) -> bool:
+    def _terminal_lock(self, run_id: str) -> asyncio.Lock:
+        return self._terminal_locks.setdefault(run_id, asyncio.Lock())
+
+    async def _await_shielded_finalize(self, run, outcome: str, attempt_id: str | None) -> None:
+        """终态结算任务不可被再次取消；取消只打断等待，不打断证据写入。"""
+        task = asyncio.create_task(self._finalize_change_set(run, outcome, attempt_id))
         try:
-            self.store.transition(
-                run.id,
-                ACTIVE_STATUSES,
-                target,
-                error,
-                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
+            raise
+
+    async def _settle_terminal(self, run, target: str, error: str | None, payload: dict) -> bool:
+        async with self._terminal_lock(run.id):
+            current = self.store.get_run(run.id)
+            if current.status in TERMINAL_STATUSES or current.status == "cancelling":
+                return False
+            attempt_id = self.store.current_attempt_id(run.id)
+            # 证据必须先于终态提交；此窗口内 Run 仍 active，retry 会被拒绝。
+            await self._await_shielded_finalize(run, target, attempt_id)
+            if self.store.get_run(run.id).status == "cancelling":
+                return False
+            try:
+                self.store.transition(
+                    run.id,
+                    ACTIVE_STATUSES,
+                    target,
+                    error,
+                    unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                )
+            except WorkbenchError as exc:
+                if exc.code != "run_status_conflict":
+                    raise
+                logger.warning(
+                    "terminal transition rejected",
+                    extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
+                )
+                return False
+            await self._reconcile_change_set_outcome(run, attempt_id, target)
+            if target != "succeeded":
+                self.store.cancel_pending_approvals(run.id)
+                self.store.resolve_approval(run.id, success=False)
+            # 所有终态都不能保留可消费的 Shell 升级审批。
+            self.store.cancel_shell_approvals(run.id)
+            if target == "failed":
+                logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
+            await self.journal.emit(
+                run,
+                "run." + ("completed" if target == "succeeded" else target),
+                payload,
+                attempt_id=attempt_id,
+                allow_historical_attempt=True,
             )
-        except WorkbenchError as exc:
-            if exc.code != "run_status_conflict":
-                raise
-            logger.warning(
-                "terminal transition rejected",
-                extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
+            return True
+
+    async def _reconcile_change_set_outcome(self, run, attempt_id: str | None, outcome: str) -> None:
+        if self.change_sets is None or not attempt_id:
+            return
+        reconcile = getattr(self.change_sets, "reconcile_outcome", None)
+        if not callable(reconcile):
+            return
+        try:
+            await reconcile(run, attempt_id, outcome)
+        except Exception:
+            logger.exception(
+                "change set outcome reconciliation failed",
+                extra={"event": "change_set.reconcile_failed"},
             )
-            return False
-        if target != "succeeded":
-            self.store.cancel_pending_approvals(run.id)
-            self.store.resolve_approval(run.id, success=False)
-        # 所有终态都不能保留可消费的 Shell 升级审批。
-        self.store.cancel_shell_approvals(run.id)
-        if target == "failed":
-            logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
-        await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
-        return True
+
+    async def _finalize_change_set(self, run, outcome: str, attempt_id: str | None = None) -> None:
+        if self.change_sets is None:
+            return
+        attempt_id = attempt_id or self.store.current_attempt_id(run.id)
+        if not attempt_id:
+            return
+        try:
+            await self.change_sets.finalize_run(run, attempt_id, outcome)
+        except Exception:
+            logger.exception("change set finalization failed", extra={"event": "change_set.finalize_failed"})
+            checker = getattr(self.store, "change_set_finalize_failed_exists", None)
+            if callable(checker) and checker(run.id, attempt_id):
+                return
+            try:
+                await self.journal.emit(
+                    run,
+                    "change_set.finalize_failed",
+                    {
+                        "status": "failed",
+                        "reason": "change_set_finalize_failed",
+                        "error_code": "change_set_lifecycle_exception",
+                        "limitation": "finalize_failed",
+                    },
+                    attempt_id=attempt_id,
+                    allow_historical_attempt=True,
+                )
+            except Exception:
+                logger.exception(
+                    "change set fallback failure event failed",
+                    extra={"event": "change_set.event_failed"},
+                )
 
     def _has_unknown_invocation(self, run_id: str) -> bool:
         checker = getattr(self.ask_expert, "has_unknown_side_effects", None)
@@ -491,51 +571,70 @@ class ExecutionLoop:
         return bool(checker(run_id, attempt_id))
 
     async def _settle_cancel(self, run, reason: str, target: str | None = None) -> bool:
-        resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
-        if self._has_unknown_invocation(run.id):
-            resolved = "interrupted"
-        error = "工具已接受但结果未知，不能确认副作用是否完成" if resolved == "interrupted" else None
-        payload = {"status": resolved, "reason": reason}
-        if resolved == "interrupted":
-            payload["unknown_side_effects"] = True
-        try:
-            self.store.transition(
-                run.id,
-                ACTIVE_STATUSES,
-                resolved,
-                error,
-                unknown_side_effects=bool(payload.get("unknown_side_effects")),
-            )
-        except WorkbenchError as exc:
-            if exc.code != "run_status_conflict":
-                raise
-            current = self.store.get_run(run.id)
-            if current.status in TERMINAL_STATUSES:
+        async with self._terminal_lock(run.id):
+            if self.store.get_run(run.id).status in TERMINAL_STATUSES:
                 return False
-            raise
-        self.store.cancel_pending_approvals(run.id)
-        self.store.cancel_shell_approvals(run.id)
-        self.store.resolve_approval(run.id, success=False)
-        self.drafts.pop(run.id, None)
-        logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
-        await self.journal.emit(run, "run." + resolved, payload)
-        return True
-
-    async def cancel(self, run_id: str) -> None:
-        run = self.store.get_run(run_id)
-        if run.status in TERMINAL_STATUSES:
-            return
-        if run.status != "cancelling":
+            resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
+            if self._has_unknown_invocation(run.id):
+                resolved = "interrupted"
+            error = "工具已接受但结果未知，不能确认副作用是否完成" if resolved == "interrupted" else None
+            payload = {"status": resolved, "reason": reason}
+            if resolved == "interrupted":
+                payload["unknown_side_effects"] = True
+            attempt_id = self.store.current_attempt_id(run.id)
+            await self._await_shielded_finalize(run, resolved, attempt_id)
+            if self.store.get_run(run.id).status in TERMINAL_STATUSES:
+                return False
             try:
-                self.store.transition(run_id, ACTIVE_STATUSES, "cancelling")
+                self.store.transition(
+                    run.id,
+                    ACTIVE_STATUSES,
+                    resolved,
+                    error,
+                    unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                )
             except WorkbenchError as exc:
                 if exc.code != "run_status_conflict":
                     raise
-                run = self.store.get_run(run_id)
-                if run.status in TERMINAL_STATUSES:
-                    return
-        with log_context(**_run_ids(run, self.store.current_attempt_id(run_id))):
-            await self._cancel_runtime(run)
+                current = self.store.get_run(run.id)
+                if current.status in TERMINAL_STATUSES:
+                    return False
+                raise
+            await self._reconcile_change_set_outcome(run, attempt_id, resolved)
+            self.store.cancel_pending_approvals(run.id)
+            self.store.cancel_shell_approvals(run.id)
+            self.store.resolve_approval(run.id, success=False)
+            self.drafts.pop(run.id, None)
+            logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
+            await self.journal.emit(
+                run,
+                "run." + resolved,
+                payload,
+                attempt_id=attempt_id,
+                allow_historical_attempt=True,
+            )
+            return True
+
+    async def cancel(self, run_id: str) -> None:
+        async with self._terminal_lock(run_id):
+            run = self.store.get_run(run_id)
+            if run.status in TERMINAL_STATUSES or run_id in self._cancel_inflight:
+                return
+            if run.status != "cancelling":
+                try:
+                    self.store.transition(run_id, ACTIVE_STATUSES, "cancelling")
+                except WorkbenchError as exc:
+                    if exc.code != "run_status_conflict":
+                        raise
+                    run = self.store.get_run(run_id)
+                    if run.status in TERMINAL_STATUSES:
+                        return
+            self._cancel_inflight.add(run_id)
+        try:
+            with log_context(**_run_ids(run, self.store.current_attempt_id(run_id))):
+                await self._cancel_runtime(run)
+        finally:
+            self._cancel_inflight.discard(run_id)
 
     async def _cancel_runtime(self, run) -> None:
         run_id = run.id

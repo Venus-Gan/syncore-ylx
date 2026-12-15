@@ -23,6 +23,7 @@ from migration_revisions import (
     REVISION_0030,
     REVISION_0031,
     REVISION_0032,
+    REVISION_0033,
     revision_includes_memory_commits,
     revision_includes_participants,
     revision_rank,
@@ -68,8 +69,8 @@ def _migration_script() -> ScriptDirectory:
 
 def test_migration_graph_has_single_0025_merge_head_and_no_0023():
     script = _migration_script()
-    assert script.get_heads() == [REVISION_0032]
-    assert script.get_revision(REVISION_0032).down_revision == REVISION_0031
+    assert script.get_heads() == [REVISION_0033]
+    assert script.get_revision(REVISION_0033).down_revision == REVISION_0032
     assert script.get_revision(REVISION_0031).down_revision == REVISION_0030
     assert script.get_revision(REVISION_0030).down_revision == REVISION_0029
     assert script.get_revision(REVISION_0029).down_revision == REVISION_0028
@@ -145,7 +146,7 @@ def test_0018_upgrades_to_0025_with_memory_commit_and_participant_constraints(tm
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0032
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0033
 
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -224,13 +225,13 @@ def test_old_0024_schema_backfills_participants_and_next_composition_at_0025(tmp
     assert "next_composition" not in conversation_columns
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0032
+    assert current_migration_revision(database_url) == REVISION_0033
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         conversation_columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
     assert {"memory_commits", "conversation_participants"} <= tables
     assert "next_composition" in conversation_columns
-    assert _migration_script().get_heads() == [REVISION_0032]
+    assert _migration_script().get_heads() == [REVISION_0033]
 
 
 def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
@@ -243,11 +244,11 @@ def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
     assert "memory_commits" not in tables
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0032
+    assert current_migration_revision(database_url) == REVISION_0033
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"memory_commits", "conversation_participants"} <= tables
-    assert _migration_script().get_heads() == [REVISION_0032]
+    assert _migration_script().get_heads() == [REVISION_0033]
 
 
 def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: Path):
@@ -262,11 +263,11 @@ def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: 
     assert versions == {REVISION_0022, REVISION_0024}
     assert {"memory_commits", "conversation_participants"} <= tables
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0032
+    assert current_migration_revision(database_url) == REVISION_0033
     with sqlite3.connect(database) as connection:
         versions = {row[0] for row in connection.execute("SELECT version_num FROM alembic_version")}
-    assert versions == {REVISION_0032}
-    assert _migration_script().get_heads() == [REVISION_0032]
+    assert versions == {REVISION_0033}
+    assert _migration_script().get_heads() == [REVISION_0033]
 
 
 def test_0031_backfills_old_snapshots_and_downgrade_requires_review(tmp_path: Path):
@@ -362,7 +363,7 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
         ).fetchone() == (legacy_config_hash,)
     for _ in range(2):
         run_migrations(copy_url, "head")
-        assert current_migration_revision(copy_url) == REVISION_0032
+        assert current_migration_revision(copy_url) == REVISION_0033
         with sqlite3.connect(recovered.database_path) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -372,3 +373,66 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
             ).fetchone()
             assert row == (None, "", legacy_config_hash)
     assert current_migration_revision(database_url) == REVISION_0030
+
+
+def test_0033_nullable_metadata_repeat_upgrade_partial_ddl_restore_and_downgrade_guard(tmp_path: Path):
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    database_url, database = _database(tmp_path, "change-set-0033")
+    run_migrations(database_url, REVISION_0032)
+    store = WorkbenchStore(database_url, tmp_path)
+    try:
+        store.ensure_default("model", tmp_path / "workspace-0033")
+        conversation = store.list_conversations()[0]
+        run, _ = store.create_run(conversation.id, "operation-0033-12345678", "legacy")
+        workspace_id, run_id = conversation.workspace_id, run.id
+    finally:
+        store.engine.dispose()
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
+            "content_type, size, created_at) VALUES ('legacy-0033', ?, ?, "
+            "'legacy', 'workspace', 'legacy.txt', 'text/plain', 4, ?)",
+            (workspace_id, run_id, NOW),
+        )
+        connection.commit()
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(artifacts)")}
+        assert "change_set_metadata" not in columns
+
+    backup = backup_host_database(database, tmp_path / "backups-0033")
+    verify_backup(backup.backup_dir)
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE artifacts ADD COLUMN change_set_metadata JSON")
+        connection.commit()
+    with pytest.raises(OperationalError, match="duplicate column name"):
+        run_migrations(database_url, "head")
+
+    recovered = restore_backup(backup.backup_dir, target_dir=tmp_path / "recovered-0033")
+    copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
+    for _ in range(2):
+        run_migrations(copy_url, "head")
+        assert current_migration_revision(copy_url) == REVISION_0033
+        with sqlite3.connect(recovered.database_path) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(artifacts)")}
+            assert "change_set_metadata" in columns
+            assert connection.execute(
+                "SELECT change_set_metadata FROM artifacts WHERE id='legacy-0033'"
+            ).fetchone() == (None,)
+
+    with sqlite3.connect(recovered.database_path) as connection:
+        connection.execute(
+            "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
+            "content_type, size, change_set_metadata, created_at) VALUES "
+            "('patch-0033', ?, ?, 'change_set.patch', 'change_set_patch', '', "
+            "'text/x-diff', 0, '{}', ?)",
+            (workspace_id, run_id, NOW),
+        )
+        connection.commit()
+    with pytest.raises(RuntimeError, match="0033_downgrade_requires_review"):
+        downgrade_migrations(copy_url, REVISION_0032)

@@ -29,8 +29,8 @@ class ArtifactRepository:
         # runtime_id 是当前调用方的运行身份参数；Artifact 所有权由会话继承，
         # 不从该值反推，保留参数以维持既有调用 seam。
         del runtime_id
-        if root_kind == "execution_spool":
-            raise ValueError("执行输出必须通过受管 spool 写入")
+        if root_kind in {"execution_spool", "change_set_patch"}:
+            raise ValueError("受管输出必须通过专用 Artifact 写入")
         workspace_id, expert_owner_id = self._owner(session, run)
         # 普通产物只写公共列；ORM flush 会在历史库上隐式写入不存在的可空扩展列。
         statement = insert(ArtifactRecord).values(
@@ -87,6 +87,47 @@ class ArtifactRepository:
                 )
             )
         session.flush()
+
+    def save_change_set_patch(
+        self,
+        session: Session,
+        run: RunRecord,
+        *,
+        artifact_id: str,
+        attempt_id: str,
+        execution_id: str,
+        tool_call_id: str,
+        size: int,
+        content_hash: str,
+        metadata: dict,
+    ) -> ArtifactRecord:
+        existing = session.scalar(
+            select(ArtifactRecord).where(
+                ArtifactRecord.run_id == run.id,
+                ArtifactRecord.attempt_id == attempt_id,
+                ArtifactRecord.root_kind == "change_set_patch",
+            )
+        )
+        if existing is not None:
+            return existing
+        workspace_id, expert_owner_id = self._owner(session, run)
+        statement = insert(ArtifactRecord).values(
+            id=artifact_id,
+            workspace_id=workspace_id,
+            expert_owner_id=expert_owner_id,
+            run_id=run.id,
+            attempt_id=attempt_id,
+            execution_id=execution_id,
+            tool_call_id=tool_call_id,
+            name="change_set.patch",
+            root_kind="change_set_patch",
+            relative_path="",
+            content_type="text/x-diff",
+            size=size,
+            content_hash=content_hash,
+            change_set_metadata=metadata,
+        )
+        return session.scalars(statement.returning(ArtifactRecord)).one()
 
     def list_for_owner(
         self,

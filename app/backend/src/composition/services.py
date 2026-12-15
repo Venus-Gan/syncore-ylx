@@ -42,6 +42,7 @@ from composition.adapters import (
     WorkspaceExpertStoreAdapter,
     WorkspaceStoreAdapter,
 )
+from composition.change_set import HostChangeSetManager
 from composition.host_shell import HostShellExecutor
 from execution.bwrap import BwrapExecutionBackend
 from persistence.expert_service import ExpertService
@@ -82,10 +83,13 @@ def build_services(
     expert_lifecycle: ExpertService | None = None,
     workspace_expert_lifecycle: WorkspaceExpertService | None = None,
 ) -> ApplicationServices:
+    change_sets = HostChangeSetManager(store)
+    coordinator.attach_change_sets(change_sets)
     shell = HostShellExecutor(
         store,
         lambda grant: BwrapExecutionBackend(toolchain=grant, require_toolchain=True),
         coordinator.journal,
+        change_sets=change_sets,
     )
     shell_binder = getattr(getattr(coordinator, "runtime", None), "bind_shell_backend", None)
     if callable(shell_binder):

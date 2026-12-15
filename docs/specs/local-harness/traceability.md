@@ -43,7 +43,7 @@
 | LH-H3-002 进程身份与统一生命周期 | [H3](h3-execution-sandbox.md) | ProcessManager、ProcessIdentity、ExecutionHandle | 超时、取消、Host 关闭、后代、PID 复用、unknown_side_effects |
 | LH-H3-003 有界输出与执行 Artifact | [H3](h3-execution-sandbox.md) | OutputStore、execution_spool、三层事件 | 8/16 MiB、truncate/terminate、分流、授权读取、关联 ID；下载回归见[后端测试](../../../app/backend/tests/test_h3_spool_download.py)，删除回归见[生命周期测试](../../../app/backend/tests/test_h3_spool_deletion.py)，契约见[契约测试](../../../packages/contracts/tests/test_workbench_contracts.py) |
 | LH-H3-004 Shell 自主执行与精确审批 | [H3](h3-execution-sandbox.md) | Shell tool、Approval、ExecutionSnapshot | standing policy、action_hash/TTL、篡改/过期/二次领取 |
-| LH-H3-005 ChangeSet 与编码证据 | [H3](h3-execution-sandbox.md) | ChangeSet、change_set_patch、RunTrace | dirty/untracked/ignored、多 Attempt、非 Git complete=false、真实编码闭环 |
+| LH-H3-005 ChangeSet 与编码证据 | [H3](h3-execution-sandbox.md) | ChangeSet、change_set_patch、RunTrace | dirty/untracked/ignored、多 Attempt、非 Git complete=false、真实编码闭环；B1 授权/分页/删除见 [change_set 测试](../../../app/backend/tests/test_h3_change_set_lifecycle.py)、[store 测试](../../../app/backend/tests/test_h3_change_set_store.py) 与 [0033 Runbook](../../runbooks/0033-change-set-patch.md)；B2 commands/change_sets/report 见 [RunTrace 测试](../../../app/backend/tests/test_run_trace.py) 与 [S7 证据](../../work/h3/s7-changeset.md) |
 | LH-H5-001 外部内容与资源代次 | [H5](h5-web-browser-knowledge.md) | Search/Fetch/Browser/Content adapters | SSRF、截断、Browser generation、附件与引用 |
 | LH-SKILL-001 Skill 信任与执行 | [H6](h6-skills-mcp.md) | Skill loader、ExecutionBackend | digest、压缩恢复、脚本沙箱、卸载与保留 |
 | LH-MCP-001 MCP 生命周期 | [H6](h6-skills-mcp.md) | MCP connection/tool generation | stdio/HTTP、OAuth、重连、取消、写不重放 |

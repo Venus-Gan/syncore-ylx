@@ -33,6 +33,7 @@ export type SyncoreWorkbenchRunEvent = {
     | "a2ui.message"
     | "a2ui.error"
     | "artifact.available"
+    | "change_set.finalize_failed"
     | "run.unknown_side_effects_settled"
     | "run.reset";
   payload: {

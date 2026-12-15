@@ -10,6 +10,7 @@ from typing import Any
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from domain.execution import ExecutionRequest, ProcessResult
+from domain.shell import display_command
 
 
 def _exit_summary(result: ProcessResult) -> dict:
@@ -44,6 +45,9 @@ async def execute_tool(
         name="shell",
         sandbox=request.policy.mode,
         command_summary="shell" if isinstance(request.command, str) else "argv",
+        command_display=display_command(
+            request.command if isinstance(request.command, str) else " ".join(request.command)
+        ),
         cwd="working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
     )
     try:

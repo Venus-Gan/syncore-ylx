@@ -960,7 +960,7 @@ export type paths = {
         };
         /**
          * Artifact
-         * @description 下载附件；仅 execution_spool 支持字节分页，指定 offset 或 limit 即分页，否则完整下载。
+         * @description 下载附件；execution_spool/change_set_patch 支持字节分页，普通附件保持整份下载。
          */
         readonly get: operations["artifact_api_workbench_artifacts__artifact_id__get"];
         readonly put?: never;
@@ -1953,6 +1953,144 @@ export type components = {
             /** Ended At */
             readonly ended_at: string | null;
         };
+        /** RunTraceAttemptDTO */
+        readonly RunTraceAttemptDTO: {
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Change Set Id */
+            readonly change_set_id: string;
+            /** Complete */
+            readonly complete: boolean;
+            /** Files */
+            readonly files?: readonly components["schemas"]["RunTraceFileDTO"][];
+        };
+        /** RunTraceChangeSetDTO */
+        readonly RunTraceChangeSetDTO: {
+            /** Artifact Id */
+            readonly artifact_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Execution Id */
+            readonly execution_id: string;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Complete */
+            readonly complete: boolean;
+            /** Limitations */
+            readonly limitations?: readonly string[];
+            /** History Limitations */
+            readonly history_limitations?: readonly string[];
+            /** Files */
+            readonly files?: readonly components["schemas"]["RunTraceFileDTO"][];
+            readonly summary: components["schemas"]["RunTraceChangeSummaryDTO"];
+            /** Patch Sha256 */
+            readonly patch_sha256: string;
+            /** Patch Size */
+            readonly patch_size: number;
+            /** Outcome */
+            readonly outcome: string;
+            /** Attempts */
+            readonly attempts?: readonly components["schemas"]["RunTraceAttemptDTO"][];
+        };
+        /** RunTraceChangeSummaryDTO */
+        readonly RunTraceChangeSummaryDTO: {
+            /**
+             * Files
+             * @default 0
+             */
+            readonly files: number;
+            /**
+             * Added
+             * @default 0
+             */
+            readonly added: number;
+            /**
+             * Modified
+             * @default 0
+             */
+            readonly modified: number;
+            /**
+             * Deleted
+             * @default 0
+             */
+            readonly deleted: number;
+            /**
+             * Renamed
+             * @default 0
+             */
+            readonly renamed: number;
+            /**
+             * Type Changed
+             * @default 0
+             */
+            readonly type_changed: number;
+            /**
+             * Binary
+             * @default 0
+             */
+            readonly binary: number;
+            /**
+             * Oversized
+             * @default 0
+             */
+            readonly oversized: number;
+            /**
+             * Additions
+             * @default 0
+             */
+            readonly additions: number;
+            /**
+             * Deletions
+             * @default 0
+             */
+            readonly deletions: number;
+        };
+        /** RunTraceCommandDTO */
+        readonly RunTraceCommandDTO: {
+            /** Run Id */
+            readonly run_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Execution Id */
+            readonly execution_id: string;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Command Display */
+            readonly command_display: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "running" | "completed" | "failed" | "unknown";
+            /** Exit Code */
+            readonly exit_code?: number | null;
+            /**
+             * Timed Out
+             * @default false
+             */
+            readonly timed_out: boolean;
+            /**
+             * Cancelled
+             * @default false
+             */
+            readonly cancelled: boolean;
+            /**
+             * Unknown Side Effects
+             * @default false
+             */
+            readonly unknown_side_effects: boolean;
+            /**
+             * Output Limit Reached
+             * @default false
+             */
+            readonly output_limit_reached: boolean;
+            /** Duration Ms */
+            readonly duration_ms?: number | null;
+            /** Artifact Ids */
+            readonly artifact_ids?: readonly string[];
+            /** Error Code */
+            readonly error_code?: string | null;
+        };
         /** RunTraceDTO */
         readonly RunTraceDTO: {
             /** Run Id */
@@ -1971,6 +2109,56 @@ export type components = {
             readonly steps?: readonly components["schemas"]["RunTraceStepDTO"][];
             /** Invocations */
             readonly invocations?: readonly components["schemas"]["RunInvocationDTO"][];
+            /** Commands */
+            readonly commands?: readonly components["schemas"]["RunTraceCommandDTO"][];
+            /** Change Sets */
+            readonly change_sets?: readonly components["schemas"]["RunTraceChangeSetDTO"][];
+            readonly report?: components["schemas"]["RunTraceReportDTO"] | null;
+        };
+        /** RunTraceFileDTO */
+        readonly RunTraceFileDTO: {
+            /** Path */
+            readonly path: string;
+            /** Status */
+            readonly status: string;
+            /** Old Path */
+            readonly old_path?: string | null;
+            /**
+             * Binary
+             * @default false
+             */
+            readonly binary: boolean;
+            /**
+             * Oversized
+             * @default false
+             */
+            readonly oversized: boolean;
+            /**
+             * Additions
+             * @default 0
+             */
+            readonly additions: number;
+            /**
+             * Deletions
+             * @default 0
+             */
+            readonly deletions: number;
+        };
+        /** RunTraceReportDTO */
+        readonly RunTraceReportDTO: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "verified" | "unverified";
+            /** Changed Files */
+            readonly changed_files?: readonly components["schemas"]["RunTraceFileDTO"][];
+            /** Verified Tests */
+            readonly verified_tests?: readonly components["schemas"]["RunTraceVerifiedTestDTO"][];
+            /** Unverified */
+            readonly unverified?: readonly components["schemas"]["RunTraceUnverifiedDTO"][];
+            /** Limitations */
+            readonly limitations?: readonly string[];
         };
         /** RunTraceStepDTO */
         readonly RunTraceStepDTO: {
@@ -1996,6 +2184,21 @@ export type components = {
             readonly duration_ms?: number | null;
             /** Detail */
             readonly detail?: string | null;
+        };
+        /** RunTraceUnverifiedDTO */
+        readonly RunTraceUnverifiedDTO: {
+            /** Reason */
+            readonly reason: string;
+            readonly command?: components["schemas"]["RunTraceCommandDTO"] | null;
+        };
+        /** RunTraceVerifiedTestDTO */
+        readonly RunTraceVerifiedTestDTO: {
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Command Display */
+            readonly command_display: string;
+            /** Exit Code */
+            readonly exit_code: number;
         };
         /** SecretStoreStatusDTO */
         readonly SecretStoreStatusDTO: {
@@ -4398,7 +4601,7 @@ export interface operations {
     readonly artifact_api_workbench_artifacts__artifact_id__get: {
         readonly parameters: {
             readonly query?: {
-                /** @description execution_spool 必填，必须是所属 Run 的会话 */
+                /** @description execution_spool/change_set_patch 必填，必须是所属 Run 的会话 */
                 readonly conversation_id?: string | null;
                 /** @description 字节起点，分页默认 0 */
                 readonly offset?: number | null;
@@ -4413,7 +4616,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
-            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，末页可短读，offset 等于存储大小时返回空页。 */
+            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream，change_set_patch 为 text/x-diff；两类受管产物均支持 offset/limit 分页，末页可短读，offset 等于存储大小时返回空页。 */
             readonly 200: {
                 headers: {
                     /** @description 仅受管输出：存储总字节数 */
@@ -4422,6 +4625,7 @@ export interface operations {
                 };
                 content: {
                     readonly "application/octet-stream": string;
+                    readonly "text/x-diff": string;
                     readonly "*/*": string;
                 };
             };
@@ -4432,14 +4636,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 产物不存在 */
+            /** @description 产物不存在；change_set_patch 已登记但文件缺失且非 finalize_failed */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description offset 超出已存储字节数或普通产物不支持分页 */
+            /** @description change_set_patch 只有 finalize_failed 元数据、无可下载文件 */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description offset 超出受管产物字节数、分页参数越界或普通产物不支持分页 */
             readonly 416: {
                 headers: {
                     readonly [name: string]: unknown;

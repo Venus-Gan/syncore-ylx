@@ -21,6 +21,7 @@ class ArtifactBytes:
     content: bytes
     filename: str
     total_size: int
+    content_type: str = "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)

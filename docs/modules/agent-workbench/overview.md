@@ -45,7 +45,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；预设与自定义在同一创建视图选择模板；本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退当前 Workspace 的 runtime config；8 档 Reasoning 选择待运行时 gate |
-| 运行轨迹与顶栏状态 | 已实现 | 顶栏只显示当前 Run 状态；LIVE 呼吸底条与终态过程均默认折叠，运行中吸底、终态汇总上移；答复下显示真实用量；历史 trace 通过 `GET /runs/{id}/trace` 读取；F05 的 trace 额外返回 `invocations` 调用事实并渲染最小专家调用树；F06 在过程详情显示历史 Attempt 的 scope/runtime/model 执行者摘要；失败/中断显示 `run.error` 和 Provider 配置入口；reasoning 原文只保留当前页面会话 |
+| 运行轨迹与顶栏状态 | 已实现 | 顶栏只显示当前 Run 状态；LIVE 呼吸底条与终态过程均默认折叠，运行中吸底、终态汇总上移；答复下显示真实用量；历史 trace 通过 `GET /runs/{id}/trace` 读取，新增 `commands`、`change_sets` 和 `report`：命令退出码、修改文件、patch 授权链接及 verified/unverified 限制在现有折叠区展示；F05 的 trace 额外返回 `invocations` 调用事实并渲染最小专家调用树；F06 在过程详情显示历史 Attempt 的 scope/runtime/model 执行者摘要；失败/中断显示 `run.error` 和 Provider 配置入口；reasoning 原文只保留当前页面会话 |
 | 上下文用量 | 已实现 | 读取 `GET /conversations/{id}/context-usage`，显示 used/max、输入/输出/推理 token 与 source；unknown 显示未知，不伪造 |
 | 桌面工作区布局 | 已实现 | 全局导航、会话列表和主工作区使用固定桌面栅格；检查器可收起/展开并持久化，1024px 桌面窗口无横向溢出；已移除旧左右栏拖拽与宣传式首屏 |
 | 检查器四页签 | 已实现 | 运行状态卡常驻，其下为产物 / 文件 / 运行 / 计划四个页签；「文件」只汇总快照产物路径与当前审批涉及的路径，「计划」显示真实参与者摘要、主执行者与可展开选择器 |
@@ -60,7 +60,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
-| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。执行输出按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用；Host 校验历史快照及已发布流摘要后，按会话提供二进制分页或完整附件，不使用普通下载路径。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner、Run 和 Attempt 清理受管 spool，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) |
+| Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。受管 Artifact 分两类：execution_spool 按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用，并核对已发布流摘要；change_set_patch 关联 Run/Attempt/历史 Snapshot/Execution/tool_call，核对 change_set_metadata、runtime_home 精确映射、patch hash/size。两类均要求 conversation_id，支持完整或 1–65536 字节 offset/limit 分页；change_set_patch 返回 text/x-diff，文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600 与单链接校验。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner 清理受管文件，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) 与 [H3-S7](../../work/h3/s7-changeset.md) |
 | 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |

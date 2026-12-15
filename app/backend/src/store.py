@@ -5,9 +5,9 @@ import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, undefer
 
 from db_models import (
     A2UIMessageRecord,
@@ -988,6 +988,144 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             run = self._execution_run(session, request, starting=False)
             self._artifacts.save_execution_spools(session, run, request, result)
+
+    def save_change_set_patch(
+        self,
+        run: RunRecord,
+        *,
+        artifact_id: str,
+        attempt_id: str,
+        execution_id: str,
+        tool_call_id: str,
+        size: int,
+        content_hash: str,
+        metadata: dict,
+    ) -> ArtifactRecord:
+        with self.sessions.begin() as session:
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None or attempt.run_id != run.id:
+                raise ValueError("ChangeSet Attempt 归属不符")
+            return self._artifacts.save_change_set_patch(
+                session,
+                run,
+                artifact_id=artifact_id,
+                attempt_id=attempt_id,
+                execution_id=execution_id,
+                tool_call_id=tool_call_id,
+                size=size,
+                content_hash=content_hash,
+                metadata=metadata,
+            )
+
+    def change_set_artifact(self, run_id: str, attempt_id: str) -> ArtifactRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(ArtifactRecord).where(
+                    ArtifactRecord.run_id == run_id,
+                    ArtifactRecord.attempt_id == attempt_id,
+                    ArtifactRecord.root_kind == "change_set_patch",
+                )
+            )
+
+    def reconcile_change_set_outcome(self, run_id: str, attempt_id: str, outcome: str) -> bool:
+        with self.sessions.begin() as session:
+            item = session.scalar(
+                select(ArtifactRecord).where(
+                    ArtifactRecord.run_id == run_id,
+                    ArtifactRecord.attempt_id == attempt_id,
+                    ArtifactRecord.root_kind == "change_set_patch",
+                )
+            )
+            if item is None:
+                return False
+            metadata = dict(item.change_set_metadata or {})
+            metadata["outcome"] = outcome
+            if outcome != "succeeded":
+                metadata["complete"] = False
+            item.change_set_metadata = metadata
+            return True
+
+    def change_set_artifacts_for_run(self, run_id: str) -> list[ArtifactRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ArtifactRecord)
+                    .options(
+                        undefer(ArtifactRecord.change_set_metadata),
+                        undefer(ArtifactRecord.attempt_id),
+                        undefer(ArtifactRecord.execution_id),
+                        undefer(ArtifactRecord.tool_call_id),
+                    )
+                    .where(
+                        ArtifactRecord.run_id == run_id,
+                        ArtifactRecord.root_kind == "change_set_patch",
+                    )
+                    .order_by(ArtifactRecord.created_at)
+                ).all()
+            )
+
+    def change_set_runtime_home(self, run_id: str, attempt_id: str) -> Path:
+        with self.sessions() as session:
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None or attempt.run_id != run_id:
+                raise ValueError("ChangeSet Attempt 归属不符")
+            snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
+            if snapshot is None or not snapshot.runtime_home:
+                raise ValueError("ChangeSet 运行根缺失")
+            return Path(snapshot.runtime_home)
+
+    def last_shell_start(self, run_id: str, attempt_id: str) -> dict | None:
+        with self.sessions() as session:
+            event = session.scalar(
+                select(RunEventRecord)
+                .where(
+                    RunEventRecord.run_id == run_id,
+                    RunEventRecord.attempt_id == attempt_id,
+                    RunEventRecord.type == "tool.started",
+                    RunEventRecord.payload["name"].as_string() == "shell",
+                )
+                .order_by(RunEventRecord.seq.desc())
+                .limit(1)
+            )
+            return dict(event.payload) if event is not None and isinstance(event.payload, dict) else None
+
+    def change_set_finalize_failed_exists(self, run_id: str, attempt_id: str) -> bool:
+        with self.sessions() as session:
+            return (
+                session.scalar(
+                    select(RunEventRecord.run_id)
+                    .where(
+                        RunEventRecord.run_id == run_id,
+                        RunEventRecord.attempt_id == attempt_id,
+                        RunEventRecord.type == "change_set.finalize_failed",
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+
+    def interrupted_change_set_attempts(self) -> list[tuple[RunRecord, str]]:
+        """返回启动中断后仍需 ChangeSet 证据结算的 Run/Attempt；无 Shell 的由 manager 跳过。"""
+        with self.sessions() as session:
+            if not self._attempts.schema_available(session):
+                return []
+            rows = session.execute(
+                select(RunRecord, RunAttemptRecord)
+                .join(RunAttemptRecord, RunAttemptRecord.run_id == RunRecord.id)
+                .where(
+                    RunRecord.status == "interrupted",
+                    RunAttemptRecord.status == "interrupted",
+                )
+                .order_by(RunRecord.id, RunAttemptRecord.attempt_no.desc())
+            ).all()
+        seen: set[str] = set()
+        result: list[tuple[RunRecord, str]] = []
+        for run, attempt in rows:
+            if run.id in seen:
+                continue
+            seen.add(run.id)
+            result.append((run, attempt.id))
+        return result
 
     def save_artifact(
         self,

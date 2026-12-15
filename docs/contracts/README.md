@@ -26,9 +26,9 @@
 
 ### 受管输出下载
 
-[FastAPI 路由](../../app/backend/src/api/routes/artifacts.py)沿用现有 Artifact GET 和本地令牌。普通文件仍可仅凭原请求下载，响应保留其登记的 `item.content_type`。`execution_spool` 额外要求显式传入与 Run 一致的 `conversation_id`，服务端检查唯一 owner、历史 Attempt、执行与工具事实；受管输出返回 `application/octet-stream`，模型只接收 ID 和摘要，不能据此自行读取。
+[FastAPI 路由](../../app/backend/src/api/routes/artifacts.py)沿用现有 Artifact GET 和本地令牌。普通文件仍可仅凭原请求下载，响应保留其登记的 `item.content_type`。`execution_spool` 与 `change_set_patch` 均要求显式传入与 Run 一致的 `conversation_id`。服务端检查唯一 owner、Run/Attempt/历史 Snapshot 和 runtime_home 精确映射；execution_spool 另核对已发布执行/工具事实，change_set_patch 核对 change_set_metadata 与 Execution/tool_call 关联。前者返回 `application/octet-stream`，后者返回 `text/x-diff`；模型只接收 ID 和摘要，不能据此自行读取。
 
-不传分页参数时下载全部**已存储**字节。指定 `offset` 或 `limit` 任一项即按零基字节分页，默认起点 0、页长 65536，页长范围 1–65536。普通附件完整下载返回 200 并保留实际媒体类型；受管输出完整与分页返回 200 二进制附件，`X-Artifact-Size` 为存储总字节数；末页可短，恰在末尾返回空页。超出末尾或普通附件请求分页返回 416，参数不合法返回 422。授权或校验不通过返回 403，未知 ID 返回 404。200 响应在 OpenAPI 中同时以 `*/*` 覆盖普通附件、以 `application/octet-stream` 描述受管输出。见 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 和[生成类型](../../packages/typescript/types/workbench-api.ts)；Web 用 Blob 消费，不按 JSON 或文本解码。
+不传分页参数时下载全部**已存储**字节。指定 `offset` 或 `limit` 任一项即按零基字节分页，默认起点 0、页长 65536，页长范围 1–65536。普通附件完整下载返回 200 并保留实际媒体类型；两类受管产物完整与分页返回 200 附件，`X-Artifact-Size` 为存储总字节数；末页可短，恰在末尾返回空页。超出末尾或普通附件请求分页返回 416，参数不合法返回 422。授权或校验不通过返回 403，未知 ID 返回 404。200 响应在 OpenAPI 中同时以 `*/*` 覆盖普通附件、以 `application/octet-stream` 描述 execution_spool；change_set_patch 的完整与分页响应为 `text/x-diff`；已登记但文件缺失返回 404，只有 finalize_failed 元数据、无可下载文件返回 409，不伪装为 403 权限错误。见 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 和[生成类型](../../packages/typescript/types/workbench-api.ts)；Web 用 Blob 消费，不按 JSON 或文本解码。
 
 ## 草案到采用
 

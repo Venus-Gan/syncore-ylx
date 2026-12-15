@@ -2976,7 +2976,7 @@
     "/api/workbench/artifacts/{artifact_id}": {
       "get": {
         "summary": "Artifact",
-        "description": "下载附件；仅 execution_spool 支持字节分页，指定 offset 或 limit 即分页，否则完整下载。",
+        "description": "下载附件；execution_spool/change_set_patch 支持字节分页，普通附件保持整份下载。",
         "operationId": "artifact_api_workbench_artifacts__artifact_id__get",
         "parameters": [
           {
@@ -3001,10 +3001,10 @@
                   "type": "null"
                 }
               ],
-              "description": "execution_spool 必填，必须是所属 Run 的会话",
+              "description": "execution_spool/change_set_patch 必填，必须是所属 Run 的会话",
               "title": "Conversation Id"
             },
-            "description": "execution_spool 必填，必须是所属 Run 的会话"
+            "description": "execution_spool/change_set_patch 必填，必须是所属 Run 的会话"
           },
           {
             "name": "offset",
@@ -3049,9 +3049,15 @@
         ],
         "responses": {
           "200": {
-            "description": "普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，末页可短读，offset 等于存储大小时返回空页。",
+            "description": "普通附件保留实际媒体类型；execution_spool 为 application/octet-stream，change_set_patch 为 text/x-diff；两类受管产物均支持 offset/limit 分页，末页可短读，offset 等于存储大小时返回空页。",
             "content": {
               "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/x-diff": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3077,10 +3083,13 @@
             "description": "无权读取、关联无效或文件校验失败"
           },
           "404": {
-            "description": "产物不存在"
+            "description": "产物不存在；change_set_patch 已登记但文件缺失且非 finalize_failed"
+          },
+          "409": {
+            "description": "change_set_patch 只有 finalize_failed 元数据、无可下载文件"
           },
           "416": {
-            "description": "offset 超出已存储字节数或普通产物不支持分页"
+            "description": "offset 超出受管产物字节数、分页参数越界或普通产物不支持分页"
           },
           "422": {
             "description": "Validation Error",
@@ -6250,6 +6259,276 @@
         ],
         "title": "RunInvocationDTO"
       },
+      "RunTraceAttemptDTO": {
+        "properties": {
+          "attempt_id": {
+            "type": "string",
+            "title": "Attempt Id"
+          },
+          "change_set_id": {
+            "type": "string",
+            "title": "Change Set Id"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceFileDTO"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt_id",
+          "change_set_id",
+          "complete"
+        ],
+        "title": "RunTraceAttemptDTO"
+      },
+      "RunTraceChangeSetDTO": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "attempt_id": {
+            "type": "string",
+            "title": "Attempt Id"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "tool_call_id": {
+            "type": "string",
+            "title": "Tool Call Id"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "history_limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "History Limitations"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceFileDTO"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RunTraceChangeSummaryDTO"
+          },
+          "patch_sha256": {
+            "type": "string",
+            "title": "Patch Sha256"
+          },
+          "patch_size": {
+            "type": "integer",
+            "title": "Patch Size"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceAttemptDTO"
+            },
+            "type": "array",
+            "title": "Attempts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "attempt_id",
+          "execution_id",
+          "tool_call_id",
+          "complete",
+          "summary",
+          "patch_sha256",
+          "patch_size",
+          "outcome"
+        ],
+        "title": "RunTraceChangeSetDTO"
+      },
+      "RunTraceChangeSummaryDTO": {
+        "properties": {
+          "files": {
+            "type": "integer",
+            "title": "Files",
+            "default": 0
+          },
+          "added": {
+            "type": "integer",
+            "title": "Added",
+            "default": 0
+          },
+          "modified": {
+            "type": "integer",
+            "title": "Modified",
+            "default": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted",
+            "default": 0
+          },
+          "renamed": {
+            "type": "integer",
+            "title": "Renamed",
+            "default": 0
+          },
+          "type_changed": {
+            "type": "integer",
+            "title": "Type Changed",
+            "default": 0
+          },
+          "binary": {
+            "type": "integer",
+            "title": "Binary",
+            "default": 0
+          },
+          "oversized": {
+            "type": "integer",
+            "title": "Oversized",
+            "default": 0
+          },
+          "additions": {
+            "type": "integer",
+            "title": "Additions",
+            "default": 0
+          },
+          "deletions": {
+            "type": "integer",
+            "title": "Deletions",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "RunTraceChangeSummaryDTO"
+      },
+      "RunTraceCommandDTO": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "attempt_id": {
+            "type": "string",
+            "title": "Attempt Id"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "tool_call_id": {
+            "type": "string",
+            "title": "Tool Call Id"
+          },
+          "command_display": {
+            "type": "string",
+            "title": "Command Display"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "timed_out": {
+            "type": "boolean",
+            "title": "Timed Out",
+            "default": false
+          },
+          "cancelled": {
+            "type": "boolean",
+            "title": "Cancelled",
+            "default": false
+          },
+          "unknown_side_effects": {
+            "type": "boolean",
+            "title": "Unknown Side Effects",
+            "default": false
+          },
+          "output_limit_reached": {
+            "type": "boolean",
+            "title": "Output Limit Reached",
+            "default": false
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "artifact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Artifact Ids"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "attempt_id",
+          "execution_id",
+          "tool_call_id",
+          "command_display",
+          "status"
+        ],
+        "title": "RunTraceCommandDTO"
+      },
       "RunTraceDTO": {
         "properties": {
           "run_id": {
@@ -6308,6 +6587,30 @@
             },
             "type": "array",
             "title": "Invocations"
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceCommandDTO"
+            },
+            "type": "array",
+            "title": "Commands"
+          },
+          "change_sets": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceChangeSetDTO"
+            },
+            "type": "array",
+            "title": "Change Sets"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTraceReportDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6317,6 +6620,100 @@
           "started_at"
         ],
         "title": "RunTraceDTO"
+      },
+      "RunTraceFileDTO": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "old_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Path"
+          },
+          "binary": {
+            "type": "boolean",
+            "title": "Binary",
+            "default": false
+          },
+          "oversized": {
+            "type": "boolean",
+            "title": "Oversized",
+            "default": false
+          },
+          "additions": {
+            "type": "integer",
+            "title": "Additions",
+            "default": 0
+          },
+          "deletions": {
+            "type": "integer",
+            "title": "Deletions",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "status"
+        ],
+        "title": "RunTraceFileDTO"
+      },
+      "RunTraceReportDTO": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "unverified"
+            ],
+            "title": "Status"
+          },
+          "changed_files": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceFileDTO"
+            },
+            "type": "array",
+            "title": "Changed Files"
+          },
+          "verified_tests": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceVerifiedTestDTO"
+            },
+            "type": "array",
+            "title": "Verified Tests"
+          },
+          "unverified": {
+            "items": {
+              "$ref": "#/components/schemas/RunTraceUnverifiedDTO"
+            },
+            "type": "array",
+            "title": "Unverified"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "RunTraceReportDTO"
       },
       "RunTraceStepDTO": {
         "properties": {
@@ -6388,6 +6785,52 @@
           "started_at"
         ],
         "title": "RunTraceStepDTO"
+      },
+      "RunTraceUnverifiedDTO": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTraceCommandDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "RunTraceUnverifiedDTO"
+      },
+      "RunTraceVerifiedTestDTO": {
+        "properties": {
+          "tool_call_id": {
+            "type": "string",
+            "title": "Tool Call Id"
+          },
+          "command_display": {
+            "type": "string",
+            "title": "Command Display"
+          },
+          "exit_code": {
+            "type": "integer",
+            "title": "Exit Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool_call_id",
+          "command_display",
+          "exit_code"
+        ],
+        "title": "RunTraceVerifiedTestDTO"
       },
       "SecretStoreStatusDTO": {
         "properties": {

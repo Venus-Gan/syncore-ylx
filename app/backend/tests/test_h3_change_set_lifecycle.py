@@ -1170,3 +1170,25 @@ async def test_cancel_during_slow_finalize_shields_evidence_task(tmp_path: Path)
     assert store.get_run(run.id).status == "running"
     assert await loop._settle_cancel(run, "host_closing", "interrupted") is True
     assert store.get_run(run.id).status == "interrupted"
+
+
+@pytest.mark.asyncio
+async def test_repeated_cancel_does_not_duplicate_finalize_or_consume_baseline(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    manager = _SlowManager()
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=manager,
+    )
+    first = asyncio.create_task(loop.cancel(run.id))
+    await asyncio.wait_for(manager.started.wait(), timeout=2)
+    second = asyncio.create_task(loop.cancel(run.id))
+    await asyncio.sleep(0)
+    manager.release.set()
+    await asyncio.wait_for(asyncio.gather(first, second), timeout=2)
+    assert store.get_run(run.id).status == "cancelled"
+    assert manager.calls == ["cancelled"]

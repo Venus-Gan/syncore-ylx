@@ -1,6 +1,6 @@
 # H3-S8 阶段 A 真实 Provider 预检与隔离编码夹具
 
-[Issue #15](https://github.com/Venus-Gan/syncore-ylx/issues/15) 的最终门禁见 [H3 Spec §9](../../specs/local-harness/h3-execution-sandbox.md) 和 [ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。本阶段只验证 Provider 工具协议和测试夹具。生产 `bash`、`execute` 仍在 `DISABLED_TOOL_NAMES` 中，`shell` 未加入白名单。
+[Issue #15](https://github.com/Venus-Gan/syncore-ylx/issues/15) 的最终门禁见 [H3 Spec §9](../../specs/local-harness/h3-execution-sandbox.md) 和 [ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。本阶段只验证 Provider 工具协议和测试夹具。阶段 A 完成时生产 `shell` 尚未开放。当前复现入口见[生产装配复验](s8-production-smoke.md)。
 
 ## 预检记录
 
@@ -16,6 +16,8 @@
 [探针](../../../app/backend/tests/h3_provider.py) 对没有路径的 HTTPS 配置补 `/v1`，保留显式前缀。无重定向、无重试，最多读取 1 MiB 加一个判超限字节。HTTP 失败只记录状态与错误类别。成功不代表真实 Agent 已能编码。
 
 ## 复现
+
+当前脚本先复核持久化 ToolchainGrant 和快照摘要，并确认 `allowed_tools_for_run(allow_shell=False)` 不含 `shell`。`security_snapshot.allowed_tools` 记录策略上限，`bash`、`execute` 继续禁用。本页命令仅测试受限夹具。
 
 从仓库根目录执行。需要 Linux、可用的 bwrap、Git、mise 锁定的 Python 3.13 和按后端锁文件准备好的开发环境。以下命令不安装依赖。`H3_PROVIDER_ENV` 由调用者指向仓库外的私有配置文件。只有真实请求才在子 Shell 中加载，关闭命令跟踪。请勿把配置文件、凭据、原始响应或环境转储写入报告。
 

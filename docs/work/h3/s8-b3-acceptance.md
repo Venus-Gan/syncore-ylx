@@ -13,6 +13,8 @@
 
 ## 固定采样条件
 
+下面的脚本、清单摘要和挂载结构对应采样提交 `966fb57`。当前代码按 Host 完整根分开挂载，复现入口及新摘要见[生产装配复验](s8-production-smoke.md)。
+
 先提交修复 `966fb57`，再用该版本的[采样脚本](../../../app/backend/tests/h3_real_agent.py) 和 [B1 的启动方式](s8-real-agent.md) 交替运行两项任务，每进程一个样本，每次新建 Git 仓库、Store、Agent、Run 和 Attempt。每份 JSON 的 `sample` 均为 1，`batch_index` 表示任务内序号，`runner_exit` 为进程退出码。三批共 14 个 Run ID 与 14 个 Attempt ID 分别互不重复。
 
 沿用仓库外权限 0600 的 Provider 配置、deepseek-v4.1-flash-1214、流式 Chat Completions、Octop、Linux x86_64 和 bwrap 0.11.1。B2 的任务桩、测试、消息和闭环断言保持不变。原提示仍说 PATH 只含 Python 和 pytest，且 ls、cat 不可用。这与新增授权不符，为保持可比性保留了原文。门禁前仅在验收环境启用 shell。脚本改用 Coordinator.start_run 等待真实终态，额外要求 Run 成功。

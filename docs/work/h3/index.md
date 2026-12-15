@@ -24,7 +24,7 @@
 | H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取、删除生命周期与三层事件 |
 | H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | 已集成验收：A 最小输入与一次性 hash/TTL 审批；B1 HostShellExecutor、真实 standing sandbox 与 git_write 单次审批；B2 Agent shell 工具、人类审批接线、默认关闭装配与复审修复；[A 证据](s6-shell-approval.md)、[B1 证据](s6-b1-host-shell.md)、[B2 证据](s6-b2-agent-tool.md)，该切片结束时白名单关闭 |
 | H3-S7 | [#14 ChangeSet 与编码验证报告](https://github.com/Venus-Gan/syncore-ylx/issues/14) | #13 | 已集成验收：脏工作区、多 Attempt、非 Git 限制、patch 与 RunTrace；[阶段 A/B1/B2 证据](s7-changeset.md) |
-| H3-S8 | [#15 真实编码闭环验收与生产开放](https://github.com/Venus-Gan/syncore-ylx/issues/15) | #14 | [阶段 A 预检与隔离夹具](s8-provider-fixtures.md)、[B1 两个真实 Agent 样本](s8-real-agent.md)，1/2 完成闭环。[B2 六次独立采样、HTTP 审批与安全矩阵](s8-b2-acceptance.md) 中 3/6 通过。[B3 修复后复验](s8-b3-acceptance.md) 6/6，生产 shell 由冻结授权控制 |
+| H3-S8 | [#15 真实编码闭环验收与生产开放](https://github.com/Venus-Gan/syncore-ylx/issues/15) | #14 | [阶段 A 预检与隔离夹具](s8-provider-fixtures.md)、[B1 两个真实 Agent 样本](s8-real-agent.md)，1/2 完成闭环。[B2 六次独立采样、HTTP 审批与安全矩阵](s8-b2-acceptance.md) 中 3/6 通过。[B3 修复后复验](s8-b3-acceptance.md) 6/6。[生产装配复验](s8-production-smoke.md) 完成真实自修，生产 shell 由冻结授权控制 |
 
 依赖图：
 

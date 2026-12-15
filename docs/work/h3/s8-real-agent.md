@@ -2,7 +2,7 @@
 
 [Issue #15](https://github.com/Venus-Gan/syncore-ylx/issues/15) · [验收标准 §9.3](../../specs/local-harness/h3-execution-sandbox.md) · [阶段 A](s8-provider-fixtures.md) · [Runner](../../../app/backend/tests/h3_real_agent.py)
 
-以 `bf7eb4c` 为起点，使用 `deepseek-v4.1-flash-1214`、OpenAI Chat Completions 流式工具调用、Octop、Linux bwrap、Python 3.13.18 和 pytest 9.2.0。每个任务只采一次，使用独立进程、临时 Git 初始提交、Store、工作区、Agent、Run 与 Attempt。首次失败后修复了工具错误回传，并向第二个样本明确说明 PATH 限制。两个样本使用的条件有变化，合计 **1/2（50%）** 仅描述本次观测，无法据此估计修复后成功率。生产 Shell 仍关闭。
+以 `bf7eb4c` 为起点，使用 `deepseek-v4.1-flash-1214`、OpenAI Chat Completions 流式工具调用、Octop、Linux bwrap、Python 3.13.18 和 pytest 9.2.0。每个任务只采一次，使用独立进程、临时 Git 初始提交、Store、工作区、Agent、Run 与 Attempt。首次失败后修复了工具错误回传，并向第二个样本明确说明 PATH 限制。两个样本使用的条件有变化，合计 **1/2（50%）** 仅描述本次观测，无法据此估计修复后成功率。B1 结束时生产 Shell 仍关闭。
 
 | 任务及脱敏证据 | Run ID | HTTP 200 次数 | Shell 退出码 | 样本成功率 | Runner 退出码 |
 | --- | --- | ---: | --- | ---: | ---: |
@@ -36,7 +36,7 @@
 
 ## 复现与边界
 
-仅在需要**新的真实样本**时执行。按阶段 A 准备锁定的后端虚拟环境。将 `H3_PROVIDER_ENV` 指向仓库外 0600 配置，每个任务独立执行下列子 Shell，`TASK` 取 `inclusive` 或 `pages`。当前代码包含回传修复和修订后的 PATH 提示。
+仅在需要**新的真实样本**时执行。按阶段 A 准备锁定的后端虚拟环境。将 `H3_PROVIDER_ENV` 指向仓库外 0600 配置，每个任务独立执行下列子 Shell，`TASK` 取 `inclusive` 或 `pages`。当前脚本通过 Settings 和 Coordinator 走生产准入，核对冻结授权并在请求额外权限时拒绝。当前示例清单、逐次证据与门禁说明见[生产装配复验](s8-production-smoke.md)。
 
 ~~~bash
 (

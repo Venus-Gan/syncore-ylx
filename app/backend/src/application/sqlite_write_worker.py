@@ -1,15 +1,28 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import contextvars
+import threading
 from collections.abc import Callable
+from concurrent.futures import Future as ConcurrentFuture
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
 from errors import WorkbenchError
 
 T = TypeVar("T")
+
+
+class SQLiteWriteSettledCancelled(asyncio.CancelledError):
+    """调用方已取消，但 SQLite 写单元已成功落定；result 是已提交的返回值。
+
+    只有写单元已完成 commit 的路径才抛这个子类。调用方据此补做提交后的
+    非事务动作（启动新 Attempt、继续结算等），最后仍向上传播取消。
+    """
+
+    def __init__(self, result: Any) -> None:
+        super().__init__("SQLite 写单元已落定")
+        self.result = result
 
 
 async def wait_for_settled(future: asyncio.Future[Any]) -> None:
@@ -47,38 +60,62 @@ class SQLiteWriteWorker:
         self.max_workers = max_workers
         self.max_pending = max_pending
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="syncore-sqlite-write")
-        self._pending: set[asyncio.Future[Any]] = set()
+        # 以底层 concurrent.future 的落定为准。asyncio.wrap_future 的包装 Future
+        # 可被单独 cancel 而线程仍在执行，不能让它的 done 状态提前释放准入。
+        self._pending: set[ConcurrentFuture[Any]] = set()
+        self._pending_lock = threading.Lock()
         self._closed = False
 
     @property
     def pending_count(self) -> int:
         """尚未落定的写单元数（含排队与执行中）。"""
-        return sum(1 for future in self._pending if not future.done())
+        with self._pending_lock:
+            return len(self._pending)
 
-    def submit(self, operation: Callable[[], T]):
-        """把完整同步单元提交到有界线程池；超过首版准入容量时明确冲突。"""
-        if self._closed:
-            raise WorkbenchError("sqlite_write_worker_closed", "SQLite 写 worker 已关闭", 503)
-        if self.pending_count >= self.max_pending:
-            raise WorkbenchError("sqlite_write_worker_busy", "SQLite 写 worker 已满，请稍后重试", 503)
+    def _forget_pending(self, future: ConcurrentFuture[Any]) -> None:
+        with self._pending_lock:
+            self._pending.discard(future)
+
+    def _submit(self, operation: Callable[[], T]) -> asyncio.Future[T]:
+        """内部调度原语；只由 run/submit 的遮罩取消路径使用原始 Future。"""
+        with self._pending_lock:
+            if self._closed:
+                raise WorkbenchError("sqlite_write_worker_closed", "SQLite 写 worker 已关闭", 503)
+            if len(self._pending) >= self.max_pending:
+                raise WorkbenchError("sqlite_write_worker_busy", "SQLite 写 worker 已满，请稍后重试", 503)
         loop = asyncio.get_running_loop()
         context = contextvars.copy_context()
-        future = loop.run_in_executor(self._executor, context.run, operation)
-        self._pending.add(future)
-        future.add_done_callback(self._pending.discard)
-        return future
+        concurrent = self._executor.submit(context.run, operation)
+        with self._pending_lock:
+            self._pending.add(concurrent)
+        concurrent.add_done_callback(self._forget_pending)
+        return asyncio.wrap_future(concurrent, loop=loop)
+
+    def submit(self, operation: Callable[[], T]) -> asyncio.Task[T]:
+        """提交完整同步单元为 Task；取消沿 run 的落定与准入释放语义。"""
+        with self._pending_lock:
+            if self._closed:
+                raise WorkbenchError("sqlite_write_worker_closed", "SQLite 写 worker 已关闭", 503)
+            if len(self._pending) >= self.max_pending:
+                raise WorkbenchError("sqlite_write_worker_busy", "SQLite 写 worker 已满，请稍后重试", 503)
+        return asyncio.create_task(self.run(operation))
 
     async def run(self, operation: Callable[[], T]) -> T:
         """运行一个完整同步单元；调用方取消也要等已启动事务落定后再传播。"""
-        future = self.submit(operation)
+        future = self._submit(operation)
         try:
             return await asyncio.shield(future)
         except asyncio.CancelledError:
             # 线程无法被取消。等待 commit/rollback 完成才让 finally 释放准入，
             # 绝不能把 await 的 CancelledError 当作事务已回滚或允许重入。
             await wait_for_settled(future)
-            with contextlib.suppress(BaseException):
-                future.result()
+            if not future.cancelled():
+                try:
+                    result = future.result()
+                except BaseException:
+                    pass
+                else:
+                    raise SQLiteWriteSettledCancelled(result) from None
             raise
 
     async def close(self) -> None:
@@ -86,3 +123,14 @@ class SQLiteWriteWorker:
             return
         self._closed = True
         await asyncio.to_thread(self._executor.shutdown, wait=True)
+
+
+async def continue_after_settled_write(operation, continuation: Callable[[Any], None]):
+    """执行一次写操作；提交落定后才取消时仍调用 continuation，再传播取消。"""
+    try:
+        result = await operation
+    except SQLiteWriteSettledCancelled as exc:
+        continuation(exc.result)
+        raise
+    continuation(result)
+    return result

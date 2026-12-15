@@ -129,19 +129,24 @@ async def test_slow_subscriber_disconnect_reconnects_without_seq_gap(tmp_path, c
         subscriber_queue_size=1,
     )
     events = journal.events(run.id, 0)
-    assert (await anext(events))["seq"] == 1
+    first = await anext(events)
+    assert first["seq"] == 1
     await journal.emit(run, "message.completed", {"text": "一"})
     await journal.emit(run, "message.completed", {"text": "二"})
+    assert not journal.subscribers.get(run.id)
+    assert any("slow SSE subscriber disconnected" in record.message for record in caplog.records)
+    await events.aclose()
 
-    replay = [await asyncio.wait_for(anext(events), timeout=1) for _ in range(2)]
+    # 断连后不是继续读原生成器，而是从最后已交付游标建立新订阅补齐 backlog。
+    reconnected = journal.events(run.id, first["seq"])
+    replay = [await asyncio.wait_for(anext(reconnected), timeout=1) for _ in range(2)]
     assert [item["seq"] for item in replay] == [2, 3]
     assert replay[-1]["type"] == "message.completed"
     await journal.emit(run, "message.completed", {"text": "三"})
-    live = await asyncio.wait_for(anext(events), timeout=1)
+    live = await asyncio.wait_for(anext(reconnected), timeout=1)
     assert live["seq"] == 4
     assert live["type"] == "message.completed"
-    assert any("slow SSE subscriber disconnected" in record.message for record in caplog.records)
-    await events.aclose()
+    await reconnected.aclose()
     await worker.close()
 
 
@@ -221,16 +226,17 @@ async def test_event_journal_repeated_cancellation_keeps_committed_event_publish
 
 
 @pytest.mark.asyncio
-async def test_terminal_event_not_closed_by_post_commit_cleanup(tmp_path):
+async def test_terminal_event_survives_cancellation_during_post_commit_cleanup(tmp_path, settings):
+    from runtime_fake import FakeRuntime
+
     store = _store(tmp_path)
     conversation = store.list_conversations()[0]
-    run, _ = store.create_run(conversation.id, "h4-p2-terminal-12345678", "终态")
-    store.transition(run.id, "pending", "running")
+    run, _ = store.create_run(conversation.id, "h4-p2-terminal-12345678", "hello")
     worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
     journal = EventJournal(store, heartbeat_seconds=0, snapshot_provider=lambda _: {}, write_worker=worker)
     loop = ExecutionLoop(
         store,
-        runtime=None,
+        runtime=FakeRuntime(settings),
         journal=journal,
         normalize_hitl_event=lambda event: event,
         write_worker=worker,
@@ -247,27 +253,28 @@ async def test_terminal_event_not_closed_by_post_commit_cleanup(tmp_path):
         return original_cancel_shell(run_id)
 
     store.cancel_shell_approvals = blocked_cancel_shell
-    settle = asyncio.create_task(
-        loop._settle_terminal(
-            run,
-            "succeeded",
-            None,
-            {"status": "succeeded"},
-            attempt_id=store.current_attempt_id(run.id),
-        )
-    )
+    loop.start_run(run.id, "hello")
+    execution = loop.tasks[run.id]
     try:
         assert await asyncio.to_thread(entered.wait, 1)
         assert store.get_run(run.id).status == "succeeded"
+        while True:
+            ready = await asyncio.wait_for(anext(events), timeout=1)
+            if ready.get("type") == "heartbeat":
+                break
+        execution.cancel()
+        await asyncio.sleep(0)
+        assert not execution.done()
         assert await asyncio.wait_for(anext(events), timeout=1) == {"type": "heartbeat"}
         release.set()
-        assert await asyncio.wait_for(settle, timeout=1) is True
+        await asyncio.wait_for(execution, timeout=1)
         terminal = await asyncio.wait_for(anext(events), timeout=1)
         assert terminal["type"] == "run.completed"
         with pytest.raises(StopAsyncIteration):
             await asyncio.wait_for(anext(events), timeout=1)
     finally:
         release.set()
-        await settle
+        if not execution.done():
+            await asyncio.wait_for(execution, timeout=1)
         await events.aclose()
         await worker.close()

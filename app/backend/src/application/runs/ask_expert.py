@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from application.ports import RuntimeLocks
 from application.runs.ports import AskExpertContext, RuntimeAdapter
-from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
+from application.sqlite_write_worker import SQLiteWriteSettledCancelled, SQLiteWriteWorker, run_sqlite_write
 from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -65,6 +65,20 @@ class _InvocationStart:
     invocation: Any
     payload: dict
     thread_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RunSnapshot:
+    id: str
+    conversation_id: str
+    operation_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _InvocationSnapshot:
+    id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
 
 
 @dataclass
@@ -150,7 +164,13 @@ class AskExpertService:
             lock_ids.add(preview.expert_id)
         # 同实例子调用沿用原有串行等待语义；该调用锁只隔离子调用，不替代共享实例准入锁。
         async with self._call_lock(target):
-            execution, start = await self._admit_invocation(context, target, lock_ids)
+            try:
+                execution, start = await self._admit_invocation(context, target, lock_ids)
+            except SQLiteWriteSettledCancelled as exc:
+                # 准入写事务已经提交；取消不能把已占用的 Invocation 留成 running。
+                execution, start = exc.result
+                await self._invoke_locked(context, execution, clean_task, start)
+                raise
             return await self._invoke_locked(context, execution, clean_task, start)
 
     def _call_lock(self, workspace_expert_id: str) -> asyncio.Lock:
@@ -161,7 +181,11 @@ class AskExpertService:
         async with self.locks.locked_runtimes(lock_ids):
             execution = self.store.workspace_expert_execution(target)
             self._validate_execution(context, execution)
-            start = await run_sqlite_write(self.write_worker, lambda: self._begin_invocation(context, execution))
+            try:
+                start = await run_sqlite_write(self.write_worker, lambda: self._begin_invocation(context, execution))
+            except SQLiteWriteSettledCancelled as exc:
+                exc.result = (execution, exc.result)
+                raise
         return execution, start
 
     def _begin_invocation(self, context: AskExpertContext, execution: WorkspaceExpertExecution) -> _InvocationStart:
@@ -191,8 +215,12 @@ class AskExpertService:
             expected_attempt_id=context.attempt_id,
         )
         return _InvocationStart(
-            run=run,
-            invocation=invocation,
+            run=_RunSnapshot(run.id, run.conversation_id, run.operation_id),
+            invocation=_InvocationSnapshot(
+                invocation.id,
+                invocation.parent_invocation_id,
+                invocation.workspace_expert_id,
+            ),
             payload=self._payload(context, invocation),
             thread_id=thread_id,
         )

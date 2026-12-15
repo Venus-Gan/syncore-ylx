@@ -16,8 +16,15 @@ from application.runs.journal import (
 )
 from application.runs.loop import ExecutionLoop, safe_error
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
-from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
+from application.sqlite_write_worker import (
+    SQLiteWriteSettledCancelled,
+    SQLiteWriteWorker,
+    continue_after_settled_write,
+    run_sqlite_write,
+    wait_for_settled,
+)
 from approval_actions import normalize_hitl_event
+from domain.execution import TERMINAL_STATUSES
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
 
@@ -179,20 +186,23 @@ class RunCoordinator:
         await self.loop.cancel(run_id)
 
     async def retry(self, run_id: str) -> None:
-        retry = asyncio.create_task(self.admission.retry_run(run_id))
-        try:
-            run, message = await asyncio.shield(retry)
-        except asyncio.CancelledError:
-            await wait_for_settled(retry)
-            if not retry.cancelled():
-                try:
-                    run, message = retry.result()
-                except Exception:
-                    pass
-                else:
-                    self.loop.start_run(run.id, message)
-            raise
-        self.loop.start_run(run.id, message)
+        previous = self.loop.tasks.get(run_id)
+        if previous is not None and not previous.done() and self.store.get_run(run_id).status in TERMINAL_STATUSES:
+            # 旧 Attempt 的终态提交已可见但清理可能还没退出；先等旧任务收尾，
+            # 否则新 Attempt 已落库，start_run 会因旧任务仍在 tasks 中拒绝启动。
+            try:
+                await asyncio.shield(previous)
+            except asyncio.CancelledError:
+                if not previous.cancelled():
+                    raise
+            except Exception:
+                pass
+
+        def start(result: tuple) -> None:
+            run, message = result
+            self.loop.start_run(run.id, message)
+
+        await continue_after_settled_write(self.admission.retry_run(run_id), start)
 
     async def settle_unknown(
         self,
@@ -222,16 +232,39 @@ class RunCoordinator:
         expected_interrupt_id: str | None = None,
     ) -> None:
         run = self.store.get_run(run_id)
-        approval_id = await run_sqlite_write(
-            self.sqlite_write_worker,
-            lambda: self.store.claim_approval(
-                run_id,
-                decision,
-                answer=answer,
-                expected_action_hash=expected_action_hash,
-                expected_interrupt_id=expected_interrupt_id,
-            ),
-        )
+        try:
+            approval_id = await run_sqlite_write(
+                self.sqlite_write_worker,
+                lambda: self.store.claim_approval(
+                    run_id,
+                    decision,
+                    answer=answer,
+                    expected_action_hash=expected_action_hash,
+                    expected_interrupt_id=expected_interrupt_id,
+                ),
+            )
+        except SQLiteWriteSettledCancelled as exc:
+            approval_id = exc.result
+            await self._finish_claimed_approval(run, run_id, approval_id, decision, answer)
+            raise
+        await self._finish_claimed_approval(run, run_id, approval_id, decision, answer)
+
+    async def _finish_claimed_approval(
+        self, run, run_id: str, approval_id: str, decision: str, answer: str | None
+    ) -> None:
+        """审批领取一经提交必须完成恢复；调用方再次取消也不能跳过。"""
+        task = asyncio.create_task(self._complete_claimed_approval(run, run_id, approval_id, decision, answer))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await wait_for_settled(task)
+            if not task.cancelled():
+                task.result()
+            raise
+
+    async def _complete_claimed_approval(
+        self, run, run_id: str, approval_id: str, decision: str, answer: str | None
+    ) -> None:
         resume = await run_sqlite_write(self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id))
         resume["answer"] = answer
         logger.info(

@@ -6,7 +6,7 @@ import threading
 import pytest
 from sqlalchemy import text
 
-from application.sqlite_write_worker import SQLiteWriteWorker
+from application.sqlite_write_worker import SQLiteWriteSettledCancelled, SQLiteWriteWorker
 from errors import WorkbenchError
 from store import WorkbenchStore
 
@@ -115,7 +115,7 @@ async def test_sqlite_write_worker_repeated_cancellation_waits_for_settlement_be
     assert not task.done()
     assert worker.pending_count == 1
     with pytest.raises(WorkbenchError) as busy:
-        worker.submit(lambda: "too-early")
+        await worker.submit(lambda: "too-early")
     assert busy.value.code == "sqlite_write_worker_busy"
 
     release.set()
@@ -127,7 +127,36 @@ async def test_sqlite_write_worker_repeated_cancellation_waits_for_settlement_be
 
 
 @pytest.mark.asyncio
-async def test_run_commands_keeps_starting_after_commit_when_caller_cancelled():
+async def test_sqlite_write_worker_submit_cancellation_waits_for_settlement_before_reentry():
+    worker = SQLiteWriteWorker(max_workers=1, max_pending=1)
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking():
+        started.set()
+        assert release.wait(5)
+        return "settled"
+
+    submission = worker.submit(blocking)
+    assert isinstance(submission, asyncio.Task)
+    assert await asyncio.to_thread(started.wait, 1)
+    submission.cancel()
+    await asyncio.sleep(0)
+    assert not submission.done()
+    assert worker.pending_count == 1
+    with pytest.raises(WorkbenchError) as busy:
+        await worker.run(lambda: "too-early")
+    assert busy.value.code == "sqlite_write_worker_busy"
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(submission, timeout=1)
+    assert worker.pending_count == 0
+    await worker.close()
+
+
+@pytest.mark.asyncio
+async def test_run_commands_does_not_start_when_cancelled_while_waiting_for_admission():
     from types import SimpleNamespace
 
     from application.runs.api_use_cases import RunCommands
@@ -152,8 +181,33 @@ async def test_run_commands_keeps_starting_after_commit_when_caller_cancelled():
     await admission.entered.wait()
     task.cancel()
     await asyncio.sleep(0)
-    assert not task.done()
-    admission.release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=1)
+    assert admission.started == []
+
+
+@pytest.mark.asyncio
+async def test_run_commands_keeps_starting_after_committed_admission_is_cancelled():
+    from types import SimpleNamespace
+
+    from application.runs.api_use_cases import RunCommands
+
+    class Admission:
+        def __init__(self):
+            self.entered = asyncio.Event()
+            self.started: list[tuple[str, str]] = []
+
+        async def admit(self, conversation_id, operation_id, message):
+            self.entered.set()
+            raise SQLiteWriteSettledCancelled(SimpleNamespace(idempotent_replay=False, run=SimpleNamespace(id="run-1")))
+
+        def start(self, run_id, message):
+            self.started.append((run_id, message))
+
+    admission = Admission()
+    service = RunCommands(admission, object())
+    task = asyncio.create_task(service.create("conversation-1", "operation-1", "hello"))
+    await admission.entered.wait()
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(task, timeout=1)
     assert admission.started == [("run-1", "hello")]
@@ -200,14 +254,14 @@ def test_application_wires_one_shared_sqlite_write_worker(settings):
         assert app.state.services.workspace_commands.write_worker is worker
 
         calls = 0
-        original_submit = worker.submit
+        original_run = worker.run
 
-        def counting_submit(operation):
+        async def counting_run(operation):
             nonlocal calls
             calls += 1
-            return original_submit(operation)
+            return await original_run(operation)
 
-        worker.submit = counting_submit
+        worker.run = counting_run
         bootstrap = client.get("/api/workbench/bootstrap").json()
         response = client.patch(
             f"/api/workbench/workspaces/{bootstrap['current_workspace_id']}/runtime-config",
@@ -218,3 +272,242 @@ def test_application_wires_one_shared_sqlite_write_worker(settings):
     with pytest.raises(WorkbenchError) as closed:
         worker.submit(lambda: None)
     assert closed.value.code == "sqlite_write_worker_closed"
+
+
+@pytest.mark.asyncio
+async def test_run_retry_cancelled_while_waiting_for_admission_does_not_start():
+    from types import SimpleNamespace
+
+    from coordinator import RunCoordinator
+
+    class Admission:
+        def __init__(self):
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def retry_run(self, run_id):
+            self.entered.set()
+            await self.release.wait()
+            return SimpleNamespace(id=run_id), "hello"
+
+    class Loop:
+        tasks: dict = {}
+
+        def __init__(self):
+            self.started = []
+
+        def start_run(self, run_id, message, resume_decision=None):
+            self.started.append((run_id, message))
+
+    coordinator = RunCoordinator.__new__(RunCoordinator)
+    coordinator.admission = Admission()
+    coordinator.loop = Loop()
+    task = asyncio.create_task(coordinator.retry("run-1"))
+    await coordinator.admission.entered.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=1)
+    assert coordinator.loop.started == []
+
+
+@pytest.mark.asyncio
+async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_attempt(tmp_path, settings):
+    from coordinator import RunCoordinator
+    from runtime_fake import FakeRuntime
+
+    store = _store(tmp_path)
+    store.ensure_default("deepseek-chat", tmp_path / "workspace")
+    worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
+    coordinator = RunCoordinator(store, FakeRuntime(settings), sqlite_write_worker=worker)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "h4-p2-retry-cleanup-12345678", "hello")
+    original_cancel_shell = store.cancel_shell_approvals
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_cancel_shell(run_id):
+        entered.set()
+        assert release.wait(5)
+        return original_cancel_shell(run_id)
+
+    store.cancel_shell_approvals = blocked_cancel_shell
+    coordinator.start_run(run.id, "hello")
+    execution = coordinator.tasks[run.id]
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        assert store.get_run(run.id).status == "succeeded"
+        retry = asyncio.create_task(coordinator.retry(run.id))
+        await asyncio.sleep(0)
+        assert not retry.done()
+        assert len(store.attempts_for_run(run.id)) == 1
+        release.set()
+        await asyncio.wait_for(retry, timeout=5)
+        await asyncio.wait_for(execution, timeout=1)
+        assert len(store.attempts_for_run(run.id)) == 2
+        await asyncio.wait_for(coordinator.tasks[run.id], timeout=5)
+        assert store.get_run(run.id).status == "succeeded"
+    finally:
+        release.set()
+        await coordinator.close()
+
+
+@pytest.mark.asyncio
+async def test_approve_cancelled_after_claim_commit_still_resumes_run(tmp_path, settings):
+    from coordinator import RunCoordinator
+    from runtime_fake import FakeRuntime
+
+    store = _store(tmp_path)
+    store.ensure_default("deepseek-chat", tmp_path / "workspace")
+    worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
+    coordinator = RunCoordinator(store, FakeRuntime(settings), sqlite_write_worker=worker)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "h4-p2-approve-cancel-12345678", "请求审批并写入报告")
+    coordinator.start_run(run.id, "请求审批并写入报告")
+    await asyncio.wait_for(asyncio.gather(*list(coordinator.tasks.values())), timeout=5)
+    assert store.get_run(run.id).status == "waiting_for_approval"
+
+    original_claim = store.claim_approval
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_claim(*args, **kwargs):
+        result = original_claim(*args, **kwargs)
+        entered.set()
+        assert release.wait(5)
+        return result
+
+    store.claim_approval = blocked_claim
+    approval = asyncio.create_task(coordinator.approve(run.id, "approve"))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        approval.cancel()
+        await asyncio.sleep(0)
+        assert not approval.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(approval, timeout=5)
+        await asyncio.wait_for(asyncio.gather(*list(coordinator.tasks.values())), timeout=5)
+        assert store.get_run(run.id).status == "succeeded"
+    finally:
+        release.set()
+        await coordinator.close()
+
+
+@pytest.mark.asyncio
+async def test_ask_expert_cancelled_after_invocation_admission_still_settles(tmp_path):
+    from types import SimpleNamespace
+
+    from application.runs.admission import RunAdmission
+    from application.runs.ask_expert import AskExpertService
+    from application.runs.ports import AskExpertContext
+    from domain.ownership import WorkspaceExpertExecution
+    from runtime_request import RuntimeRequest
+
+    runtime_home = tmp_path / "expert-home"
+    runtime_home.mkdir()
+    execution = WorkspaceExpertExecution(
+        workspace_expert_id="we-1",
+        workspace_id="ws-1",
+        expert_id="ex-1",
+        runtime_home=str(runtime_home),
+        workspace_root=str(tmp_path),
+        prompt="你是复核专家。",
+        model="fake-model",
+        provider_id=None,
+        thinking=None,
+        reasoning_level=None,
+        runtime_revision=1,
+        a2ui_enabled=False,
+        workspace_expert_archived=False,
+        expert_archived=False,
+        workspace_archived=False,
+    )
+    run = SimpleNamespace(id="run-ask", conversation_id="conv-1", operation_id="op-1", status="running")
+    invocation = SimpleNamespace(id="inv-1", parent_invocation_id=None, workspace_expert_id="we-1")
+    entered = threading.Event()
+    release = threading.Event()
+    statuses: list[str] = []
+    emitted_runs: list[object] = []
+
+    class Store:
+        def get_run(self, run_id):
+            return run
+
+        def current_attempt_id(self, run_id):
+            return "attempt-1"
+
+        def workspace_expert_execution(self, workspace_expert_id):
+            return execution
+
+        def has_active_execution_for_workspace_expert(self, workspace_expert_id):
+            return False
+
+        def create_invocation(self, **kwargs):
+            return invocation
+
+        def update_invocation(self, invocation_id, **kwargs):
+            if kwargs.get("status"):
+                statuses.append(kwargs["status"])
+            if kwargs.get("started"):
+                entered.set()
+                assert release.wait(5)
+            return invocation
+
+        def invocations_for_run(self, run_id):
+            return [SimpleNamespace(status=statuses[-1] if statuses else "pending", attempt_id="attempt-1")]
+
+    class Runtime:
+        async def prepare_request(self, expert):
+            return RuntimeRequest(
+                runtime_id="we-1",
+                workspace_id="ws-1",
+                workspace_dir=str(tmp_path),
+                agent_home=str(runtime_home),
+                system_prompt="你是复核专家。",
+                provider_id=None,
+                model="fake-model",
+                thinking=None,
+                runtime_revision=1,
+                config_hash="",
+            )
+
+        async def stream(self, request, conversation_id, run_id, message, resume_decision):
+            yield {"type": "text", "content": "复核完成"}
+
+    async def emit(run, event_type, payload, *, attempt_id=None):
+        emitted_runs.append(run)
+        return {"type": event_type}
+
+    service = AskExpertService(
+        Store(),
+        Runtime(),
+        emit,
+        locks=RunAdmission(Store(), None),
+        write_worker=SQLiteWriteWorker(max_workers=1, max_pending=8),
+    )
+    context = AskExpertContext(
+        run_id="run-ask",
+        attempt_id="attempt-1",
+        conversation_id="conv-1",
+        workspace_id="ws-1",
+        operation_id="op-1",
+        memory_namespace="workspace:ws-1",
+        scope_kind="workspace",
+        main_agent=True,
+    )
+    task = asyncio.create_task(service.invoke(context=context, workspace_expert_id="we-1", task="复核"))
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=5)
+        assert statuses[-1] == "succeeded"
+        assert emitted_runs and not hasattr(emitted_runs[0], "status")
+        assert type(emitted_runs[0]).__dataclass_params__.frozen
+    finally:
+        release.set()
+        await service.write_worker.close()

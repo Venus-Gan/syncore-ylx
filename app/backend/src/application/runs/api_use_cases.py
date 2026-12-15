@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import AsyncIterator
 
@@ -12,7 +11,7 @@ from application.runs.api_ports import (
     RunTraceReader,
     ShellApprovalDecisions,
 )
-from application.sqlite_write_worker import wait_for_settled
+from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
 from errors import ValidationError
 
@@ -49,25 +48,13 @@ class RunCommands:
         self.shell_decisions = shell_decisions
 
     async def create(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
-        admission = asyncio.create_task(self.admission.admit(conversation_id, operation_id, message))
-        try:
-            result = await asyncio.shield(admission)
-        except asyncio.CancelledError:
-            # 准入写事务一旦提交，调用方取消不能把已创建 Run 留在 pending；
-            # 等受屏蔽的准入任务落定后仍补本次 start，再传播取消。
-            await wait_for_settled(admission)
-            if not admission.cancelled():
-                try:
-                    result = admission.result()
-                except Exception:
-                    pass
-                else:
-                    if not result.idempotent_replay:
-                        self.admission.start(result.run.id, message)
-            raise
-        if not result.idempotent_replay:
-            self.admission.start(result.run.id, message)
-        return result
+        def start(result: RunAdmissionResult) -> None:
+            if not result.idempotent_replay:
+                self.admission.start(result.run.id, message)
+
+        # 不再遮蔽整段准入：等锁/等模型请求时取消应直接退出；只有写事务
+        # 已经落定成功时，worker 的落定信号才驱动补 start 并继续传播取消。
+        return await continue_after_settled_write(self.admission.admit(conversation_id, operation_id, message), start)
 
     async def action(self, conversation_id: str, operation_id: str, action: dict) -> RunAdmissionResult:
         message = "请处理这个 A2UI action：" + json.dumps(action, ensure_ascii=False)

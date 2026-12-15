@@ -1,7 +1,7 @@
 # 项目当前状态
 
 > 更新日期：2026-12-15
-> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 已完成并集成验收（integration 分支，待合并 main）
+> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 已完成并集成验收（PR #16，待合并 main）
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
 > 活动业务工作：无进行中的功能开发。H3 已完成并集成验收，8 张实施票均已关闭，S8 frontier 已清空；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放。尚未合并 main，尚未部署，生产授权条件未放宽。
@@ -15,7 +15,7 @@
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
-| H3 安全 Shell 与编码验证闭环 | 已完成（integration 分支，待合并 main） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
+| H3 安全 Shell 与编码验证闭环 | 已完成（PR #16，待合并 main） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。

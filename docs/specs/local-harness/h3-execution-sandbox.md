@@ -1,7 +1,7 @@
 # H3 Spec：安全 Shell 与沙箱执行
 
 > 阶段：H3
-> 状态：accepted；设计已闭环，未实施
+> 状态：accepted；已实现并集成验收（H3，PR #16，待合并 main）
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)
 > 决策与证据：[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)、[一手源码调研](../../work/h3/reference-research.md)
 > 前置：H1 ports 与 H2 三类 RuntimeScope 已落地

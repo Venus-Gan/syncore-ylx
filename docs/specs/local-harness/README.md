@@ -19,7 +19,7 @@
 | 跨阶段 | [执行模型](execution-model.md) | Composition、Run、Attempt、Snapshot、状态与关联 ID | RunAttempt/Snapshot/Invocation 基础已由 0021、next_composition 已由 0022、WorkspaceExpert 下一 Attempt 主执行者切换已由 F06/0026、请求级 RunComposition 与 Snapshot 参与者投影已由 F09/0027 实现；SetupRequest 未实现 |
 | H1 | [模块治理](h1-module-governance.md) | 分层、调用方 ports、facade 迁移、目录与 AST | 已实现（PR #4） |
 | H2 | [专家作用域](h2-expert-scopes.md) | Expert/Workspace、切换、MemoryCommit、迁移与删除 | 创建和显式同步时固定实例版本与执行配置，主执行者与 `ask_expert` 读取同一份实例快照。已随 PR #6 合并，合并后 Windows E2E 竞态由 PR #7 修复。参见[集成计划](../../work/h2/integration-plan.md)和[分轮证据](../../work/h2/evidence/README.md)。团队编排不属于 H2 |
-| H3 | [执行沙箱](h3-execution-sandbox.md) | Execution、Output、bubblewrap、进程与编码验证 | 未开始 |
+| H3 | [执行沙箱](h3-execution-sandbox.md) | Execution、Output、bubblewrap、进程与编码验证 | 已实现并集成验收（PR #16，待合并 main），见[交付收尾](../../work/h3/closeout.md) |
 | H4 | [运行可靠性](h4-run-reliability.md) | Attempt 恢复、副作用、Steering、预算与真实 Eval | 未开始 |
 | H5 | [Web/Browser/内容](h5-web-browser-knowledge.md) | Search/Fetch、Browser、附件、Office 与知识 | 未开始 |
 | H6 | [Skills/MCP/依赖](h6-skills-mcp.md) | 不可变包、依赖解析、SetupRequest、Skills 与 MCP | 未开始 |

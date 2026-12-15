@@ -18,8 +18,9 @@
 | LH-EXEC-002 Attempt 状态与设置恢复 | [执行模型](execution-model.md) | application/runs、dependencies | Run/Attempt/SetupRequest 状态与事件 | 状态机、HITL、needs_setup、恢复回归 |
 | LH-EXEC-003 关联 ID 与连续事件 | [执行模型](execution-model.md) | runtime、execution、observability、API/Headless | run_id/attempt_id/seq 与日志 Schema | SSE 重放、跨 Attempt 日志与 NDJSON |
 | LH-EXEC-004 Run 边界切换 | [H2](h2-expert-scopes.md) | application/runs、experts、teams | Conversation.next_composition、0027 RunComposition 与切换事件 | F09：普通/单专家、活动冲突、历史快照；团队目标 |
-| LH-EXEC-005 副作用安全恢复 | [H4](h4-run-reliability.md) | execution、application/runs | SideEffectRecord、resume/retry | 崩溃、取消、未知副作用与不重放 |
-| LH-EXEC-006 事件循环与实例互斥 | [H4 §2.1](h4-run-reliability.md#21-事件循环与实例互斥规划) | application/runs、workspace_experts、persistence | 事务与准入边界 | 目标为写锁等待时 SSE 连续推送、并发互斥与取消释放 |
+| LH-EXEC-005 副作用安全恢复 | [执行模型](execution-model.md)、[H4](h4-run-reliability.md)、[H7](h7-automation-headless.md) | execution、application/runs、automation | SideEffectRecord、resume/retry/replay 与对账 | 崩溃、取消、未知副作用、显式恢复与自动恢复门禁 |
+| LH-EXEC-006 事件循环与实例互斥 | [H4 §2.1](h4-run-reliability.md#21-事件循环与实例互斥规划) | application/runs、workspace_experts、persistence | 短事务、持久活动事实与条件写入 | 写锁等待时心跳/已提交 SSE 连续、并发互斥、worker 落定与取消释放 |
+| LH-EXEC-007 分级恢复与 Checkpoint 持久化 | [执行模型 §3.3](execution-model.md#33-恢复能力等级)、[H4](h4-run-reliability.md)、[H8](h8-local-delivery.md) | runtime、application/runs、backup、delivery | checkpoint 身份、durability 决策与恢复映射 | 默认 exit 的不可恢复反例、条件 R1b 故障矩阵、各平台与原根零写入验证 |
 | LH-MEM-001 显式记忆提交 | [H2](h2-expert-scopes.md) | application/memory_commits；Expert/Workspace owners | 0024 memory_commits、OpenAPI、备份与软删除 | F07 API/迁移/备份回归：来源、审查、撤销、隔离与 checkpoint 排除 |
 | LH-DEP-001 不可变包与可变绑定 | [H6](h6-skills-mcp.md) | application/dependencies；Skill/MCP adapters | SkillVersion、Installation、Binding | 共享、分版本、启停与 digest |
 | LH-DEP-002 确定性依赖求解 | [H6](h6-skills-mcp.md) | DependencyResolver | dependency_generation、lock | 循环、冲突、平台、权限与原子代次 |
@@ -49,11 +50,11 @@
 | LH-MCP-001 MCP 生命周期 | [H6](h6-skills-mcp.md) | MCP connection/tool generation | stdio/HTTP、OAuth、重连、取消、写不重放 |
 | LH-AUTO-001 后台与 PTY 所有权 | [自动化](h7-automation-headless.md) | BackgroundJob、PtySessionHandle | owner/generation、取消、关闭、重启 |
 | LH-AUTO-002 定时任务快照与幂等 | [自动化](h7-automation-headless.md) | ScheduledTask、application/runs | 时区/DST、冲突、无人审批、composition |
-| LH-AUTO-003 Goal 预算与代次 | [自动化](h7-automation-headless.md) | Goal、application/runs | 连续阻塞、预算、Attempt 与终态 |
+| LH-AUTO-003 Goal 预算与代次 | [自动化](h7-automation-headless.md) | Goal、application/runs | 连续阻塞、预算、Attempt、终态与自动恢复门禁；BackgroundJob/PTY/ScheduledTask 排除项 |
 | LH-LSP-001 只读代码导航 | [自动化](h7-automation-headless.md) | CodeNavigation adapter | 真实 LSP、unavailable 与文本回退 |
 | LH-HEADLESS-001 无人值守同一事实 | [自动化](h7-automation-headless.md) | Headless CLI/SDK | NDJSON、退出码、恢复、审批与 Web 一致 |
 | LH-DELIVERY-001 安装与进程生命周期 | [H8](h8-local-delivery.md) | Desktop、ProcessSupervisor、Host | 安装、启动、关闭、崩溃、端口争用和两种启动路径的环境隔离 |
-| LH-DELIVERY-002 升级迁移与恢复 | [H8](h8-local-delivery.md) | Installer、migration、backup | 构建产物树摘要核验、升级、失败回滚、重复安装与恢复 |
+| LH-DELIVERY-002 升级迁移与恢复 | [H8](h8-local-delivery.md) | Installer、migration、backup | 构建产物树摘要核验、升级、失败回滚、重复安装、隔离恢复与原根零写入 |
 | LH-DELIVERY-003 多端同一业务事实 | [H8](h8-local-delivery.md) | Web/Desktop/Headless application | 同一 Run/Attempt 与权限行为 |
 | LH-DELIVERY-004 支持矩阵与离线降级 | [H8](h8-local-delivery.md) | 全交付模块、observability | 实测矩阵、unsupported/unverified、脱敏 |
 | LH-DELIVERY-005 卸载与用户目录保护 | [H8](h8-local-delivery.md) | Installer、Workspace ownership | 卸载、数据选择、Workspace 永远保留 |

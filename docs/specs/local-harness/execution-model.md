@@ -59,6 +59,19 @@ Run 可以进入 needs_setup 而不创建 Attempt。用户完成审查、安装�
 
 用户拒绝依赖时，可选依赖只有经明确降级才能继续；必需依赖导致 Run 失败或取消，不能静默跳过。
 
+### 3.3 恢复能力等级
+
+恢复能力按可证明的事实分级，不把 checkpoint 存在等同于可以安全续跑，也不把 H8 的交付验证误当作新的 runtime 状态。
+
+| 能力 | 必要证据 | 允许的行为 |
+| --- | --- | --- |
+| `interrupted_only` | 活动执行已结算为 interrupted，未知副作用保留 | 只读历史、人工对账、显式 Retry；不得续图 |
+| `verified_explicit_resume` | 精确 checkpoint 身份、scope、配置、工具链、事件水位和逐项副作用对账均匹配 | 用户显式 Resume，终态恢复创建新 Attempt；H4 的目标等级 |
+| `crash_resumable_explicit` | 在 `verified_explicit_resume` 之上，逐步持久化和崩溃窗口经过实机故障矩阵验证 | 崩溃后通常可显式 Resume；仍不自动重放，也不宣称 exactly-once |
+| `policy_gated_automatic_resume` | 已具备可信断点、剩余预算、明确自动化策略，且没有未知副作用或实时审批需求 | 仅 H7 明确支持的持久 Run/Goal 可自动续跑；BackgroundJob、PTY 和 ScheduledTask 不因此统一获得恢复能力 |
+
+默认 `exit` durability 只影响 checkpoint 的保存时机，不改变上述授权与副作用边界。未来调整为 `async/sync` 必须独立评估恢复收益与写入代价；H8 负责把同一能力等级放到目标平台的崩溃、升级和掉电矩阵中复验。
+
 ## 4. 事实与关联 ID
 
 | 事实 | 主要关联 | 补充规则 |

@@ -25,6 +25,7 @@
 | 永久删除 Permanent Delete | 仅对已归档对象执行、不可恢复的数据清除 | 只删除应用读模型、runtime 数据与内部运行目录；用户 Workspace 目录及文件永远保留 |
 | Run | Conversation 中一次用户意图及其整体执行过程 | 可包含多个 RunAttempt、HITL、依赖设置与恢复；不等于单次不可变执行 |
 | Artifact | Agent 执行产生并可由工作台管理的文件成果 | 不等于普通对话消息或 runtime checkpoint |
+| 完整所有者备份 | 在明确一致性边界内按声明所有权收集 Host DB、memory、Runtime Checkpoint 与受管 Artifact 的备份 | Secret 与普通 Workspace 整棵目录不进入备份；只能恢复到全新隔离根，不能与仅含 Host DB 的在线备份混称 |
 | 待确认 | 需要用户「批准继续」或「拒绝」的 HITL 暂停 | 对应审批 `kind=approval`；与「待回答」分开统计，不合并成单一「待处理」 |
 | 待回答 | 需要用户提交非空回答的 HITL 暂停 | 对应审批 `kind=question`，由 `ask_user_question` 工具或只允许 `respond` 的审批产生 |
 | 审批卡 | 工作台输入区内展示待确认 / 待回答并接收决定的卡片 | 出现时接管输入框位置；不能用 Esc 跳过，也不提供「始终允许」 |
@@ -37,6 +38,17 @@
 | RunComposition | 某次 Run 请求的主执行者、参与者或团队及其配置组合 | Conversation.next_composition 可编辑；只在无活动 Run 时切换，不改变 Conversation 所有权 |
 | ExecutionSnapshot | RunAttempt 唯一引用的不可变执行配置 | 固化 scope、模型、能力、权限、依赖代次和 config_hash，不与 RuntimeScope/Request 形成第二事实源 |
 | RunAttempt | Run 内一次具体执行 | 引用唯一 ExecutionSnapshot；普通 HITL 留在原 Attempt，设置、终态重试或换配置恢复产生新 Attempt |
+| 显式恢复 Resume | 用户在执行中断后发起的受控继续 | 必须核验可信 Runtime Checkpoint、执行身份、配置与副作用对账结果；终态后的恢复创建新 RunAttempt，普通 HITL 继续不属于 Resume |
+| 重试 Retry | 根据既有 Run 的原始用户输入创建新 RunAttempt | 保留历史与父子来源，使用新 ExecutionSnapshot，不继承旧审批；不等于 Resume，也不自动授权副作用重放 |
+| 副作用重放 Side Effect Replay | 明确再次执行可能已经产生外部效果的调用 | 必须逐项对账、具备明确幂等依据并获得用户单独确认；普通 Retry 或 Resume 不隐式包含 Replay |
+| Runtime Checkpoint | runtime 保存的可用于后续恢复的执行状态 | 是显式恢复所需的证据之一，不是 Host 控制事实源，也不能证明外部副作用已经完成或未曾发生 |
+| SideEffectRecord | Host 对一次可能产生外部副作用调用的持久事实记录 | 关联 Run、RunAttempt、AgentInvocation 与具体调用，记录执行进度、未知结果及对账结论；不得由 task.cancel 或模型自述推定副作用已经停止 |
+| RunBudget | 同一 Run 用户意图跨全部 RunAttempt 共享的资源与控制上限 | Run 保存总预算，ExecutionSnapshot 固化单次 Attempt 的执行限额；只承诺 Host 能观测和拦截的维度，不等于 LangGraph recursion_limit 或模型自述用量 |
+| RunTrace | 从 Host 权威运行事实投影出的诊断与展示读模型 | 复用执行、审批、Invocation、Artifact 和事件关联，不另建终态事实源，不重复保存原始输出或 reasoning；未覆盖信号必须明确标识 |
+| 排队输入 Queue | 持久保存并在当前 Run 正常结束后按序投递的后续用户输入 | 不形成第二个活动 Run；取消、中断或未知副作用未解决时不得自动提升 |
+| 安全点插话 Steer | 在主 Agent 可证明的安全边界投递补充指令的控制输入 | 必须具有明确的接收、领取和应用回执；不直接投向子 Agent，无安全点时不得静默降级为 Queue |
+| 中断 Interrupt | 停止新的模型、工具和子调用并等待现有资源结算的控制输入 | 结算后可恢复性或未知副作用由实际证据决定，不保证一定存在可恢复断点，不等于仅取消内存任务 |
+| 取消 Cancel | 用户终止当前执行并在资源结算后进入取消终态的控制输入 | 必须结算 Attempt、Invocation、进程和副作用证据；迟到回调不得写入新 Attempt |
 | TeamDefinition | 可版本化的本地专家团定义 | 包含团长、成员需求、SOP、预算与团队级能力需求，不等于 WorkspaceTeam |
 | WorkspaceTeam | TeamDefinition 在特定 Workspace 内的执行实例 | 固定团队版本、成员 WorkspaceExpert 与授权；不拥有团队私有长期记忆 |
 | RuntimeScope | 一次执行的工作根、私有 runtime_home、记忆与策略作用域 | 由 RunComposition/RunAttempt 固化；execution 只消费该值对象，不反查领域记录 |

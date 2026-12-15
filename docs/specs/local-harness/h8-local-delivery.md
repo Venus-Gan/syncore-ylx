@@ -56,6 +56,8 @@ Python Host
 - 离线 bundle 只作为传输载体，安装后按不可变包与 digest 去重并显式审查。
 - 备份覆盖 Host DB 以及声明的 Expert/Workspace memory、checkpoint、Artifact 和必要 runtime 状态；secret 不进入普通备份。
 - 恢复必须到新目录，先验证 integrity、所有权、外键、hash 和版本兼容，再允许替换正式数据。
+- 恢复副本默认只读，原目录不可访问时仍须可读；原目录可访问时必须证明零写入。重新绑定 Workspace、策略与工具链后才允许新 Attempt。
+- H8 不另建恢复状态机；按[执行模型](execution-model.md) 的能力等级复用 H4/H7 语义，并验证各目标平台的 Host 崩溃、sidecar 异常、升级中断和适用的掉电/持久性场景。
 - 未覆盖项明确列出，不能把 Host DB 备份宣称为完整灾难恢复。
 
 ## 5. 支持矩阵
@@ -67,6 +69,7 @@ Python Host
 | SecretStore | Secret Service/受限文件回退 | Windows 凭据/受限文件回退 | Keychain/受限文件回退 |
 | Shell 沙箱 | bubblewrap 失败关闭 | 无等价隔离前禁用 | 无等价隔离前禁用 |
 | Browser/MCP/Office | 按 adapter 与真实依赖登记 | 按 adapter 与真实依赖登记 | 按 adapter 与真实依赖登记 |
+| 显式恢复与故障注入 | 按实测能力等级登记 | 按实测能力等级登记 | 按实测能力等级登记 |
 | 安装/升级/恢复 | 每目标包验证 | 每目标包验证 | 每目标包验证 |
 
 未验证能力显示 unsupported/unverified，不静默降低安全级。支持矩阵记录实际版本、依赖和测试证据，不以“代码存在”标记支持。
@@ -82,7 +85,7 @@ Python Host
 ## 7. 验收与追踪
 
 - LH-DELIVERY-001：各目标安装包可安装、启动、关闭，sidecar 崩溃与端口冲突有确定行为。
-- LH-DELIVERY-002：升级、迁移失败、应用回滚、备份恢复和重复安装不破坏数据。
+- LH-DELIVERY-002：升级、迁移失败、应用回滚、备份恢复和重复安装不破坏数据；隔离副本不访问或写回原根。
 - LH-DELIVERY-003：Web/Desktop/Headless 使用同一业务事实，无第二套 Run/Attempt 模型。
 - LH-DELIVERY-004：支持矩阵、离线运行、secret、日志与未验证降级真实可检查。
 - LH-DELIVERY-005：卸载和删除不误伤用户 Workspace，应用数据处理需要显式选择。

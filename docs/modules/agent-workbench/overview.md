@@ -5,7 +5,7 @@
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
 > 最后核对：2026-12-15
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
+ > 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)，H4 恢复与控制事实见[ADR-0033](../../adr/0033-h4-recovery-control-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
 > 当前实施状态：[项目当前状态](../../status.md)；H2 过程材料与证据：[H2 工作区](../../work/h2/index.md)。本总览只维护稳定设计与模块边界，不重复当前 head、生产 revision 或验证清单。
 
 ## 1. 功能与目标
@@ -57,11 +57,11 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | 专家管理 | 已实现 | Expert CRUD/归档、直属多会话、WorkspaceExpert、参与者、请求级 RunComposition、主执行者切换与受控 ask_expert 子调用已落地；团队编排未实现。命名、所有权与迁移边界见 ADR-0028/0030 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
 | Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态；RunCoordinator 保留兼容 facade，准入、执行循环与事件日志/SSE 订阅已分属独立组件；Run/Attempt 两层与 attempt_id 关联已接通；下一 Run 可消费 next_composition 的 WorkspaceExpert 主执行者，切换不改变历史 Snapshot |
-| Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
+| Execution port 与 adapter | 可用（Linux 首发） | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，bash/execute 保持禁用 |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
 | Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。受管 Artifact 分两类：execution_spool 按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用，并核对已发布流摘要；change_set_patch 关联 Run/Attempt/历史 Snapshot/Execution/tool_call，核对 change_set_metadata、runtime_home 精确映射、patch hash/size。两类均要求 conversation_id，支持完整或 1–65536 字节 offset/limit 分页；change_set_patch 返回 text/x-diff，文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600 与单链接校验。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner 清理受管文件，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) 与 [H3-S7](../../work/h3/s7-changeset.md) |
-| 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
+| 本地恢复 | 基础已实现 | 刷新恢复读模型；后端重启后标记未完成 Run。门禁式显式 Resume、逐项副作用对账与恢复能力分级属于未实施的 [H4 目标](../../specs/local-harness/h4-run-reliability.md) |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
 | Desktop Shell 与发布 | D0 Linux 开发态已验证 | 复用工作台前端与 Host；打包、Windows/macOS 和生产发布见 `desktop-local`，不在本模块验收范围 |
@@ -343,6 +343,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - Agent 配置变更只在相关 Agent 空闲时重建。
 - 0021 起持久 Attempt 是执行关联事实源；SSE、Approval、Artifact 与 Invocation 必须带真实 `attempt_id`，不能用 `run_id` 冒充。
 - 后端启动时将历史非终态 Run 与当前 Attempt 标记为 `interrupted`（`backend_restart`），不自动续跑；恢复必须显式创建新 Attempt。
+- H4 目标恢复能力为 `verified_explicit_resume`；checkpoint 只是恢复证据，不能替代 Host 控制事实或副作用对账。跨阶段等级见[执行模型](../../specs/local-harness/execution-model.md#33-恢复能力等级)。
 
 ## 8. 失败与安全边界
 
@@ -352,11 +353,11 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 内置文件工具默认拒绝 `/.octop/**` 与敏感环境文件；runtime 自身的私有读写不经过该工具通道。
 - `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 进入 RuntimeRequest.config_hash 与审批 action_hash，只覆盖结构字段与 env allowlist 名称，不包含环境变量值；`ExecutionRequest.env` 必须是 scope.policy.env_allowlist 子集，越界键明确失败；H1 未把 Shell 加入工具白名单。
 - H1 只定义执行值对象、application port 与 Fake，不新增 Host ExecutionBackend；Fake 不调用宿主进程 API，输出受 policy `output_bytes` 与内部硬上限约束，取消宽限期后仍未退出才强制回收并显式标记未知副作用。
-- H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。ToolchainGrant 已接入 composition/admission/Snapshot/config_hash，生产 Shell 仍未开放。
+- H3 已采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，网络与 danger_full_access 未开放。
 - H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
-- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；生产 Shell 白名单仍关闭，#14 未验收。
+- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；这些切片结论已纳入 H3 最终集成验收。
 - H3-S6 阶段 A 只开放模型输入与审批 seam：模型只能提供 command、description、相对 workdir、timeout_ms、sandbox_permissions 与 justification；`shell_approvals` 以一次性状态绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL，claim 与 spawn 前复核。network/danger 不可升级，`git_write` 需显式策略和逐次审批。
-- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed。B2 新增默认关闭的 Agent shell 工具：模型参数经 ShellToolRequest 校验，standing 连续执行，升级通过 interrupt 暂停并由携带 expected_action_hash 的人类 HTTP 决策 claim/cancel 后恢复；shell_approvals 复用 ApprovalDTO/SSE/UI，工具结果只含脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)、[B2](../../work/h3/s6-b2-agent-tool.md)。
+- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed。B2 的 Agent shell 工具已经真实编码与生产装配复验；生产 Shell 仅按有效冻结 ToolchainGrant 开放，bash/execute 仍禁用。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)、[B2](../../work/h3/s6-b2-agent-tool.md)。
 - [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close(*, grace_seconds=0.1)`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。

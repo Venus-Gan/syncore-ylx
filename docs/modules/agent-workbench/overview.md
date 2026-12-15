@@ -343,7 +343,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
 - H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
-- H4-P2 起，异步用例的 SQLite 写事务经每应用共享的有界 SQLiteWriteWorker 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭；调用方取消等待已启动事务落定后才释放准入。EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
+- H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
 - 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；旧 Run、Attempt、Invocation 或 execution 的迟到写入被条件更新拒绝，同 Attempt 已退出 execution 的执行事件同样拒绝。启动恢复同时将活动 Invocation 结算为 interrupted。
 - Agent 配置变更只在相关 Agent 空闲时重建。
 - 0021 起持久 Attempt 是执行关联事实源；SSE、Approval、Artifact 与 Invocation 必须带真实 `attempt_id`，不能用 `run_id` 冒充。
@@ -372,6 +372,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 新建工作区的目录选择器只允许回环请求触发，等待用户交互的请求不套用普通 API 的 60 秒超时；取消选择不创建任何 Workspace 或目录。
 - OpenAI 兼容协议在 Base URL 路径为空时自动补 `/v1`；已有路径、Anthropic 协议和自定义网关路径不猜测；模型列表返回 HTML 时提示检查 API 根路径。上游不返回 token 元数据时默认上下文 512K、最大输出 128K，并允许手工修正。
 - A2UI renderer 只接受受信 Catalog，非法消息返回可见错误并降级为文本，不执行任意 HTML/JavaScript。
+- SQLite 写 worker 准入已满时提交返回 HTTP 503 `sqlite_write_worker_busy`，worker 关闭后提交返回 HTTP 503 `sqlite_write_worker_closed`；这是提交被拒绝的明确业务错误语义，不进入无界队列。
 - 工具错误和模型错误进入 Run 失败语义；不向浏览器泄露 provider secret、内部堆栈或完整 graph state。
 - 当前无多用户授权模型，不能将本地 HTTP 接口暴露给不受信网络或其他用户。
 

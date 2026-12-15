@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import threading
-import time
 
 import pytest
 
 from application.runs.journal import EventJournal
+from application.runs.loop import ExecutionLoop
 from application.sqlite_write_worker import SQLiteWriteWorker
 from store import WorkbenchStore
 
@@ -15,7 +15,7 @@ from store import WorkbenchStore
 def _store(tmp_path) -> WorkbenchStore:
     store = WorkbenchStore(f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}", tmp_path)
     store.create_all()
-    store.ensure_default("deepseek-chat", tmp_path)
+    store.ensure_default("deepseek-chat", tmp_path / "workspace")
     return store
 
 
@@ -30,15 +30,16 @@ async def test_external_write_lock_keeps_heartbeat_and_committed_backlog_flowing
     other = store.create_conversation(None, "另一个会话")
     blocked_run, _ = store.create_run(other.id, "h4-p2-blocked-12345678", "被锁")
     worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
-    journal = EventJournal(
-        store,
-        heartbeat_seconds=0.01,
-        snapshot_provider=lambda _: {},
-        write_worker=worker,
-    )
+    journal = EventJournal(store, heartbeat_seconds=0, snapshot_provider=lambda _: {}, write_worker=worker)
     before_seq = store.get_run(blocked_run.id).seq
-    queue: asyncio.Queue = asyncio.Queue(maxsize=100)
-    journal.subscribers[blocked_run.id].add(queue)
+    entered = threading.Event()
+    original_append = store.append_event
+
+    def notice_append(*args, **kwargs):
+        entered.set()
+        return original_append(*args, **kwargs)
+
+    store.append_event = notice_append
     blocker = sqlite3.connect(tmp_path / "workbench.db", timeout=0.05, isolation_level=None)
     blocker.execute("BEGIN IMMEDIATE")
     blocked = asyncio.create_task(
@@ -49,22 +50,18 @@ async def test_external_write_lock_keeps_heartbeat_and_committed_backlog_flowing
             attempt_id=store.current_attempt_id(blocked_run.id),
         )
     )
+    waiting_stream = journal.events(waiting.id, 0)
+    blocked_stream = journal.events(blocked_run.id, before_seq)
     try:
-        for _ in range(1000):
-            if worker.pending_count:
-                break
-            await asyncio.sleep(0.001)
+        assert await asyncio.to_thread(entered.wait, 1)
         assert worker.pending_count > 0
-        await asyncio.sleep(0.05)
         assert not blocked.done()
-        assert queue.empty()
 
-        events = journal.events(waiting.id, 0)
-        backlog = await asyncio.wait_for(anext(events), timeout=1)
+        backlog = await asyncio.wait_for(anext(waiting_stream), timeout=1)
         assert backlog["type"] == "run.composition_selected"
-        heartbeat = await asyncio.wait_for(anext(events), timeout=1)
+        heartbeat = await asyncio.wait_for(anext(waiting_stream), timeout=1)
         assert heartbeat == {"type": "heartbeat"}
-        await events.aclose()
+        assert await asyncio.wait_for(anext(blocked_stream), timeout=1) == {"type": "heartbeat"}
 
         blocker.rollback()
         blocker.close()
@@ -72,7 +69,7 @@ async def test_external_write_lock_keeps_heartbeat_and_committed_backlog_flowing
         event = await asyncio.wait_for(blocked, timeout=1)
         assert event["seq"] == before_seq + 1
         assert event["type"] == "message.completed"
-        assert queue.get_nowait() == event
+        assert await asyncio.wait_for(anext(blocked_stream), timeout=1) == event
         assert store.get_run(blocked_run.id).seq == before_seq + 1
     finally:
         if blocker is not None:
@@ -80,6 +77,8 @@ async def test_external_write_lock_keeps_heartbeat_and_committed_backlog_flowing
             blocker.close()
         if not blocked.done():
             blocked.cancel()
+        await waiting_stream.aclose()
+        await blocked_stream.aclose()
         await worker.close()
 
 
@@ -89,50 +88,59 @@ async def test_event_journal_publishes_concurrent_durable_events_in_seq_order(tm
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-order-12345678", "排序")
     worker = SQLiteWriteWorker(max_workers=2, max_pending=8)
-    journal = EventJournal(store, heartbeat_seconds=1.0, snapshot_provider=lambda _: {}, write_worker=worker)
+    journal = EventJournal(store, heartbeat_seconds=0, snapshot_provider=lambda _: {}, write_worker=worker)
+    start_seq = store.get_run(run.id).seq
+    entered = threading.Event()
+    release = threading.Event()
     original = store.append_event
 
     def delayed(run_id, event_type, payload, *args, **kwargs):
-        result = original(run_id, event_type, payload, *args, **kwargs)
         if payload.get("order") == 0:
-            time.sleep(0.05)
-        return result
+            entered.set()
+            assert release.wait(5)
+        return original(run_id, event_type, payload, *args, **kwargs)
 
     store.append_event = delayed
-    queue: asyncio.Queue = asyncio.Queue(maxsize=100)
-    journal.subscribers[run.id].add(queue)
     first = asyncio.create_task(journal.emit(run, "message.completed", {"order": 0}))
-    await asyncio.sleep(0.01)
+    assert await asyncio.to_thread(entered.wait, 1)
     second = asyncio.create_task(journal.emit(run, "message.completed", {"order": 1}))
+    await asyncio.sleep(0)
+    assert not second.done()
+    release.set()
     one, two = await asyncio.gather(first, second)
-    assert [one["seq"], two["seq"]] == list(range(one["seq"], one["seq"] + 2))
-    queued = [queue.get_nowait(), queue.get_nowait()]
-    assert [item["seq"] for item in queued] == [one["seq"], two["seq"]]
-    assert [item["seq"] for item in journal.buffers[run.id]] == [one["seq"], two["seq"]]
+    assert [one["seq"], two["seq"]] == [start_seq + 1, start_seq + 2]
+    stream = journal.events(run.id, start_seq)
+    assert [await asyncio.wait_for(anext(stream), timeout=1) for _ in range(2)] == [one, two]
+    await stream.aclose()
     await worker.close()
 
 
 @pytest.mark.asyncio
-async def test_slow_subscriber_disconnect_reconnects_without_seq_gap(tmp_path):
+async def test_slow_subscriber_disconnect_reconnects_without_seq_gap(tmp_path, caplog):
     store = _store(tmp_path)
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-slow-12345678", "慢消费者")
     worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
-    journal = EventJournal(store, heartbeat_seconds=0.01, snapshot_provider=lambda _: {}, write_worker=worker)
-    slow: asyncio.Queue = asyncio.Queue(maxsize=1)
-    slow.put_nowait({"seq": 0})
-    journal.subscribers[run.id].add(slow)
-    await journal.emit(run, "message.completed", {"text": "一"})
-    assert slow not in journal.subscribers[run.id]
-
+    journal = EventJournal(
+        store,
+        heartbeat_seconds=0,
+        snapshot_provider=lambda _: {},
+        write_worker=worker,
+        subscriber_queue_size=1,
+    )
     events = journal.events(run.id, 0)
-    replay = [await asyncio.wait_for(anext(events), timeout=1) for _ in range(2)]
-    assert [item["seq"] for item in replay] == [1, 2]
-    assert replay[-1]["type"] == "message.completed"
+    assert (await anext(events))["seq"] == 1
+    await journal.emit(run, "message.completed", {"text": "一"})
     await journal.emit(run, "message.completed", {"text": "二"})
+
+    replay = [await asyncio.wait_for(anext(events), timeout=1) for _ in range(2)]
+    assert [item["seq"] for item in replay] == [2, 3]
+    assert replay[-1]["type"] == "message.completed"
+    await journal.emit(run, "message.completed", {"text": "三"})
     live = await asyncio.wait_for(anext(events), timeout=1)
-    assert live["seq"] == 3
+    assert live["seq"] == 4
     assert live["type"] == "message.completed"
+    assert any("slow SSE subscriber disconnected" in record.message for record in caplog.records)
     await events.aclose()
     await worker.close()
 
@@ -143,9 +151,9 @@ async def test_events_wait_for_inflight_committed_event_before_terminal_return(t
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-inflight-12345678", "过渡")
     worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
-    journal = EventJournal(store, heartbeat_seconds=0.01, snapshot_provider=lambda _: {}, write_worker=worker)
+    journal = EventJournal(store, heartbeat_seconds=0, snapshot_provider=lambda _: {}, write_worker=worker)
     events = journal.events(run.id, 0)
-    assert (await asyncio.wait_for(anext(events), timeout=1))["seq"] == 1
+    first_seq = (await asyncio.wait_for(anext(events), timeout=1))["seq"]
     original = store.append_event
     committed = threading.Event()
     release = threading.Event()
@@ -160,16 +168,106 @@ async def test_events_wait_for_inflight_committed_event_before_terminal_return(t
     pending = asyncio.create_task(journal.emit(run, "message.delta", {"text": "过渡中"}))
     assert await asyncio.to_thread(committed.wait, 1)
     store.transition(run.id, ("pending",), "cancelled")
-    waiting = asyncio.create_task(anext(events))
-    await asyncio.sleep(0.05)
-    assert waiting.done()
-    assert waiting.result() == {"type": "heartbeat"}
+    assert await asyncio.wait_for(anext(events), timeout=1) == {"type": "heartbeat"}
     release.set()
+    await asyncio.wait_for(pending, timeout=1)
     event = await asyncio.wait_for(anext(events), timeout=1)
-    assert event["seq"] == 2
+    assert event["seq"] == first_seq + 1
     assert event["type"] == "message.delta"
     with pytest.raises(StopAsyncIteration):
         await asyncio.wait_for(anext(events), timeout=1)
     await pending
     await events.aclose()
     await worker.close()
+
+
+@pytest.mark.asyncio
+async def test_event_journal_repeated_cancellation_keeps_committed_event_publishable(tmp_path):
+    store = _store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "h4-p2-cancel-publish-12345678", "取消发布")
+    worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
+    journal = EventJournal(store, heartbeat_seconds=3600, snapshot_provider=lambda _: {}, write_worker=worker)
+    before_seq = store.get_run(run.id).seq
+    stream = journal.events(run.id, before_seq)
+    waiter = asyncio.create_task(anext(stream))
+    original = store.append_event
+    committed = threading.Event()
+    release = threading.Event()
+
+    def delayed(run_id, event_type, payload, *args, **kwargs):
+        result = original(run_id, event_type, payload, *args, **kwargs)
+        committed.set()
+        assert release.wait(5)
+        return result
+
+    store.append_event = delayed
+    task = asyncio.create_task(journal.emit(run, "message.completed", {"text": "仍要发布"}))
+    assert await asyncio.to_thread(committed.wait, 1)
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=1)
+    published = await asyncio.wait_for(waiter, timeout=1)
+    assert published["seq"] == before_seq + 1
+    assert published["type"] == "message.completed"
+    await stream.aclose()
+    await worker.close()
+
+
+@pytest.mark.asyncio
+async def test_terminal_event_not_closed_by_post_commit_cleanup(tmp_path):
+    store = _store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "h4-p2-terminal-12345678", "终态")
+    store.transition(run.id, "pending", "running")
+    worker = SQLiteWriteWorker(max_workers=1, max_pending=8)
+    journal = EventJournal(store, heartbeat_seconds=0, snapshot_provider=lambda _: {}, write_worker=worker)
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=journal,
+        normalize_hitl_event=lambda event: event,
+        write_worker=worker,
+    )
+    events = journal.events(run.id, 0)
+    assert (await anext(events))["seq"] == 1
+    original_cancel_shell = store.cancel_shell_approvals
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked_cancel_shell(run_id):
+        entered.set()
+        assert release.wait(5)
+        return original_cancel_shell(run_id)
+
+    store.cancel_shell_approvals = blocked_cancel_shell
+    settle = asyncio.create_task(
+        loop._settle_terminal(
+            run,
+            "succeeded",
+            None,
+            {"status": "succeeded"},
+            attempt_id=store.current_attempt_id(run.id),
+        )
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        assert store.get_run(run.id).status == "succeeded"
+        assert await asyncio.wait_for(anext(events), timeout=1) == {"type": "heartbeat"}
+        release.set()
+        assert await asyncio.wait_for(settle, timeout=1) is True
+        terminal = await asyncio.wait_for(anext(events), timeout=1)
+        assert terminal["type"] == "run.completed"
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(events), timeout=1)
+    finally:
+        release.set()
+        await settle
+        await events.aclose()
+        await worker.close()

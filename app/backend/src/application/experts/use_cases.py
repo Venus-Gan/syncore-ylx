@@ -3,7 +3,7 @@ from __future__ import annotations
 from application.experts.ports import ExpertReader, ExpertRuntime, ExpertWriter
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
-from application.sqlite_write_worker import SQLiteWriteWorker
+from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
 from application.views import ExpertView
 from errors import WorkbenchError
 
@@ -41,11 +41,6 @@ class ExpertCommands:
         self.locks = locks
         self.default_model = default_model
         self.write_worker = write_worker
-
-    async def _write(self, operation):
-        if self.write_worker is None:
-            return operation()
-        return await self.write_worker.run(operation)
 
     def create(
         self,
@@ -114,7 +109,8 @@ class ExpertCommands:
             next_level = reasoning_level if reasoning_level_set else current.reasoning_level
             if next_provider is not None:
                 self.bindings.validate_reasoning_level(next_provider, effective_model, next_level)
-            expert = await self._write(
+            expert = await run_sqlite_write(
+                self.write_worker,
                 lambda: self.writer.update(
                     expert_id,
                     clean_name,
@@ -128,7 +124,7 @@ class ExpertCommands:
                     thinking_set,
                     next_level,
                     reasoning_level_set,
-                )
+                ),
             )
             # 名称/提示词会进入 Runtime 装配；模型与推理档位按请求级快照解析。
             if name is not None or prompt is not None or expert.runtime_revision != current.runtime_revision:
@@ -137,11 +133,11 @@ class ExpertCommands:
 
     async def archive(self, expert_id: str) -> ExpertView:
         async with self.locks.locked_runtimes({expert_id}):
-            return await self._write(lambda: self.writer.archive(expert_id))
+            return await run_sqlite_write(self.write_worker, lambda: self.writer.archive(expert_id))
 
     async def unarchive(self, expert_id: str) -> ExpertView:
         async with self.locks.locked_runtimes({expert_id}):
-            return await self._write(lambda: self.writer.unarchive(expert_id))
+            return await run_sqlite_write(self.write_worker, lambda: self.writer.unarchive(expert_id))
 
     async def delete(self, expert_id: str, *, confirm: bool) -> None:
         if not confirm:
@@ -154,4 +150,4 @@ class ExpertCommands:
             current = self.experts.get(expert_id)
             if current.archived_at is not None:
                 await self.runtime.close_runtime(expert_id)
-            await self._write(lambda: self.writer.delete(expert_id, confirm=True))
+            await run_sqlite_write(self.write_worker, lambda: self.writer.delete(expert_id, confirm=True))

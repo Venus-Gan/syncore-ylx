@@ -44,7 +44,7 @@ class ShellApprovalDecisions(Protocol):
 
     def pending(self, run_id: str) -> dict | None: ...
 
-    def decide(
+    async def decide(
         self,
         run_id: str,
         tool_call_id: str,

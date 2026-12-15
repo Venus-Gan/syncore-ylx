@@ -17,6 +17,7 @@ from sqlalchemy import select
 from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
+from application.sqlite_write_worker import run_sqlite_write
 from application.views import (
     ConversationParticipantView,
     ConversationView,
@@ -898,28 +899,32 @@ class ProviderRuntimeAdapter:
 class ShellApprovalAdapter:
     """把 WorkbenchStore 的 Shell 审批决策暴露为 application port。"""
 
-    def __init__(self, store: Any):
+    def __init__(self, store: Any, write_worker: Any | None = None):
         self.store = store
+        self.write_worker = write_worker
 
     def pending(self, run_id: str) -> dict | None:
         return self.store.pending_shell_approval(run_id)
 
-    def decide(
+    async def decide(
         self,
         run_id: str,
         tool_call_id: str,
         decision: str,
         expected_action_hash: str,
     ) -> dict:
-        try:
-            return self.store.decide_shell_approval_human(
-                run_id,
-                tool_call_id,
-                decision,
-                expected_action_hash,
-            )
-        except ShellApprovalError as exc:
-            raise WorkbenchError(exc.code, str(exc), 409) from exc
+        def decide() -> dict:
+            try:
+                return self.store.decide_shell_approval_human(
+                    run_id,
+                    tool_call_id,
+                    decision,
+                    expected_action_hash,
+                )
+            except ShellApprovalError as exc:
+                raise WorkbenchError(exc.code, str(exc), 409) from exc
+
+        return await run_sqlite_write(self.write_worker, decide)
 
 
 class RunAdmissionAdapter:

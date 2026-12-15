@@ -36,7 +36,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-P2 有界 SQLite 写 worker 与 SSE 等待语义
 
-[H4-P2 写 worker 回归](../app/backend/tests/test_h4_p2_sqlite_write_worker.py) 5 项与 [SSE 等待语义回归](../app/backend/tests/test_h4_p2_sse_wait_semantics.py) 4 项通过：覆盖 worker 成功、回滚、busy 超时、调用方取消落定，写锁等待期间心跳与已提交 backlog、提交后按 Run.seq 发布以及慢消费者重连。后端全量 989 passed、3 skipped，Ruff 通过。
+[H4-P2 写 worker 回归](../app/backend/tests/test_h4_p2_sqlite_write_worker.py) 7 项与 [SSE 等待语义回归](../app/backend/tests/test_h4_p2_sse_wait_semantics.py) 6 项通过：覆盖 worker 成功、回滚、busy 超时、重复取消落定、提交后取消仍启动、准入结果不可变，写锁等待期间心跳与已提交 backlog、提交后按 Run.seq 发布、提交到终态事件之间的 inflight 过渡以及慢消费者重连。后端全量 993 passed、3 skipped（均为 [H3 真实 Agent 测试](../app/backend/tests/test_h3_real_agent.py) 的 Linux bwrap 与 S8 示例清单 GNU 工具条件跳过），Ruff 通过。
 
 ### 2026-12-15 H3 最终全量验证
 

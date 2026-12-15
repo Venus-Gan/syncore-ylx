@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 
@@ -11,6 +12,7 @@ from application.runs.api_ports import (
     RunTraceReader,
     ShellApprovalDecisions,
 )
+from application.sqlite_write_worker import wait_for_settled
 from application.views import RunAdmissionResult, RunTraceView, RunView
 from errors import ValidationError
 
@@ -47,7 +49,22 @@ class RunCommands:
         self.shell_decisions = shell_decisions
 
     async def create(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
-        result = await self.admission.admit(conversation_id, operation_id, message)
+        admission = asyncio.create_task(self.admission.admit(conversation_id, operation_id, message))
+        try:
+            result = await asyncio.shield(admission)
+        except asyncio.CancelledError:
+            # 准入写事务一旦提交，调用方取消不能把已创建 Run 留在 pending；
+            # 等受屏蔽的准入任务落定后仍补本次 start，再传播取消。
+            await wait_for_settled(admission)
+            if not admission.cancelled():
+                try:
+                    result = admission.result()
+                except Exception:
+                    pass
+                else:
+                    if not result.idempotent_replay:
+                        self.admission.start(result.run.id, message)
+            raise
         if not result.idempotent_replay:
             self.admission.start(result.run.id, message)
         return result
@@ -87,7 +104,7 @@ class RunCommands:
                 raise ValidationError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
             if not expected_action_hash:
                 raise ValidationError("shell_approval_hash_required", "Shell 审批必须携带 expected_action_hash")
-            self.shell_decisions.decide(run_id, shell["tool_call_id"], decision, expected_action_hash)
+            await self.shell_decisions.decide(run_id, shell["tool_call_id"], decision, expected_action_hash)
             # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
             await self.control.approve(
                 run_id,

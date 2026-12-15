@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from application.ports import RuntimeLocks
 from application.runs.ports import AskExpertContext, RuntimeAdapter
-from application.sqlite_write_worker import SQLiteWriteWorker
+from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
 from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -153,11 +153,6 @@ class AskExpertService:
             execution, start = await self._admit_invocation(context, target, lock_ids)
             return await self._invoke_locked(context, execution, clean_task, start)
 
-    async def _write(self, operation):
-        if self.write_worker is None:
-            return operation()
-        return await self.write_worker.run(operation)
-
     def _call_lock(self, workspace_expert_id: str) -> asyncio.Lock:
         return self._call_locks[workspace_expert_id]
 
@@ -166,7 +161,7 @@ class AskExpertService:
         async with self.locks.locked_runtimes(lock_ids):
             execution = self.store.workspace_expert_execution(target)
             self._validate_execution(context, execution)
-            start = await self._write(lambda: self._begin_invocation(context, execution))
+            start = await run_sqlite_write(self.write_worker, lambda: self._begin_invocation(context, execution))
         return execution, start
 
     def _begin_invocation(self, context: AskExpertContext, execution: WorkspaceExpertExecution) -> _InvocationStart:
@@ -577,8 +572,9 @@ class AskExpertService:
         usage: dict | None = None,
         error: str | None = None,
     ) -> None:
-        await self._write(
-            lambda: self._finish_sync(invocation_id, status, attempt_id=attempt_id, usage=usage, error=error)
+        await run_sqlite_write(
+            self.write_worker,
+            lambda: self._finish_sync(invocation_id, status, attempt_id=attempt_id, usage=usage, error=error),
         )
 
     @staticmethod

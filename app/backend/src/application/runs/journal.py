@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any, Protocol
 
-from application.sqlite_write_worker import SQLiteWriteWorker
+from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
 
@@ -58,6 +58,7 @@ class EventJournal:
         *,
         snapshot_provider: Callable[[str], dict],
         write_worker: SQLiteWriteWorker | None = None,
+        subscriber_queue_size: int = 256,
     ):
         self.store = store
         self.buffer_size = buffer_size
@@ -66,9 +67,10 @@ class EventJournal:
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.snapshot_provider = snapshot_provider
         self.write_worker = write_worker
+        self.subscriber_queue_size = subscriber_queue_size
         # 同一 Run 的提交与广播必须串行，避免较早 seq 在 worker 中等待时被后一条抢先发布。
         self._emit_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
-        # 已提交但尚未进入 buffer 的 emit 数；此时 run.seq 已前进，读取方不能误判为缺口。
+        # 已开始排队、提交或发布但尚未进入 buffer 的 emit 数；这些过渡不是 seq 缺口。
         self._inflight: dict[str, int] = defaultdict(int)
 
     async def emit(
@@ -124,23 +126,40 @@ class EventJournal:
                     self._disconnect_subscriber(run.id, queue)
             return event
 
-        async with self._emit_locks[run.id]:
-            if self.write_worker is None:
+        if self.write_worker is None:
+            async with self._emit_locks[run.id]:
                 return publish(append())
-            self._inflight[run.id] += 1
-            try:
+
+        # 先计入待发布，再等待同一 Run 的串行锁；等待期间 latest_seq 可能已经可见。
+        self._inflight[run.id] += 1
+        try:
+            async with self._emit_locks[run.id]:
                 future = self.write_worker.submit(append)
                 try:
                     outcome = await asyncio.shield(future)
                 except asyncio.CancelledError:
                     # 已提交的序号仍是事实；取消也要等落定并保留这次提交后的发布，
                     # 否则订阅者只能等到下次心跳才发现 durable 事件。
+                    await wait_for_settled(future)
                     with contextlib.suppress(Exception):
-                        publish(await asyncio.shield(future))
+                        publish(future.result())
                     raise
                 return publish(outcome)
-            finally:
-                self._inflight[run.id] -= 1
+        finally:
+            self._inflight[run.id] -= 1
+
+    async def save_execution_spools(self, request: ExecutionRequest, result: ProcessResult) -> None:
+        """Journal 封装执行 spool 的 worker 写入，调用方不越过 journal 访问 store。"""
+        await run_sqlite_write(self.write_worker, lambda: self.store.save_execution_spools(request, result))
+
+    @contextlib.contextmanager
+    def pending_publication(self, run_id: str):
+        """覆盖提交到 emit 之间的等待段，保留待发布计数，避免读取方提前判缺口。"""
+        self._inflight[run_id] += 1
+        try:
+            yield
+        finally:
+            self._inflight[run_id] -= 1
 
     @staticmethod
     def _offer(queue: asyncio.Queue, event: dict) -> bool:
@@ -193,7 +212,7 @@ class EventJournal:
     async def events(self, run_id: str, after: int) -> AsyncIterator[dict]:
         """durable、buffer 与 live 共用一个游标；缺口用 run.reset 重新对齐。"""
         self.store.get_run(run_id)
-        queue: asyncio.Queue = asyncio.Queue(maxsize=256)
+        queue: asyncio.Queue = asyncio.Queue(maxsize=self.subscriber_queue_size)
         self.subscribers[run_id].add(queue)
         cursor = after
         try:

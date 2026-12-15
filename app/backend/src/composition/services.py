@@ -186,7 +186,7 @@ def build_services(
         run_commands=RunCommands(
             RunAdmissionAdapter(coordinator),
             RunControlAdapter(coordinator),
-            ShellApprovalAdapter(store),
+            ShellApprovalAdapter(store, sqlite_write_worker),
         ),
         artifacts=ArtifactDownloads(ArtifactAdapter(store)),
     )

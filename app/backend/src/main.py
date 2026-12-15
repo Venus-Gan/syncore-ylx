@@ -165,6 +165,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         finally:
             logger.info("workbench stopping", extra={"event": "workbench.stopping"})
             await app.state.coordinator.close()
+            await app.state.sqlite_write_worker.close()
             store.engine.dispose()
             shutdown_logging()
 

@@ -191,8 +191,8 @@ async def test_bwrap_missing_or_broken_never_falls_back_to_host(tmp_path):
 
 @pytest.mark.skipif(not shutil.which("curl") or not shutil.which("getent"), reason="需要 curl 和 getent")
 async def test_bwrap_cannot_fetch_host_package_or_resolve_names(tmp_path):
-    # 同一 hosts 查询在 Host 必须能返回回环地址，在隔离环境中不能读取 Host 记录。
-    lookup = ["getent", "-s", "files", "hosts", "localhost"]
+    # 同一名称查询在 Host 必须返回回环地址。让 getent 使用默认解析顺序，避免只测试 hosts 文件。
+    lookup = ["getent", "hosts", "localhost"]
     addresses = (await asyncio.to_thread(subprocess.check_output, lookup, text=True)).splitlines()
     assert addresses and all(ipaddress.ip_address(line.split()[0]).is_loopback for line in addresses)
     requests = []

@@ -104,7 +104,8 @@ async def test_explicit_coreutils_only_and_read_only(tmp_path):
 
 
 @requires_example_tools
-async def test_coordinator_settles_real_pytest_repair(tmp_path):
+@pytest.mark.parametrize("approval", [False, True])
+async def test_coordinator_settles_real_pytest_repair(tmp_path, approval):
     import asyncio
 
     from conftest import create_test_app
@@ -127,12 +128,16 @@ async def test_coordinator_settles_real_pytest_repair(tmp_path):
             super()._chunk(writer, delta, finish)
 
         def _stream_tool(self, writer, name, args):
+            if approval and len(self.requests) == 1:
+                return super()._stream_tool(writer, name, args)
             super()._stream_tool(
-                writer, "shell", {"command": self.commands[len(self.requests) - 1], "description": "test"}
+                writer,
+                "shell",
+                {"command": self.commands[len(self.requests) - 1 - int(approval)], "description": "test"},
             )
 
         def _stream_text(self, writer, text):
-            if len(self.requests) <= len(self.commands):
+            if len(self.requests) <= len(self.commands) + int(approval):
                 self._stream_tool(writer, None, None)
             else:
                 super()._stream_text(writer, text)
@@ -154,8 +159,12 @@ async def test_coordinator_settles_real_pytest_repair(tmp_path):
         )
         async with app.router.lifespan_context(app):
             report = await _sample(app, "inclusive", TASKS["inclusive"])
+            assert not report["error"], (report["error"], report["approval_decisions"], report["run_status"])
             assert [step["exit_code"] for step in report["commands"]] == [0, 1, 0, 0], report
-            assert report["turns"][2]["feedback"] == ["call-2"]
+            assert report["approval_decisions"] == (
+                [{"tool": "write_file", "decision": "reject", "http": 200}] if approval else []
+            )
+            assert report["turns"][2 + int(approval)]["feedback"] == [f"call-{2 + int(approval)}"]
             assert report["run_status"] == "succeeded", report
             assert report["success"], str(
                 (

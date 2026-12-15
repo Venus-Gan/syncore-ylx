@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+import httpx
 import httpx2
 from h3_provider import MODEL, PROTOCOL
 from h3_shell_policy import require_frozen_shell
@@ -221,6 +222,33 @@ def _check_cycle(steps, turns, cases, verified):
     )
 
 
+async def _wait_for_run(app, run_id: str, decisions: list) -> None:
+    """验收仅允许普通 shell。拒绝额外写入和升级请求，通过应用的审批接口恢复。"""
+    from conftest import LOCAL_BASE_URL, LOCAL_CLIENT, authorize_async_client
+
+    coordinator = app.state.coordinator
+    store = app.state.store
+    async with asyncio.timeout(240):
+        await coordinator.tasks[run_id]
+        if store.get_run(run_id).status != "waiting_for_approval":
+            return
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=LOCAL_CLIENT), base_url=LOCAL_BASE_URL
+        ) as client:
+            await authorize_async_client(client)
+            while store.get_run(run_id).status == "waiting_for_approval":
+                pending = store.pending_shell_approval_payload(run_id) or store.pending_approval_payload(run_id)
+                if not pending or "reject" not in pending["allowed_decisions"] or len(decisions) >= 4:
+                    raise RuntimeError("unresolved_approval")
+                response = await client.post(
+                    f"/api/workbench/runs/{run_id}/approval",
+                    json={"decision": "reject", "expected_action_hash": pending["action_hash"]},
+                )
+                decisions.append({"tool": pending["tool_name"], "decision": "reject", "http": response.status_code})
+                response.raise_for_status()
+                await coordinator.tasks[run_id]
+
+
 async def _sample(app, name: str, task: dict) -> dict:
     store: WorkbenchStore = app.state.store
     coordinator = app.state.coordinator
@@ -245,7 +273,7 @@ async def _sample(app, name: str, task: dict) -> dict:
     context = store.execution_context_for_run(run.id)
     grant = require_frozen_shell(context)
     attempt_id = context["attempt"].id
-    turns, observations = [], []
+    turns, observations, decisions = [], [], []
     host = coordinator.runtime._agents.shell_backend
     original_execute = host.execute_for_agent
     solution = root / "solution.py"
@@ -300,7 +328,7 @@ async def _sample(app, name: str, task: dict) -> dict:
             _observe_provider(turns, observations),
         ):
             coordinator.start_run(run.id, message)
-            await asyncio.wait_for(coordinator.tasks[run.id], timeout=240)
+            await _wait_for_run(app, run.id, decisions)
     except Exception as exc:
         error = type(exc).__name__
     status = store.get_run(run.id).status
@@ -327,6 +355,7 @@ async def _sample(app, name: str, task: dict) -> dict:
             "snapshot_hash": context["snapshot"].toolchain_manifest_hash,
         },
         "turns": turns,
+        "approval_decisions": decisions,
         "tools": tools,
         "commands": observations,
         "test_sha256": _digest(test),

@@ -80,6 +80,37 @@ class RunCoordinator:
         self.change_sets = manager
         self.loop.change_sets = manager
 
+    async def recover_interrupted_change_sets(self) -> None:
+        """启动中断后，在接收新 Attempt 前补齐 Shell ChangeSet 的 baseline_lost。"""
+        if self.change_sets is None:
+            return
+        for run, attempt_id in self.store.interrupted_change_set_attempts():
+            try:
+                await self.change_sets.finalize_run(run, attempt_id, "interrupted")
+            except Exception:
+                logger.exception(
+                    "interrupted ChangeSet recovery failed",
+                    extra={"event": "change_set.recovery_failed", "context": {"run_id": run.id}},
+                )
+                try:
+                    await self.journal.emit(
+                        run,
+                        "change_set.finalize_failed",
+                        {
+                            "status": "failed",
+                            "reason": "change_set_finalize_failed",
+                            "error_code": "change_set_startup_recovery_failed",
+                            "limitation": "finalize_failed",
+                        },
+                        attempt_id=attempt_id,
+                        allow_historical_attempt=True,
+                    )
+                except Exception:
+                    logger.exception(
+                        "interrupted ChangeSet fallback event failed",
+                        extra={"event": "change_set.event_failed"},
+                    )
+
     # 以下属性只暴露既有测试/调用方使用的观察面，写入方仍是唯一所有者。
     @property
     def buffer_size(self) -> int:
@@ -214,4 +245,8 @@ class RunCoordinator:
         return self.journal.events(run_id, after)
 
     async def close(self) -> None:
-        await self.loop.close()
+        try:
+            await self.loop.close()
+        finally:
+            if self.change_sets is not None:
+                await self.change_sets.close()

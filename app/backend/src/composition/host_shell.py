@@ -182,6 +182,8 @@ class HostShellExecutor:
                         expected_action_hash=expected_action_hash,
                     )
                 except ShellApprovalError as exc:
+                    if self.change_sets is not None:
+                        await self.change_sets.discard_baseline(execution)
                     raise HostShellError(exc.code, str(exc)) from exc
             return await execute_tool(
                 execution,

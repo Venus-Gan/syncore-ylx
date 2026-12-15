@@ -62,12 +62,20 @@ class EventJournal:
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.snapshot_provider = snapshot_provider
 
-    async def emit(self, run, event_type: str, payload: dict, *, attempt_id: str | None = None) -> dict:
+    async def emit(
+        self,
+        run,
+        event_type: str,
+        payload: dict,
+        *,
+        attempt_id: str | None = None,
+        allow_historical_attempt: bool = False,
+    ) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
         current = self.store.current_attempt_id(run.id)
-        if attempt_id is not None and attempt_id != current:
+        if attempt_id is not None and attempt_id != current and not allow_historical_attempt:
             raise ValueError("执行事件不属于当前 Attempt")
-        attempt_id = current
+        attempt_id = attempt_id if attempt_id is not None else current
         seq, conversation_id, operation_id = self.store.append_event(
             run.id,
             event_type,

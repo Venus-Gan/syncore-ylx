@@ -6,30 +6,32 @@ import asyncio
 import contextlib
 import hashlib
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 from domain.change_set import ChangeSet, ChangeSetLimitation
 from domain.execution import ExecutionRequest
-from execution.change_set import ChangeSetRecorder
+from execution.change_set import ChangeSetBaseline, ChangeSetRecorder
 from execution.change_set_store import ChangeSetPatchStore
 
 logger = logging.getLogger("syncore.workbench.change_set")
 _DEFAULT_MAX_PATCH_BYTES = 8 * 1024 * 1024
+_EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
 class _State:
-    def __init__(self, recorder: ChangeSetRecorder, baseline, attempt_id: str, request: ExecutionRequest):
+    def __init__(self, recorder: ChangeSetRecorder, baseline: ChangeSetBaseline, request: ExecutionRequest):
         self.recorder = recorder
         self.baseline = baseline
-        self.attempt_id = attempt_id
+        self.baseline_attempt_id = request.attempt_id
         self.latest = request
+        self.closed_attempts: set[str] = set()
 
 
 class HostChangeSetManager:
-    """一个 Host 进程内的 Run 级管理器；跨进程不恢复基线，终态写 incomplete。"""
+    """一个 Host 进程内的 Run 级管理器；Recorder 跨 retry 保留到 Host 关闭。"""
 
     def __init__(self, store: Any, *, max_patch_bytes: int = _DEFAULT_MAX_PATCH_BYTES):
         if isinstance(max_patch_bytes, bool) or not isinstance(max_patch_bytes, int) or max_patch_bytes < 0:
@@ -42,78 +44,135 @@ class HostChangeSetManager:
     async def ensure_baseline(self, request: ExecutionRequest) -> None:
         async with self._lock:
             state = self._states.get(request.run_id)
-            if state is not None:
-                if state.attempt_id != request.attempt_id:
-                    raise RuntimeError("ChangeSet 不允许跨 Attempt 复用基线")
-                state.latest = request
+            if state is None:
+                recorder = ChangeSetRecorder(request.scope, max_patch_bytes=self.max_patch_bytes)
+                try:
+                    baseline = await recorder.begin(
+                        run_id=request.run_id,
+                        attempt_id=request.attempt_id,
+                        execution_id=request.execution_id,
+                    )
+                except BaseException:
+                    await _close_quietly(recorder)
+                    raise
+                self._states[request.run_id] = _State(recorder, baseline, request)
                 return
-            recorder = ChangeSetRecorder(request.scope, max_patch_bytes=self.max_patch_bytes)
-            baseline = await recorder.begin(
+            if state.baseline is not None:
+                if state.baseline_attempt_id == request.attempt_id:
+                    state.latest = request
+                    return
+                raise RuntimeError("change_set_attempt_pending")
+            if request.attempt_id in state.closed_attempts:
+                raise RuntimeError("change_set_attempt_closed")
+            baseline = await state.recorder.begin(
                 run_id=request.run_id,
                 attempt_id=request.attempt_id,
                 execution_id=request.execution_id,
             )
-            self._states[request.run_id] = _State(recorder, baseline, request.attempt_id, request)
+            state.baseline = baseline
+            state.baseline_attempt_id = request.attempt_id
+            state.latest = request
+
+    async def discard_baseline(self, request: ExecutionRequest) -> None:
+        """审批消费或 spawn 前失败时丢弃当前 Attempt 的未消费基线。"""
+        async with self._lock:
+            state = self._states.get(request.run_id)
+            if state is None or state.baseline is None:
+                return
+            if state.baseline_attempt_id != request.attempt_id:
+                return
+            await state.recorder.discard(state.baseline)
+            state.baseline = None
+            state.baseline_attempt_id = None
 
     async def finalize_run(self, run: Any, attempt_id: str, outcome: str) -> None:
         async with self._lock:
-            state = self._states.pop(run.id, None)
+            state = self._states.get(run.id)
             if state is None:
-                activity = self.store.last_shell_start(run.id, attempt_id)
-                if activity is None:
-                    return
-                change_set = _incomplete(
-                    run.id,
-                    attempt_id,
-                    str(activity.get("execution_id") or ""),
-                    "baseline_lost",
-                )
-                await self._persist(
-                    run,
-                    change_set,
-                    attempt_id=attempt_id,
-                    execution_id=str(activity.get("execution_id") or ""),
-                    tool_call_id=str(activity.get("tool_call_id") or ""),
-                    attempts=(),
-                    outcome=outcome,
-                    home=None,
-                )
+                await self._finalize_lost(run, attempt_id, outcome, None)
                 return
-
-            final_set: ChangeSet | None = None
-            attempts: tuple[ChangeSet, ...] = ()
+            if state.baseline is None:
+                if (
+                    attempt_id in state.closed_attempts
+                    or self.store.change_set_artifact(run.id, attempt_id) is not None
+                ):
+                    return
+                await self._finalize_lost(run, attempt_id, outcome, state.latest)
+                return
+            if state.baseline_attempt_id != attempt_id:
+                raise RuntimeError("change_set_attempt_mismatch")
+            baseline = state.baseline
+            state.baseline = None
+            state.baseline_attempt_id = None
+            state.closed_attempts.add(attempt_id)
             finished: ChangeSet | None = None
             try:
-                finished = await state.recorder.finish(state.baseline)
+                finished = await state.recorder.finish(baseline)
                 series = await state.recorder.aggregate(run.id)
                 final_set = series.aggregate
                 attempts = series.attempts
-            except Exception:
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
                 logger.exception("ChangeSet finish failed", extra={"event": "change_set.finalize_failed"})
-                final_set = finished or _incomplete(
-                    run.id,
-                    state.attempt_id,
-                    state.latest.execution_id,
-                    "finalize_failed",
-                )
+                failure_code = getattr(exc, "code", None) or "change_set_finish_failed"
                 if finished is not None:
+                    limitations = tuple(dict.fromkeys((*finished.limitations, "finalize_failed")))
+                    final_set = replace(finished, complete=False, limitations=limitations)
                     attempts = (finished,)
-            try:
+                else:
+                    final_set = _incomplete(run.id, attempt_id, state.latest.execution_id, "finalize_failed")
+                    attempts = ()
                 await self._persist(
                     run,
                     final_set,
-                    attempt_id=state.attempt_id,
+                    attempt_id=attempt_id,
                     execution_id=state.latest.execution_id,
                     tool_call_id=state.latest.tool_call_id,
                     attempts=attempts,
                     outcome=outcome,
                     home=state.latest.scope.runtime_home,
+                    failure_code=failure_code,
                 )
-            finally:
-                try:
-                    await state.recorder.close()
-                except Exception:
-                    logger.exception("ChangeSet scratch cleanup failed", extra={"event": "change_set.cleanup_failed"})
+                await self._emit_finalize_failed(
+                    run.id,
+                    attempt_id,
+                    state.latest.execution_id,
+                    state.latest.tool_call_id,
+                    failure_code,
+                )
+                return
+            if finished is not None and not attempts:
+                attempts = (finished,)
+            await self._persist(
+                run,
+                final_set,
+                attempt_id=attempt_id,
+                execution_id=state.latest.execution_id,
+                tool_call_id=state.latest.tool_call_id,
+                attempts=attempts,
+                outcome=outcome,
+                home=state.latest.scope.runtime_home,
+            )
+
+    async def _finalize_lost(self, run: Any, attempt_id: str, outcome: str, latest: ExecutionRequest | None) -> None:
+        activity = self.store.last_shell_start(run.id, attempt_id)
+        if activity is None:
+            return
+        execution_id = str(activity.get("execution_id") or "unknown")
+        tool_call_id = str(activity.get("tool_call_id") or "unknown")
+        change_set = _incomplete(run.id, attempt_id, execution_id, "baseline_lost")
+        home = latest.scope.runtime_home if latest is not None else None
+        await self._persist(
+            run,
+            change_set,
+            attempt_id=attempt_id,
+            execution_id=execution_id,
+            tool_call_id=tool_call_id,
+            attempts=(),
+            outcome=outcome,
+            home=home,
+        )
 
     async def _persist(
         self,
@@ -126,15 +185,24 @@ class HostChangeSetManager:
         attempts: tuple[ChangeSet, ...],
         outcome: str,
         home: Any,
-    ) -> None:
+        failure_code: str | None = None,
+    ) -> bool:
+        if self.store.change_set_artifact(run.id, attempt_id) is not None:
+            return True
         if home is None:
             try:
                 home = self.store.change_set_runtime_home(run.id, attempt_id)
             except Exception:
                 logger.exception("ChangeSet runtime home missing", extra={"event": "change_set.home_missing"})
-                return
-        if self.store.change_set_artifact(run.id, attempt_id) is not None:
-            return
+                await self._persist_failure(
+                    run,
+                    attempt_id,
+                    execution_id,
+                    tool_call_id,
+                    outcome,
+                    "change_set_runtime_home_missing",
+                )
+                return False
         artifact_id = hashlib.sha256(f"{run.id}:{attempt_id}".encode()).hexdigest()[:32]
         try:
             size, sha256 = await asyncio.to_thread(
@@ -144,8 +212,25 @@ class HostChangeSetManager:
             )
         except Exception:
             logger.exception("ChangeSet patch write failed", extra={"event": "change_set.patch_write_failed"})
-            return
-        metadata = _metadata(change_set, run.id, attempt_id, execution_id, tool_call_id, attempts, outcome)
+            await self._persist_failure(
+                run,
+                attempt_id,
+                execution_id,
+                tool_call_id,
+                outcome,
+                "change_set_patch_write_failed",
+            )
+            return False
+        metadata = _metadata(
+            change_set,
+            run.id,
+            attempt_id,
+            execution_id,
+            tool_call_id,
+            attempts,
+            outcome,
+            failure_code,
+        )
         try:
             self.store.save_change_set_patch(
                 run,
@@ -161,6 +246,92 @@ class HostChangeSetManager:
             logger.exception("ChangeSet artifact registration failed", extra={"event": "change_set.artifact_failed"})
             with contextlib.suppress(Exception):
                 ChangeSetPatchStore(home / "change_set_patch").delete(artifact_id)
+            await self._persist_failure(
+                run,
+                attempt_id,
+                execution_id,
+                tool_call_id,
+                outcome,
+                "change_set_artifact_register_failed",
+            )
+            return False
+        return True
+
+    async def _persist_failure(
+        self,
+        run: Any,
+        attempt_id: str,
+        execution_id: str,
+        tool_call_id: str,
+        outcome: str,
+        failure_code: str,
+    ) -> None:
+        if self.store.change_set_artifact(run.id, attempt_id) is None:
+            failure = _incomplete(run.id, attempt_id, execution_id, "finalize_failed")
+            artifact_id = hashlib.sha256(f"{run.id}:{attempt_id}".encode()).hexdigest()[:32]
+            metadata = _metadata(
+                failure,
+                run.id,
+                attempt_id,
+                execution_id,
+                tool_call_id,
+                (),
+                outcome,
+                failure_code,
+            )
+            with contextlib.suppress(Exception):
+                self.store.save_change_set_patch(
+                    run,
+                    artifact_id=artifact_id,
+                    attempt_id=attempt_id,
+                    execution_id=execution_id,
+                    tool_call_id=tool_call_id,
+                    size=0,
+                    content_hash=_EMPTY_SHA256,
+                    metadata=metadata,
+                )
+        await self._emit_finalize_failed(run.id, attempt_id, execution_id, tool_call_id, failure_code)
+
+    async def _emit_finalize_failed(
+        self,
+        run_id: str,
+        attempt_id: str,
+        execution_id: str,
+        tool_call_id: str,
+        error_code: str,
+    ) -> None:
+        if self.store.change_set_finalize_failed_exists(run_id, attempt_id):
+            return
+        try:
+            self.store.append_event(
+                run_id,
+                "change_set.finalize_failed",
+                {
+                    "status": "failed",
+                    "reason": "change_set_finalize_failed",
+                    "error_code": error_code,
+                    "limitation": "finalize_failed",
+                    "execution_id": execution_id,
+                    "tool_call_id": tool_call_id,
+                },
+                attempt_id=attempt_id,
+            )
+        except Exception:
+            logger.exception("ChangeSet finalize failure event failed", extra={"event": "change_set.event_failed"})
+
+    async def close(self) -> None:
+        async with self._lock:
+            states = list(self._states.values())
+            self._states.clear()
+            for state in states:
+                await _close_quietly(state.recorder)
+
+
+async def _close_quietly(recorder: ChangeSetRecorder) -> None:
+    try:
+        await recorder.close()
+    except Exception:
+        logger.exception("ChangeSet scratch cleanup failed", extra={"event": "change_set.cleanup_failed"})
 
 
 def _metadata(
@@ -171,8 +342,9 @@ def _metadata(
     tool_call_id: str,
     attempts: tuple[ChangeSet, ...],
     outcome: str,
+    failure_code: str | None = None,
 ) -> dict:
-    return {
+    payload = {
         "schema_version": 1,
         "change_set_id": change_set.change_set_id,
         "run_id": run_id,
@@ -199,6 +371,9 @@ def _metadata(
             for item in attempts
         ],
     }
+    if failure_code is not None:
+        payload["failure_code"] = failure_code
+    return payload
 
 
 def _incomplete(
@@ -220,5 +395,5 @@ def _incomplete(
         complete=False,
         limitations=(limitation,),
         patch=b"",
-        patch_sha256=hashlib.sha256(b"").hexdigest(),
+        patch_sha256=_EMPTY_SHA256,
     )

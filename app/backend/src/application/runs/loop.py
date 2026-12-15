@@ -460,6 +460,9 @@ class ExecutionLoop:
             self.pending_tool_calls.pop(run.id, None)
 
     async def _settle_terminal(self, run, target: str, error: str | None, payload: dict) -> bool:
+        attempt_id = self.store.current_attempt_id(run.id)
+        # 证据必须先于终态提交；此窗口内 Run 仍 active，retry 会被拒绝。
+        await self._finalize_change_set(run, target, attempt_id)
         try:
             self.store.transition(
                 run.id,
@@ -481,22 +484,48 @@ class ExecutionLoop:
             self.store.resolve_approval(run.id, success=False)
         # 所有终态都不能保留可消费的 Shell 升级审批。
         self.store.cancel_shell_approvals(run.id)
-        await self._finalize_change_set(run, target)
         if target == "failed":
             logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
-        await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
+        await self.journal.emit(
+            run,
+            "run." + ("completed" if target == "succeeded" else target),
+            payload,
+            attempt_id=attempt_id,
+            allow_historical_attempt=True,
+        )
         return True
 
-    async def _finalize_change_set(self, run, outcome: str) -> None:
+    async def _finalize_change_set(self, run, outcome: str, attempt_id: str | None = None) -> None:
         if self.change_sets is None:
             return
-        attempt_id = self.store.current_attempt_id(run.id)
+        attempt_id = attempt_id or self.store.current_attempt_id(run.id)
         if not attempt_id:
             return
         try:
             await self.change_sets.finalize_run(run, attempt_id, outcome)
         except Exception:
             logger.exception("change set finalization failed", extra={"event": "change_set.finalize_failed"})
+            checker = getattr(self.store, "change_set_finalize_failed_exists", None)
+            if callable(checker) and checker(run.id, attempt_id):
+                return
+            try:
+                await self.journal.emit(
+                    run,
+                    "change_set.finalize_failed",
+                    {
+                        "status": "failed",
+                        "reason": "change_set_finalize_failed",
+                        "error_code": "change_set_lifecycle_exception",
+                        "limitation": "finalize_failed",
+                    },
+                    attempt_id=attempt_id,
+                    allow_historical_attempt=True,
+                )
+            except Exception:
+                logger.exception(
+                    "change set fallback failure event failed",
+                    extra={"event": "change_set.event_failed"},
+                )
 
     def _has_unknown_invocation(self, run_id: str) -> bool:
         checker = getattr(self.ask_expert, "has_unknown_side_effects", None)
@@ -513,6 +542,8 @@ class ExecutionLoop:
         payload = {"status": resolved, "reason": reason}
         if resolved == "interrupted":
             payload["unknown_side_effects"] = True
+        attempt_id = self.store.current_attempt_id(run.id)
+        await self._finalize_change_set(run, resolved, attempt_id)
         try:
             self.store.transition(
                 run.id,
@@ -532,9 +563,14 @@ class ExecutionLoop:
         self.store.cancel_shell_approvals(run.id)
         self.store.resolve_approval(run.id, success=False)
         self.drafts.pop(run.id, None)
-        await self._finalize_change_set(run, resolved)
         logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
-        await self.journal.emit(run, "run." + resolved, payload)
+        await self.journal.emit(
+            run,
+            "run." + resolved,
+            payload,
+            attempt_id=attempt_id,
+            allow_historical_attempt=True,
+        )
         return True
 
     async def cancel(self, run_id: str) -> None:

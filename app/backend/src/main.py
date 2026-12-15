@@ -153,6 +153,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             coordinator=app.state.coordinator,
             settings=settings,
         )
+        await app.state.coordinator.recover_interrupted_change_sets()
         app.state.settings = settings
         try:
             yield

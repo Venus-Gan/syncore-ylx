@@ -207,29 +207,43 @@ class ChangeSetRecorder:
             if attempt_id in self._attempt_ids:
                 raise ChangeSetError("change_set_duplicate_attempt", attempt_id)
             self._attempt_ids.add(attempt_id)
-            created_at = _now()
-            repository = await self._locate()
-            snapshot: _Snapshot | None = None
-            if repository is not None:
-                state = self._runs.get(run_id)
-                extra = frozenset(state.visible_paths) if state is not None else frozenset()
-                blocked = frozenset(state.ignored_paths) if state is not None else frozenset()
-                snapshot = await self._snapshot(repository, extra_paths=extra, blocked_paths=blocked)
-            baseline = ChangeSetBaseline(
-                token=uuid.uuid4().hex,
-                run_id=run_id,
-                attempt_id=attempt_id,
-                execution_id=execution_id,
-                baseline_kind="git_tree" if snapshot is not None else "unavailable",
-                baseline_digest=snapshot.digest if snapshot is not None else "",
-                created_at=snapshot.created_at if snapshot is not None else created_at,
-            )
-            self._baselines[baseline.token] = _PendingBaseline(
-                baseline=baseline,
-                repository=repository,
-                snapshot=snapshot,
-            )
-            return baseline
+            try:
+                created_at = _now()
+                repository = await self._locate()
+                snapshot: _Snapshot | None = None
+                if repository is not None:
+                    state = self._runs.get(run_id)
+                    extra = frozenset(state.visible_paths) if state is not None else frozenset()
+                    blocked = frozenset(state.ignored_paths) if state is not None else frozenset()
+                    snapshot = await self._snapshot(repository, extra_paths=extra, blocked_paths=blocked)
+                baseline = ChangeSetBaseline(
+                    token=uuid.uuid4().hex,
+                    run_id=run_id,
+                    attempt_id=attempt_id,
+                    execution_id=execution_id,
+                    baseline_kind="git_tree" if snapshot is not None else "unavailable",
+                    baseline_digest=snapshot.digest if snapshot is not None else "",
+                    created_at=snapshot.created_at if snapshot is not None else created_at,
+                )
+                self._baselines[baseline.token] = _PendingBaseline(
+                    baseline=baseline,
+                    repository=repository,
+                    snapshot=snapshot,
+                )
+                return baseline
+            except BaseException:
+                self._attempt_ids.discard(attempt_id)
+                raise
+
+    async def discard(self, baseline: ChangeSetBaseline) -> None:
+        """丢弃尚未 finish 的基线；用于审批消费/spawn 前失败，不生成 Attempt 证据。"""
+        async with self._lock:
+            self._check_open()
+            pending = self._baselines.get(baseline.token)
+            if pending is None or pending.consumed:
+                return
+            del self._baselines[baseline.token]
+            self._attempt_ids.discard(baseline.attempt_id)
 
     async def finish(self, baseline: ChangeSetBaseline) -> ChangeSet:
         """抓写后树并与该 Attempt 的写前基线比较；成功后基线不可再次使用。"""

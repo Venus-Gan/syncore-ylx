@@ -1045,13 +1045,50 @@ class WorkbenchStore:
                     RunEventRecord.run_id == run_id,
                     RunEventRecord.attempt_id == attempt_id,
                     RunEventRecord.type == "tool.started",
+                    RunEventRecord.payload["name"].as_string() == "shell",
                 )
                 .order_by(RunEventRecord.seq.desc())
                 .limit(1)
             )
-            if event is None or not isinstance(event.payload, dict) or event.payload.get("name") != "shell":
-                return None
-            return dict(event.payload)
+            return dict(event.payload) if event is not None and isinstance(event.payload, dict) else None
+
+    def change_set_finalize_failed_exists(self, run_id: str, attempt_id: str) -> bool:
+        with self.sessions() as session:
+            return (
+                session.scalar(
+                    select(RunEventRecord.run_id)
+                    .where(
+                        RunEventRecord.run_id == run_id,
+                        RunEventRecord.attempt_id == attempt_id,
+                        RunEventRecord.type == "change_set.finalize_failed",
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+
+    def interrupted_change_set_attempts(self) -> list[tuple[RunRecord, str]]:
+        """返回启动中断后仍需 ChangeSet 证据结算的 Run/Attempt；无 Shell 的由 manager 跳过。"""
+        with self.sessions() as session:
+            if not self._attempts.schema_available(session):
+                return []
+            rows = session.execute(
+                select(RunRecord, RunAttemptRecord)
+                .join(RunAttemptRecord, RunAttemptRecord.run_id == RunRecord.id)
+                .where(
+                    RunRecord.status == "interrupted",
+                    RunAttemptRecord.status == "interrupted",
+                )
+                .order_by(RunRecord.id, RunAttemptRecord.attempt_no.desc())
+            ).all()
+        seen: set[str] = set()
+        result: list[tuple[RunRecord, str]] = []
+        for run, attempt in rows:
+            if run.id in seen:
+                continue
+            seen.add(run.id)
+            result.append((run, attempt.id))
+        return result
 
     def save_artifact(
         self,

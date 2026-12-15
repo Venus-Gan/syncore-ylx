@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import stat
@@ -7,22 +8,29 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import POSIX_ONLY
+from conftest import POSIX_ONLY, authorized_client
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
 from test_h3_host_shell import _context, _grant, _host, needs_bwrap
 from test_h3_host_shell import _request as _shell_request
 
 from application.artifacts.ports import ArtifactRead
+from application.runs.journal import EventJournal
 from application.runs.loop import ExecutionLoop
 from composition.adapters import ArtifactAdapter, SpoolCleanupAdapter
 from composition.change_set import HostChangeSetManager
-from composition.host_shell import HostShellExecutor
+from composition.host_shell import HostShellError, HostShellExecutor
+from config import Settings
 from db_models import ArtifactRecord
 from domain.execution import ExecutionRequest
 from domain.ownership import RuntimeScope
 from domain.policy import workspace_sandbox_policy
-from errors import WorkbenchError
+from domain.shell import ShellApprovalError
+from errors import ConflictError, WorkbenchError
+from execution.change_set import ChangeSetRecorder
+from execution.change_set_store import ChangeSetPatchStore
+from main import create_app
+from migrations_runner import run_contract_migrations, run_migrations
 from store import WorkbenchStore
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="需要 git")
@@ -161,6 +169,7 @@ async def test_standing_commands_reuse_attempt_baseline_and_persist_downloadable
     assert not patch_path.exists()
 
 
+@POSIX_ONLY
 @needs_git
 @pytest.mark.asyncio
 async def test_retry_creates_independent_artifact_and_cross_restart_is_incomplete(tmp_path: Path):
@@ -192,6 +201,11 @@ async def test_retry_creates_independent_artifact_and_cross_restart_is_incomplet
     artifacts = _artifacts(store, run.id)
     assert {item.attempt_id for item in artifacts} == {first.attempt_id, retry_request.attempt_id}
     assert [item.change_set_metadata["outcome"] for item in artifacts] == ["succeeded", "failed"]
+    second_artifact = next(item for item in artifacts if item.attempt_id == retry_request.attempt_id)
+    assert len(second_artifact.change_set_metadata["attempts"]) == 2
+    second_patch = ArtifactAdapter(store).resolve(second_artifact.id, ArtifactRead(conversation.id)).content
+    assert b"-before" in second_patch and b"+second" in second_patch
+    assert b"-first" not in second_patch
 
     second_run, _ = store.create_run(conversation.id, "change-set-operation-restart-1234", "restart")
     second_context = store.execution_context_for_run(second_run.id)
@@ -216,6 +230,7 @@ async def test_retry_creates_independent_artifact_and_cross_restart_is_incomplet
     assert lost[0].change_set_metadata["files"] == []
 
 
+@POSIX_ONLY
 @pytest.mark.asyncio
 async def test_non_git_and_patch_limit_are_persisted_as_incomplete(tmp_path: Path):
     store, conversation, run, scope = _setup(tmp_path)
@@ -314,7 +329,7 @@ async def test_execution_loop_finalizes_change_set_before_terminal_event():
         def __init__(self):
             self.events: list[str] = []
 
-        async def emit(self, run, event_type, payload, *, attempt_id=None):
+        async def emit(self, run, event_type, payload, *, attempt_id=None, allow_historical_attempt=False):
             self.events.append(event_type)
 
     class Manager:
@@ -376,3 +391,366 @@ async def test_real_shell_with_bwrap_persists_change_set_patch(tmp_path: Path):
     assert artifact.change_set_metadata["files"][0]["path"] == "tracked.txt"
     patch = ArtifactAdapter(store).resolve(artifact.id, ArtifactRead(run.conversation_id))
     assert b"bwrap-change" in patch.content
+
+
+def _seed_interrupted_shell(tmp_path: Path) -> tuple[Settings, str, str]:
+    data_dir = tmp_path / "agent"
+    workspace = tmp_path / "workspace"
+    data_dir.mkdir()
+    url = f"sqlite:///{(data_dir / 'workbench.db').as_posix()}"
+    run_contract_migrations(url)
+    run_migrations(url, "head")
+    store = WorkbenchStore(url, data_dir)
+    try:
+        store.ensure_default("deepseek-chat", workspace)
+        conversation = store.list_conversations()[0]
+        run, _ = store.create_run(conversation.id, "restart-shell-operation-1234", "restart")
+        context = store.execution_context_for_run(run.id)
+        store.transition(run.id, ("pending",), "running")
+        store.append_event(
+            run.id,
+            "tool.started",
+            {"name": "shell", "execution_id": "restart-execution", "tool_call_id": "restart-call"},
+            attempt_id=context["attempt"].id,
+        )
+        store.append_event(
+            run.id,
+            "tool.started",
+            {"name": "read_file", "execution_id": "restart-read", "tool_call_id": "restart-read-call"},
+            attempt_id=context["attempt"].id,
+        )
+        return (
+            Settings(
+                data_dir=data_dir,
+                workspace_dir=workspace,
+                database_url=url,
+                runtime="fake",
+                secret_store="file",
+                stream_delay=0,
+            ),
+            run.id,
+            context["attempt"].id,
+        )
+    finally:
+        store.engine.dispose()
+
+
+def test_real_create_app_lifespan_recovers_interrupted_shell_change_set(tmp_path: Path):
+    settings, run_id, attempt_id = _seed_interrupted_shell(tmp_path)
+    with authorized_client(create_app(settings)) as client:
+        store = client.app.state.store
+        assert store.get_run(run_id).status == "interrupted"
+        artifacts = _artifacts(store, run_id)
+        assert len(artifacts) == 1
+        artifact = artifacts[0]
+        assert artifact.attempt_id == attempt_id
+        assert artifact.change_set_metadata["complete"] is False
+        assert "baseline_lost" in artifact.change_set_metadata["limitations"]
+        assert artifact.change_set_metadata["files"] == []
+
+
+@pytest.mark.asyncio
+async def test_terminal_finalization_blocks_retry_until_old_attempt_evidence_and_event(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    context = store.execution_context_for_run(run.id)
+    store.transition(run.id, ("pending",), "running")
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class BlockingManager:
+        async def ensure_baseline(self, request):
+            return None
+
+        async def discard_baseline(self, request):
+            return None
+
+        async def finalize_run(self, current_run, attempt_id, outcome):
+            started.set()
+            await release.wait()
+
+        async def close(self):
+            return None
+
+    journal = EventJournal(store, snapshot_provider=store.snapshot)
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=journal,
+        normalize_hitl_event=lambda event: event,
+        change_sets=BlockingManager(),
+    )
+    task = asyncio.create_task(loop._settle_terminal(run, "succeeded", None, {"status": "succeeded"}))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    with pytest.raises(ConflictError) as rejected:
+        store.retry_run(run.id)
+    assert rejected.value.code == "run_retry_active"
+    assert store.get_run(run.id).status == "running"
+    release.set()
+    assert await asyncio.wait_for(task, timeout=2) is True
+    assert store.get_run(run.id).status == "succeeded"
+    retried, _ = store.retry_run(run.id)
+    new_attempt = store.current_attempt_id(retried.id)
+    assert new_attempt != context["attempt"].id
+    terminal = [event for event in store.durable_events(run.id, 0) if event.type == "run.completed"]
+    assert terminal and terminal[-1].attempt_id == context["attempt"].id
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_patch_write_failure_persists_finalize_failed_artifact_and_event(tmp_path: Path, monkeypatch):
+    store, conversation, run, scope = _setup(tmp_path)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-fail-write")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "note.txt").write_text("note\n", encoding="utf-8")
+
+    def broken_write(self, artifact_id, content):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ChangeSetPatchStore, "write", broken_write)
+    await manager.finalize_run(run, request.attempt_id, "failed")
+
+    artifacts = _artifacts(store, run.id)
+    assert len(artifacts) == 1
+    assert "finalize_failed" in artifacts[0].change_set_metadata["limitations"]
+    assert artifacts[0].change_set_metadata["failure_code"] == "change_set_patch_write_failed"
+    events = [event for event in store.durable_events(run.id, 0) if event.type == "change_set.finalize_failed"]
+    assert len(events) == 1
+    assert events[0].payload["error_code"] == "change_set_patch_write_failed"
+    assert events[0].payload["limitation"] == "finalize_failed"
+    await manager.finalize_run(run, request.attempt_id, "failed")
+    assert len([event for event in store.durable_events(run.id, 0) if event.type == "change_set.finalize_failed"]) == 1
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_database_registration_failure_emits_stable_failure_event(tmp_path: Path, monkeypatch):
+    store, conversation, run, scope = _setup(tmp_path)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-fail-db")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "note.txt").write_text("note\n", encoding="utf-8")
+
+    def broken_register(*args, **kwargs):
+        raise RuntimeError("db unavailable")
+
+    monkeypatch.setattr(store, "save_change_set_patch", broken_register)
+    await manager.finalize_run(run, request.attempt_id, "failed")
+
+    assert _artifacts(store, run.id) == []
+    events = [event for event in store.durable_events(run.id, 0) if event.type == "change_set.finalize_failed"]
+    assert len(events) == 1
+    assert events[0].payload["error_code"] == "change_set_artifact_register_failed"
+    assert events[0].payload["limitation"] == "finalize_failed"
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_missing_runtime_home_persists_failure_fact_or_event(tmp_path: Path, monkeypatch):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    store.transition(run.id, ("running",), "succeeded")
+    restarted_run, _ = store.create_run(conversation.id, "change-set-operation-home-1234", "home")
+    context = store.execution_context_for_run(restarted_run.id)
+    store.append_event(
+        restarted_run.id,
+        "tool.started",
+        {"name": "shell", "execution_id": "execution-fail-home", "tool_call_id": "call-fail-home"},
+        attempt_id=context["attempt"].id,
+    )
+
+    def broken_home(run_id, attempt_id):
+        raise ValueError("home missing")
+
+    monkeypatch.setattr(store, "change_set_runtime_home", broken_home)
+    manager = HostChangeSetManager(store)
+    await manager.finalize_run(restarted_run, context["attempt"].id, "failed")
+
+    artifacts = _artifacts(store, restarted_run.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].change_set_metadata["failure_code"] == "change_set_runtime_home_missing"
+    events = [
+        event for event in store.durable_events(restarted_run.id, 0) if event.type == "change_set.finalize_failed"
+    ]
+    assert len(events) == 1
+    assert events[0].payload["error_code"] == "change_set_runtime_home_missing"
+
+
+@pytest.mark.asyncio
+async def test_cancel_path_finalizes_before_terminal_transition():
+    from types import SimpleNamespace
+
+    calls: list[str] = []
+
+    class Store:
+        def transition(self, *args, **kwargs):
+            calls.append("transition")
+
+        def current_attempt_id(self, run_id):
+            return "attempt-cancel"
+
+        def cancel_pending_approvals(self, run_id):
+            return None
+
+        def cancel_shell_approvals(self, run_id):
+            return None
+
+        def resolve_approval(self, run_id, success):
+            return None
+
+    class Journal:
+        async def emit(self, *args, **kwargs):
+            calls.append("event")
+
+    class Manager:
+        async def ensure_baseline(self, request):
+            return None
+
+        async def discard_baseline(self, request):
+            return None
+
+        async def finalize_run(self, run, attempt_id, outcome):
+            calls.append("finalize")
+
+        async def close(self):
+            return None
+
+    loop = ExecutionLoop(
+        Store(),
+        runtime=None,
+        journal=Journal(),
+        normalize_hitl_event=lambda event: event,
+        change_sets=Manager(),
+    )
+    assert await loop._settle_cancel(SimpleNamespace(id="run-cancel"), "approval_rejected", "cancelled") is True
+    assert calls[:3] == ["finalize", "transition", "event"]
+
+
+@pytest.mark.asyncio
+async def test_discard_baseline_prevents_old_attempt_from_polluting_retry(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    manager = HostChangeSetManager(store)
+    first = _request(store, run, scope, execution_id="execution-old")
+    await manager.ensure_baseline(first)
+    await manager.discard_baseline(first)
+    store.transition(run.id, ("pending",), "running")
+    store.transition(run.id, ("running",), "succeeded")
+    retried, _ = store.retry_run(run.id)
+    second = _request(store, retried, scope, execution_id="execution-new")
+    await manager.ensure_baseline(second)
+    (scope.working_root / "retry.txt").write_text("retry\n", encoding="utf-8")
+    await manager.finalize_run(retried, second.attempt_id, "failed")
+
+    artifacts = _artifacts(store, run.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].attempt_id == second.attempt_id
+    assert [item["attempt_id"] for item in artifacts[0].change_set_metadata["attempts"]] == [second.attempt_id]
+
+
+@needs_git
+@pytest.mark.asyncio
+async def test_consume_failure_discards_old_baseline_before_retry(tmp_path: Path, monkeypatch):
+    store, run, journal, base_host = _host(tmp_path, _grant(tmp_path))
+    context = _context(store, run, tool_call_id="call-consume")
+    request = _shell_request(context, "true", git_write=True)
+
+    class Manager:
+        def __init__(self):
+            self.calls = []
+
+        async def ensure_baseline(self, execution):
+            self.calls.append("ensure")
+
+        async def discard_baseline(self, execution):
+            self.calls.append("discard")
+
+        async def finalize_run(self, run, attempt_id, outcome):
+            self.calls.append("finalize")
+
+        async def close(self):
+            return None
+
+    manager = Manager()
+    host = HostShellExecutor(store, base_host.backend_factory, journal, change_sets=manager)
+    host.request_approval(request, context)
+    host.approve(request, context)
+
+    def broken_consume(*args, **kwargs):
+        raise ShellApprovalError("shell_approval_consumed", "already consumed")
+
+    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    with pytest.raises(HostShellError) as failed:
+        await host.execute(request, context)
+    assert failed.value.code == "shell_approval_consumed"
+    assert manager.calls == ["ensure", "discard"]
+
+
+@POSIX_ONLY
+@needs_git
+@pytest.mark.asyncio
+async def test_manager_close_cleans_recorder_scratch_and_state(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    _init_repo(scope.working_root)
+    manager = HostChangeSetManager(store)
+    await manager.ensure_baseline(_request(store, run, scope, execution_id="execution-close"))
+    state = manager._states[run.id]
+    scratch = state.recorder._scratch
+    assert scratch is not None and scratch.is_dir()
+    await manager.close()
+    assert manager._states == {}
+    assert not scratch.exists()
+
+
+@pytest.mark.asyncio
+async def test_manager_exception_leaves_failure_event_before_terminal(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    attempt_id = store.current_attempt_id(run.id)
+
+    class BrokenManager:
+        async def ensure_baseline(self, request):
+            return None
+
+        async def discard_baseline(self, request):
+            return None
+
+        async def finalize_run(self, current_run, current_attempt, outcome):
+            raise RuntimeError("manager unavailable")
+
+        async def close(self):
+            return None
+
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=BrokenManager(),
+    )
+    assert await loop._settle_terminal(run, "succeeded", None, {"status": "succeeded"}) is True
+    assert store.get_run(run.id).status == "succeeded"
+    events = [event for event in store.durable_events(run.id, 0) if event.type == "change_set.finalize_failed"]
+    assert len(events) == 1
+    assert events[0].attempt_id == attempt_id
+    assert events[0].payload["error_code"] == "change_set_lifecycle_exception"
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_ensure_begin_failure_cleans_state_and_allows_retry(tmp_path: Path, monkeypatch):
+    store, conversation, run, scope = _setup(tmp_path)
+    manager = HostChangeSetManager(store)
+    original = ChangeSetRecorder.begin
+
+    async def broken_begin(self, **kwargs):
+        raise RuntimeError("snapshot failed")
+
+    monkeypatch.setattr(ChangeSetRecorder, "begin", broken_begin)
+    with pytest.raises(RuntimeError, match="snapshot failed"):
+        await manager.ensure_baseline(_request(store, run, scope, execution_id="execution-broken"))
+    assert manager._states == {}
+
+    monkeypatch.setattr(ChangeSetRecorder, "begin", original)
+    await manager.ensure_baseline(_request(store, run, scope, execution_id="execution-retry"))
+    assert run.id in manager._states
+    await manager.close()

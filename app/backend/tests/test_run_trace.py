@@ -71,6 +71,14 @@ def test_test_command_recognition_is_conservative():
     assert _is_test_command("npm run test")
     assert _is_test_command("vitest run")
     assert _is_test_command("ruff check src")
+    assert _is_test_command("vitest run")
+    assert not _is_test_command("python -m pytest -V")
+    assert not _is_test_command("ruff check --help")
+    assert not _is_test_command("vitest list")
+    assert not _is_test_command("vitest watch")
+    assert not _is_test_command("vitest --version")
+    assert not _is_test_command("vitest --help")
+    assert not _is_test_command("pytest --collect-only >/dev/null")
     assert not _is_test_command("echo pytest passed")
     assert not _is_test_command("pytest && echo passed")
     assert not _is_test_command("bash -c pytest")
@@ -343,3 +351,24 @@ def test_baseline_lost_never_becomes_a_complete_net_change():
     trace = build_run_trace(run, [], change_set_artifacts=[artifact(metadata)])
     assert trace["report"]["changed_files"] == []
     assert "baseline_lost" in trace["report"]["limitations"]
+
+
+def test_legacy_empty_execution_upgrades_once_and_e2_stays_separate():
+    run = SimpleNamespace(
+        id="run-legacy-sequence",
+        status="succeeded",
+        usage=None,
+        created_at="2026-12-15T00:00:00+00:00",
+        updated_at="2026-12-15T00:00:05+00:00",
+    )
+    events = [
+        event(1, "tool.started", {"tool_call_id": "call-1", "command_display": "pytest -q"}),
+        event(2, "tool.failed", {"tool_call_id": "call-1", "execution_id": "e1", "exit_code": 1}),
+        event(3, "tool.started", {"tool_call_id": "call-1", "execution_id": "e2", "command_display": "pytest -q"}),
+        event(4, "tool.completed", {"tool_call_id": "call-1", "execution_id": "e2", "exit_code": 0}),
+    ]
+    trace = build_run_trace(run, events)
+    assert [(item["execution_id"], item["status"]) for item in trace["commands"]] == [
+        ("e1", "failed"),
+        ("e2", "completed"),
+    ]

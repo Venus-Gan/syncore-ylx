@@ -225,3 +225,18 @@ def test_openapi_exposes_workspace_expert_lifecycle():
     update = schema["components"]["schemas"]["WorkspaceExpertUpdate"]
     assert update["required"] == ["config_overrides"]
     assert update["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+
+def test_openapi_run_trace_report_and_legacy_compatibility():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    trace = schemas["RunTraceDTO"]
+    properties = trace["properties"]
+    assert {"commands", "change_sets", "report"} <= set(properties)
+    assert "report" not in set(trace.get("required") or [])
+    assert properties["commands"]["items"]["$ref"].endswith("/RunTraceCommandDTO")
+    assert properties["change_sets"]["items"]["$ref"].endswith("/RunTraceChangeSetDTO")
+    command = schemas["RunTraceCommandDTO"]["properties"]
+    assert {"execution_id", "tool_call_id", "command_display", "exit_code", "artifact_ids"} <= set(command)
+    change_set = schemas["RunTraceChangeSetDTO"]["properties"]
+    assert {"artifact_id", "complete", "limitations", "files", "patch_sha256", "outcome", "attempts"} <= set(change_set)
+    report = schemas["RunTraceReportDTO"]["properties"]
+    assert {"status", "changed_files", "verified_tests", "unverified", "limitations"} <= set(report)

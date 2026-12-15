@@ -103,4 +103,4 @@ mise exec -- python scripts/check_docs.py
 
 ![H3-S7 B2 RunTrace 编码报告](s7-run-trace.png)
 
-固定场景：1440×1000、light theme、RunTrace 终态折叠区展开；展示修改文件、命令退出码、ChangeSet/patch 的 Attempt/complete/limitations、已验证测试与未验证限制。该报告区是 B2 新增区域，没有可靠的 Before 截图；未用旧页面或伪造数据替代 Before。验证结果：后端全量 893 passed、公共契约 30 passed、前端 Vitest 150 passed、TypeScript typecheck、Ruff、OpenAPI 一致性、文档、跨平台路径和内部架构检查通过。
+固定场景：1440×1000、light theme、RunTrace 终态折叠区展开；展示修改文件、命令退出码、ChangeSet/patch 的 Attempt/complete/limitations、已验证测试与未验证限制。该报告区是 B2 新增区域，没有可靠的 Before 截图；未用旧页面或伪造数据替代 Before。验证结果：后端全量 894 passed、公共契约 31 passed、前端 Vitest 150 passed、TypeScript typecheck、Ruff、OpenAPI 一致性、文档、跨平台路径和内部架构检查通过。

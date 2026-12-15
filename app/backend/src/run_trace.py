@@ -116,14 +116,21 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
         matching = aliases.setdefault(call_key, [])
         key = (attempt_id, execution_id, call_id)
         command = commands.get(key)
-        if command is None and execution_id and (attempt_id, "", call_id) in commands:
-            key = (attempt_id, "", call_id)
-            command = commands[key]
-            commands[key]["execution_id"] = execution_id
-            aliases[call_key] = [key]
+        legacy_key = (attempt_id, "", call_id)
+        if command is None and execution_id and legacy_key in commands:
+            command = commands.pop(legacy_key)
+            command["execution_id"] = execution_id
+            key = (attempt_id, execution_id, call_id)
+            commands[key] = command
+            order[order.index(legacy_key)] = key
+            aliases[call_key] = [entry for entry in matching if entry != legacy_key] + [key]
+            matching = aliases[call_key]
         elif command is None and not execution_id and len(matching) == 1:
-            key = matching[0]
-            command = commands[key]
+            candidate = matching[0]
+            candidate_command = commands.get(candidate)
+            if candidate_command is not None and candidate_command["execution_id"] in {"", execution_id}:
+                key = candidate
+                command = candidate_command
         if command is None:
             command = {
                 "run_id": run.id,
@@ -212,12 +219,20 @@ def _strip_wrappers(tokens: list[str]) -> list[str]:
 
 def _pytest_is_execution(arguments: list[str]) -> bool:
     return not any(
-        argument in {"--version", "--collect-only", "--co", "-h", "--help", "help"} for argument in arguments
+        argument in {"--version", "-V", "--collect-only", "--co", "-h", "--help", "help"} for argument in arguments
+    )
+
+
+def _vitest_is_execution(arguments: list[str]) -> bool:
+    if not arguments or arguments[0] != "run":
+        return False
+    return not any(
+        argument in {"--version", "-V", "-h", "--help", "help", "list", "watch"} for argument in arguments[1:]
     )
 
 
 def _is_test_command(command: str) -> bool:
-    if any(character in command for character in "&|;\n"):
+    if any(character in command for character in "&|;<>\n"):
         return False
     try:
         tokens = shlex.split(command)
@@ -230,7 +245,7 @@ def _is_test_command(command: str) -> bool:
     if name in {"pytest", "py.test"}:
         return _pytest_is_execution(tokens[1:])
     if name == "vitest":
-        return _pytest_is_execution(tokens[1:])
+        return _vitest_is_execution(tokens[1:])
     if name in {"python", "python3"} and len(tokens) >= 3 and tokens[1] == "-m" and tokens[2] == "pytest":
         return _pytest_is_execution(tokens[3:])
     if name in {"pnpm", "npm"}:
@@ -239,6 +254,8 @@ def _is_test_command(command: str) -> bool:
             return True
         return rest[:2] == ["run", "test"]
     if name == "ruff":
+        if any(argument in {"--version", "-V", "-h", "--help"} for argument in tokens[1:]):
+            return False
         return tokens[1:2] == ["check"] or tokens[1:3] == ["format", "--check"]
     return False
 

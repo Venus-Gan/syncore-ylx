@@ -1,6 +1,7 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
 > 状态：设计已闭环，8 张实施票已全部集成验收；S1–S8 完成，S8 frontier 已清空。后续边界见各票。
+> 交付结论：[closeout.md](closeout.md)
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -45,4 +46,4 @@
 
 ## 4. 验证边界
 
-当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收，以及 S5 输出/spool、授权读取与 Workspace/Run 删除生命周期集成验收、S6 Shell 工具与精确审批集成验收、S7 ChangeSet 与编码报告集成验收，以及 S8 全部实施票集成验收。[S8 B2](s8-b2-acceptance.md) 记录模型样本、审批端到端测试及 Linux 回归的独立结果。[S8 B3](s8-b3-acceptance.md) 通过真实 Coordinator 验证自修终态，并在开放生产路径后复验 HTTP 审批与无授权关闭行为；[生产装配复验](s8-production-smoke.md) 完成真实自修。生产 Shell 仅按冻结 ToolchainGrant 开放，S8 frontier 已清空。
+当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收，以及 S5 输出/spool、授权读取与 Workspace/Run 删除生命周期集成验收、S6 Shell 工具与精确审批集成验收、S7 ChangeSet 与编码报告集成验收，以及 S8 全部实施票集成验收。[S8 B2](s8-b2-acceptance.md) 记录模型样本、审批端到端测试及 Linux 回归的独立结果。[S8 B3](s8-b3-acceptance.md) 通过真实 Coordinator 验证自修终态，并在开放生产路径后复验 HTTP 审批与无授权关闭行为；[生产装配复验](s8-production-smoke.md) 完成真实自修。生产 Shell 仅按冻结 ToolchainGrant 开放，S8 frontier 已清空；最终交付结论、未验证边界与后续入口见[closeout.md](closeout.md)。

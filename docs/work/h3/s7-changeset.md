@@ -23,7 +23,7 @@
 - 所有新 blob/tree 写入 `runtime_home/execution_changes/<recorder-id>/objects`；仓库 objects 只作为 `GIT_ALTERNATE_OBJECT_DIRECTORIES` 读取。scratch 的 HOME/TMPDIR 在 recorder 独占目录内，`PATH` 固定为 `/usr/bin:/bin`，不继承宿主 HOME、PATH 或 secret 变量。
 - Git 子进程禁用 system/global config、fsmonitor、untracked cache、split index、sparse checkout，并把 `core.hooksPath` 与 `core.attributesFile` 覆盖为 scratch 内的空对象；hash 显式使用 `--no-filters`，diff 使用 `--no-ext-diff --no-textconv`。仓库 clean/process filter 与 post-index-change hook 不会在 Host 侧执行。
 - 基线是当前工作树而不是 HEAD。已有但未改的脏文件不会进入 ChangeSet；已有且被修改的文件表达 dirty-before→after。untracked 非 ignored 文件进入树；ignored 文件无法保证归因，因此所有 Git ChangeSet 都声明 `ignored_shell_writes` 且 `complete=false`。
-- 快照同时枚举 tracked、untracked 非 ignored 和 ignored 文件，ignored 文件事实始终进入 tree；`.gitignore` 新增或撤销只改变 Git 可见性，不改变已存在文件的事实。RunState 仍累计可见路径，覆盖后续 Attempt。新增/撤销 ignore 的两轮及 aggregate 都不会把预存未改文件误报 deleted/added；`complete=false` 与 `ignored_shell_writes` 保持。
+- 快照只把 tracked 与 untracked 非 ignored 文件加入内容收集和 tree。`git ls-files --others --ignored --exclude-standard -z` 只生成 ignored 的路径存在集合，不读取内容，也不进入 tree/files/patch；该集合只用于 baseline/after 归因。新增 ignore 时路径消失不报 deleted，撤销 ignore 时已存在路径出现不报 added；RunState 累计 ignored 路径，后续 Attempt 与 aggregate 一致抑制。ignored 文件始终只归 `ignored_shell_writes` limitation，`complete=false`。
 - 每次快照保留 `ls-tree -r -z` 的 SHA-256 `baseline_digest`；最终 ChangeSet 不保存 tree OID，也不要求调用方以后还能访问 scratch。
 - 任一父目录组件是 symlink 时，用户态安全打开失败关闭为 `change_set_symlink_unattributed`，不会跟随到 Host 外部，也不会构造含外部内容的 tree/patch；叶子 symlink 仍只读取目标文本。
 - RuntimeScope 在进入 Recorder 前已 resolve runtime_home；执行层拒绝 `execution_changes` symlink/普通文件，并把 runtime_home 自身为普通文件、对象写入失败转换为稳定 `ChangeSetError.code`。`close()` 只删除本 Recorder 的独占目录，清理失败返回 `change_set_cleanup_failed` 并保留重试状态。
@@ -59,12 +59,12 @@
 
 [真实临时仓库测试](../../../app/backend/tests/test_h3_change_set.py) 覆盖：
 
-- staged 与 unstaged 脏基线、untracked、ignored、rename、binary、oversized、类型变化与 symlink 内容不跟随；文件与目录互换及 oversized 子文件不进入父 entry patch。
+- staged 与 unstaged 脏基线、untracked、ignored 路径归因、rename、binary、oversized、类型变化与 symlink 内容不跟随；文件与目录互换及 oversized 子文件不进入父 entry patch。
 - 恶意 clean/process filter 与 `post-index-change` hook 的 marker 均未产生；Git 子进程使用固定安全 PATH 与私有 HOME。
-- assume-unchanged/skip-worktree 的实际工作树修改仍进入 ChangeSet；新增 `.gitignore` 不把预存 untracked 文件误报 deleted。
+- assume-unchanged/skip-worktree 的实际工作树修改仍进入 ChangeSet；新增/撤销 `.gitignore` 不把预存文件误报 deleted/added。`.env`、`ignored.log`、`node_modules/` 的内容探针确认从未调用内容读取器，tree/files/patch 不含敏感内容。
 - 测试前后用户 index、objects、refs 不变，工作树全部文件内容与 mtime 不变；普通 patch 可反向校验；scratch 0700 且 close 后清空。
 - 父目录 symlink 指向外部目录时返回 `change_set_symlink_unattributed`，外部 `SECRET_OUTSIDE` 不进入 patch；目录→文件与文本子文件→目录均能生成正确事实并通过 `git apply --check --reverse`。文件→目录且子文件 oversized 时 patch 有意不包含该子文件，只保留文件事实，不能反向还原完整目录。
-- 32 MiB oversized 文件快照使用流式 hash（stdin fd），断言父进程 maxrss 增量小于 16 MiB 且 fd 数不增加超过 2；新增与撤销 ignore 规则的两轮及 aggregate 都不会改变预存文件事实。
+- 32 MiB oversized 文件快照使用流式 hash（stdin fd），断言父进程 maxrss 增量小于 16 MiB 且 fd 数不增加超过 2；新增与撤销 ignore 规则的两轮及 aggregate 都不会改变预存文件事实，也不会读取 ignored 内容。
 - 非 Git、Git→非 Git、Git→非 Git→Git 的 aggregate 不崩溃且保持不完整；子目录工作根使用 workspace-relative tree；close 失败可诊断并可重试；runtime_home/execution_changes 普通文件返回稳定错误。
 
 ~~~bash
@@ -77,7 +77,7 @@ mise exec -- uv run --directory apps/cli --locked --extra dev python ../../scrip
 mise exec -- python scripts/check_docs.py
 ~~~
 
-未验证：Windows 实机、submodule 内容归因、跨重启基线恢复、所有 Git 转换下的 patch 回放。当前实现每次快照对每个 tracked/untracked/ignored 文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长；ls-files、diff、patch 的总输出和最终 patch 字节数在 Stage A 没有总量上限，不能宣称端到端恒定内存。固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行。
+未验证：Windows 实机、submodule 内容归因、跨重启基线恢复、所有 Git 转换下的 patch 回放；ignored 路径只做存在性归因，不发生产出。当前实现每次快照对每个 tracked/untracked 非 ignored 文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长；ls-files、diff、patch 的总输出和最终 patch 字节数在 Stage A 没有总量上限，不能宣称端到端恒定内存。固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行。
 
 ## 6. 阶段 B 接缝
 

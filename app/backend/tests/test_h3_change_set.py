@@ -99,6 +99,7 @@ def _state(repo: Path) -> tuple[str, tuple[tuple[str, str], ...], str]:
     return index, tuple(objects), refs + head
 
 
+@POSIX_ONLY
 @needs_git
 async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversized(tmp_path):
     repo, home = _repo(tmp_path)
@@ -148,9 +149,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     files = {item.path: item for item in change_set.files}
     assert "unchanged.txt" not in files
     assert "pre_dirty.txt" not in files
-    assert files["ignored.log"].status == "modified"
-    assert files["ignored.log"].before_hash == before_hashes["ignored.log"]
-    assert files["ignored.log"].after_hash == _git(repo, "hash-object", "--no-filters", "ignored.log").strip()
+    assert "ignored.log" not in files
     assert files["dirty.txt"].status == "modified"
     assert files["dirty.txt"].before_hash == before_hashes["dirty.txt"]
     assert files["dirty.txt"].after_hash == _git(repo, "hash-object", "--no-filters", "dirty.txt").strip()
@@ -169,7 +168,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     assert "rename from old.txt" in patch and "rename to renamed.txt" in patch
     assert "binary.bin" not in patch
     assert "large.txt" not in patch
-    assert change_set.summary.files == 9
+    assert change_set.summary.files == 8
     assert change_set.summary.binary == 1
     assert change_set.summary.oversized == 1
     assert change_set.summary.renamed == 1
@@ -214,6 +213,7 @@ async def test_non_git_workspace_finishes_incomplete_without_scratch(tmp_path):
     assert not (runtime_home / "execution_changes").exists()
 
 
+@POSIX_ONLY
 @needs_git
 async def test_scratch_inside_worktree_is_excluded_from_the_snapshot(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -230,6 +230,7 @@ async def test_scratch_inside_worktree_is_excluded_from_the_snapshot(tmp_path):
     assert all(".agent-runtime" not in item.path for item in change_set.files)
 
 
+@POSIX_ONLY
 @needs_git
 async def test_multiple_attempts_keep_deltas_and_run_aggregate_uses_first_baseline(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -259,6 +260,7 @@ async def test_multiple_attempts_keep_deltas_and_run_aggregate_uses_first_baseli
     assert "+second" in series.aggregate.patch.decode("utf-8")
 
 
+@POSIX_ONLY
 @needs_git
 async def test_baseline_can_only_be_finished_once(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -494,6 +496,7 @@ async def test_git_loss_and_return_keeps_aggregate_incomplete_with_all_attempts(
     assert [item.attempt_id for item in series.attempts] == ["attempt-1", "attempt-2", "attempt-3"]
 
 
+@POSIX_ONLY
 @needs_git
 async def test_close_cleanup_failure_is_stable_and_retryable(tmp_path, monkeypatch):
     repo, _ = _repo(tmp_path)
@@ -559,6 +562,7 @@ async def test_execution_changes_file_fails_with_stable_scratch_error(tmp_path):
     assert error.value.code == "change_set_scratch_unsafe"
 
 
+@POSIX_ONLY
 @needs_git
 async def test_working_root_below_repository_root_uses_workspace_relative_tree(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -580,6 +584,7 @@ async def test_working_root_below_repository_root_uses_workspace_relative_tree(t
     assert "sub/inside.txt" not in change_set.patch.decode("utf-8")
 
 
+@POSIX_ONLY
 @needs_git
 async def test_patch_keeps_exact_path_with_spaces(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -731,7 +736,7 @@ async def test_second_attempt_ignore_change_keeps_first_visible_paths_in_aggrega
 
 @POSIX_ONLY
 @needs_git
-async def test_ignore_rule_add_and_revoke_never_changes_preexisting_file_facts(tmp_path):
+async def test_ignore_rule_add_and_revoke_never_changes_preexisting_file_facts(tmp_path, monkeypatch):
     repo, _ = _repo(tmp_path)
     (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
     _git(repo, "add", ".gitignore")
@@ -740,6 +745,14 @@ async def test_ignore_rule_add_and_revoke_never_changes_preexisting_file_facts(t
     runtime_home = tmp_path / "runtime"
     runtime_home.mkdir()
     recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    seen: list[str] = []
+    original = recorder._open_entry
+
+    def record_open(repository, path):
+        seen.append(path)
+        return original(repository, path)
+
+    monkeypatch.setattr(recorder, "_open_entry", record_open)
     try:
         first = await recorder.begin(run_id="run-ig", attempt_id="attempt-1", execution_id="exec-1")
         (repo / ".gitignore").write_text("", encoding="utf-8")
@@ -752,6 +765,7 @@ async def test_ignore_rule_add_and_revoke_never_changes_preexisting_file_facts(t
         await recorder.close()
     for change_set in (first_set, second_set, series.aggregate):
         assert "pre.log" not in {item.path for item in change_set.files}
+    assert "pre.log" not in seen
     assert [item.attempt_id for item in series.attempts] == ["attempt-1", "attempt-2"]
 
 
@@ -780,6 +794,7 @@ async def test_file_to_directory_small_child_patch_can_reverse(tmp_path):
     assert applied.returncode == 0, applied.stderr
 
 
+@POSIX_ONLY
 @needs_git
 async def test_patch_uses_lf_sections_when_content_contains_bare_cr(tmp_path):
     repo, _ = _repo(tmp_path)
@@ -798,3 +813,42 @@ async def test_patch_uses_lf_sections_when_content_contains_bare_cr(tmp_path):
     assert b"bare\rcr" in change_set.patch
     applied = await asyncio.to_thread(_apply_check, repo, change_set.patch)
     assert applied.returncode == 0, applied.stderr
+
+
+@POSIX_ONLY
+@needs_git
+async def test_ignored_env_dependency_and_log_content_is_never_read_or_emitted(tmp_path, monkeypatch):
+    repo, _ = _repo(tmp_path)
+    (repo / ".gitignore").write_text("ignored.log\n.env\nnode_modules/\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "ignore sensitive paths")
+    (repo / ".env").write_text("SECRET_ENV=outside\n", encoding="utf-8")
+    (repo / "ignored.log").write_text("SECRET_IGNORED_LOG\n", encoding="utf-8")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "secret.js").write_text("SECRET_NODE_MODULES\n", encoding="utf-8")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    seen: list[str] = []
+    original = recorder._open_entry
+
+    def record_open(repository, path):
+        seen.append(path)
+        return original(repository, path)
+
+    monkeypatch.setattr(recorder, "_open_entry", record_open)
+    try:
+        baseline = await recorder.begin(run_id="run-secret", attempt_id="attempt-secret", execution_id="exec-secret")
+        (repo / ".env").write_text("SECRET_ENV=changed\n", encoding="utf-8")
+        (repo / "ignored.log").write_text("SECRET_IGNORED_LOG=changed\n", encoding="utf-8")
+        (repo / "node_modules" / "secret.js").write_text("SECRET_NODE_MODULES=changed\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    assert not any(path in {".env", "ignored.log", "node_modules/secret.js"} for path in seen)
+    rendered = change_set.patch.decode("utf-8", "replace") + repr(change_set.files)
+    assert "SECRET_ENV" not in rendered
+    assert "SECRET_IGNORED_LOG" not in rendered
+    assert "SECRET_NODE_MODULES" not in rendered
+    assert change_set.complete is False
+    assert "ignored_shell_writes" in change_set.limitations

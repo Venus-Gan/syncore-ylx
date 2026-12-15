@@ -105,6 +105,7 @@ class _Snapshot:
     digest: str
     created_at: str
     visible_paths: frozenset[str]
+    ignored_paths: frozenset[str]
     has_submodules: bool
 
 
@@ -150,6 +151,7 @@ class _RunState:
     latest_snapshot: _Snapshot | None
     attempts: list[ChangeSet] = field(default_factory=list)
     visible_paths: set[str] = field(default_factory=set)
+    ignored_paths: set[str] = field(default_factory=set)
     unavailable_attempt: bool = False
 
 
@@ -206,7 +208,8 @@ class ChangeSetRecorder:
             if repository is not None:
                 state = self._runs.get(run_id)
                 extra = frozenset(state.visible_paths) if state is not None else frozenset()
-                snapshot = await self._snapshot(repository, extra_paths=extra)
+                blocked = frozenset(state.ignored_paths) if state is not None else frozenset()
+                snapshot = await self._snapshot(repository, extra_paths=extra, blocked_paths=blocked)
             baseline = ChangeSetBaseline(
                 token=uuid.uuid4().hex,
                 run_id=run_id,
@@ -241,7 +244,15 @@ class ChangeSetRecorder:
                 extra = set(pending.snapshot.visible_paths)
                 if state is not None:
                     extra.update(state.visible_paths)
-                after = await self._snapshot(pending.repository, extra_paths=frozenset(extra))
+                blocked = set(pending.snapshot.ignored_paths)
+                if state is not None:
+                    blocked.update(state.ignored_paths)
+                after = await self._snapshot(
+                    pending.repository,
+                    extra_paths=frozenset(extra),
+                    blocked_paths=frozenset(blocked),
+                )
+                blocked.update(after.ignored_paths)
                 change_set = await self._change_set(
                     pending.repository,
                     before=pending.snapshot,
@@ -249,6 +260,7 @@ class ChangeSetRecorder:
                     run_id=baseline.run_id,
                     attempt_id=baseline.attempt_id,
                     execution_id=baseline.execution_id,
+                    blocked_paths=frozenset(blocked),
                 )
             if state is None:
                 state = _RunState(
@@ -258,6 +270,7 @@ class ChangeSetRecorder:
                     first_baseline=baseline,
                     latest_snapshot=pending.snapshot,
                     visible_paths=set(pending.snapshot.visible_paths) if pending.snapshot is not None else set(),
+                    ignored_paths=set(pending.snapshot.ignored_paths) if pending.snapshot is not None else set(),
                 )
                 self._runs[baseline.run_id] = state
             if state.repository is None and pending.repository is not None:
@@ -266,8 +279,10 @@ class ChangeSetRecorder:
             state.latest_snapshot = after
             if pending.snapshot is not None:
                 state.visible_paths.update(pending.snapshot.visible_paths)
+                state.ignored_paths.update(pending.snapshot.ignored_paths)
             if after is not None:
                 state.visible_paths.update(after.visible_paths)
+                state.ignored_paths.update(after.ignored_paths)
             state.attempts.append(change_set)
             return change_set
 
@@ -307,6 +322,7 @@ class ChangeSetRecorder:
                     attempt_id=latest.attempt_id,
                     execution_id=latest.execution_id,
                     baseline_created_at=state.first_baseline.created_at,
+                    blocked_paths=frozenset(state.ignored_paths),
                 )
             return ChangeSetSeries(run_id=run_id, attempts=tuple(state.attempts), aggregate=aggregate)
 
@@ -490,9 +506,16 @@ class ChangeSetRecorder:
         self._scratch = scratch
         return scratch
 
-    async def _snapshot(self, repository: _Repository, *, extra_paths: frozenset[str]) -> _Snapshot:
-        tracked_paths, untracked_paths, submodules = await self._list_paths(repository)
-        candidates = (tracked_paths | untracked_paths | set(extra_paths)) - set(repository.excludes)
+    async def _snapshot(
+        self,
+        repository: _Repository,
+        *,
+        extra_paths: frozenset[str],
+        blocked_paths: frozenset[str] = frozenset(),
+    ) -> _Snapshot:
+        tracked_paths, untracked_paths, ignored_paths, submodules = await self._list_paths(repository)
+        candidates = (tracked_paths | untracked_paths | set(extra_paths)) - ignored_paths - set(blocked_paths)
+        candidates = candidates - set(repository.excludes)
         candidates = {
             path
             for path in candidates
@@ -512,13 +535,14 @@ class ChangeSetRecorder:
             digest=digest,
             created_at=_now(),
             visible_paths=frozenset(candidates),
+            ignored_paths=frozenset(ignored_paths),
             has_submodules=has_submodules,
         )
 
     async def _list_paths(
         self,
         repository: _Repository,
-    ) -> tuple[set[str], set[str], bool]:
+    ) -> tuple[set[str], set[str], set[str], bool]:
         tracked = await self._run_git(
             ["ls-files", "-z", "--cached", "--stage", "--full-name", "--", "."],
             cwd=repository.working_root,
@@ -535,6 +559,7 @@ class ChangeSetRecorder:
             env=repository.object_env,
         )
         tracked_paths: set[str] = set()
+        ignored_paths: set[str] = set()
         submodules = False
         for token in tracked.stdout.split(b"\0"):
             if not token:
@@ -568,8 +593,8 @@ class ChangeSetRecorder:
                 continue
             path = self._from_repo_path(repository, raw_path)
             if path is not None:
-                untracked_paths.add(path)
-        return tracked_paths, untracked_paths, submodules
+                ignored_paths.add(path)
+        return tracked_paths, untracked_paths, ignored_paths, submodules
 
     async def _collect_entries(
         self,
@@ -731,12 +756,13 @@ class ChangeSetRecorder:
         attempt_id: str,
         execution_id: str,
         baseline_created_at: str | None = None,
+        blocked_paths: frozenset[str] = frozenset(),
     ) -> ChangeSet:
         files: tuple[ChangeSetFile, ...] = ()
         patch = b""
         submodules = before.has_submodules or after.has_submodules
         if before.tree != after.tree:
-            files, patch, diff_submodules = await self._diff(repository, before.tree, after.tree)
+            files, patch, diff_submodules = await self._diff(repository, before, after, blocked_paths)
             submodules = submodules or diff_submodules
         limitations: list[ChangeSetLimitation] = ["ignored_shell_writes"]
         if submodules:
@@ -759,17 +785,28 @@ class ChangeSetRecorder:
     async def _diff(
         self,
         repository: _Repository,
-        before: str,
-        after: str,
+        before: _Snapshot,
+        after: _Snapshot,
+        blocked_paths: frozenset[str],
     ) -> tuple[tuple[ChangeSetFile, ...], bytes, bool]:
         env = repository.object_env
         raw = await self._run_git(
-            ["diff-tree", "-r", "-z", "-M", "--raw", "--no-abbrev", "--no-commit-id", before, after],
+            [
+                "diff-tree",
+                "-r",
+                "-z",
+                "-M",
+                "--raw",
+                "--no-abbrev",
+                "--no-commit-id",
+                before.tree,
+                after.tree,
+            ],
             cwd=repository.root,
             env=env,
         )
         stats = await self._run_git(
-            ["diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", before, after],
+            ["diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", before.tree, after.tree],
             cwd=repository.root,
             env=env,
         )
@@ -788,6 +825,8 @@ class ChangeSetRecorder:
                 raise ChangeSetError("change_set_git_failed", "numstat")
             old_path = self._diff_path(entry.old_path) if entry.old_path is not None else None
             path = self._diff_path(entry.path)
+            if path in blocked_paths or (old_path is not None and old_path in blocked_paths):
+                continue
             before_present = entry.status != "A"
             after_present = entry.status != "D"
             before_oid = entry.old_oid if before_present and entry.old_oid not in _ZERO_OID else None
@@ -819,7 +858,7 @@ class ChangeSetRecorder:
                 )
             )
             if not binary and not oversized:
-                patches.append(await self._patch_entry(repository, before, after, old_path, path))
+                patches.append(await self._patch_entry(repository, before.tree, after.tree, old_path, path))
         return tuple(files), b"".join(patches), submodules
 
     async def _patch_entry(

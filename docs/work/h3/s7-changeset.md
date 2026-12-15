@@ -23,10 +23,10 @@
 - 所有新 blob/tree 写入 `runtime_home/execution_changes/<recorder-id>/objects`；仓库 objects 只作为 `GIT_ALTERNATE_OBJECT_DIRECTORIES` 读取。scratch 的 HOME/TMPDIR 在 recorder 独占目录内，`PATH` 固定为 `/usr/bin:/bin`，不继承宿主 HOME、PATH 或 secret 变量。
 - Git 子进程禁用 system/global config、fsmonitor、untracked cache、split index、sparse checkout，并把 `core.hooksPath` 与 `core.attributesFile` 覆盖为 scratch 内的空对象；hash 显式使用 `--no-filters`，diff 使用 `--no-ext-diff --no-textconv`。仓库 clean/process filter 与 post-index-change hook 不会在 Host 侧执行。
 - 基线是当前工作树而不是 HEAD。已有但未改的脏文件不会进入 ChangeSet；已有且被修改的文件表达 dirty-before→after。untracked 非 ignored 文件进入树；ignored 文件无法保证归因，因此所有 Git ChangeSet 都声明 `ignored_shell_writes` 且 `complete=false`。
-- baseline 的可见路径集合固定用于 after 快照，RunState 在多个 Attempt 之间累计该集合：执行中新增的 `.gitignore` 规则即使把预存 untracked 文件标为 ignored，后续 Attempt 和 Run 汇总仍按累计可见路径读取，不会误报 deleted/added。
+- 快照同时枚举 tracked、untracked 非 ignored 和 ignored 文件，ignored 文件事实始终进入 tree；`.gitignore` 新增或撤销只改变 Git 可见性，不改变已存在文件的事实。RunState 仍累计可见路径，覆盖后续 Attempt。新增/撤销 ignore 的两轮及 aggregate 都不会把预存未改文件误报 deleted/added；`complete=false` 与 `ignored_shell_writes` 保持。
 - 每次快照保留 `ls-tree -r -z` 的 SHA-256 `baseline_digest`；最终 ChangeSet 不保存 tree OID，也不要求调用方以后还能访问 scratch。
 - 任一父目录组件是 symlink 时，用户态安全打开失败关闭为 `change_set_symlink_unattributed`，不会跟随到 Host 外部，也不会构造含外部内容的 tree/patch；叶子 symlink 仍只读取目标文本。
-- scratch 目录必须为 Host 私有；runtime_home 或 `execution_changes` 的 symlink、普通文件、非目录和对象写入失败均转换为稳定 `ChangeSetError.code`。`close()` 只删除本 Recorder 的独占目录，清理失败返回 `change_set_cleanup_failed` 并保留重试状态。
+- RuntimeScope 在进入 Recorder 前已 resolve runtime_home；执行层拒绝 `execution_changes` symlink/普通文件，并把 runtime_home 自身为普通文件、对象写入失败转换为稳定 `ChangeSetError.code`。`close()` 只删除本 Recorder 的独占目录，清理失败返回 `change_set_cleanup_failed` 并保留重试状态。
 
 ## 3. 文件事实与 patch
 
@@ -43,7 +43,7 @@
 | `additions` / `deletions` | 文本行数；binary/oversized 固定为 0，不伪造统计 |
 
 - 比较使用私有基线树与 after 树的 raw/numstat，并启用 rename 检测；新增、删除、修改、rename 与类型变化均有稳定状态。文件与目录互换两个方向都可用：旧子路径在父级变成普通文件后按不存在处理，子文件报 deleted、父文件报 added。
-- patch 按每个 diff entry 独立生成与校验，section 只按行首真实 header 切分，不按正文子串拆分；正文包含 `diff --git ...` 行不会截断。文件与目录互换时，删除文件 `x` 的 patch 不会递归带入 `x/oversized.txt`；oversized 子文件只进入文件事实/摘要，不进入 patch。
+- patch 按每个 diff entry 独立生成与校验，section 只按 LF 行首真实 header 切分，不按正文子串或裸 CR 拆分；正文包含 `diff --git ...` 行或裸 CR 不会截断。文件与目录互换时，删除文件 `x` 的 patch 不会递归带入 `x/oversized.txt`；oversized 子文件只进入文件事实/摘要，不进入 patch。
 - `patch` 是只包含文本、非 oversized 文件的 unified diff；binary/oversized 不出现在 patch 中。无 filter/attributes 转换的普通文本场景已用 `git apply --check --reverse` 验证；存在仓库转换时不承诺 patch 可直接回放。
 - `patch_sha256` 是完整 patch 字节的 SHA-256；`ChangeSet.summary` 从文件事实确定性汇总，不使用模型说明。
 - 路径必须是 UTF-8 POSIX 相对路径；工作根外路径、控制字符、反斜杠、双引号、非规范化路径、未知 diff 状态和 Git 输出异常均返回稳定 `ChangeSetError.code`，不会返回部分 ChangeSet。
@@ -63,8 +63,8 @@
 - 恶意 clean/process filter 与 `post-index-change` hook 的 marker 均未产生；Git 子进程使用固定安全 PATH 与私有 HOME。
 - assume-unchanged/skip-worktree 的实际工作树修改仍进入 ChangeSet；新增 `.gitignore` 不把预存 untracked 文件误报 deleted。
 - 测试前后用户 index、objects、refs 不变，工作树全部文件内容与 mtime 不变；普通 patch 可反向校验；scratch 0700 且 close 后清空。
-- 父目录 symlink 指向外部目录时返回 `change_set_symlink_unattributed`，外部 `SECRET_OUTSIDE` 不进入 patch；目录→文件与文件→目录双向互换均能生成正确事实和可反向 patch。
-- 32 MiB oversized 文件快照使用流式 hash（stdin fd），断言父进程 maxrss 增量小于 16 MiB 且 fd 数不增加超过 2；第二 Attempt 新增 ignore 规则不会把首轮可见文件在汇总中误报 deleted。
+- 父目录 symlink 指向外部目录时返回 `change_set_symlink_unattributed`，外部 `SECRET_OUTSIDE` 不进入 patch；目录→文件与文本子文件→目录均能生成正确事实并通过 `git apply --check --reverse`。文件→目录且子文件 oversized 时 patch 有意不包含该子文件，只保留文件事实，不能反向还原完整目录。
+- 32 MiB oversized 文件快照使用流式 hash（stdin fd），断言父进程 maxrss 增量小于 16 MiB 且 fd 数不增加超过 2；新增与撤销 ignore 规则的两轮及 aggregate 都不会改变预存文件事实。
 - 非 Git、Git→非 Git、Git→非 Git→Git 的 aggregate 不崩溃且保持不完整；子目录工作根使用 workspace-relative tree；close 失败可诊断并可重试；runtime_home/execution_changes 普通文件返回稳定错误。
 
 ~~~bash
@@ -77,12 +77,12 @@ mise exec -- uv run --directory apps/cli --locked --extra dev python ../../scrip
 mise exec -- python scripts/check_docs.py
 ~~~
 
-未验证：Windows 实机、submodule 内容归因、跨重启基线恢复、超大仓库的 Git 总输出/进程数扩展、所有 Git 转换下的 patch 回放。当前实现每次快照对每个可见文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长；固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行；ignored 文件只声明 limitation，不声称完整覆盖。
+未验证：Windows 实机、submodule 内容归因、跨重启基线恢复、所有 Git 转换下的 patch 回放。当前实现每次快照对每个 tracked/untracked/ignored 文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长；ls-files、diff、patch 的总输出和最终 patch 字节数在 Stage A 没有总量上限，不能宣称端到端恒定内存。固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行。
 
 ## 6. 阶段 B 接缝
 
 1. Run 准入后创建 Recorder；审批通过、首次 spawn 前调用 `begin(run_id, attempt_id, execution_id)`。
 2. 执行终止并拿到真实退出事实后调用 `finish(baseline)`。失败要作为明确 ChangeSet 错误处理，不能以空结果冒充没有变化。
 3. 把 `files`、`summary`、`patch`、`patch_sha256`、`baseline_digest`、`complete`、`limitations` 持久化为 Host 受管 `change_set_patch` Artifact，再在 RunTrace 关联同一 run/attempt/execution/tool_call；模型只拿摘要、限制和 ID，不拿 scratch 路径。
-4. Run 结束时调用 `aggregate` 生成累计证据，随后 `close()` 清理 scratch；删除生命周期沿用 Artifact/Run 的既有授权与清理，不在本阶段实现全局 GC。
+4. Run 结束时调用 `aggregate` 生成累计证据，随后 `close()` 清理 scratch；Stage B 必须为最终 patch 总字节设置上限，并在超出时明确 limitation/错误，不能把当前无界输出直接持久化。删除生命周期沿用 Artifact/Run 的既有授权与清理，不在本阶段实现全局 GC。
 5. 生产 Shell 白名单、真实模型报告和跨平台准入仍属于后续票，不能以本阶段测试替代。

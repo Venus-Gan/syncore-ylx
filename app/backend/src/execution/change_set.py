@@ -529,6 +529,11 @@ class ChangeSetRecorder:
             cwd=repository.working_root,
             env=repository.object_env,
         )
+        ignored = await self._run_git(
+            ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--full-name", "--", "."],
+            cwd=repository.working_root,
+            env=repository.object_env,
+        )
         tracked_paths: set[str] = set()
         submodules = False
         for token in tracked.stdout.split(b"\0"):
@@ -552,6 +557,14 @@ class ChangeSetRecorder:
                 continue
             if raw_path.endswith(b"/"):
                 submodules = True
+                continue
+            path = self._from_repo_path(repository, raw_path)
+            if path is not None:
+                untracked_paths.add(path)
+        for raw_path in ignored.stdout.split(b"\0"):
+            if not raw_path:
+                continue
+            if raw_path.endswith(b"/"):
                 continue
             path = self._from_repo_path(repository, raw_path)
             if path is not None:
@@ -962,17 +975,18 @@ def _checked_oid(data: bytes) -> str:
 
 
 def _split_patch_sections(data: bytes) -> list[bytes]:
+    # Patch 只以 LF 分行；裸 CR 是正文，不能被 Python splitlines 当成换行。
     sections: list[bytes] = []
-    current: list[bytes] = []
-    for line in data.splitlines(keepends=True):
+    current: list[bytes] | None = None
+    for line in data.split(b"\n"):
         if line.startswith(b"diff --git "):
-            if current:
-                sections.append(b"".join(current))
+            if current is not None:
+                sections.append(b"\n".join(current) + b"\n")
             current = [line]
-        elif current:
+        elif current is not None:
             current.append(line)
-    if current:
-        sections.append(b"".join(current))
+    if current is not None:
+        sections.append(b"\n".join(current))
     return sections
 
 

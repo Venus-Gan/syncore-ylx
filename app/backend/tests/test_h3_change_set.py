@@ -5,6 +5,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import fields
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from domain.policy import workspace_sandbox_policy
 from execution.change_set import ChangeSetError, ChangeSetRecorder
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="需要 git")
+LINUX_ONLY = pytest.mark.skipif(sys.platform != "linux", reason="需要 Linux /proc")
 
 
 def _git(repo: Path, *args: str, text: bool = True):
@@ -104,7 +106,8 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     runtime_home.mkdir()
     before_state = _state(repo)
     before_hashes = {
-        path: _git(repo, "hash-object", "--no-filters", path).strip() for path in ("dirty.txt", "note.txt")
+        path: _git(repo, "hash-object", "--no-filters", path).strip()
+        for path in ("dirty.txt", "note.txt", "ignored.log")
     }
     watcher_mtime = (repo / "unchanged.txt").stat().st_mtime_ns
     recorder = ChangeSetRecorder(_scope(repo, runtime_home), max_file_bytes=128)
@@ -145,7 +148,9 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     files = {item.path: item for item in change_set.files}
     assert "unchanged.txt" not in files
     assert "pre_dirty.txt" not in files
-    assert "ignored.log" not in files
+    assert files["ignored.log"].status == "modified"
+    assert files["ignored.log"].before_hash == before_hashes["ignored.log"]
+    assert files["ignored.log"].after_hash == _git(repo, "hash-object", "--no-filters", "ignored.log").strip()
     assert files["dirty.txt"].status == "modified"
     assert files["dirty.txt"].before_hash == before_hashes["dirty.txt"]
     assert files["dirty.txt"].after_hash == _git(repo, "hash-object", "--no-filters", "dirty.txt").strip()
@@ -164,7 +169,7 @@ async def test_private_snapshot_covers_dirty_untracked_rename_binary_and_oversiz
     assert "rename from old.txt" in patch and "rename to renamed.txt" in patch
     assert "binary.bin" not in patch
     assert "large.txt" not in patch
-    assert change_set.summary.files == 8
+    assert change_set.summary.files == 9
     assert change_set.summary.binary == 1
     assert change_set.summary.oversized == 1
     assert change_set.summary.renamed == 1
@@ -671,7 +676,7 @@ async def test_patch_content_that_contains_diff_git_is_not_truncated(tmp_path):
     assert applied.returncode == 0, applied.stderr
 
 
-@POSIX_ONLY
+@LINUX_ONLY
 @needs_git
 async def test_large_file_is_streamed_without_parent_memory_growth(tmp_path):
     import resource
@@ -722,3 +727,74 @@ async def test_second_attempt_ignore_change_keeps_first_visible_paths_in_aggrega
     aggregate_paths = {item.path for item in series.aggregate.files}
     assert "pre.log" not in aggregate_paths
     assert ".gitignore" in aggregate_paths
+
+
+@POSIX_ONLY
+@needs_git
+async def test_ignore_rule_add_and_revoke_never_changes_preexisting_file_facts(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "ignore logs")
+    (repo / "pre.log").write_text("preexisting\n", encoding="utf-8")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        first = await recorder.begin(run_id="run-ig", attempt_id="attempt-1", execution_id="exec-1")
+        (repo / ".gitignore").write_text("", encoding="utf-8")
+        first_set = await recorder.finish(first)
+        second = await recorder.begin(run_id="run-ig", attempt_id="attempt-2", execution_id="exec-2")
+        (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        second_set = await recorder.finish(second)
+        series = await recorder.aggregate("run-ig")
+    finally:
+        await recorder.close()
+    for change_set in (first_set, second_set, series.aggregate):
+        assert "pre.log" not in {item.path for item in change_set.files}
+    assert [item.attempt_id for item in series.attempts] == ["attempt-1", "attempt-2"]
+
+
+@POSIX_ONLY
+@needs_git
+async def test_file_to_directory_small_child_patch_can_reverse(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "swap").write_text("small\n", encoding="utf-8")
+    _git(repo, "add", "swap")
+    _git(repo, "commit", "-qm", "swap file")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-fd", attempt_id="attempt-fd", execution_id="exec-fd")
+        (repo / "swap").unlink()
+        (repo / "swap").mkdir()
+        (repo / "swap" / "child.txt").write_text("child after\n", encoding="utf-8")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    files = {item.path: item for item in change_set.files}
+    assert files["swap"].status == "deleted"
+    assert files["swap/child.txt"].status == "added"
+    applied = await asyncio.to_thread(_apply_check, repo, change_set.patch)
+    assert applied.returncode == 0, applied.stderr
+
+
+@needs_git
+async def test_patch_uses_lf_sections_when_content_contains_bare_cr(tmp_path):
+    repo, _ = _repo(tmp_path)
+    (repo / "cr.txt").write_bytes(b"before\n")
+    _git(repo, "add", "cr.txt")
+    _git(repo, "commit", "-qm", "cr base")
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home))
+    try:
+        baseline = await recorder.begin(run_id="run-cr", attempt_id="attempt-cr", execution_id="exec-cr")
+        (repo / "cr.txt").write_bytes(b"before\nbare\rcr\n")
+        change_set = await recorder.finish(baseline)
+    finally:
+        await recorder.close()
+    assert b"bare\rcr" in change_set.patch
+    applied = await asyncio.to_thread(_apply_check, repo, change_set.patch)
+    assert applied.returncode == 0, applied.stderr

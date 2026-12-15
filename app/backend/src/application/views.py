@@ -258,6 +258,7 @@ class ExecutionSnapshotView:
     config_hash: str
     prompt_hash: str
     policy_hash: str
+    toolchain_manifest_hash: str | None
     resolved_capabilities: dict[str, Any]
     working_root: str
     runtime_home: str
@@ -349,6 +350,9 @@ class RunTraceView:
     ended_at: str | None
     steps: list[RunTraceStepView]
     invocations: list[RunInvocationView] = field(default_factory=list)
+    commands: list[dict[str, Any]] = field(default_factory=list)
+    change_sets: list[dict[str, Any]] = field(default_factory=list)
+    report: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

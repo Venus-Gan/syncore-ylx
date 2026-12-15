@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import os
+import re
+import stat
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+
+from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
 from application.views import (
-    ArtifactDownload,
     ConversationParticipantView,
     ConversationView,
     ExpertView,
@@ -30,7 +38,7 @@ from application.views import (
     WorkspaceExpertView,
     WorkspaceView,
 )
-from artifacts import resolve_artifact_path
+from artifacts import open_artifact
 from composition.records import (
     conversation_participant_view,
     conversation_view,
@@ -46,11 +54,170 @@ from composition.records import (
     workspace_expert_view,
     workspace_view,
 )
-from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
+from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
+from domain.shell import ShellApprovalError
 from errors import WorkbenchError
+from execution.change_set_store import ChangeSetPatchRangeError, ChangeSetPatchStore
+from execution.spool import ExecutionSpool
+from persistence.repositories.spool import (
+    authorized_change_set_patch_root,
+    authorized_spool_root,
+    authorized_spool_roots_for_conversation,
+    authorized_spool_roots_for_workspace,
+)
 from providers import ProviderModel, ProviderRecord, ProviderService
 from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
+
+logger = logging.getLogger("syncore.workbench.artifacts")
+_MANAGED_SPOOL_ID = re.compile(r"[0-9a-f]{32}\Z")
+
+
+def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
+    """非 Linux 无法安全删除 Linux spool；仅对实际存在的目标 Attempt 失败关闭。"""
+    attempt = root / hashlib.sha256(attempt_id.encode()).hexdigest()
+    try:
+        info = attempt.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISDIR(info.st_mode):
+        return True
+    try:
+        with os.scandir(attempt) as entries:
+            return any(_MANAGED_SPOOL_ID.fullmatch(entry.name) is not None for entry in entries)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+class SpoolCleanupAdapter:
+    """按已核实 Run/Attempt 归属清理受管 spool 与 ChangeSet patch；失败不删除 DB 或 Home。"""
+
+    def __init__(self, store: Any):
+        self.store = store
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        try:
+            with self.store.sessions() as session:
+                targets = authorized_spool_roots_for_conversation(session, self.store.data_dir, conversation_id)
+                change_set_files = _change_set_patch_files(session, self.store.data_dir, conversation_id)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "execution spool cleanup authorization failed",
+                extra={
+                    "event": "artifact.spool_delete_failed",
+                    "context": {"conversation_id": conversation_id},
+                },
+            )
+            raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409) from exc
+        self._delete(targets, conversation_id=conversation_id)
+        _delete_files(change_set_files, conversation_id=conversation_id)
+
+    def delete_workspace(self, workspace_id: str) -> None:
+        try:
+            with self.store.sessions() as session:
+                targets = authorized_spool_roots_for_workspace(session, self.store.data_dir, workspace_id)
+                change_set_files = _change_set_patch_files_for_workspace(session, self.store.data_dir, workspace_id)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "execution spool cleanup authorization failed",
+                extra={
+                    "event": "artifact.spool_delete_failed",
+                    "context": {"workspace_id": workspace_id},
+                },
+            )
+            raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409) from exc
+        self._delete(targets, workspace_id=workspace_id)
+        _delete_files(change_set_files, workspace_id=workspace_id)
+
+    @staticmethod
+    def _delete(
+        targets: list[tuple[Path, str]],
+        *,
+        conversation_id: str | None = None,
+        workspace_id: str | None = None,
+    ) -> None:
+        for root, attempt_id in targets:
+            if sys.platform != "linux":
+                if _attempt_has_managed_entries(root, attempt_id):
+                    logger.warning(
+                        "execution spool requires Linux cleanup",
+                        extra={
+                            "event": "artifact.spool_delete_failed",
+                            "context": {
+                                "conversation_id": conversation_id,
+                                "workspace_id": workspace_id,
+                                "attempt_id": attempt_id,
+                            },
+                        },
+                    )
+                    raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409)
+                continue
+            try:
+                ExecutionSpool(root, attempt_id).delete_attempt()
+            except (OSError, ValueError) as exc:
+                logger.warning(
+                    "execution spool cleanup failed",
+                    extra={
+                        "event": "artifact.spool_delete_failed",
+                        "context": {
+                            "conversation_id": conversation_id,
+                            "workspace_id": workspace_id,
+                            "attempt_id": attempt_id,
+                        },
+                    },
+                )
+                raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409) from exc
+
+
+def _change_set_patch_files(session, data_dir: Path, conversation_id: str) -> list[tuple[Path, str, int, str]]:
+    run_ids = select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)
+    artifacts = session.scalars(
+        select(ArtifactRecord).where(
+            ArtifactRecord.run_id.in_(run_ids),
+            ArtifactRecord.root_kind == "change_set_patch",
+        )
+    )
+    paths: list[tuple[Path, str, int, str]] = []
+    for item in artifacts:
+        root = authorized_change_set_patch_root(session, data_dir, item, conversation_id)
+        paths.append((root, item.id, item.size, item.content_hash))
+    return paths
+
+
+def _change_set_patch_files_for_workspace(
+    session, data_dir: Path, workspace_id: str
+) -> list[tuple[Path, str, int, str]]:
+    conversation_ids = list(
+        session.scalars(select(RunRecord.conversation_id).where(RunRecord.workspace_id == workspace_id))
+    )
+    paths: list[tuple[Path, str, int, str]] = []
+    for conversation_id in dict.fromkeys(conversation_ids):
+        paths.extend(_change_set_patch_files(session, data_dir, conversation_id))
+    return paths
+
+
+def _delete_files(
+    paths: list[tuple[Path, str, int, str]],
+    *,
+    conversation_id: str | None = None,
+    workspace_id: str | None = None,
+) -> None:
+    for root, artifact_id, size, sha256 in paths:
+        try:
+            ChangeSetPatchStore(root).delete(artifact_id, size=size, sha256=sha256)
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "ChangeSet patch cleanup failed",
+                extra={
+                    "event": "artifact.change_set_delete_failed",
+                    "context": {"conversation_id": conversation_id, "workspace_id": workspace_id},
+                },
+            )
+            raise WorkbenchError("artifact_spool_delete_failed", "受管 ChangeSet 清理失败，删除已中止", 409) from exc
 
 
 class WorkspaceStoreAdapter:
@@ -728,6 +895,33 @@ class ProviderRuntimeAdapter:
         await self.coordinator.runtime.invalidate_runtimes(runtime_ids)
 
 
+class ShellApprovalAdapter:
+    """把 WorkbenchStore 的 Shell 审批决策暴露为 application port。"""
+
+    def __init__(self, store: Any):
+        self.store = store
+
+    def pending(self, run_id: str) -> dict | None:
+        return self.store.pending_shell_approval(run_id)
+
+    def decide(
+        self,
+        run_id: str,
+        tool_call_id: str,
+        decision: str,
+        expected_action_hash: str,
+    ) -> dict:
+        try:
+            return self.store.decide_shell_approval_human(
+                run_id,
+                tool_call_id,
+                decision,
+                expected_action_hash,
+            )
+        except ShellApprovalError as exc:
+            raise WorkbenchError(exc.code, str(exc), 409) from exc
+
+
 class RunAdmissionAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
@@ -806,6 +1000,7 @@ class RunTraceAdapter:
                 run,
                 list(self.store.durable_events(run_id, 0)),
                 self.store.invocations_for_run(run_id),
+                self.store.change_set_artifacts_for_run(run_id),
             )
         )
 
@@ -814,14 +1009,64 @@ class ArtifactAdapter:
     def __init__(self, store: Any):
         self.store = store
 
-    def resolve(self, artifact_id: str) -> ArtifactDownload:
+    def resolve(self, artifact_id: str, options: ArtifactRead | None = None) -> ArtifactFile | ArtifactBytes:
+        options = options or ArtifactRead()
         with self.store.sessions() as session:
             item = session.get(ArtifactRecord, artifact_id)
             if item is None:
                 raise WorkbenchError("artifact_not_found", "Artifact 不存在", 404)
-            candidate = resolve_artifact_path(self.store, item)
-            return ArtifactDownload(
-                path=candidate,
-                content_type=item.content_type,
-                filename=item.name,
+            if item.root_kind == "execution_spool":
+                return self._spool(session, item, options)
+            if item.root_kind == "change_set_patch":
+                return self._change_set_patch(session, item, options)
+            if options.paged:
+                raise WorkbenchError("artifact_range_invalid", "普通产物不支持字节分页", 416)
+            file, info = open_artifact(self.store, item)
+            return ArtifactFile(file, info, item.content_type, item.name)
+
+    def _change_set_patch(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
+        try:
+            root = authorized_change_set_patch_root(session, self.store.data_dir, item, options.conversation_id)
+        except (WorkbenchError, ValueError) as exc:
+            raise WorkbenchError("artifact_forbidden", "ChangeSet patch 不可读取", 403) from exc
+        offset = options.offset if options.offset is not None else 0
+        if offset > item.size:
+            raise WorkbenchError("artifact_range_invalid", "偏移量超出已存储字节数", 416)
+        limit = options.limit if options.limit is not None else (65536 if options.paged else None)
+        try:
+            content = ChangeSetPatchStore(root).read_verified(
+                item.id,
+                size=item.size,
+                sha256=item.content_hash,
+                offset=offset,
+                limit=limit,
             )
+        except FileNotFoundError as exc:
+            limitations = (item.change_set_metadata or {}).get("limitations", [])
+            if "finalize_failed" in limitations:
+                raise WorkbenchError("artifact_unavailable", "ChangeSet 证据不可用", 409) from exc
+            raise WorkbenchError("artifact_not_found", "ChangeSet patch 不存在", 404) from exc
+        except ChangeSetPatchRangeError as exc:
+            raise WorkbenchError("artifact_range_invalid", "分页范围无效", 416) from exc
+        except (ValueError, OSError) as exc:
+            raise WorkbenchError("artifact_forbidden", "ChangeSet patch 不可读取", 403) from exc
+        return ArtifactBytes(content, "change_set.patch", item.size, "text/x-diff")
+
+    def _spool(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
+        try:
+            root = authorized_spool_root(session, self.store.data_dir, item, options.conversation_id)
+        except (WorkbenchError, ValueError) as exc:
+            raise WorkbenchError("artifact_forbidden", "执行输出不可读取", 403) from exc
+        offset = options.offset if options.offset is not None else 0
+        if offset > item.size:
+            raise WorkbenchError("artifact_range_invalid", "偏移量超出已存储字节数", 416)
+        limit = options.limit if options.limit is not None else (65536 if options.paged else None)
+        try:
+            if sys.platform != "linux":
+                raise PermissionError("非 Linux 平台")
+            content = ExecutionSpool(root, item.attempt_id).read_verified(
+                item.id, size=item.size, sha256=item.content_hash, offset=offset, limit=limit
+            )
+        except (ValueError, OSError) as exc:
+            raise WorkbenchError("artifact_forbidden", "执行输出不可读取", 403) from exc
+        return ArtifactBytes(content, f"{item.stream}.bin", item.size)

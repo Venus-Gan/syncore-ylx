@@ -391,6 +391,9 @@ class ExecutionSnapshotRecord(Base):
     runtime_home: Mapped[str] = mapped_column(Text, default="", server_default="")
     memory_namespace: Mapped[str] = mapped_column(String(160), default="", server_default="")
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    # 0031：完整 Host 审计 grant 与派生 hash；旧 Snapshot 保持 NULL/空串。
+    toolchain: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    toolchain_manifest_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
 
     @property
@@ -596,11 +599,26 @@ class ArtifactRecord(Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     root_kind: Mapped[str] = mapped_column(String(16), default="agent_home", server_default="agent_home")
+    # 0030 扩展列；旧库只读投影不能依赖这些列存在。
+    execution_id: Mapped[str | None] = mapped_column(String(128), deferred=True)
+    tool_call_id: Mapped[str | None] = mapped_column(String(128), deferred=True)
+    stream: Mapped[str | None] = mapped_column(String(6), deferred=True)
+    observed_bytes: Mapped[int | None] = mapped_column(deferred=True)
+    artifact_truncated: Mapped[bool | None] = mapped_column(deferred=True)
+    # 0033：change_set_patch 的持久文件列表、摘要、baseline 与 limitations。
+    change_set_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True, deferred=True)
     relative_path: Mapped[str] = mapped_column(Text)
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(default=0)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+
+    @property
+    def complete(self) -> bool | None:
+        """只反映原始文件完整性，不依赖预览是否截断；旧产物没有此事实。"""
+        if self.root_kind != "execution_spool" or self.artifact_truncated is None:
+            return None
+        return not self.artifact_truncated
 
     @property
     def ownership_workspace_id(self) -> str | None:
@@ -646,6 +664,37 @@ class ApprovalRecord(Base):
     expires_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     resolved_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ShellApprovalRecord(Base):
+    """一次性 Shell 升级审批；payload 保存完整脱敏命令与哈希事实，原始秘密不入库。"""
+
+    __tablename__ = "shell_approvals"
+    __table_args__ = (
+        UniqueConstraint("run_id", "tool_call_id", name="uq_shell_approval_call"),
+        Index("ix_shell_approvals_pending_run", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    attempt_id: Mapped[str | None] = mapped_column(
+        ForeignKey("run_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        deferred=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    tool_call_id: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    action_hash: Mapped[str] = mapped_column(String(64))
+    action_payload: Mapped[dict] = mapped_column(JSON)
+    expires_at: Mapped[str] = mapped_column(String(40))
+    claimed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consumed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    resolved_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
 class RunEventRecord(Base):

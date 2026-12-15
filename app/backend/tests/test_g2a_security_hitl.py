@@ -538,6 +538,7 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
     }
     assert sent_tools
     assert sent_tools.issubset(set(ALLOWED_TOOL_NAMES))
+    assert "shell" not in sent_tools
     assert {"write_file", "ask_user_question"}.issubset(sent_tools)
     return server, store, coordinator, run
 
@@ -609,7 +610,7 @@ async def test_real_octop_manager_reject_does_not_write(tmp_path):
         assert store.pending_approval_payload(run.id)["tool_name"] == "write_file"
         await coordinator.approve(run.id, "reject")
         await asyncio.gather(*list(coordinator.tasks.values()))
-        assert store.get_run(run.id).status == "succeeded"
+        assert store.get_run(run.id).status == "failed"
         assert not target.exists()
     finally:
         await coordinator.close()

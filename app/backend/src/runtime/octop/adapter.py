@@ -55,6 +55,9 @@ class OctopRuntime:
     def bind_ask_expert_backend(self, backend) -> None:
         self._agents.bind_ask_expert_backend(backend)
 
+    def bind_shell_backend(self, backend) -> None:
+        self._agents.bind_shell_backend(backend)
+
     @property
     def _locks(self):
         return self._agents.locks
@@ -81,8 +84,17 @@ class OctopRuntime:
     def _resolve_reasoning_level(self, expert) -> str | None:
         return self._assembly.resolve_reasoning_level(expert)
 
-    def _build_request(self, expert) -> tuple[RuntimeRequest, list[Any], dict[str, str]]:
-        return self._assembly.build_request(expert, a2ui_prompt_snippet=self.projector.prompt_snippet)
+    def _build_request(
+        self,
+        expert,
+        *,
+        toolchain_manifest_hash: str | None = None,
+    ) -> tuple[RuntimeRequest, list[Any], dict[str, str]]:
+        return self._assembly.build_request(
+            expert,
+            a2ui_prompt_snippet=self.projector.prompt_snippet,
+            toolchain_manifest_hash=toolchain_manifest_hash,
+        )
 
     def _agent_config(self, request: RuntimeRequest, providers: list[Any]):
         return self._agents.agent_config(request, providers)
@@ -95,8 +107,16 @@ class OctopRuntime:
     ) -> _RuntimeEntry:
         return await self._agents.ensure_agent(request, providers, fingerprints)
 
-    async def prepare_request(self, expert) -> RuntimeRequest:
-        request, providers, fingerprints = self._build_request(expert)
+    async def prepare_request(
+        self,
+        expert,
+        *,
+        toolchain_manifest_hash: str | None = None,
+    ) -> RuntimeRequest:
+        request, providers, fingerprints = self._build_request(
+            expert,
+            toolchain_manifest_hash=toolchain_manifest_hash,
+        )
         async with self._lock(request.runtime_id):
             await self._ensure_agent(request, providers, fingerprints)
         return request

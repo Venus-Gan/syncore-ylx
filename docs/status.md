@@ -1,12 +1,12 @@
 # 项目当前状态
 
-> 更新日期：2026-12-14
-> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，main CI 全绿，H3 未开始
-> FUNCTIONAL_HEAD：`0029_h2_workspace_expert_config`
+> 更新日期：2026-12-15
+> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 已完成并集成验收（PR #16，待合并 main）
+> FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：无；H3 启动前另行立项。合并后分支清理与文档收口已完成
+> 活动业务工作：无进行中的功能开发。H3 已完成并集成验收，8 张实施票均已关闭，S8 frontier 已清空；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放。尚未合并 main，尚未部署，生产授权条件未放宽。
 
-本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)。
+本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
 ## 1. 当前阶段
 
@@ -15,7 +15,7 @@
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
-| H3 安全 Shell 与编码验证闭环 | 未开始 | 目标见[路线](roadmap.md)，未进入当前实现或验收 |
+| H3 安全 Shell 与编码验证闭环 | 已完成（PR #16，待合并 main） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -24,14 +24,54 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0029_h2_workspace_expert_config` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级，未升级到 0029 |
+| 功能迁移 head | `0033_h3_change_set_patch` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0033，S6/S7 阶段未执行生产迁移 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3 最终全量验证
+
+在 `d8b660d1ae534e74f8ac67bca2c6547dc959ecbc` 上完成后端全量 **962 passed**、公共契约 **32 passed**、前端 **151 passed**；TypeScript typecheck、Ruff 检查 **244 个文件**、OpenAPI 快照与 TypeScript 生成物一致、文档、跨平台路径和内部架构检查均通过。S8 B3 的 inclusive 与 pages 各 **3/3**，最终生产装配 smoke succeeded；生产 Shell 仅向持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 保持禁用。以上验证仅覆盖 integration 分支与 Linux x86_64 环境；未合并 main、未部署、未执行生产迁移。
+
+### 2026-12-15 H3-S8 生产装配复验
+
+[生产装配复验](work/h3/s8-production-smoke.md) 保留一次审批暂停记录。补齐脚本的拒绝与恢复处理后，独立真实 Run 在拒绝额外写入权限后通过普通 shell 完成自修与 ChangeSet。两组双根真实 jail、无授权拒绝及回环对照通过。后端 930 项和公共契约 31 项通过，OpenAPI 快照一致。生产授权条件未放宽。
+
+### 2026-12-15 H3-S8 B3 编码闭环与授权开放
+
+修复工具链缺少常用命令和自修后 Run 仍失败的问题。[六次独立采样与安全矩阵](work/h3/s8-b3-acceptance.md) 通过后，仅向授权 Run 提供 shell。真实 HTTP 审批、拒绝、重复提交和无授权关闭均通过。后端全量 926 项通过，其中 H3 有 341 项。忽略文件写入无法完整验证，六份 RunTrace 均保留 unverified。
+
+### 2026-12-15 H3-S7 B2 RunTrace 编码报告
+
+[H3-S7 B2](work/h3/s7-changeset.md)：RunTrace 新增 commands/change_sets/report。命令从 durable tool.started/completed/failed 事件合并，携带 run/attempt/execution/tool_call、脱敏 command_display、exit_code、timed_out/cancelled/unknown/output_limit 与 Artifact IDs；ChangeSet 投影可下载 patch Artifact、complete/limitations、files/summary、patch hash/size、outcome、attempts/history_limitations，不暴露临时 tree OID 或 patch 正文。报告只把明确识别的 pytest/uv run pytest/pnpm|npm test/vitest/ruff 且 exit_code=0 的命令列为 verified；失败、非测试、unknown、ChangeSet 不完整及无测试证据均进入 unverified/limitations。前端 ConversationStream/RunTrace 增加紧凑报告区，patch 仍走会话授权下载。验证：后端全量 894 passed、公共契约 31 passed、前端 Vitest 150 passed、TypeScript typecheck、Ruff、OpenAPI 一致性、文档、跨平台路径和内部架构检查通过；未执行真实模型验收或生产 Shell 开放。
+
+### 2026-12-15 H3-S7 B1 ChangeSet 生命周期与受管 Patch
+
+[H3-S7 B1](work/h3/s7-changeset.md)：同一 Run 的 Recorder/首基线跨 retry 保留，每 Attempt 独立 begin/finish/Artifact，aggregate 使用 first baseline → 最后 after；启动 lifespan 恢复 interrupted Shell Run 为 baseline_lost，终态先完成 ChangeSet finalize 再提交 Run 终态。change_set_patch 独立核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home、metadata 与 Execution/tool_call，支持完整和 offset/limit 1–65536 分页；文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600、单链接与 hash/size 校验。持久化失败写 finalize_failed Artifact；DB 登记本身失败时可能只有 change_set.finalize_failed RunEvent 而无 Artifact；会话/Workspace 清理复用同一安全删除。0033 迁移 Runbook 覆盖旧行 NULL、重复升级、部分 DDL、备份恢复和降级守卫；生产 revision 仍为 0028。B1 范围不含最终 RunTrace 报告；B2 报告见上段。
+
+### 2026-12-15 H3-S6 B2 Agent Shell 工具与人类审批接线
+
+[H3-S6 B2](work/h3/s6-b2-agent-tool.md)：新增最小 Agent `shell` 工具，参数必须经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停并由 HTTP 人类决策携带 expected_action_hash 后 claim/cancel，再恢复执行。shell_approvals 投影为现有 ApprovalDTO，快照/SSE 优先展示按已定义模式脱敏的命令；旧 Approval 兼容。B2 复审后由 application `RunCommands.approve` 经 `ShellApprovalDecisions` port 协调 Shell 决策与恢复，路由不再直接访问 Store；命令脱敏补充 token-only URL、redis-cli -a、自定义认证头、openssl -passin、aws configure set、docker login -p、SQL PASSWORD；仅承诺覆盖已定义模式，模型不得传入秘密，工具名统一为 shell。工具只返回 preview、Artifact ID/摘要与稳定错误码，preview 替换 Host 路径并脱敏 token；纯 SQLite/路由/白名单测试不再被 bwrap skip。生产 allow_shell 默认 False，bash/execute 白名单不变；未接真实模型，真实闭环属于 #15。
+
+### 2026-12-15 H3-S6 B1 Host Shell 执行器隔离验证
+
+[H3-S6 B1](work/h3/s6-b1-host-shell.md)：新增 HostShellExecutor，从冻结 Context/Request 构造 ExecutionRequest，standing 命令走 execute_tool + BwrapExecutionBackend(require_toolchain=True)。升级命令在用户批准后 claim，spawn 前 consume；取消、过期、篡改、上下文变化和二次消费均在真实 bwrap 启动前失败。git_write 只在 workspace_write 基础下把 working_root/.git 加入单次有效策略，普通 .git 仍只读，gitfile/linked worktree fail closed。真实 bwrap 验证连续命令、Git 读写、Artifact/RunEvent 关联和失败路径；network/danger 仍拒绝。未接 Agent/模型，未开放生产白名单。
+
+### 2026-12-15 H3-S6 阶段 A 隔离验证
+
+[H3-S6 阶段 A](work/h3/s6-shell-approval.md)：新增最小 Shell 模型输入和独立的一次性精确升级审批。模型只能提供 command、description、相对 workdir、timeout_ms、sandbox_permissions 与 justification；action_hash 绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL。shell_approvals 以 pending → claimed → consumed 条件更新，claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy、grant 与有效期；篡改、过期、二次领取、二次消费、终态 Run 和上下文变化均拒绝。network/danger 不可升级，git_write 需显式策略和逐次审批，生产 bash/execute 白名单仍关闭。0032 迁移、备份表清单和 Conversation/Workspace/Expert 删除清理已同步；未接 Agent、未执行真实 Shell、未做生产迁移。
+
+### 2026-12-15 H3-S3 ToolchainGrant B2 隔离验证
+
+[ToolchainGrant 阶段 A/B1/B2](work/h3/s3-toolchain.md)：显式 Host manifest resolver 已接入 composition/admission；完整 grant 与 manifest hash 进入 ExecutionSnapshot 持久化、runtime config_hash 和 API 投影。隔离 SQLite 覆盖 0030 → 0031、旧 Snapshot 空值、活动 Attempt 冻结、retry 复用与降级保护；真实 bwrap 在 B1 已验证 Python/Node/uv/pnpm 版本与只读 roots。未执行生产迁移，未开放生产 Shell，未做 #13/#14。
+
+### 2026-12-15 H3-S5 分支验证
+
+[执行输出、事件、授权读取与删除生命周期](work/h3/s5-spool-artifact.md)：仅在隔离 SQLite 库验证 0029 → 0030、旧产物兼容、降级保护和重启读取；Linux 真实 bwrap 覆盖双流、事件分层、三种运行身份、二进制分页与完整下载、跨会话拒绝、普通合法硬链接与受管输出硬链接拒绝、文件替换；Conversation/Workspace 永久删除覆盖已发布与孤儿 spool、失败 Run、跨 owner 隔离、失败注入重试和重启。后端 724 项、公共契约 30 项、Web API 8 项、重复生成一致性及类型检查通过。未验证生产副本，未执行生产迁移，未开放生产 Shell；未做全局 GC。
 
 ### 2026-12-14 本地集成复验
 
@@ -71,6 +111,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 4. 未验证与已知风险
 
+- H3 的 ignored/非 Git 写入仍无法完整归因，相关 ChangeSet 保留 `complete=false`，报告为 `unverified`；Windows/macOS Shell、规模性能、真实 PID 回绕和 0028 → 0033 的生产迁移/恢复未验证。
 - 0029 只回填与专家定义同版的实例。落后且无法还原配置的旧实例保留原版本和覆盖，阻止新执行，须显式同步。此次仅使用隔离数据，未验证真实生产副本升级到 0029，未升级生产，也未复验真实外部 Provider。
 - Windows CI 已覆盖 `c655be1` 的工作台后端与浏览器 E2E；未做 Windows/macOS 桌面端、安装包或真实产品验收，CI 结果不等同于桌面支持。
 - Desktop Shell 仅 Linux X11 开发态通过；staging spike 不等同生产 sidecar。Wayland、Windows/macOS、Tauri bundle、生产 Python sidecar、真实 Provider 桌面链路、强杀/崩溃回收、原生权限、安装包、签名、Updater 和完整升级恢复未验证。
@@ -82,7 +123,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线；H3 另行启动。
+当前无进行中的功能开发。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 integration 分支集成验收并关闭，S8 frontier 已清空。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；分支尚未合并 main，尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

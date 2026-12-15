@@ -32,6 +32,8 @@ class RuntimeRequest:
     memory_namespace: str | None = None
     # 只有 Workspace 主 Agent 的 Run 可以挂载受控 ask_expert。
     allow_ask_expert: bool = False
+    # 由 Host 授权，恢复时只信任已复核的冻结 grant。
+    allow_shell: bool = False
 
     @property
     def resolved_memory_namespace(self) -> str:
@@ -88,6 +90,7 @@ class RuntimeRequest:
             config_hash=run.config_hash or "",
             a2ui_enabled=bool(run.a2ui_enabled),
             reasoning_level=getattr(run, "reasoning_level", None),
+            allow_shell=getattr(run, "shell_granted", False) is True,
             allow_ask_expert=getattr(expert, "kind", None) == "workspace",
             run_context={
                 "operation_id": str(run.operation_id),

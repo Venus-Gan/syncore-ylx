@@ -895,16 +895,16 @@ export function App() {
     }
   };
 
-  const downloadArtifact = async (artifact: Artifact) => {
+  const downloadArtifactFile = async (artifactId: string, name: string) => {
     if (artifactDownloadId) return;
-    setArtifactDownloadId(artifact.id);
+    setArtifactDownloadId(artifactId);
     let objectUrl = '';
     try {
-      const blob = await workbenchApi.artifactBlob(artifact.id);
+      const blob = await workbenchApi.artifactBlob(artifactId, {conversation_id: snapshot?.conversation.id});
       objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = objectUrl;
-      link.download = artifact.name;
+      link.download = name;
       link.rel = 'noopener';
       document.body.appendChild(link);
       link.click();
@@ -916,6 +916,8 @@ export function App() {
       setArtifactDownloadId(null);
     }
   };
+
+  const downloadArtifact = (artifact: Artifact) => downloadArtifactFile(artifact.id, artifact.name);
 
   const suggestion = (text: string) => {
     setInput(text);
@@ -1076,6 +1078,7 @@ export function App() {
                         approval={approval}
                         historicalTrace={historicalTrace}
                         onOpenSettings={() => openSettings('providers')}
+                        onDownloadArtifact={artifactId => void downloadArtifactFile(artifactId, 'change_set.patch')}
                       />
                       {a2uiEnabled && snapshot.a2ui_messages.length > 0 && (
                         <Suspense fallback={<div className="empty-note">正在加载受信界面渲染器…</div>}>

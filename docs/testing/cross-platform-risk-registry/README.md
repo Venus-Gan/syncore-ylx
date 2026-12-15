@@ -4,6 +4,9 @@
 
 | ID | 风险 | 状态 | 规格 |
 | --- | --- | --- | --- |
+| linux-execution-spool | Linux 目录句柄、权限、磁盘配额与原始字节 | 实机测试 | [linux-execution-spool](linux-execution-spool.md) |
+| linux-process-identity | Linux PID 复用、进程组与 PID namespace | 实机测试 | [linux-process-identity](linux-process-identity.md) |
+| git-private-change-set | 私有 Git object/tree、路径与 symlink 快照 | Linux 实机测试；Windows 未验证 | [git-private-change-set](git-private-change-set.md) |
 | posix-absolute-path | `Path("/...")` | 已自动检查 | [POSIX-absolute-paths](POSIX-absolute-paths.md) |
 | venv-interpreter | `.venv/bin` | 已自动检查 | [venv-interpreter](venv-interpreter.md) |
 | runtime-sqlite-handle | `with sqlite3.connect` 不关闭 | 已自动检查 | [runtime-sqlite-handle](runtime-sqlite-handle.md) |

@@ -2,6 +2,40 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3 输出与编码证据修复
+
+- [工作台](history/agent-workbench/2026-12.md)统一限制双流预览，在 RunTrace 展示 patch 摘要，并排除帮助与版本查询产生的假测试证据。[RunEvent v1](contracts/README.md#工作台执行事件)为 Host Shell 持久事件增加可选脱敏摘录，兼容旧回放。
+
+## 2026-12-15 — H3-S6 B2 Agent Shell 工具与人类审批接线
+
+- 新增默认关闭的 Agent `shell` 工具，模型参数统一经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停，只有携带 expected_action_hash 的真实人类 HTTP 决策才能 claim/cancel shell 审批并恢复执行。shell_approvals 复用既有 ApprovalDTO/SSE/UI，旧 Approval 兼容；工具结果只返回脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭，真实模型留给 #15。详见[B2 证据](work/h3/s6-b2-agent-tool.md)。
+
+## 2026-12-15 — H3-S6 B1 Host Shell 与真实 standing sandbox
+
+- 新增 HostShellExecutor，standing 命令从冻结快照/策略/ToolchainGrant 构造 ExecutionRequest 并走真实 bwrap；backend 工厂必须返回与冻结 manifest hash 一致的 grant，standing build/execute 统一校验 Store 上下文；approve/reject 仅由真实人类 UI/HTTP 决策调用、绑定同一 request/context/action_hash，execute 只消费 claimed 审批。git_write 仅单次开放 working_root/.git，普通 .git 仍只读，gitfile fail closed；取消/过期/篡改/上下文变化/二次消费在 spawn 前失败。按已定义模式脱敏的 command_display、env allowlist 和请求级短超时已纳入契约。
+- 真实 jail 覆盖连续命令、Git 读写、Artifact/RunEvent 关联与越权输入；未接 Agent/模型，生产 bash/execute 白名单仍关闭。详见[B1 证据](work/h3/s6-b1-host-shell.md)。
+
+## 2026-12-15 — H3-S6 阶段 A Shell 输入与一次性审批
+
+- 新增最小 Shell 输入与独立的一次性升级审批：0032 `shell_approvals` 绑定精确命令摘要、cwd、scope、ExecutionSnapshot、policy、ToolchainGrant、Run/Attempt/tool_call 与 TTL；claim 和 spawn 前双重复核，篡改、过期、重复领取、终态 Run 和上下文变化拒绝。
+- network/danger 不可升级，git_write 需显式策略和逐次审批；生产 bash/execute 白名单仍关闭，未接 Agent 或真实 Shell。备份表清单、删除生命周期和迁移降级守卫已同步。详见[H3-S6 阶段 A](work/h3/s6-shell-approval.md)。
+
+## 2026-12-15 — H3-S5 B2b Workspace/Run 受管输出删除
+
+- Conversation 与 Workspace 永久删除在既有 DB/Home 清理前，按会话 owner、Run/Attempt 和历史 Snapshot 清理受管 execution_spool；覆盖已发布文件与未登记孤儿，保留其他 Attempt、Expert、Workspace 与普通附件。
+- 清理失败返回 artifact_spool_delete_failed（409），数据库与 Home 保留供幂等重试；错误不泄露路径。无全局 GC。见[删除测试](../app/backend/tests/test_h3_spool_deletion.py)与[阶段记录](work/h3/s5-spool-artifact.md)。
+
+## 2026-12-15 — H3-S5 B2a 受管输出授权下载复审修复
+
+- 普通附件保留原 Content-Type；OpenAPI 同时声明 `*/*` 与 `application/octet-stream`，受管输出仍按二进制附件消费。仅精确的 `execution_spool/<64hex>/<32hex>` 受管布局被保留，普通 Home 中的其他同名目录继续登记和下载。
+- 普通下载改用 `O_NOFOLLOW` 打开单一描述符，并在打开前后复核常规文件与身份；普通合法硬链接允许，仅当 `dev+ino` 命中受管 spool（含未登记孤儿）时返回 `artifact_forbidden`，打开前替换同样拒绝，响应不再按路径二次打开。回归见[下载测试](../app/backend/tests/test_h3_spool_download.py)与[契约测试](../packages/contracts/tests/test_workbench_contracts.py)。
+- 重启、分页、越权、链接、替换、契约生成与 Web 类型测试通过；不包含 B2b 删除编排与 GC。详见[阶段记录](work/h3/s5-spool-artifact.md)。
+
+## 2026-12-15 — H3-S3 ToolchainGrant 接入执行快照
+
+- Host 显式 manifest resolver 进入 composition/admission；完整 ToolchainGrant 与 manifest hash 固化到 ExecutionSnapshot，并纳入 runtime config_hash。0031 迁移旧行不回填，存在 grant 时拒绝降级。
+- API 仅新增可空 `toolchain_manifest_hash`；OpenAPI/TS 生成物同步。生产 Shell、#13 审批和 #14 ChangeSet 仍未开放。详见[阶段证据](work/h3/s3-toolchain.md)。
+
 ## 2026-12-14 — H2 合入主线、修复合并后 Windows E2E 并清理分支
 
 - [PR #6](https://github.com/Venus-Gan/syncore-ylx/pull/6) 合并 H2 专家双作用域、云灵汐 UI/UX redesign、Linux D0 与便携 staging，合并提交 `239b862`。生产数据根仍为 `0028_h2_snapshot_prompt`，0029 生产升级未执行。

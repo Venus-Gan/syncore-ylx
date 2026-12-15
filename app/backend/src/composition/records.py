@@ -228,6 +228,7 @@ def snapshot_facts_view(record: Any) -> ExecutionSnapshotView | None:
         config_hash=record.config_hash,
         prompt_hash=record.prompt_hash,
         policy_hash=record.policy_hash,
+        toolchain_manifest_hash=getattr(record, "toolchain_manifest_hash", None) or None,
         resolved_capabilities=dict(record.resolved_capabilities or {}),
         working_root=record.working_root,
         runtime_home=record.runtime_home,
@@ -444,4 +445,7 @@ def run_trace_view(payload: dict[str, Any]) -> RunTraceView:
             )
             for item in payload.get("invocations") or []
         ],
+        commands=payload.get("commands") or [],
+        change_sets=payload.get("change_sets") or [],
+        report=payload.get("report"),
     )

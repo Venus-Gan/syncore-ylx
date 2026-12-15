@@ -25,6 +25,7 @@ class ExecutionContractExpectation:
     cancelled: bool = False
     unknown_side_effects: bool = False
     output_truncated: bool = False
+    output_limit_reached: bool = False
     output_limit_bytes: int | None = None
     spool_artifact: str | None = None
     truncated_streams: frozenset[str] = frozenset()
@@ -82,6 +83,16 @@ async def assert_execution_contract(
     assert events[-1].cancelled is result.cancelled
     assert await handle.wait() is result
     assert await handle.cancel(grace_seconds=0.0) is result
+    assert all(event.execution_id == request.execution_id for event in events)
+    assert all(event.tool_call_id == request.tool_call_id for event in events)
+    await backend.close(grace_seconds=0.0)
+    await backend.close()
+    try:
+        await backend.start(request)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("关闭后的 ExecutionBackend 必须拒绝新执行")
 
     stdout_events = [event for event in events if event.type == "stdout"]
     stderr_events = [event for event in events if event.type == "stderr"]
@@ -103,6 +114,7 @@ async def assert_execution_contract(
     assert result.cancelled is expectation.cancelled
     assert result.unknown_side_effects is expectation.unknown_side_effects
     assert result.output_truncated is expectation.output_truncated
+    assert result.output_limit_reached is expectation.output_limit_reached
     assert result.spool_artifact == expectation.spool_artifact
     assert result.duration_seconds >= 0
     if expectation.output_limit_bytes is not None:

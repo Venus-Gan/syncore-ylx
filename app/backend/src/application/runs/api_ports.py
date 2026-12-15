@@ -39,6 +39,20 @@ class RunControl(Protocol):
     ) -> None: ...
 
 
+class ShellApprovalDecisions(Protocol):
+    """Shell 审批的人类决策 port；由 composition adapter 实现。"""
+
+    def pending(self, run_id: str) -> dict | None: ...
+
+    def decide(
+        self,
+        run_id: str,
+        tool_call_id: str,
+        decision: str,
+        expected_action_hash: str,
+    ) -> dict: ...
+
+
 class RunReader(Protocol):
     def get(self, run_id: str) -> RunView: ...
 

@@ -30,3 +30,7 @@ class ExecutionBackend(Protocol):
     """启动一个执行并返回其 handle；不得读取 Conversation 或 Host records。"""
 
     async def start(self, request: ExecutionRequest) -> ExecutionHandle: ...
+
+    async def close(self, *, grace_seconds: float = 0.1) -> None:
+        """结算全部活动执行；重复调用安全，关闭后拒绝新执行。"""
+        ...

@@ -14,7 +14,7 @@ from application.runs.journal import (
     EventJournal,
 )
 from application.runs.loop import ExecutionLoop, safe_error
-from application.runs.ports import RuntimeAdapter
+from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from approval_actions import normalize_hitl_event
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
@@ -45,10 +45,12 @@ class RunCoordinator:
         heartbeat_seconds: float = 15.0,
         cancel_timeout_seconds: float = 1.0,
         ask_expert_timeout_seconds: float = 300.0,
+        toolchain_resolver: ToolchainGrantResolver | None = None,
     ):
         self.store = store
         self.runtime = runtime
-        self.admission = RunAdmission(store, runtime)
+        self.change_sets = None
+        self.admission = RunAdmission(store, runtime, toolchain_resolver)
         self.journal = EventJournal(
             store,
             buffer_size=buffer_size,
@@ -72,6 +74,42 @@ class RunCoordinator:
             cancel_timeout_seconds=cancel_timeout_seconds,
             ask_expert=self.ask_expert,
         )
+
+    def attach_change_sets(self, manager) -> None:
+        """由 composition 注入 Run 级 ChangeSet 管理器；loop 不导入 adapter。"""
+        self.change_sets = manager
+        self.loop.change_sets = manager
+
+    async def recover_interrupted_change_sets(self) -> None:
+        """启动中断后，在接收新 Attempt 前补齐 Shell ChangeSet 的 baseline_lost。"""
+        if self.change_sets is None:
+            return
+        for run, attempt_id in self.store.interrupted_change_set_attempts():
+            try:
+                await self.change_sets.finalize_run(run, attempt_id, "interrupted")
+            except Exception:
+                logger.exception(
+                    "interrupted ChangeSet recovery failed",
+                    extra={"event": "change_set.recovery_failed", "context": {"run_id": run.id}},
+                )
+                try:
+                    await self.journal.emit(
+                        run,
+                        "change_set.finalize_failed",
+                        {
+                            "status": "failed",
+                            "reason": "change_set_finalize_failed",
+                            "error_code": "change_set_startup_recovery_failed",
+                            "limitation": "finalize_failed",
+                        },
+                        attempt_id=attempt_id,
+                        allow_historical_attempt=True,
+                    )
+                except Exception:
+                    logger.exception(
+                        "interrupted ChangeSet fallback event failed",
+                        extra={"event": "change_set.event_failed"},
+                    )
 
     # 以下属性只暴露既有测试/调用方使用的观察面，写入方仍是唯一所有者。
     @property
@@ -188,7 +226,11 @@ class RunCoordinator:
     def apply_snapshot(self, snapshot: dict) -> dict:
         run_id = snapshot.get("active_run_id")
         snapshot["draft"] = self.loop.drafts.get(run_id, "") if run_id else ""
-        snapshot["approval"] = self.store.pending_approval_payload(run_id) if run_id else None
+        snapshot["approval"] = (
+            (self.store.pending_shell_approval_payload(run_id) or self.store.pending_approval_payload(run_id))
+            if run_id
+            else None
+        )
         return snapshot
 
     def public_snapshot(self, conversation_id: str) -> dict:
@@ -203,4 +245,8 @@ class RunCoordinator:
         return self.journal.events(run_id, after)
 
     async def close(self) -> None:
-        await self.loop.close()
+        try:
+            await self.loop.close()
+        finally:
+            if self.change_sets is not None:
+                await self.change_sets.close()

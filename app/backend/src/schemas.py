@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from domain.execution import RunStatus
 
@@ -444,7 +444,15 @@ class ExecutionSnapshotDTO(BaseModel):
     config_hash: str
     prompt_hash: str
     policy_hash: str
+    toolchain_manifest_hash: str | None = None
     resolved_capabilities: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("toolchain_manifest_hash", mode="before")
+    @classmethod
+    def _empty_toolchain_manifest_hash_is_none(cls, value: Any) -> Any:
+        """旧 Snapshot 的 DB 空串在 API 读模型统一归一为 null。"""
+        return None if value == "" else value
+
     working_root: str
     runtime_home: str
     memory_namespace: str
@@ -527,6 +535,88 @@ class RunInvocationDTO(BaseModel):
     ended_at: str | None
 
 
+class RunTraceCommandDTO(BaseModel):
+    run_id: str
+    attempt_id: str
+    execution_id: str
+    tool_call_id: str
+    command_display: str
+    status: Literal["running", "completed", "failed", "unknown"]
+    exit_code: int | None = None
+    timed_out: bool = False
+    cancelled: bool = False
+    unknown_side_effects: bool = False
+    output_limit_reached: bool = False
+    duration_ms: int | None = None
+    artifact_ids: list[str] = Field(default_factory=list)
+    error_code: str | None = None
+
+
+class RunTraceFileDTO(BaseModel):
+    path: str
+    status: str
+    old_path: str | None = None
+    binary: bool = False
+    oversized: bool = False
+    additions: int = 0
+    deletions: int = 0
+
+
+class RunTraceChangeSummaryDTO(BaseModel):
+    files: int = 0
+    added: int = 0
+    modified: int = 0
+    deleted: int = 0
+    renamed: int = 0
+    type_changed: int = 0
+    binary: int = 0
+    oversized: int = 0
+    additions: int = 0
+    deletions: int = 0
+
+
+class RunTraceAttemptDTO(BaseModel):
+    attempt_id: str
+    change_set_id: str
+    complete: bool
+    files: list[RunTraceFileDTO] = Field(default_factory=list)
+
+
+class RunTraceChangeSetDTO(BaseModel):
+    artifact_id: str
+    attempt_id: str
+    execution_id: str
+    tool_call_id: str
+    complete: bool
+    limitations: list[str] = Field(default_factory=list)
+    history_limitations: list[str] = Field(default_factory=list)
+    files: list[RunTraceFileDTO] = Field(default_factory=list)
+    summary: RunTraceChangeSummaryDTO
+    patch_sha256: str
+    patch_size: int
+    outcome: str
+    attempts: list[RunTraceAttemptDTO] = Field(default_factory=list)
+
+
+class RunTraceVerifiedTestDTO(BaseModel):
+    tool_call_id: str
+    command_display: str
+    exit_code: int
+
+
+class RunTraceUnverifiedDTO(BaseModel):
+    reason: str
+    command: RunTraceCommandDTO | None = None
+
+
+class RunTraceReportDTO(BaseModel):
+    status: Literal["verified", "unverified"]
+    changed_files: list[RunTraceFileDTO] = Field(default_factory=list)
+    verified_tests: list[RunTraceVerifiedTestDTO] = Field(default_factory=list)
+    unverified: list[RunTraceUnverifiedDTO] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
 class RunTraceDTO(BaseModel):
     run_id: str
     status: RunStatus
@@ -535,6 +625,9 @@ class RunTraceDTO(BaseModel):
     ended_at: str | None = None
     steps: list[RunTraceStepDTO] = Field(default_factory=list)
     invocations: list[RunInvocationDTO] = Field(default_factory=list)
+    commands: list[RunTraceCommandDTO] = Field(default_factory=list)
+    change_sets: list[RunTraceChangeSetDTO] = Field(default_factory=list)
+    report: RunTraceReportDTO | None = None
 
 
 class MessageDTO(BaseModel):
@@ -611,6 +704,7 @@ class ActionRequest(BaseModel):
 class ApprovalDTO(BaseModel):
     approval_id: str
     attempt_id: str | None = None
+    tool_call_id: str | None = None
     title: str
     description: str
     action: str

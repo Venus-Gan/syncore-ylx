@@ -4,7 +4,7 @@
 > 代码路径：`packages/contracts`  
 > 状态：开发中；技术 Envelope 为 draft  
 > 维护责任：暂未指定  
-> 最后核对：2026-12-10
+> 最后核对：2026-12-15
 
 ## 1. 功能与目标
 
@@ -17,7 +17,7 @@
 | 日志 Envelope | 已实现草案 | 公共字段、UTC、级别、事件和敏感键限制 |
 | HTTP 错误 Envelope | 已实现草案 | 错误码、关联 ID、重试提示和安全 details |
 | OpenAPI 快照 | 已实现 | FastAPI 导出工作台 HTTP 契约 |
-| Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件与 run.reset 快照恢复 |
+| Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件、[执行生命周期与实时输出](../../contracts/README.md)及 run.reset 快照恢复 |
 | A2UI 受信 Catalog | 已实现 | `a2ui/workbench-catalog.json` 只允许工作台表格扩展 |
 | TypeScript 生成物 | 已实现 | OpenAPI 与 JSON Schema 生成到 `packages/typescript` |
 | IPC 命令 Schema | 规划 | 等待具体桌面命令 |
@@ -72,8 +72,8 @@ flowchart LR
 | 全链路上下文 | JSON Schema | draft | `correlation/context.schema.json` |
 | 日志 Envelope | JSON Schema | draft | `logging/log-event.schema.json` |
 | HTTP 错误 Envelope | JSON Schema | draft | `errors/error-response.schema.json` |
-| 工作台 OpenAPI | OpenAPI JSON | P0 | `openapi/workbench-openapi.json`；由 FastAPI 生成 |
-| 工作台 RunEvent | JSON Schema | P0 | `workbench/run-event.schema.json` |
+| 工作台 OpenAPI | OpenAPI JSON | P0 | `openapi/workbench-openapi.json`；由 FastAPI 生成，含 execution_spool/change_set_patch 的[受管输出下载与分页](../../contracts/README.md#受管输出下载) |
+| 工作台 RunEvent | JSON Schema | P0 | [执行生命周期、实时块和工具摘录](../../contracts/README.md#工作台执行事件)见 `workbench/run-event.schema.json` |
 | 工作台 A2UI Catalog | JSON Schema | P0 | `a2ui/workbench-catalog.json` |
 
 字段定义只以这些文件为准。说明文档链接到 Schema，不复制完整字段。

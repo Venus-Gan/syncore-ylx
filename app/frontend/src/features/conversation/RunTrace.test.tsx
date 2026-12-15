@@ -1,4 +1,4 @@
-import {cleanup, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {ExecutionSnapshot, Run, RunAttempt} from '../../api/types';
 import {RunTrace} from './RunTrace';
@@ -197,5 +197,150 @@ describe('RunTrace 请求级组合', () => {
       />,
     );
     expect(screen.getByText(/请求组合 · WorkspaceExpert workspace-expert-1234 · 2 位参与者 · cccccccc/)).toBeInTheDocument();
+  });
+});
+
+describe('RunTrace 编码报告', () => {
+  it('展示修改文件、命令退出码、patch 链接与验证边界', () => {
+    const onDownloadArtifact = vi.fn();
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1',
+          status: 'succeeded',
+          usage: null,
+          started_at: NOW,
+          ended_at: NOW,
+          steps: [],
+          commands: [{
+            run_id: 'run-1', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-1', command_display: 'pytest -q', status: 'completed',
+            exit_code: 0, timed_out: false, cancelled: false, unknown_side_effects: false,
+            output_limit_reached: false, duration_ms: 12, artifact_ids: [], error_code: null,
+          }],
+          change_sets: [{
+            artifact_id: 'abcd1234efgh', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-1', complete: true, limitations: [], history_limitations: [],
+            files: [{path: 'src/a.ts', status: 'modified', binary: false, oversized: false, additions: 2, deletions: 1}],
+            summary: {files: 1, added: 0, modified: 1, deleted: 0, renamed: 0, type_changed: 0, binary: 0, oversized: 0, additions: 2, deletions: 1},
+            patch_sha256: 'a'.repeat(64), patch_size: 12, outcome: 'succeeded', attempts: [],
+          }],
+          report: {
+            status: 'verified',
+            changed_files: [{path: 'src/a.ts', status: 'modified', binary: false, oversized: false, additions: 2, deletions: 1}],
+            verified_tests: [{tool_call_id: 'call-1', command_display: 'pytest -q', exit_code: 0}],
+            unverified: [],
+            limitations: [],
+          },
+        }}
+        onDownloadArtifact={onDownloadArtifact}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('编码报告')).toBeInTheDocument();
+    expect(screen.getByText(/修改文件 · 1/)).toBeInTheDocument();
+    expect(screen.getByText(/src\/a.ts/)).toBeInTheDocument();
+    expect(screen.getAllByText(/pytest -q exit 0/).length).toBeGreaterThan(0);
+    expect(screen.getByText('已验证')).toBeInTheDocument();
+    const patch = screen.getByRole('button', {name: /SHA-256 a{12} · Attempt attempt-2 · 完整 · 无限制/});
+    expect(patch).toHaveAttribute('title', 'a'.repeat(64));
+    expect(screen.getByRole('button', {name: /完整/})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /abcd1234/}));
+    expect(onDownloadArtifact).toHaveBeenCalledWith('abcd1234efgh');
+  });
+});
+
+describe('RunTrace 编码报告边界', () => {
+  it('无报告时普通对话不显示编码报告', () => {
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [], commands: [], change_sets: [], report: null,
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('编码报告')).not.toBeInTheDocument();
+  });
+
+  it('保留重命名路径，仅为文本差异展示增删行数', () => {
+    const file = {path: 'new.ts', old_path: 'old.ts', status: 'renamed', binary: false, oversized: false, additions: 2, deletions: 1};
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [], commands: [], change_sets: [],
+          report: {
+            status: 'unverified', verified_tests: [], unverified: [], limitations: [],
+            changed_files: [
+              file,
+              {...file, path: 'new.png', old_path: 'old.png', binary: true},
+              {...file, path: 'large.txt', old_path: null, status: 'modified', oversized: true},
+              {...file, path: 'large.bin', old_path: null, status: 'modified', binary: true, oversized: true},
+            ],
+          },
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('old.ts → new.ts +2 -1')).toBeInTheDocument();
+    expect(screen.getByText('old.png → new.png · 二进制 · 仅元数据')).toBeInTheDocument();
+    expect(screen.getByText('large.txt · 超大文件 · 仅元数据')).toBeInTheDocument();
+    expect(screen.getByText('large.bin · 二进制 · 超大文件 · 仅元数据')).toBeInTheDocument();
+  });
+
+  it('完整展示超过六项文件、长命令和退出码，不截断', () => {
+    const files = Array.from({length: 7}, (_, index) => ({
+      path: 'src/f' + (index + 1) + '.ts', status: 'modified', binary: false, oversized: false,
+      additions: index, deletions: 0,
+    }));
+    const longCommand = 'uv run --no-sync pytest tests/very_long_test_file_name.py -q --maxfail=1';
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [],
+          commands: [{
+            run_id: 'run-1', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-long', command_display: longCommand, status: 'failed',
+            exit_code: 137, timed_out: false, cancelled: false, unknown_side_effects: false,
+            output_limit_reached: false, duration_ms: 1, artifact_ids: [], error_code: null,
+          }],
+          change_sets: [],
+          report: {
+            status: 'unverified', changed_files: files, verified_tests: [],
+            unverified: [
+              {reason: 'test_failed', command: null},
+              {reason: 'test_failed', command: null},
+            ],
+            limitations: ['ignored_shell_writes'],
+          },
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/src\/f7\.ts/)).toBeInTheDocument();
+    expect(screen.getByText((content) => content.includes(longCommand) && content.includes('exit 137'))).toBeInTheDocument();
   });
 });

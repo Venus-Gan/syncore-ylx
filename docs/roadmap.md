@@ -80,18 +80,7 @@
 
 ## H3 安全 Shell 与编码验证闭环
 
-**目标**：Agent 能在授权作用域内修改、执行、测试并根据结果迭代，形成真实编码能力。
-
-关键结果：
-
-- 落地 ExecutionBackend、ProcessManager、OutputStore、ChangeSet 与 Linux bubblewrap adapter，Fake 与真实 adapter 共用契约测试。
-- 默认网络关闭、环境变量最小化、Provider secret 隔离、私有 tmp、工具链只读授权、敏感路径 mount 保护和 .git 默认只读。
-- 实现流式输出 spool、模型预览上限、超时、进程组/后代回收、PID 复用保护与未知副作用结算。
-- bwrap 缺失、策略不可表示或启动失败时明确拒绝；Windows 在等价强制隔离落地前不开放 Shell，不提供 Host 执行回退。
-- 形成写前 Diff、写后 ChangeSet、测试结果与最终“已修改/已验证/未验证”报告。
-- 用真实仓库完成“修改 → 测试失败 → 自我修正 → 测试通过 → Diff”端到端验收。
-
-**退出条件**：沙箱逃逸、敏感文件、网络、环境泄露、长输出、超时、取消和后代存活测试通过；真实编码任务可重复成功。
+**已完成并集成验收（PR #16，待合并 main）**：S1–S8 的交付结论、最终验证与未验证边界见[交付收尾](work/h3/closeout.md)。H4 及后续阶段尚未开始。
 
 ## H4 长任务可靠性与可控性
 

@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
+import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -32,6 +35,55 @@ def _logs(settings, *excluded):
     for record in records:
         VALIDATOR.validate(record)
     return records
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+@pytest.mark.parametrize(
+    ("action", "command", "terminal", "exit_code", "unknown"),
+    [
+        ("wait", "printf private-output", "completed", 0, False),
+        ("wait", "printf private-output >&2; exit 7", "failed", 7, False),
+        ("cancel", "printf private-output; exec sleep 5", "cancelled", None, False),
+        ("timeout", "exec sleep 5", "timed_out", None, False),
+        ("cancel", "trap '' TERM; printf private-output; exec sleep 5", "cancelled", None, True),
+    ],
+)
+async def test_bwrap_jsonl_terminal_context(settings, tmp_path, action, command, terminal, exit_code, unknown):
+    from test_h3_execution_bwrap import _request
+
+    from execution.bwrap import BwrapExecutionBackend
+    from logging_setup import configure_logging, shutdown_logging
+
+    request = replace(_request(tmp_path, command=command), operation_id=OPERATION)
+    if action == "timeout":
+        policy = replace(request.policy, limits=replace(request.policy.limits, wall_seconds=0.2))
+        request = replace(request, scope=replace(request.scope, policy=policy))
+    backend = BwrapExecutionBackend()
+    configure_logging(settings)
+    try:
+        handle = await backend.start(request)
+        if action == "cancel":
+            events = handle.events()
+            assert (await anext(events)).type == "started"
+            assert (await anext(events)).data == "private-output"
+            await handle.cancel(grace_seconds=0.2)
+        result = await handle.wait()
+    finally:
+        await backend.close()
+        shutdown_logging()
+
+    assert result.unknown_side_effects is unknown
+    (record,) = _logs(settings, "private-output", "exec sleep", request.cwd)
+    assert record["event"] == record["message"] == f"execution.bwrap.{terminal}"
+    assert record["operation_id"] == OPERATION
+    assert record["run_id"] == request.run_id and record["attempt_id"] == request.attempt_id
+    assert record["context"] == {
+        "execution_id": request.execution_id,
+        "tool_call_id": request.tool_call_id,
+        "policy_hash": request.policy_hash,
+        "exit_code": exit_code,
+        "unknown_side_effects": unknown,
+    }
 
 
 def test_http_correlation_rejects_invalid_ids_and_preserves_valid_headers(client, settings):

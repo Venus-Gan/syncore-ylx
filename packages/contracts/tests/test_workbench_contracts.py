@@ -5,12 +5,30 @@ from pathlib import Path
 
 import jsonschema
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def load(relative: str):
     return json.loads((ROOT / relative).read_text(encoding="utf-8"))
+
+
+def test_artifact_download_preserves_optional_query_and_binary_page_bounds():
+    operation = load("openapi/workbench-openapi.json")["paths"]["/api/workbench/artifacts/{artifact_id}"]["get"]
+    query = {p["name"]: p for p in operation["parameters"] if p["in"] == "query"}
+    assert set(query) == {"conversation_id", "offset", "limit"}
+    assert all(not param["required"] for param in query.values())
+    for name, minimum, maximum in (("offset", 0, 2**63 - 1), ("limit", 1, 65536)):
+        schema = query[name]["schema"]
+        for value in (minimum, maximum):
+            jsonschema.validate(value, schema)
+        for value in (minimum - 1, maximum + 1):
+            assert not jsonschema.Draft202012Validator(schema).is_valid(value)
+    responses = operation["responses"]
+    assert {"200", "403", "404", "416", "422"} <= set(responses)
+    assert responses["200"]["content"]["application/octet-stream"]["schema"]["format"] == "binary"
+    assert responses["200"]["content"]["text/x-diff"]["schema"]["format"] == "binary"
+    assert responses["200"]["content"]["*/*"]["schema"] == {"type": "string", "format": "binary"}
+    assert responses["200"]["headers"]["X-Artifact-Size"]["schema"]["type"] == "integer"
 
 
 def event(event_type="run.started", payload=None):
@@ -39,13 +57,55 @@ def reset_payload():
     }
 
 
+def execution_event(kind):
+    payload = {"execution_id": "exec-1", "tool_call_id": "tool-1", "attempt_id": "attempt-1"}
+    if kind == "execution.started":
+        payload.update(identity={"pid": 41, "pgid": 41, "start_ticks": 12, "boot_id": "boot", "pidfd_available": True})
+    elif kind == "execution.exited":
+        payload.update(
+            exit_code=0,
+            duration_ms=17,
+            timed_out=False,
+            cancelled=False,
+            unknown_side_effects=False,
+            output_limit_reached=False,
+            output_truncated=False,
+            artifact_ids=[],
+        )
+    else:
+        payload.update(sequence=2, data="日志")
+    return {**event(kind, payload), "attempt_id": "attempt-1"}
+
+
+def test_execution_events_require_scoped_ids_and_closed_payloads():
+    validator = jsonschema.Draft202012Validator(load("workbench/run-event.schema.json"))
+    for kind in ("execution.started", "execution.exited", "execution.stdout", "execution.stderr"):
+        valid = execution_event(kind)
+        validator.validate(valid)
+        assert not validator.is_valid({**valid, "attempt_id": None})
+        for key in ("execution_id", "attempt_id", "tool_call_id"):
+            assert not validator.is_valid({**valid, "payload": {**valid["payload"], key: " "}})
+        assert not validator.is_valid({**valid, "payload": {**valid["payload"], "spool_path": "private"}})
+    for kind, invalid in (
+        ("execution.started", {"identity": {"pid": -1}}),
+        ("execution.exited", {"cancelled": True, "timed_out": True}),
+        ("execution.exited", {"output_limit_reached": True}),
+        ("execution.stdout", {"sequence": 0}),
+        ("execution.stderr", {"data": "a" * 65537}),
+    ):
+        valid = execution_event(kind)
+        assert not validator.is_valid({**valid, "payload": {**valid["payload"], **invalid}})
+
+
 def test_run_event_schema_accepts_first_slice_events():
     schema = load("workbench/run-event.schema.json")
     jsonschema.Draft202012Validator.check_schema(schema)
     validator = jsonschema.Draft202012Validator(schema)
     for event_type in schema["properties"]["type"]["enum"]:
         payload = reset_payload() if event_type == "run.reset" else {}
-        validator.validate(event(event_type, payload))
+        validator.validate(
+            execution_event(event_type) if event_type.startswith("execution.") else event(event_type, payload)
+        )
 
 
 def test_run_reset_requires_reason_latest_seq_and_snapshot():
@@ -165,3 +225,30 @@ def test_openapi_exposes_workspace_expert_lifecycle():
     update = schema["components"]["schemas"]["WorkspaceExpertUpdate"]
     assert update["required"] == ["config_overrides"]
     assert update["properties"]["config_overrides"]["$ref"].endswith("/WorkspaceExpertConfigOverrides")
+
+def test_openapi_run_trace_report_and_legacy_compatibility():
+    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    trace = schemas["RunTraceDTO"]
+    properties = trace["properties"]
+    assert {"commands", "change_sets", "report"} <= set(properties)
+    assert "report" not in set(trace.get("required") or [])
+    assert properties["commands"]["items"]["$ref"].endswith("/RunTraceCommandDTO")
+    assert properties["change_sets"]["items"]["$ref"].endswith("/RunTraceChangeSetDTO")
+    command = schemas["RunTraceCommandDTO"]["properties"]
+    assert {"execution_id", "tool_call_id", "command_display", "exit_code", "artifact_ids"} <= set(command)
+    change_set = schemas["RunTraceChangeSetDTO"]["properties"]
+    assert {"artifact_id", "complete", "limitations", "files", "patch_sha256", "outcome", "attempts"} <= set(change_set)
+    report = schemas["RunTraceReportDTO"]["properties"]
+    assert {"status", "changed_files", "verified_tests", "unverified", "limitations"} <= set(report)
+
+
+def test_host_shell_preview_is_optional_bounded_and_closed():
+    validator = jsonschema.Draft202012Validator(load("workbench/run-event.schema.json"))
+    preview = {"stdout": "x" * 512, "stderr": "", "truncated": True}
+    for kind in ("tool.started", "tool.completed", "tool.failed"):
+        payload = {"name": "shell", "execution_id": "exec-1"}
+        validator.validate(event(kind, payload))
+        validator.validate(event(kind, {**payload, "preview": preview}))
+        for invalid in ({"path": "x"}, {"stdout": "x" * 513}, {"stderr": "x" * 513}, {"truncated": 1}):
+            assert not validator.is_valid(event(kind, {**payload, "preview": {**preview, **invalid}}))
+    validator.validate(event("tool.completed", {"name": "read_file", "preview": "legacy"}))

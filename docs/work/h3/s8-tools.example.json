@@ -1,0 +1,69 @@
+{
+  "toolchain_version": "h3-s8-tools-v1",
+  "requirements": [
+    {
+      "name": "cat",
+      "executable": "/usr/bin/gnucat",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/cat",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "ls",
+      "executable": "/usr/bin/gnuls",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/ls",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "touch",
+      "executable": "/usr/bin/gnutouch",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/touch",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "mkdir",
+      "executable": "/usr/bin/gnumkdir",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/mkdir",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "rm",
+      "executable": "/usr/bin/gnurm",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/rm",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "cp",
+      "executable": "/usr/bin/gnucp",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/cp",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "mv",
+      "executable": "/usr/bin/gnumv",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/mv",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "9.7"
+    },
+    {
+      "name": "git",
+      "executable": "/usr/bin/git",
+      "root": "/usr/bin",
+      "mount_path": "/opt/h3-bin/usr/bin/git",
+      "root_mount_path": "/opt/h3-bin/usr/bin",
+      "declared_version": "2.53.0"
+    }
+  ]
+}

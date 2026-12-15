@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default_factory=lambda: Path.home() / ".syncore-ylx")
     workspace_dir: Path = Field(default_factory=lambda: Path.home() / "syncore-workspace")
     database_url: str | None = None
+    # 显式 Host manifest；未配置时保持无 grant 的 legacy 执行配置。
+    toolchain_manifest: Path | None = None
     runtime: str = "octop"
     bind_host: str = "127.0.0.1"
     web_origin: str = "http://127.0.0.1:5173"

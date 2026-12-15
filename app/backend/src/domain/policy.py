@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Literal
@@ -32,7 +33,15 @@ ALLOWED_TOOL_NAMES: tuple[str, ...] = (
     "grep",
     "ask_user_question",
     "ask_expert",
+    "shell",
 )
+
+
+def allowed_tools_for_run(*, allow_shell: bool) -> tuple[str, ...]:
+    """生产白名单是上限，未冻结工具链时不向模型提供 shell。"""
+    return tuple(name for name in ALLOWED_TOOL_NAMES if name != "shell" or allow_shell)
+
+
 DISABLED_TOOL_NAMES: tuple[str, ...] = (
     "bash",
     "execute",
@@ -242,11 +251,16 @@ WORKSPACE_EXECUTION_LIMITS = ExecutionLimits(
 )
 
 
-def workspace_sandbox_policy(working_root: Path | str) -> SandboxPolicy:
-    """Workspace 的默认执行上限：workspace_write、关闭网络、空 env/toolchain。
+def workspace_sandbox_policy(
+    working_root: Path | str,
+    *,
+    additional_toolchain_roots: Sequence[Path | str] = (),
+) -> SandboxPolicy:
+    """Workspace 的默认执行上限：workspace_write、关闭网络、空 env。
 
     模型与执行调用方只能通过 SandboxPolicy.narrow 收窄，不能自行扩大。
-    limits 显式给出，避免缺省 None 被误读成无限预算。
+    Host 只在冻结 ToolchainGrant 时把 grant roots 纳入策略；limits 显式给出，
+    避免缺省 None 被误读成无限预算。
     """
     root = _canonical_root(working_root)
     return SandboxPolicy(
@@ -255,7 +269,7 @@ def workspace_sandbox_policy(working_root: Path | str) -> SandboxPolicy:
         writable_roots=(root,),
         network="disabled",
         env_allowlist=frozenset(),
-        additional_toolchain_roots=(),
+        additional_toolchain_roots=tuple(additional_toolchain_roots),
         limits=WORKSPACE_EXECUTION_LIMITS,
     )
 

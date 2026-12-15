@@ -127,52 +127,57 @@ RuntimeScope 是 application/domain 的纯值对象，execution 只消费该对�
 
 ### 5.2 执行模块内部 seam
 
-```text
+~~~text
 ExecutionBackend.start(ExecutionRequest) → ExecutionHandle
 ExecutionHandle.events / wait / cancel
+ExecutionBackend.close → 结算全部活动执行
 
 ExecutionRequest
-  = scope + command + cwd + env + policy + resource_limits + correlation_ids
+  = scope + command + cwd + env + correlation_ids
+  policy / limits 只从 scope / ExecutionSnapshot 派生
 
 SandboxAdapter
   = build/validate confinement plan
 
 ProcessManager
-  = spawn + PID/PGID/start identity + output + cancel + reaping
+  = ProcessIdentity + spawn + output + cancel + reaping
 
 OutputStore
-  = bounded model preview + streaming file spool + artifact metadata
-```
+  = bounded model preview + live chunks + streaming file spool
+~~~
 
-这些 interface 属于 execution/application，不暴露 Octop 私有类型。FakeSandbox 与真实 SandboxAdapter 通过同一契约测试。
+这些 interface 属于 execution/application，不暴露 Octop 私有类型。FakeSandbox 与真实 SandboxAdapter 通过同一契约测试。ProcessIdentity 至少记录 PID/PGID/start ticks/boot identity，并在可用时使用 pidfd；close、Run 取消、超时和 Host 关闭走同一结算路径。
 
 ### 5.3 首选实现路径
 
-- **Linux 首选 bubblewrap adapter**：复用 Octop 已验证的 rootfs/virtual path 思路，但不采用其 bwrap 缺失或失败后的宿主机回退。
-- **策略与失败语义参考 Codex**：启动前冻结 cwd、环境相关路径和权限投影；无法保持语义时 fail closed。
-- **文件与 Shell 分层参考 DSH**：文件路径检查留在文件 adapter，Shell 必须由实际 confining backend 执行。
-- **进程所有权参考 ZCode**：记录进程组与启动身份，防止 PID 复用后误杀；取消覆盖整个后代树。
-- **Windows**：首版没有等价强制隔离时 Shell 保持不可用。Job Object 只解决进程生命周期，不能冒充文件/网络沙箱；后续选择原生受限令牌/ACL 或显式 Docker adapter。
-- **Docker**：作为可选增强 adapter，需显式镜像摘要、挂载、网络、资源与生命周期，不在 Run 中隐式拉取镜像或绑定整台宿主机。
+- **Linux 首选 bubblewrap adapter**：采用 Codex 的 mount 顺序、user/PID namespace、capability 回收与 writable symlink fatal，但不引入 Rust helper 或第二 runtime。
+- **宿主路径镜像**：working_root 与 cwd 在 jail 内保持原绝对路径，不采用工作根绑定到 / 后的命令重写。
+- **失败关闭**：bwrap 缺失、策略不可表示或工具链不满足时拒绝执行，不回退宿主 Shell。
+- **进程所有权**：参考 ZCode 的发信号前身份复核和 DSH 的统一关闭，不只用裸 PID 或父进程退出推断后代状态。
+- **Windows**：没有等价强制隔离时 Shell 保持不可用；Job Object 只解决生命周期。
+- **Docker**：独立后续 adapter，不作为 H3 首发依赖。
 
-### 5.4 bubblewrap mount/env 计划
+### 5.4 bubblewrap mount/env 与工具链
 
 首发实现必须显式生成并校验：
 
-1. working_root 挂载为 Agent 可见根；私有 runtime_home 不自动挂载。
-2. /usr、/bin、/lib、/lib64 仅只读挂载；/tmp 使用私有 tmpfs；/proc、/dev 按最小需要开放。
-3. 默认 unshare network、PID、IPC、UTS；网络启用是独立高权限策略，普通网页访问优先专用网络工具。
-4. 工具链通过 ToolchainGrant 只读挂载，不为了寻找 Python/Node 而挂载整个 HOME。
-5. 环境变量使用 allowlist，不自动读取 Workspace .env，不继承 API key、token、secret、代理凭据或 SSH socket。
-6. 对 .env、.octop、凭据目录和受保护元数据生成实际 mount 规则；仅复用文件工具正则不足以保护 Shell。
-7. .git 默认只读以支持 status/diff/log；提交、写 refs 等能力另行审批，不以隐藏 .git 破坏正常编码验证。
+1. 只读系统目录、私有 /tmp 与 HOME、working_root 可写挂载，以及其后的 .git/敏感路径只读或遮蔽 carveout。
+2. 默认 unshare network、user、PID、IPC、UTS，cap-drop ALL，clearenv 后只注入最小环境。
+3. ToolchainGrant 由显式清单和受控 doctor 冻结 realpath、版本、hash、只读 roots 与 manifest hash；不扫描 PATH 或执行登录 profile 建立信任。
+4. runtime_home、SecretStore、宿主 HOME/.config/.ssh/.aws 不进入 Shell；workspace .env 不自动读取。
+5. writable root、只读 carveout、gitfile/worktree 和 symlink 不可安全表示时 fail closed。
+6. 网络与 danger_full_access 首发不开放；.git 写操作需要显式策略和精确逐次审批。
+
+完整参数、审批载荷和失败语义见[H3 Spec](../specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](../adr/0032-h3-sandboxed-coding-evidence.md)。
 
 ## 6. 输出、变更与验证
 
-- ProcessManager 流式读取 stdout/stderr，OutputStore 写受限 spool；模型只接收有界预览，完整输出可成为授权 Artifact。
-- ChangeSet 汇总文件变更、命令结果和测试证据；写前 Diff 与写后结果分离，最终报告明确“已修改/已验证/未验证”。
-- Git worktree、回滚和自动提交不是默认前提；任何提交、推送或历史改写仍遵循仓库协作规范。
-- 真实模型 Eval 必须覆盖修改、测试失败自我修正、取消、崩溃恢复、长输出、提示注入和沙箱逃逸，不能只验证 Provider 返回正文。
+- OutputPolicy 分离 preview 与 spool；模型只看 head/tail 有界预览，live 输出不进入 durable RunEvent，完整输出形成授权 execution_spool Artifact。
+- spool 默认 truncate-and-continue；首发单流 8 MiB、单 Attempt 16 MiB，随 Workspace/Run 删除，不做全局 GC。显式 terminate 才因输出上限终止进程。
+- ChangeSet 使用执行前后 Git tree 和私有 index/object，区分已有脏工作区、多 Attempt、untracked/ignored 与 binary/oversized；非 Git 允许执行但 complete=false。
+- change_set_patch 与最终“已修改/已验证/未验证”报告关联 Run/Attempt/Execution 和 Artifact，不把模型摘要当作验证证据。
+- standing sandbox 内 Shell 自主执行；更宽权限使用绑定 command/cwd/snapshot/policy/toolchain/TTL 的一次性精确审批。
+- Git worktree、回滚和自动提交不是默认前提；真实模型 Eval 必须覆盖修改、测试失败自修、取消、长输出、提示注入和沙箱逃逸。
 
 ## 7. 存量实现治理
 

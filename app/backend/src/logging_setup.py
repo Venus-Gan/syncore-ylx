@@ -35,7 +35,16 @@ _SENSITIVE = re.compile(r"(?i)(password|token|secret|credential|api[_-]?key|auth
 _PRIVATE_VALUE = re.compile(
     r"(?i)\b(?:bearer\s+|basic\s+|sk-)|(?:password|token|secret|credential|api[_-]?key|authorization|cookie)[\s\"']*[:=]"
 )
-_CONTEXT_COUNTS = {"copied_count", "index", "result_chars", "runtime_revision", "status", "target_count", "task_chars"}
+_CONTEXT_COUNTS = {
+    "copied_count",
+    "exit_code",
+    "index",
+    "result_chars",
+    "runtime_revision",
+    "status",
+    "target_count",
+    "task_chars",
+}
 _CONTEXT_FLAGS = {"resume", "unknown_side_effects"}
 _CONTEXT_LABELS = {
     "agent_id",
@@ -48,11 +57,13 @@ _CONTEXT_LABELS = {
     "decision",
     "error_code",
     "error_type",
+    "execution_id",
     "invocation_id",
     "kind",
     "method",
     "model",
     "parent_invocation_id",
+    "policy_hash",
     "provider",
     "provider_id",
     "reason",
@@ -61,6 +72,7 @@ _CONTEXT_LABELS = {
     "runtime_id",
     "status",
     "target",
+    "tool_call_id",
     "workspace_expert_id",
     "workspace_id",
 }
@@ -128,7 +140,7 @@ def _safe_context(context: dict, *, http: bool = False) -> dict:
         # 只接收顶层元数据。正文容器内即使有同名标签，也不能作为日志字段提取。
         if (key in _CONTEXT_COUNTS and type(value) is int) or (key in _CONTEXT_FLAGS and isinstance(value, bool)):
             result[key] = value
-        elif value is None and key in _CONTEXT_LABELS:
+        elif value is None and (key in _CONTEXT_LABELS or key == "exit_code"):
             result[key] = None
         elif isinstance(value, str) and not _PRIVATE_VALUE.search(value):
             label = key in _CONTEXT_LABELS and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", value)

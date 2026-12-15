@@ -3,6 +3,27 @@
   "description": "跨平台兼容风险登记表：每类风险先登记，再实现自动检查或转为人工核对项。",
   "risks": [
     {
+      "id": "linux-execution-spool",
+      "status": "manual",
+      "spec": "linux-execution-spool.md",
+      "check": "Linux bwrap spool and quota tests",
+      "scope": "H3 execution_spool"
+    },
+    {
+      "id": "linux-process-identity",
+      "status": "manual",
+      "spec": "linux-process-identity.md",
+      "check": "Linux bwrap process lifecycle tests",
+      "scope": "H3 bwrap"
+    },
+    {
+      "id": "git-private-change-set",
+      "status": "manual",
+      "spec": "git-private-change-set.md",
+      "check": "real temp Git repo plumbing/filter tests",
+      "scope": "H3 ChangeSet"
+    },
+    {
       "id": "posix-absolute-path",
       "status": "implemented",
       "spec": "POSIX-absolute-paths.md",

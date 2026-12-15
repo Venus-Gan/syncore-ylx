@@ -59,6 +59,7 @@ interface ConversationStreamProps {
   approval?: ApprovalPayload | null;
   historicalTrace?: HistoricalTrace | null;
   onOpenSettings?: () => void;
+  onDownloadArtifact?: (artifactId: string) => void;
 }
 
 /** 普通 Harness 消息流：过程折叠、结论优先；未选择专家时不渲染专家身份或委派卡。 */
@@ -72,6 +73,7 @@ export function ConversationStream({
   approval = null,
   historicalTrace = null,
   onOpenSettings,
+  onDownloadArtifact,
 }: ConversationStreamProps) {
   const groups = useMemo(() => groupMessages(messages), [messages]);
   const settled = Boolean(run && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(run.status));
@@ -99,6 +101,7 @@ export function ConversationStream({
                 approval={approval}
                 historical={historicalTrace}
                 onOpenSettings={onOpenSettings}
+                onDownloadArtifact={onDownloadArtifact}
               />
             )}
             <section
@@ -139,6 +142,7 @@ export function ConversationStream({
           approval={approval}
           historical={historicalTrace}
           onOpenSettings={onOpenSettings}
+          onDownloadArtifact={onDownloadArtifact}
         />
       )}
       {waiting && !draft && !run && (

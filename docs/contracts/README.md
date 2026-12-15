@@ -18,6 +18,20 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 工作台执行事件
+
+[RunEvent v1](../../packages/contracts/workbench/run-event.schema.json) 的执行事件由 Host EventJournal 生产，经 Run SSE 交给 Web API 消费。四类新事件都要求关联当前 Attempt、Execution 和工具调用，外层与载荷中的 Attempt 必须相同；Host 还会校验实际归属。启动与退出是持久事实；标准输出和错误输出是有界实时块，不能从历史事件还原文件。块内 sequence 是执行内顺序，重连仍使用外层 Run seq，缺口按 run.reset 处理。
+
+Host 的 execute_tool 在带 execution_id 的 Shell 工具事件中写入 preview。开始时、启动失败或无法核实归属时，正文为空。结算时 stdout 和 stderr 各保留至多 512 个 UTF-8 字节。敏感行、路径和无法判断上下文的截断尾部不进入摘录。preview.truncated 表示执行预览或摘录有省略，preview_bytes 仍计量执行预览，spool 的存储事实独立保留。JSON Schema 的 maxLength 按字符计，生产者额外执行字节上限。
+
+旧事件可以缺少 preview，既有客户端可忽略该字段，无需回填。回滚生产者后仍可读取历史事件。严格穷举类型的客户端应先更新[生成的类型](../../packages/typescript/types/workbench-events.ts)再接收新事件。载荷约束以 JSON Schema 为准，TypeScript 的事件名联合不替代运行时校验。无新增 HTTP 接口；Artifact ID 不是下载授权。
+
+### 受管输出下载
+
+[FastAPI 路由](../../app/backend/src/api/routes/artifacts.py)沿用现有 Artifact GET 和本地令牌。普通文件仍可仅凭原请求下载，响应保留其登记的 `item.content_type`。`execution_spool` 与 `change_set_patch` 均要求显式传入与 Run 一致的 `conversation_id`。服务端检查唯一 owner、Run/Attempt/历史 Snapshot 和 runtime_home 精确映射；execution_spool 另核对已发布执行/工具事实，change_set_patch 核对 change_set_metadata 与 Execution/tool_call 关联。前者返回 `application/octet-stream`，后者返回 `text/x-diff`；模型只接收 ID 和摘要，不能据此自行读取。
+
+不传分页参数时下载全部**已存储**字节。指定 `offset` 或 `limit` 任一项即按零基字节分页，默认起点 0、页长 65536，页长范围 1–65536。普通附件完整下载返回 200 并保留实际媒体类型；两类受管产物完整与分页返回 200 附件，`X-Artifact-Size` 为存储总字节数；末页可短，恰在末尾返回空页。超出末尾或普通附件请求分页返回 416，参数不合法返回 422。授权或校验不通过返回 403，未知 ID 返回 404。200 响应在 OpenAPI 中同时以 `*/*` 覆盖普通附件、以 `application/octet-stream` 描述 execution_spool；change_set_patch 的完整与分页响应为 `text/x-diff`；已登记但文件缺失返回 404，只有 finalize_failed 元数据、无可下载文件返回 409，不伪装为 403 权限错误。见 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 和[生成类型](../../packages/typescript/types/workbench-api.ts)；Web 用 Blob 消费，不按 JSON 或文本解码。
+
 ## 草案到采用
 
 1. `draft`：结构和校验测试存在，可以评审和试验，不承诺长期兼容。

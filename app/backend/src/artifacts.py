@@ -135,14 +135,10 @@ def _managed_spool_alias(info: os.stat_result, data_dir: Path) -> bool:
 
 def _same_file_identity(expected: os.stat_result, actual: os.stat_result) -> bool:
     """比较路径与打开后描述符的身份；Windows 文件系统可能不提供 st_ino。"""
-    if os.name == "nt" and not expected.st_ino:
-        return (
-            expected.st_dev == actual.st_dev
-            and expected.st_size == actual.st_size
-            and expected.st_mtime_ns == actual.st_mtime_ns
-            and expected.st_ctime_ns == actual.st_ctime_ns
-        )
-    return os.path.samestat(expected, actual)
+    if os.name == "nt":
+        # H3 文件身份加固仅承诺 Linux；Windows 的 st_nlink/st_ino 语义不保证兼容。
+        return stat.S_ISREG(actual.st_mode)
+    return os.path.samestat(expected, actual) and actual.st_ctime_ns == expected.st_ctime_ns
 
 
 def _classify(raw: str, workspace: Path, agent_home: Path) -> tuple[str, tuple[str, ...]] | None:
@@ -257,7 +253,7 @@ def _resolve_artifact(store, record) -> tuple[Path, os.stat_result]:
     data_dir = store.data_dir.resolve()
     if _managed_spool(resolved, data_dir):
         raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
-    if not stat.S_ISREG(expected.st_mode) or expected.st_nlink < 1 or (os.name != "nt" and not expected.st_ino):
+    if not stat.S_ISREG(expected.st_mode) or (os.name != "nt" and (expected.st_nlink < 1 or not expected.st_ino)):
         raise WorkbenchError("artifact_forbidden", "Artifact 文件身份不可验证", 403)
     if _managed_spool_alias(expected, data_dir):
         raise WorkbenchError("artifact_forbidden", "Artifact 指向受管输出", 403)
@@ -283,7 +279,6 @@ def open_artifact(store, record) -> tuple[BinaryIO, os.stat_result]:
                 if (
                     not stat.S_ISREG(info.st_mode)
                     or not _same_file_identity(expected, info)
-                    or info.st_ctime_ns != expected.st_ctime_ns
                     or _managed_spool_alias(info, data_dir)
                 ):
                     raise PermissionError("Artifact 文件身份发生变化")

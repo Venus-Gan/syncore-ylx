@@ -15,13 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from h3_provider import MODEL, OPERATORS, PROTOCOL, Rejected, choose, from_environment
+from h3_shell_policy import require_frozen_shell
 
 from application.artifacts.ports import ArtifactRead
 from application.runs.journal import EventJournal
 from composition.adapters import ArtifactAdapter, RunTraceAdapter
 from composition.change_set import HostChangeSetManager
 from composition.host_shell import HostShellExecutor
-from domain.policy import ALLOWED_TOOL_NAMES, DISABLED_TOOL_NAMES
 from domain.shell import ShellToolRequest
 from execution.bwrap import BwrapExecutionBackend
 from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
@@ -192,12 +192,6 @@ def collect(store, conversation_id, report):
 
 
 async def run_case(directory, report, task, request):
-    if (
-        "shell" not in ALLOWED_TOOL_NAMES
-        or {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
-        or not {"bash", "execute"}.issubset(DISABLED_TOOL_NAMES)
-    ):
-        raise Rejected("production_policy_changed")
     root = directory / "workspace"
     grant = grant_for(root)
     report["toolchain"] = {"python": grant.executables[0].version, "manifest_hash": grant.manifest_hash}
@@ -208,6 +202,7 @@ async def run_case(directory, report, task, request):
         store.ensure_default(MODEL, root)
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "h3-s8-fixture-operation", task.description, toolchain=grant)
+        require_frozen_shell(store.execution_context_for_run(run.id))
         host = HostShellExecutor(
             store,
             lambda frozen: BwrapExecutionBackend(toolchain=frozen, require_toolchain=True),

@@ -108,7 +108,7 @@ async def test_coordinator_settles_real_pytest_repair(tmp_path):
     import asyncio
 
     from conftest import create_test_app
-    from h3_real_agent import MODEL, TASKS, TEST, _sample
+    from h3_real_agent import MODEL, TASKS, TEST, _sample, _write_manifest
     from test_g2a_security_hitl import MockOpenAI
 
     from config import Settings
@@ -146,6 +146,7 @@ async def test_coordinator_settles_real_pytest_repair(tmp_path):
                 workspace_dir=tmp_path / "workspace",
                 secret_store="file",
                 runtime="octop",
+                toolchain_manifest=_write_manifest(tmp_path),
                 openai_model=MODEL,
                 openai_api_key="test-key",
                 openai_base_url=provider.base_url,

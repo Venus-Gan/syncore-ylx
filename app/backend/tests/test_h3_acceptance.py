@@ -36,10 +36,11 @@ def test_preflight_requires_one_validated_tool_call_and_omits_response_body():
 async def test_git_samples_capture_actual_fail_repair_diff_and_keep_trace_limitations():
     from h3_acceptance import TASKS, sample
 
-    from domain.policy import ALLOWED_TOOL_NAMES
+    from domain.policy import allowed_tools_for_run
 
-    assert not {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
-    assert "shell" in ALLOWED_TOOL_NAMES
+    assert "shell" not in allowed_tools_for_run(allow_shell=False)
+    assert "shell" in allowed_tools_for_run(allow_shell=True)
+    assert not {"bash", "execute"}.intersection(allowed_tools_for_run(allow_shell=True))
     runs = []
     for task in TASKS:
         report = await sample(task)

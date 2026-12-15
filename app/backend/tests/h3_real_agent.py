@@ -19,17 +19,17 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from dataclasses import replace
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import httpx2
 from h3_provider import MODEL, PROTOCOL
+from h3_shell_policy import require_frozen_shell
 
 from application.artifacts.ports import ArtifactRead
 from composition.adapters import ArtifactAdapter, RunTraceAdapter
-from domain.policy import ALLOWED_TOOL_NAMES, DISABLED_TOOL_NAMES
 from domain.shell import display_command
 from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
 from store import WorkbenchStore
@@ -92,7 +92,7 @@ def _init_repo(root: Path, task: dict) -> None:
         _run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *argv], root, env=base_env)
 
 
-def _grant(root: Path, *, include_commands: bool = True):
+def _declaration(*, include_commands: bool = True) -> ToolchainDeclaration:
     lock = Path(__file__).resolve().parents[3] / "mise.toml"
     minor = tomllib.loads(lock.read_text())["tools"]["python"]
     python = Path(sys.executable).resolve(strict=True)
@@ -123,24 +123,28 @@ def _grant(root: Path, *, include_commands: bool = True):
         ToolRequirement("pytest", pytest, venv, pytest_version, version_args=("--version",)),
         *(commands.requirements if include_commands else ()),
     )
-    return ToolchainDoctor().doctor(
-        ToolchainDeclaration("h3-s8-real-agent", requirements, env={"LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}),
-        workspace_roots=(root,),
-        writable_roots=(root,),
+    return ToolchainDeclaration(
+        "h3-s8-real-agent", requirements, env={"LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
     )
 
 
-def _restrict_agent_config(agent_factory) -> None:
-    original = agent_factory.agent_config
+def _write_manifest(directory: Path) -> Path:
+    declaration = _declaration()
+    manifest = directory / "toolchain.json"
+    payload = {
+        "toolchain_version": declaration.toolchain_version,
+        "requirements": [asdict(item) for item in declaration.requirements],
+        "env": dict(declaration.env),
+    }
+    manifest.write_text(json.dumps(payload, default=str), encoding="utf-8")
+    return manifest
 
-    def restricted(request, providers):
-        config = original(request, providers)
-        config.tools_disabled = frozenset(
-            set(config.tools_disabled) | {"write_file", "edit_file", "delete", "ask_user_question", "ask_expert"}
-        )
-        return config
 
-    agent_factory.agent_config = restricted
+def _grant(root: Path, *, include_commands: bool = True):
+    # 仅供离线底层 jail 测试。真实采样通过 Settings 和生产 resolver 准入。
+    return ToolchainDoctor().doctor(
+        _declaration(include_commands=include_commands), workspace_roots=(root,), writable_roots=(root,)
+    )
 
 
 def _digest(path: Path) -> str | None:
@@ -163,7 +167,13 @@ def _observe_provider(turns: list, observations: list):
         body = json.loads(request.content)
         if body["model"] != MODEL:
             raise RuntimeError("unexpected_model")
-        turn = {"http": None, "feedback": []}
+        names = {tool["function"]["name"] for tool in body.get("tools", [])}
+        turn = {
+            "http": None,
+            "feedback": [],
+            "shell_offered": "shell" in names,
+            "aliases": sorted(names & {"bash", "execute"}),
+        }
         turns.append(turn)
         for message in body["messages"]:
             if message["role"] != "tool":
@@ -213,33 +223,30 @@ def _check_cycle(steps, turns, cases, verified):
 
 async def _sample(app, name: str, task: dict) -> dict:
     store: WorkbenchStore = app.state.store
-    runtime = app.state.coordinator.runtime
+    coordinator = app.state.coordinator
     conversation = store.list_conversations()[0]
-    composition, identity = store.resolve_run_composition(conversation)
-    identity = replace(identity, prompt=SYSTEM_PROMPT, a2ui_enabled=False)
+    _, identity = store.resolve_run_composition(conversation)
+    store.update_workspace_runtime_config(
+        identity.workspace_id,
+        prompt=SYSTEM_PROMPT,
+        provider_id=None,
+        provider_id_set=False,
+        model=None,
+        thinking=None,
+        thinking_set=False,
+        reasoning_level=None,
+        reasoning_level_set=False,
+        expected_revision=None,
+    )
     message = task["description"] + "\n" + PROMPT.format(draft=task["draft"])
     root = Path(identity.workspace)
     _init_repo(root, task)
-    grant = _grant(root)
-    request, providers, fingerprints = runtime._build_request(
-        identity,
-        toolchain_manifest_hash=grant.manifest_hash,
-    )
-    _restrict_agent_config(runtime._agents)
-    await runtime._ensure_agent(request, providers, fingerprints)
-    run, _ = store.create_run(
-        conversation.id,
-        f"h3-s8-real-{name}-sample-1",
-        message,
-        runtime_request=request,
-        composition=composition,
-        identity=identity,
-        toolchain=grant,
-    )
+    run, _ = await coordinator.admit_run(conversation.id, f"h3-s8-real-{name}-sample-1", message)
     context = store.execution_context_for_run(run.id)
+    grant = require_frozen_shell(context)
     attempt_id = context["attempt"].id
     turns, observations = [], []
-    host = runtime._agents.shell_backend
+    host = coordinator.runtime._agents.shell_backend
     original_execute = host.execute_for_agent
     solution = root / "solution.py"
     test = root / "test_solution.py"
@@ -292,7 +299,6 @@ async def _sample(app, name: str, task: dict) -> dict:
             patch.object(host, "execute_for_agent", capture),
             _observe_provider(turns, observations),
         ):
-            coordinator = app.state.coordinator
             coordinator.start_run(run.id, message)
             await asyncio.wait_for(coordinator.tasks[run.id], timeout=240)
     except Exception as exc:
@@ -308,14 +314,18 @@ async def _sample(app, name: str, task: dict) -> dict:
         "task": name,
         "sample": 1,
         "mode": "real_agent",
-        "model": request.model,
+        "model": context["snapshot"].model,
         "protocol": PROTOCOL,
         "run_id": run.id,
         "attempt_id": attempt_id,
         "run_status": status,
         "run_events": [event.type for event in events if event.type.startswith("run.")],
         "error": error,
-        "toolchain": {"versions": dict(grant.declared), "manifest_hash": grant.manifest_hash},
+        "toolchain": {
+            "versions": dict(grant.declared),
+            "manifest_hash": grant.manifest_hash,
+            "snapshot_hash": context["snapshot"].toolchain_manifest_hash,
+        },
         "turns": turns,
         "tools": tools,
         "commands": observations,
@@ -349,6 +359,8 @@ def _collect(store, conversation_id, report, task, expected):
         )
     verified = {item["tool_call_id"] for item in report["verified_tests"] if item["command_display"] == TEST}
     criteria = {
+        "production_tools": bool(report["turns"])
+        and all(turn["shell_offered"] and not turn["aliases"] for turn in report["turns"]),
         "run_succeeded": report["run_status"] == "succeeded" and report["run_events"][-1:] == ["run.completed"],
         "trace_matches": matched and bool(steps),
         "edit_fail_feedback_repair_pass": bool(_check_cycle(steps, report["turns"], task["cases"], verified)),
@@ -398,12 +410,6 @@ async def main() -> int:
     base_url = urlsplit(url)
     if base_url.scheme != "https" or not base_url.hostname or base_url.username or base_url.query or base_url.fragment:
         parser.error("HTTPS required")
-    if (
-        "shell" not in ALLOWED_TOOL_NAMES
-        or {"bash", "execute"}.intersection(ALLOWED_TOOL_NAMES)
-        or not {"bash", "execute"}.issubset(DISABLED_TOOL_NAMES)
-    ):
-        parser.error("production_policy_changed")
     logging.disable(logging.CRITICAL)
     from conftest import create_test_app
 
@@ -420,6 +426,7 @@ async def main() -> int:
                 environment="development",
                 secret_store="file",
                 runtime="octop",
+                toolchain_manifest=_write_manifest(base),
                 event_buffer_size=256,
                 stream_delay=0.001,
                 openai_model=MODEL,

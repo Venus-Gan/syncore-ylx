@@ -7,16 +7,21 @@ import socket
 import subprocess
 import sys
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import uvicorn
 from conftest import authorize_async_client, create_test_app
+from langchain_core.tools import ToolException
 from test_g2a_security_hitl import MockOpenAI
 from test_h3_host_shell import _grant
 
+from composition.host_shell import HostShellError
 from config import Settings
-from domain.shell import ShellApprovalError
+from domain.policy import allowed_tools_for_run, security_snapshot
+from domain.shell import ShellApprovalError, ShellToolRequest
+from runtime.octop.shell import build_shell_tool
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or not shutil.which("bwrap") or not shutil.which("git"),
@@ -219,3 +224,37 @@ async def test_no_grant_omits_shell_from_production_request(tmp_path):
             assert names and names.isdisjoint({"shell", "bash", "execute"})
     finally:
         await asyncio.to_thread(provider.close)
+
+
+async def test_no_grant_rejects_direct_shell_before_spawn(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+        secret_store="file",
+        runtime="octop",
+        toolchain_manifest=None,
+        openai_model="mock-model",
+        openai_api_key="test-key",
+        openai_base_url="http://127.0.0.1:1/v1",
+    )
+    app = create_test_app(settings)
+    async with app.router.lifespan_context(app):
+        coordinator = app.state.coordinator
+        store = app.state.store
+        conversation = store.list_conversations()[0]
+        run, _ = await coordinator.admit_run(conversation.id, "no-grant-direct-call", "test")
+        assert "shell" in security_snapshot()["allowed_tools"]
+        assert "shell" not in allowed_tools_for_run(allow_shell=False)
+        host = coordinator.runtime._agents.shell_backend
+        arguments = {"command": "printf refused > marker", "description": "未授权检查"}
+        with pytest.raises(ToolException, match="shell_not_allowed"):
+            await build_shell_tool(host).coroutine(**arguments, runtime=SimpleNamespace(config={}))
+        context = host.context_for_run(run.id, "no-grant-call")
+        assert context.snapshot.toolchain is None
+        request = ShellToolRequest.from_model_arguments(arguments, context)
+        with pytest.raises(HostShellError) as exc:
+            await host.execute(request, context)
+        assert exc.value.code == "toolchain_unavailable"
+        assert not (context.scope.working_root / "marker").exists()
+        assert not any(e.type == "execution.started" for e in store.durable_events(run.id, 0))

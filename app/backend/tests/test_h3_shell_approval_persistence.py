@@ -297,7 +297,7 @@ def test_nonempty_env_allowlist_is_bound_and_authorizes_execution(tmp_path):
     with store.sessions.begin() as session:
         session.get(ExecutionSnapshotRecord, context.snapshot.execution_snapshot_id).policy_hash = policy_hash(policy)
     request = _request(context)
-    now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    now = datetime.now(UTC)
     store.create_shell_approval(request, context, now=now)
     store.claim_shell_approval(request, context, now=now + timedelta(seconds=5))
     store.consume_shell_approval_for_spawn(request, context, now=now + timedelta(seconds=6))

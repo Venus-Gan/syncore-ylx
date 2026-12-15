@@ -91,6 +91,7 @@ class RunCommands:
                 raise ValidationError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
             if not expected_action_hash:
                 raise ValidationError("shell_approval_hash_required", "Shell 审批必须携带 expected_action_hash")
+
             async def resume_after_shell_decision(_: dict) -> None:
                 # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
                 await self.control.approve(

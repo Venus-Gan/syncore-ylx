@@ -46,7 +46,8 @@ async def await_settled_task(task: asyncio.Task[Any]) -> Any:
     except asyncio.CancelledError:
         await wait_for_settled(task)
         if not task.cancelled():
-            task.result()
+            # 旧任务失败只是已落定事实，不能覆盖调用方的取消。
+            task.exception()
         raise
 
 

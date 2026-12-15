@@ -14,7 +14,12 @@ from typing import Any, Protocol
 
 from application.ports import RuntimeLocks
 from application.runs.ports import AskExpertContext, RuntimeAdapter
-from application.sqlite_write_worker import SQLiteWriteSettledCancelled, SQLiteWriteWorker, run_sqlite_write
+from application.sqlite_write_worker import (
+    SQLiteWriteSettledCancelled,
+    SQLiteWriteWorker,
+    await_settled_task,
+    run_sqlite_write,
+)
 from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -169,7 +174,9 @@ class AskExpertService:
             except SQLiteWriteSettledCancelled as exc:
                 # 准入写事务已经提交；取消必须结算已占用的 Invocation，不能开始子模型。
                 execution, start = exc.result
-                await self._cancel_admitted_invocation(context, execution, start)
+                await await_settled_task(
+                    asyncio.create_task(self._cancel_admitted_invocation(context, execution, start))
+                )
                 raise
             return await self._invoke_locked(context, execution, clean_task, start)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from application.artifacts.ports import ArtifactSpoolCleanup
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
-from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
+from application.sqlite_write_worker import SQLiteWriteWorker, continue_after_settled_write, run_sqlite_write
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
@@ -174,36 +174,42 @@ class WorkspaceCommands:
                     raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，删除已中止")
             # 先按 Run/Attempt 清理受管 spool；失败时保留 DB 与 Home，允许幂等重试。
             self.spools.delete_workspace(workspace_id)
+
             # 工作区永久删除会移除整个 Agent Home，checkpoint 无需逐个加载 runtime；
             # 这也避免在 Provider 凭据缺失时把删除错误地依赖为模型可用。
-            homes = await run_sqlite_write(
-                self.write_worker,
-                lambda: store.delete_host(
-                    workspace_id,
-                    retain_agent_homes=False,
-                    reason="workspace_permanent_delete",
-                ),
-            )
-            failed = store.delete_agent_homes(homes)
-            for failure in failed:
-                await run_sqlite_write(
-                    self.write_worker,
-                    lambda failure=failure: store.record_retention(
-                        workspace,
-                        failure.runtime_id,
-                        failure.path,
-                        "agent_home_delete_failed",
-                        failure.detail,
-                    ),
-                )
-                logger.warning(
-                    "agent home deletion failed and was retained",
-                    extra={
-                        "event": "workspace.agent_home_retain",
-                        "context": {
-                            "workspace_id": workspace_id,
-                            "runtime_id": failure.runtime_id,
-                            "path": str(failure.path),
+            async def finish_host_delete(homes) -> None:
+                failed = store.delete_agent_homes(homes)
+                for failure in failed:
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda failure=failure: store.record_retention(
+                            workspace,
+                            failure.runtime_id,
+                            failure.path,
+                            "agent_home_delete_failed",
+                            failure.detail,
+                        ),
+                    )
+                    logger.warning(
+                        "agent home deletion failed and was retained",
+                        extra={
+                            "event": "workspace.agent_home_retain",
+                            "context": {
+                                "workspace_id": workspace_id,
+                                "runtime_id": failure.runtime_id,
+                                "path": str(failure.path),
+                            },
                         },
-                    },
-                )
+                    )
+
+            await continue_after_settled_write(
+                run_sqlite_write(
+                    self.write_worker,
+                    lambda: store.delete_host(
+                        workspace_id,
+                        retain_agent_homes=False,
+                        reason="workspace_permanent_delete",
+                    ),
+                ),
+                finish_host_delete,
+            )

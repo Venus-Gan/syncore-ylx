@@ -4,7 +4,7 @@ import re
 
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderCatalog, ProviderReferences, ProviderRuntime, ProviderWriter
-from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
+from application.sqlite_write_worker import SQLiteWriteWorker, continue_after_settled_write, run_sqlite_write
 from application.views import (
     ProviderDiscoveryResult,
     ProviderDraft,
@@ -102,18 +102,31 @@ class ProviderCommands:
         async with self.locks.locked_runtimes(runtime_ids):
             if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
-            record = await run_sqlite_write(
-                self.write_worker, lambda: self.writer.update(provider_id, patch, models if models_set else None)
+
+            async def finish_update(_record: ProviderView) -> None:
+                if runtime_ids:
+                    await run_sqlite_write(
+                        self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids)
+                    )
+                    await self.runtime.invalidate_runtimes(runtime_ids)
+
+            return await continue_after_settled_write(
+                run_sqlite_write(
+                    self.write_worker,
+                    lambda: self.writer.update(provider_id, patch, models if models_set else None),
+                ),
+                finish_update,
             )
-            if runtime_ids:
-                await run_sqlite_write(self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids))
-                await self.runtime.invalidate_runtimes(runtime_ids)
-            return record
 
     async def delete(self, provider_id: str) -> None:
-        runtime_ids = await run_sqlite_write(self.write_worker, lambda: self.writer.delete(provider_id))
-        if runtime_ids:
-            await self.runtime.invalidate_runtimes(runtime_ids)
+        async def invalidate_after_delete(runtime_ids: set[str]) -> None:
+            if runtime_ids:
+                await self.runtime.invalidate_runtimes(runtime_ids)
+
+        await continue_after_settled_write(
+            run_sqlite_write(self.write_worker, lambda: self.writer.delete(provider_id)),
+            invalidate_after_delete,
+        )
 
     async def set_credential(self, provider_id: str, secret: str) -> None:
         await self._change_credential(provider_id, lambda: self.writer.set_credential(provider_id, secret))
@@ -127,10 +140,15 @@ class ProviderCommands:
         async with self.locks.locked_runtimes(runtime_ids):
             if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
-            await run_sqlite_write(self.write_worker, action)
-            if runtime_ids:
-                await run_sqlite_write(self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids))
-                await self.runtime.invalidate_runtimes(runtime_ids)
+
+            async def finish_change(_result: None) -> None:
+                if runtime_ids:
+                    await run_sqlite_write(
+                        self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids)
+                    )
+                    await self.runtime.invalidate_runtimes(runtime_ids)
+
+            await continue_after_settled_write(run_sqlite_write(self.write_worker, action), finish_change)
 
     async def discover(
         self,

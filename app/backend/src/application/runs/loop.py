@@ -834,6 +834,7 @@ class ExecutionLoop:
         return True
 
     async def cancel(self, run_id: str) -> None:
+        cancellation: asyncio.CancelledError | None = None
         async with self._terminal_lock(run_id):
             run = self.store.get_run(run_id)
             attempt_id = self.store.current_attempt_id(run_id)
@@ -852,6 +853,9 @@ class ExecutionLoop:
                             )
                         ),
                     )
+                except SQLiteWriteSettledCancelled as exc:
+                    # cancelling 已提交；取消不能跳过审批清理与 runtime 取消。
+                    cancellation = exc
                 except WorkbenchError as exc:
                     if exc.code != "run_status_conflict":
                         raise
@@ -861,9 +865,11 @@ class ExecutionLoop:
             self._cancel_inflight.add(run_id)
         try:
             with log_context(**_run_ids(run, attempt_id)):
-                await self._cancel_runtime(run, attempt_id)
+                await await_settled_task(asyncio.create_task(self._cancel_runtime(run, attempt_id)))
         finally:
             self._cancel_inflight.discard(run_id)
+        if cancellation is not None:
+            raise cancellation
 
     async def _cancel_runtime(self, run, attempt_id: str) -> None:
         run_id = run.id

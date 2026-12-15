@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S6 B1 Host Shell 执行器与真实 standing sandbox 已完成定向验证，待 Lead 验收；S5、S3 与 S6-A 已完成隔离验收，生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S7 B1 ChangeSet 生命周期、受管 patch 读取/分页、0033 运维与本票定向验证已完成，待 Lead 验收；S6/S5/S3 已分别完成隔离验收，生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -32,6 +32,10 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S7 B1 ChangeSet 生命周期与受管 Patch
+
+[H3-S7 B1](work/h3/s7-changeset.md)：同一 Run 的 Recorder/首基线跨 retry 保留，每 Attempt 独立 begin/finish/Artifact，aggregate 使用 first baseline → 最后 after；启动 lifespan 恢复 interrupted Shell Run 为 baseline_lost，终态先完成 ChangeSet finalize 再提交 Run 终态。change_set_patch 独立核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home、metadata 与 Execution/tool_call，支持完整和 offset/limit 1–65536 分页；文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600、单链接与 hash/size 校验。持久化失败写 finalize_failed Artifact 和 change_set.finalize_failed RunEvent；会话/Workspace 清理复用同一安全删除。0033 迁移 Runbook 覆盖旧行 NULL、重复升级、部分 DDL、备份恢复和降级守卫；生产 revision 仍为 0028。未实现最终 RunTrace DTO、报告或前端。
 
 ### 2026-12-15 H3-S6 B2 Agent Shell 工具与人类审批接线
 

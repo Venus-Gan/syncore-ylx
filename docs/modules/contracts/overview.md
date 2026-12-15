@@ -72,7 +72,7 @@ flowchart LR
 | 全链路上下文 | JSON Schema | draft | `correlation/context.schema.json` |
 | 日志 Envelope | JSON Schema | draft | `logging/log-event.schema.json` |
 | HTTP 错误 Envelope | JSON Schema | draft | `errors/error-response.schema.json` |
-| 工作台 OpenAPI | OpenAPI JSON | P0 | `openapi/workbench-openapi.json`；由 FastAPI 生成，含[受管输出二进制下载](../../contracts/README.md#受管输出下载) |
+| 工作台 OpenAPI | OpenAPI JSON | P0 | `openapi/workbench-openapi.json`；由 FastAPI 生成，含 execution_spool/change_set_patch 的[受管输出下载与分页](../../contracts/README.md#受管输出下载) |
 | 工作台 RunEvent | JSON Schema | P0 | `workbench/run-event.schema.json` |
 | 工作台 A2UI Catalog | JSON Schema | P0 | `a2ui/workbench-catalog.json` |
 

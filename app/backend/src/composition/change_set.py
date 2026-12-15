@@ -245,7 +245,7 @@ class HostChangeSetManager:
         except Exception:
             logger.exception("ChangeSet artifact registration failed", extra={"event": "change_set.artifact_failed"})
             with contextlib.suppress(Exception):
-                ChangeSetPatchStore(home / "change_set_patch").delete(artifact_id)
+                ChangeSetPatchStore(home / "change_set_patch").delete(artifact_id, size=size, sha256=sha256)
             await self._persist_failure(
                 run,
                 attempt_id,

@@ -167,6 +167,14 @@ def authorized_change_set_patch_root(
         or item.change_set_metadata.get("patch_size") != item.size
     ):
         raise ValueError("无效的 ChangeSet Artifact")
+    metadata = item.change_set_metadata
+    if (
+        metadata.get("run_id") != item.run_id
+        or metadata.get("attempt_id") != item.attempt_id
+        or metadata.get("execution_id") != item.execution_id
+        or metadata.get("tool_call_id") != item.tool_call_id
+    ):
+        raise ValueError("ChangeSet 关联不符")
     run = session.get(RunRecord, item.run_id)
     if run is None or run.conversation_id != conversation_id:
         raise ValueError("Run 归属不符")

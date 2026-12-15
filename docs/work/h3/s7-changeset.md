@@ -86,6 +86,7 @@ mise exec -- python scripts/check_docs.py
 
 1. `HostChangeSetManager` 在 `HostShellExecutor` 首次 spawn 前调用 `begin`；同一 Run/Attempt 的后续命令复用基线。Run 终态由 `ExecutionLoop` 调用 `finish`、`aggregate`、持久化和 `close`。
 2. 成功、失败、取消、审批拒绝和异常均走同一终态结算；`finish`/持久化失败写 `finalize_failed`，跨重启无基线写 `baseline_lost`，不以空结果冒充没有变化。
-3. patch 写入 `runtime_home/change_set_patch/<artifact-id>.patch`（0700 目录、0600 文件）；Artifact 元数据保存 `files`、`summary`、`baseline_kind/digest`、`complete`、`limitations`、`patch_sha256`、`patch_size`、Run/Attempt/Execution/tool_call 关联和逐 Attempt 摘要。下载沿用 Artifact 的会话授权与 hash/size 校验，不暴露 scratch tree OID。
-4. 删除生命周期沿用 Artifact/Run 的既有授权与清理；本阶段不实现全局 GC、自动 commit/rollback、最终 RunTrace 报告视图或前端。
-5. 生产 Shell 白名单、真实模型报告和跨平台准入仍属于后续票，不能以本阶段测试替代。
+3. patch 写入 `runtime_home/change_set_patch/<artifact-id>.patch`（0700 owner 目录、0600 单链接文件）；Artifact 元数据保存 `files`、`summary`、`baseline_kind/digest`、`complete`、`limitations`、`patch_sha256`、`patch_size`、Run/Attempt/Execution/tool_call 关联和逐 Attempt 摘要。下载使用独立授权链，核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home 精确映射和 metadata 关联；支持完整与 offset/limit 1–65536 分页，offset=size 返回空页，超出 416，不暴露 scratch tree OID。
+4. 读取、分页和删除统一 `dirfd + O_NOFOLLOW`；校验目录/文件 owner、mode、单链接、打开前后身份及 hash/size。Conversation/Workspace 清理复用该安全删除，不直接 unlink；失败保留记录供重试，本阶段不实现全局 GC、自动 commit/rollback、最终 RunTrace 报告视图或前端。
+5. 0033 只新增可空 `change_set_metadata`，旧行保持 NULL；[迁移 Runbook](../../runbooks/0033-change-set-patch.md)记录重复升级、部分 DDL、备份恢复与有行降级守卫。生产 revision 仍为 0028。
+6. 生产 Shell 白名单、真实模型报告和跨平台准入仍属于后续票，不能以本阶段测试替代。

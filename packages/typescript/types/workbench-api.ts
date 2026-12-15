@@ -960,7 +960,7 @@ export type paths = {
         };
         /**
          * Artifact
-         * @description 下载附件；仅 execution_spool 支持字节分页，指定 offset 或 limit 即分页，否则完整下载。
+         * @description 下载附件；execution_spool/change_set_patch 支持字节分页，普通附件保持整份下载。
          */
         readonly get: operations["artifact_api_workbench_artifacts__artifact_id__get"];
         readonly put?: never;
@@ -4398,7 +4398,7 @@ export interface operations {
     readonly artifact_api_workbench_artifacts__artifact_id__get: {
         readonly parameters: {
             readonly query?: {
-                /** @description execution_spool 必填，必须是所属 Run 的会话 */
+                /** @description execution_spool/change_set_patch 必填，必须是所属 Run 的会话 */
                 readonly conversation_id?: string | null;
                 /** @description 字节起点，分页默认 0 */
                 readonly offset?: number | null;
@@ -4413,7 +4413,7 @@ export interface operations {
         };
         readonly requestBody?: never;
         readonly responses: {
-            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream 原始字节，末页可短读，offset 等于存储大小时返回空页。 */
+            /** @description 普通附件保留实际媒体类型；execution_spool 为 application/octet-stream，change_set_patch 为 text/x-diff；两类受管产物均支持 offset/limit 分页，末页可短读，offset 等于存储大小时返回空页。 */
             readonly 200: {
                 headers: {
                     /** @description 仅受管输出：存储总字节数 */
@@ -4422,6 +4422,7 @@ export interface operations {
                 };
                 content: {
                     readonly "application/octet-stream": string;
+                    readonly "text/x-diff": string;
                     readonly "*/*": string;
                 };
             };
@@ -4439,7 +4440,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description offset 超出已存储字节数或普通产物不支持分页 */
+            /** @description offset 超出受管产物字节数、分页参数越界或普通产物不支持分页 */
             readonly 416: {
                 headers: {
                     readonly [name: string]: unknown;

@@ -26,6 +26,7 @@ def test_artifact_download_preserves_optional_query_and_binary_page_bounds():
     responses = operation["responses"]
     assert {"200", "403", "404", "416", "422"} <= set(responses)
     assert responses["200"]["content"]["application/octet-stream"]["schema"]["format"] == "binary"
+    assert responses["200"]["content"]["text/x-diff"]["schema"]["format"] == "binary"
     assert responses["200"]["content"]["*/*"]["schema"] == {"type": "string", "format": "binary"}
     assert responses["200"]["headers"]["X-Artifact-Size"]["schema"]["type"] == "integer"
 

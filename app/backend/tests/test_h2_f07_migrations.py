@@ -373,3 +373,66 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
             ).fetchone()
             assert row == (None, "", legacy_config_hash)
     assert current_migration_revision(database_url) == REVISION_0030
+
+
+def test_0033_nullable_metadata_repeat_upgrade_partial_ddl_restore_and_downgrade_guard(tmp_path: Path):
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    database_url, database = _database(tmp_path, "change-set-0033")
+    run_migrations(database_url, REVISION_0032)
+    store = WorkbenchStore(database_url, tmp_path)
+    try:
+        store.ensure_default("model", tmp_path / "workspace-0033")
+        conversation = store.list_conversations()[0]
+        run, _ = store.create_run(conversation.id, "operation-0033-12345678", "legacy")
+        workspace_id, run_id = conversation.workspace_id, run.id
+    finally:
+        store.engine.dispose()
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
+            "content_type, size, created_at) VALUES ('legacy-0033', ?, ?, "
+            "'legacy', 'workspace', 'legacy.txt', 'text/plain', 4, ?)",
+            (workspace_id, run_id, NOW),
+        )
+        connection.commit()
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(artifacts)")}
+        assert "change_set_metadata" not in columns
+
+    backup = backup_host_database(database, tmp_path / "backups-0033")
+    verify_backup(backup.backup_dir)
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE artifacts ADD COLUMN change_set_metadata JSON")
+        connection.commit()
+    with pytest.raises(OperationalError, match="duplicate column name"):
+        run_migrations(database_url, "head")
+
+    recovered = restore_backup(backup.backup_dir, target_dir=tmp_path / "recovered-0033")
+    copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
+    for _ in range(2):
+        run_migrations(copy_url, "head")
+        assert current_migration_revision(copy_url) == REVISION_0033
+        with sqlite3.connect(recovered.database_path) as connection:
+            assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(artifacts)")}
+            assert "change_set_metadata" in columns
+            assert connection.execute(
+                "SELECT change_set_metadata FROM artifacts WHERE id='legacy-0033'"
+            ).fetchone() == (None,)
+
+    with sqlite3.connect(recovered.database_path) as connection:
+        connection.execute(
+            "INSERT INTO artifacts (id, workspace_id, run_id, name, root_kind, relative_path, "
+            "content_type, size, change_set_metadata, created_at) VALUES "
+            "('patch-0033', ?, ?, 'change_set.patch', 'change_set_patch', '', "
+            "'text/x-diff', 0, '{}', ?)",
+            (workspace_id, run_id, NOW),
+        )
+        connection.commit()
+    with pytest.raises(RuntimeError, match="0033_downgrade_requires_review"):
+        downgrade_migrations(copy_url, REVISION_0032)

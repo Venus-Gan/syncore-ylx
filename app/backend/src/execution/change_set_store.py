@@ -1,4 +1,4 @@
-"""受管 change_set_patch 文件；下载与删除只接受 32hex ID 和已核对内容。"""
+"""受管 change_set_patch 文件；dirfd + O_NOFOLLOW 的读取、分页与幂等删除。"""
 
 from __future__ import annotations
 
@@ -10,33 +10,70 @@ import stat
 from pathlib import Path
 
 _ID = re.compile(r"[0-9a-f]{32}\Z")
+_O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+class ChangeSetPatchRangeError(ValueError):
+    """请求偏移或分页边界无效；由 Artifact adapter 映射为 416。"""
 
 
 class ChangeSetPatchStore:
-    """runtime_home 下的 0700 目录与 0600 patch 文件；不跟随 symlink。"""
+    """runtime_home/change_set_patch 下只允许 0700 owner 目录与 0600 单链接文件。"""
 
     def __init__(self, root: Path) -> None:
-        if not root.is_absolute() or root.is_symlink():
-            raise ValueError("change_set_patch 根必须是绝对私有目录")
+        if not root.is_absolute():
+            raise ValueError("change_set_patch 根必须是绝对路径")
         self.root = root
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if root.is_symlink() or not root.is_dir():
-            raise ValueError("change_set_patch 根不是目录")
-        os.chmod(root, 0o700)
 
-    def _path(self, artifact_id: str) -> Path:
+    def _name(self, artifact_id: str) -> str:
         if not _ID.fullmatch(artifact_id):
             raise ValueError("无效的 change_set_patch ID")
-        return self.root / f"{artifact_id}.patch"
+        return f"{artifact_id}.patch"
+
+    def _open_root(self, *, create: bool) -> int:
+        parent = self.root.parent
+        parent_fd = os.open(parent, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW)
+        try:
+            if create:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(self.root.name, 0o700, dir_fd=parent_fd)
+            root_fd = os.open(self.root.name, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW, dir_fd=parent_fd)
+        finally:
+            os.close(parent_fd)
+        try:
+            info = os.fstat(root_fd)
+            if not stat.S_ISDIR(info.st_mode):
+                raise PermissionError("change_set_patch 根不是目录")
+            if getattr(os, "geteuid", lambda: info.st_uid)() != info.st_uid:
+                raise PermissionError("change_set_patch 根 owner 不符")
+            if stat.S_IMODE(info.st_mode) != 0o700:
+                raise PermissionError("change_set_patch 根权限不符")
+            return root_fd
+        except BaseException:
+            os.close(root_fd)
+            raise
+
+    @staticmethod
+    def _check_file(info: os.stat_result) -> None:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or getattr(os, "geteuid", lambda: info.st_uid)() != info.st_uid
+        ):
+            raise PermissionError("change_set_patch 文件身份不符")
 
     def write(self, artifact_id: str, content: bytes) -> tuple[int, str]:
-        path = self._path(artifact_id)
-        temporary = self.root / f".{artifact_id}.tmp"
+        name = self._name(artifact_id)
+        temporary = f".{artifact_id}.tmp"
+        root_fd = self._open_root(create=True)
         try:
             fd = os.open(
                 temporary,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW,
                 0o600,
+                dir_fd=root_fd,
             )
             try:
                 offset = 0
@@ -48,43 +85,87 @@ class ChangeSetPatchStore:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            os.replace(temporary, path)
-            os.chmod(path, 0o600)
+            os.replace(temporary, name, src_dir_fd=root_fd, dst_dir_fd=root_fd)
+            opened = os.open(name, os.O_RDONLY | _O_NOFOLLOW, dir_fd=root_fd)
+            try:
+                info = os.fstat(opened)
+                self._check_file(info)
+                if info.st_size != len(content):
+                    raise PermissionError("change_set_patch 写入长度不符")
+            finally:
+                os.close(opened)
         finally:
             with contextlib.suppress(FileNotFoundError):
-                temporary.unlink()
+                os.unlink(temporary, dir_fd=root_fd)
+            os.close(root_fd)
         return len(content), hashlib.sha256(content).hexdigest()
 
-    def read_verified(self, artifact_id: str, *, size: int, sha256: str) -> bytes:
-        path = self._path(artifact_id)
+    def read_verified(
+        self,
+        artifact_id: str,
+        *,
+        size: int,
+        sha256: str,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> bytes:
+        if offset < 0 or offset > size:
+            raise ChangeSetPatchRangeError("change_set_patch offset 越界")
+        if limit is not None and (limit < 1 or limit > 65536):
+            raise ChangeSetPatchRangeError("change_set_patch limit 越界")
+        name = self._name(artifact_id)
+        root_fd = self._open_root(create=False)
         try:
-            fd = os.open(
-                path,
-                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
-            )
-        except OSError as exc:
-            raise PermissionError("change_set_patch 不可读取") from exc
-        try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_size != size:
-                raise PermissionError("change_set_patch 身份或长度不符")
-            chunks: list[bytes] = []
-            remaining = size + 1
-            while remaining:
-                chunk = os.read(fd, min(remaining, 65536))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                remaining -= len(chunk)
-            content = b"".join(chunks)
+            before = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            self._check_file(before)
+            if before.st_size != size:
+                raise PermissionError("change_set_patch 长度不符")
+            fd = os.open(name, os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=root_fd)
+            try:
+                opened = os.fstat(fd)
+                after_open = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+                for info in (opened, after_open):
+                    self._check_file(info)
+                    if not os.path.samestat(before, info) or info.st_size != size:
+                        raise PermissionError("change_set_patch 打开前身份变化")
+                chunks: list[bytes] = []
+                remaining = size + 1
+                while remaining:
+                    chunk = os.read(fd, min(remaining, 65536))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                after_read = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+                if not os.path.samestat(before, after_read) or after_read.st_size != size:
+                    raise PermissionError("change_set_patch 读取后身份变化")
+            finally:
+                os.close(fd)
         finally:
-            os.close(fd)
+            os.close(root_fd)
+        content = b"".join(chunks)
         if len(content) != size or hashlib.sha256(content).hexdigest() != sha256:
             raise PermissionError("change_set_patch 摘要不符")
-        return content
+        if offset == size or limit is None:
+            return content[offset:]
+        return content[offset : offset + limit]
 
-    def delete(self, artifact_id: str) -> None:
+    def delete(self, artifact_id: str, *, size: int | None = None, sha256: str | None = None) -> None:
+        name = self._name(artifact_id)
         try:
-            self._path(artifact_id).unlink()
+            root_fd = self._open_root(create=False)
         except FileNotFoundError:
             return
+        try:
+            try:
+                info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            self._check_file(info)
+            if size is not None or sha256 is not None:
+                if size is None or sha256 is None:
+                    raise ValueError("change_set_patch 删除校验参数不完整")
+                self.read_verified(artifact_id, size=size, sha256=sha256)
+            os.unlink(name, dir_fd=root_fd)
+        finally:
+            os.close(root_fd)

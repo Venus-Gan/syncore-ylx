@@ -21,7 +21,7 @@ from composition.adapters import ArtifactAdapter, SpoolCleanupAdapter
 from composition.change_set import HostChangeSetManager
 from composition.host_shell import HostShellError, HostShellExecutor
 from config import Settings
-from db_models import ArtifactRecord
+from db_models import ArtifactRecord, ExecutionSnapshotRecord
 from domain.execution import ExecutionRequest
 from domain.ownership import RuntimeScope
 from domain.policy import workspace_sandbox_policy
@@ -266,6 +266,7 @@ async def test_non_git_and_patch_limit_are_persisted_as_incomplete(tmp_path: Pat
     assert capped_artifact.size == 0
 
 
+@POSIX_ONLY
 @needs_git
 @pytest.mark.asyncio
 async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, monkeypatch):
@@ -647,6 +648,7 @@ async def test_discard_baseline_prevents_old_attempt_from_polluting_retry(tmp_pa
     assert [item["attempt_id"] for item in artifacts[0].change_set_metadata["attempts"]] == [second.attempt_id]
 
 
+@POSIX_ONLY
 @needs_git
 @pytest.mark.asyncio
 async def test_consume_failure_discards_old_baseline_before_retry(tmp_path: Path, monkeypatch):
@@ -754,3 +756,141 @@ async def test_ensure_begin_failure_cleans_state_and_allows_retry(tmp_path: Path
     await manager.ensure_baseline(_request(store, run, scope, execution_id="execution-retry"))
     assert run.id in manager._states
     await manager.close()
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_change_set_patch_http_full_and_paged_download(tmp_path: Path, client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "http-change-set-operation-1234", "http")
+    context = store.execution_context_for_run(run.id)
+    scope = RuntimeScope.workspace(
+        workspace_id=context["snapshot"].scope_id,
+        working_root=Path(context["snapshot"].working_root),
+        runtime_home=Path(context["snapshot"].runtime_home),
+        policy=workspace_sandbox_policy(Path(context["snapshot"].working_root)),
+    )
+    _init_repo(scope.working_root)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-http")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "tracked.txt").write_text("http-change\n", encoding="utf-8")
+    await manager.finalize_run(run, request.attempt_id, "succeeded")
+    artifact = _artifacts(store, run.id)[0]
+    patch = scope.runtime_home / "change_set_patch" / f"{artifact.id}.patch"
+    assert patch.is_file()
+    full = client.get(
+        f"/api/workbench/artifacts/{artifact.id}",
+        params={"conversation_id": conversation.id},
+    )
+    assert full.status_code == 200
+    assert full.headers["content-type"].startswith("text/x-diff")
+    assert full.headers["x-artifact-size"] == str(artifact.size)
+    assert b"http-change" in full.content
+    page = client.get(
+        f"/api/workbench/artifacts/{artifact.id}",
+        params={"conversation_id": conversation.id, "offset": 0, "limit": 1},
+    )
+    assert page.status_code == 200 and page.content == full.content[:1]
+    assert (
+        client.get(
+            f"/api/workbench/artifacts/{artifact.id}",
+            params={"conversation_id": conversation.id, "offset": artifact.size, "limit": 1},
+        ).content
+        == b""
+    )
+    assert (
+        client.get(
+            f"/api/workbench/artifacts/{artifact.id}",
+            params={"conversation_id": conversation.id, "offset": artifact.size + 1},
+        ).status_code
+        == 416
+    )
+    assert client.get(f"/api/workbench/artifacts/{artifact.id}").status_code == 403
+    other = store.create_conversation(conversation.workspace_id, "other-http")
+    assert (
+        client.get(
+            f"/api/workbench/artifacts/{artifact.id}",
+            params={"conversation_id": other.id},
+        ).status_code
+        == 403
+    )
+
+
+@POSIX_ONLY
+@needs_git
+@pytest.mark.asyncio
+async def test_workspace_cleanup_removes_managed_patch_via_store(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    _init_repo(scope.working_root)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-workspace-cleanup")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "cleanup.txt").write_text("cleanup\n", encoding="utf-8")
+    await manager.finalize_run(run, request.attempt_id, "succeeded")
+    artifact = _artifacts(store, run.id)[0]
+    path = scope.runtime_home / "change_set_patch" / f"{artifact.id}.patch"
+    assert path.is_file()
+    SpoolCleanupAdapter(store).delete_workspace(conversation.workspace_id)
+    assert not path.exists()
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_change_set_patch_authorization_rejects_association_tampering(tmp_path: Path, client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "http-tamper-operation-1234", "tamper")
+    context = store.execution_context_for_run(run.id)
+    scope = RuntimeScope.workspace(
+        workspace_id=context["snapshot"].scope_id,
+        working_root=Path(context["snapshot"].working_root),
+        runtime_home=Path(context["snapshot"].runtime_home),
+        policy=workspace_sandbox_policy(Path(context["snapshot"].working_root)),
+    )
+    _init_repo(scope.working_root)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-tamper")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "tamper.txt").write_text("tamper\n", encoding="utf-8")
+    await manager.finalize_run(run, request.attempt_id, "succeeded")
+    artifact = _artifacts(store, run.id)[0]
+    url = f"/api/workbench/artifacts/{artifact.id}"
+    params = {"conversation_id": conversation.id}
+
+    with store.sessions.begin() as session:
+        item = session.get(ArtifactRecord, artifact.id)
+        metadata = dict(item.change_set_metadata)
+        metadata["execution_id"] = "other-execution"
+        item.change_set_metadata = metadata
+    assert client.get(url, params=params).status_code == 403
+
+    with store.sessions.begin() as session:
+        item = session.get(ArtifactRecord, artifact.id)
+        metadata = dict(item.change_set_metadata)
+        metadata["execution_id"] = item.execution_id
+        metadata["tool_call_id"] = "other-tool"
+        item.change_set_metadata = metadata
+    assert client.get(url, params=params).status_code == 403
+
+    with store.sessions.begin() as session:
+        item = session.get(ArtifactRecord, artifact.id)
+        metadata = dict(item.change_set_metadata)
+        metadata["tool_call_id"] = item.tool_call_id
+        metadata["run_id"] = "other-run"
+        item.change_set_metadata = metadata
+    assert client.get(url, params=params).status_code == 403
+
+    with store.sessions.begin() as session:
+        item = session.get(ArtifactRecord, artifact.id)
+        metadata = dict(item.change_set_metadata)
+        metadata["run_id"] = item.run_id
+        item.change_set_metadata = metadata
+        snapshot = session.get(ExecutionSnapshotRecord, context["snapshot"].id)
+        original_home = snapshot.runtime_home
+        snapshot.runtime_home = str(scope.runtime_home / "other")
+    assert client.get(url, params=params).status_code == 403
+    with store.sessions.begin() as session:
+        session.get(ExecutionSnapshotRecord, context["snapshot"].id).runtime_home = original_home
+    assert client.get(url, params=params).status_code == 200

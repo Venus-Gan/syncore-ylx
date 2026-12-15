@@ -19,8 +19,8 @@ from application.runs.ports import RuntimeAdapter
 from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
+    await_settled_task,
     run_sqlite_write,
-    wait_for_settled,
 )
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from domain.toolchain import SYSTEM_BIN_DIRS, ToolchainGrant
@@ -212,6 +212,19 @@ class _SavedMessage:
         return cls(id=record.id, content=record.content)
 
 
+@dataclass(frozen=True, slots=True)
+class _WorkerRunSnapshot:
+    id: str
+    status: str
+    seq: int
+
+    @classmethod
+    def from_record(cls, record: Any) -> _WorkerRunSnapshot | None:
+        if record is None:
+            return None
+        return cls(id=record.id, status=record.status, seq=record.seq)
+
+
 class ExecutionLoop:
     """一次 Run 的流消费、draft、取消和终态结算；不拥有事件缓冲或 HTTP。"""
 
@@ -361,11 +374,13 @@ class ExecutionLoop:
             try:
                 await run_sqlite_write(
                     self.write_worker,
-                    lambda: self.store.transition(
-                        run.id,
-                        ("pending", "waiting_for_approval"),
-                        "running",
-                        expected_attempt_id=attempt_id,
+                    lambda: _WorkerRunSnapshot.from_record(
+                        self.store.transition(
+                            run.id,
+                            ("pending", "waiting_for_approval"),
+                            "running",
+                            expected_attempt_id=attempt_id,
+                        )
                     ),
                 )
             except WorkbenchError as exc:
@@ -514,11 +529,13 @@ class ExecutionLoop:
                     payload = event.get("payload") or {}
                     await run_sqlite_write(
                         self.write_worker,
-                        lambda payload=payload: self.store.record_usage(
-                            run.id,
-                            payload,
-                            call_id=payload.get("call_id"),
-                            attempt_id=attempt_id,
+                        lambda payload=payload: _WorkerRunSnapshot.from_record(
+                            self.store.record_usage(
+                                run.id,
+                                payload,
+                                call_id=payload.get("call_id"),
+                                attempt_id=attempt_id,
+                            )
                         ),
                     )
                 elif event_type and event_type.startswith("tool."):
@@ -632,17 +649,7 @@ class ExecutionLoop:
     async def _await_shielded_finalize(self, run, outcome: str, attempt_id: str | None) -> None:
         """终态结算任务不可被再次取消；取消只打断等待，不打断证据写入。"""
         task = asyncio.create_task(self._finalize_change_set(run, outcome, attempt_id))
-        await self._await_settled_task(task)
-
-    async def _await_settled_task(self, task: asyncio.Task[Any]) -> Any:
-        """已经开始的落定流程不受调用方取消打断；落定后仍向上传播取消。"""
-        try:
-            return await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await wait_for_settled(task)
-            if not task.cancelled():
-                task.result()
-            raise
+        await await_settled_task(task)
 
     async def _settle_terminal(
         self, run, target: str, error: str | None, payload: dict, *, attempt_id: str | None = None
@@ -662,13 +669,15 @@ class ExecutionLoop:
                 try:
                     await run_sqlite_write(
                         self.write_worker,
-                        lambda: self.store.transition(
-                            run.id,
-                            ACTIVE_STATUSES,
-                            target,
-                            error,
-                            unknown_side_effects=bool(payload.get("unknown_side_effects")),
-                            expected_attempt_id=attempt_id,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run.id,
+                                ACTIVE_STATUSES,
+                                target,
+                                error,
+                                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                                expected_attempt_id=attempt_id,
+                            )
                         ),
                     )
                 except SQLiteWriteSettledCancelled:
@@ -683,7 +692,7 @@ class ExecutionLoop:
                     )
                     return False
                 completion = asyncio.create_task(self._finish_terminal_after_commit(run, target, payload, attempt_id))
-                return await self._await_settled_task(completion)
+                return await await_settled_task(completion)
 
     async def _finish_terminal_after_commit(self, run, target: str, payload: dict, attempt_id: str) -> bool:
         await self._reconcile_change_set_outcome(run, attempt_id, target)
@@ -781,13 +790,15 @@ class ExecutionLoop:
                 try:
                     await run_sqlite_write(
                         self.write_worker,
-                        lambda: self.store.transition(
-                            run.id,
-                            ACTIVE_STATUSES,
-                            resolved,
-                            error,
-                            unknown_side_effects=bool(payload.get("unknown_side_effects")),
-                            expected_attempt_id=attempt_id,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run.id,
+                                ACTIVE_STATUSES,
+                                resolved,
+                                error,
+                                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                                expected_attempt_id=attempt_id,
+                            )
                         ),
                     )
                 except SQLiteWriteSettledCancelled:
@@ -802,7 +813,7 @@ class ExecutionLoop:
                 completion = asyncio.create_task(
                     self._finish_cancel_after_commit(run, resolved, reason, payload, attempt_id)
                 )
-                return await self._await_settled_task(completion)
+                return await await_settled_task(completion)
 
     async def _finish_cancel_after_commit(
         self, run, resolved: str, reason: str, payload: dict, attempt_id: str
@@ -832,11 +843,13 @@ class ExecutionLoop:
                 try:
                     await run_sqlite_write(
                         self.write_worker,
-                        lambda: self.store.transition(
-                            run_id,
-                            ACTIVE_STATUSES,
-                            "cancelling",
-                            expected_attempt_id=attempt_id,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run_id,
+                                ACTIVE_STATUSES,
+                                "cancelling",
+                                expected_attempt_id=attempt_id,
+                            )
                         ),
                     )
                 except WorkbenchError as exc:

@@ -167,9 +167,9 @@ class AskExpertService:
             try:
                 execution, start = await self._admit_invocation(context, target, lock_ids)
             except SQLiteWriteSettledCancelled as exc:
-                # 准入写事务已经提交；取消不能把已占用的 Invocation 留成 running。
+                # 准入写事务已经提交；取消必须结算已占用的 Invocation，不能开始子模型。
                 execution, start = exc.result
-                await self._invoke_locked(context, execution, clean_task, start)
+                await self._cancel_admitted_invocation(context, execution, start)
                 raise
             return await self._invoke_locked(context, execution, clean_task, start)
 
@@ -263,6 +263,35 @@ class AskExpertService:
         home = Path(execution.runtime_home)
         if not home.is_absolute() or home.is_symlink() or not home.is_dir():
             raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")
+
+    async def _cancel_admitted_invocation(
+        self,
+        context: AskExpertContext,
+        execution: WorkspaceExpertExecution,
+        start: _InvocationStart,
+    ) -> None:
+        """准入已提交但调用方已取消：只结算 Invocation，不启动子模型。"""
+        await self._finish(
+            start.invocation.id, "cancelled", error="ask_expert_cancelled", attempt_id=context.attempt_id
+        )
+        await self.emit(
+            start.run,
+            "invocation.cancelled",
+            {**start.payload, "error_code": "ask_expert_cancelled"},
+            attempt_id=context.attempt_id,
+        )
+        logger.info(
+            "ask_expert invocation cancelled",
+            extra={
+                "event": "ask_expert.cancelled",
+                "run_id": context.run_id,
+                "attempt_id": context.attempt_id,
+                "invocation_id": start.invocation.id,
+                "conversation_id": context.conversation_id,
+                "workspace_expert_id": execution.workspace_expert_id,
+                "context": {**start.payload, "error_code": "ask_expert_cancelled"},
+            },
+        )
 
     async def _invoke_locked(
         self,

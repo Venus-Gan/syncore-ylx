@@ -19,9 +19,9 @@ from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
+    await_settled_task,
     continue_after_settled_write,
     run_sqlite_write,
-    wait_for_settled,
 )
 from approval_actions import normalize_hitl_event
 from domain.execution import TERMINAL_STATUSES
@@ -191,15 +191,27 @@ class RunCoordinator:
             # 旧 Attempt 的终态提交已可见但清理可能还没退出；先等旧任务收尾，
             # 否则新 Attempt 已落库，start_run 会因旧任务仍在 tasks 中拒绝启动。
             try:
-                await asyncio.shield(previous)
+                await await_settled_task(previous)
             except asyncio.CancelledError:
                 if not previous.cancelled():
                     raise
             except Exception:
                 pass
 
-        def start(result: tuple) -> None:
+        async def start(result: tuple) -> None:
             run, message = result
+            # 初检时 Run 可能仍是活动态（终态提交尚未可见）；准入写事务会在
+            # 前一 Attempt 提交后成功创建新 Attempt。旧 loop task 的清理尚未
+            # 退出时不能直接 start_run，必须等它释放 tasks 占位。
+            previous_task = self.loop.tasks.get(run.id)
+            if previous_task is not None and not previous_task.done():
+                try:
+                    await await_settled_task(previous_task)
+                except asyncio.CancelledError:
+                    self.loop.start_run(run.id, message)
+                    raise
+                except Exception:
+                    pass
             self.loop.start_run(run.id, message)
 
         await continue_after_settled_write(self.admission.retry_run(run_id), start)
@@ -254,13 +266,7 @@ class RunCoordinator:
     ) -> None:
         """审批领取一经提交必须完成恢复；调用方再次取消也不能跳过。"""
         task = asyncio.create_task(self._complete_claimed_approval(run, run_id, approval_id, decision, answer))
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await wait_for_settled(task)
-            if not task.cancelled():
-                task.result()
-            raise
+        await await_settled_task(task)
 
     async def _complete_claimed_approval(
         self, run, run_id: str, approval_id: str, decision: str, answer: str | None

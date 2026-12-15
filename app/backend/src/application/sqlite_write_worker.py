@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import inspect
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future as ConcurrentFuture
@@ -36,6 +37,17 @@ async def wait_for_settled(future: asyncio.Future[Any]) -> None:
             break
     if not future.cancelled():
         future.exception()
+
+
+async def await_settled_task(task: asyncio.Task[Any]) -> Any:
+    """等待已开始任务落定；调用方取消不打断落定，落定后仍向上传播取消。"""
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await wait_for_settled(task)
+        if not task.cancelled():
+            task.result()
+        raise
 
 
 async def run_sqlite_write[T](worker: SQLiteWriteWorker | None, operation: Callable[[], T]) -> T:
@@ -125,12 +137,18 @@ class SQLiteWriteWorker:
         await asyncio.to_thread(self._executor.shutdown, wait=True)
 
 
-async def continue_after_settled_write(operation, continuation: Callable[[Any], None]):
-    """执行一次写操作；提交落定后才取消时仍调用 continuation，再传播取消。"""
+async def continue_after_settled_write(operation, continuation: Callable[[Any], Any]):
+    """执行一次写操作；提交落定后才取消时仍完成 continuation，再传播取消。"""
+
+    async def continue_with(result: Any) -> None:
+        pending = continuation(result)
+        if inspect.isawaitable(pending):
+            await await_settled_task(asyncio.ensure_future(pending))
+
     try:
         result = await operation
     except SQLiteWriteSettledCancelled as exc:
-        continuation(exc.result)
+        await continue_with(exc.result)
         raise
-    continuation(result)
+    await continue_with(result)
     return result

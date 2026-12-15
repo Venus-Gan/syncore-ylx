@@ -17,11 +17,14 @@ from db_models import (
 )
 from domain.run_attempts import (
     ACTIVE_ATTEMPT_STATUSES,
+    ACTIVE_INVOCATION_STATUSES,
     TERMINAL_ATTEMPT_STATUSES,
+    TERMINAL_INVOCATION_STATUSES,
     checked_attempt_status,
     run_status_to_attempt_status,
 )
 from domain.toolchain import ToolchainGrant
+from errors import ConflictError
 
 SNAPSHOT_FIELDS = (
     "scope_kind",
@@ -202,6 +205,33 @@ class AttemptRepository:
                 select(RunAttemptRecord).where(RunAttemptRecord.run_id == run_id).order_by(RunAttemptRecord.attempt_no)
             )
         )
+
+    def has_active_execution_for_workspace_expert(self, session: Session, workspace_expert_id: str) -> bool:
+        """同一实例的活动 Attempt 或 Invocation 都是可持久检查的占用事实。"""
+        active_attempt = session.scalar(
+            select(RunAttemptRecord.id)
+            .join(
+                ExecutionSnapshotRecord,
+                ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+            )
+            .where(
+                ExecutionSnapshotRecord.scope_kind == "workspace_expert",
+                ExecutionSnapshotRecord.scope_id == workspace_expert_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .limit(1)
+        )
+        if active_attempt is not None:
+            return True
+        active_invocation = session.scalar(
+            select(AgentInvocationRecord.id)
+            .where(
+                AgentInvocationRecord.workspace_expert_id == workspace_expert_id,
+                AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES),
+            )
+            .limit(1)
+        )
+        return active_invocation is not None
 
     def snapshot(self, session: Session, snapshot_id: str) -> ExecutionSnapshotRecord | None:
         record = session.get(ExecutionSnapshotRecord, snapshot_id)
@@ -396,6 +426,14 @@ class AttemptRepository:
         record = self.invocation(session, invocation_id)
         if record is None:
             raise LookupError(f"AgentInvocation 不存在: {invocation_id}")
+        if record.status in TERMINAL_INVOCATION_STATUSES and (
+            (status is not None and status != record.status)
+            or usage is not None
+            or error is not None
+            or started
+            or ended
+        ):
+            raise ConflictError("invocation_terminal", "AgentInvocation 已终态，拒绝迟到写入")
         now = iso_now()
         if status is not None:
             record.status = status

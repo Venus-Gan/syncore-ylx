@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -62,25 +62,28 @@ class RunAdmission:
     async def locked_runtimes(self, runtime_ids):
         """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
         ordered = [self.runtime_locks[runtime_id] for runtime_id in sorted(set(runtime_ids))]
-        for lock in ordered:
-            await lock.acquire()
-        try:
+        async with AsyncExitStack() as stack:
+            for lock in ordered:
+                await stack.enter_async_context(lock)
             yield
-        finally:
-            for lock in reversed(ordered):
-                lock.release()
 
     @asynccontextmanager
     async def locked_conversations(self, conversation_ids):
         """组合草稿更新与准入共用会话临界区，避免等待窗口内身份切换。"""
         ordered = [self.conversation_locks[conversation_id] for conversation_id in sorted(set(conversation_ids))]
-        for lock in ordered:
-            await lock.acquire()
-        try:
+        async with AsyncExitStack() as stack:
+            for lock in ordered:
+                await stack.enter_async_context(lock)
             yield
-        finally:
-            for lock in reversed(ordered):
-                lock.release()
+
+    def _lock_ids_for_identity(self, identity: Any) -> set[str]:
+        """运行身份锁集合：实例本身与所属 Expert 必须共用同一把锁。"""
+        lock_ids = {identity.runtime_id}
+        if identity.scope_kind == "workspace_expert":
+            owner_id = self.store.expert_id_for_workspace_expert(identity.scope_id)
+            if owner_id:
+                lock_ids.add(owner_id)
+        return lock_ids
 
     async def admit_run(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
@@ -101,63 +104,67 @@ class RunAdmission:
             raise WorkbenchError("toolchain_unavailable", "工具链不可用，拒绝创建 RunAttempt", 503) from exc
 
     async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        conversation = self.store.get_conversation(conversation_id)
-        initial_identity = self.store.runtime_identity_for_conversation(conversation)
-        initial_expert = effective_expert(initial_identity, conversation)
-        lock_ids = {initial_expert.id}
-        if initial_identity.scope_kind == "workspace_expert":
-            owner_id = self.store.expert_id_for_workspace_expert(initial_identity.scope_id)
-            if owner_id:
-                # Expert PATCH/archive 锁 expert_id；WorkspaceExpert 准入也必须持有
-                # 该锁，才能在“检查无活动 Run → 写入 Snapshot”窗口内阻止定义漂移。
-                lock_ids.add(owner_id)
-        async with self.locked_runtimes(lock_ids):
-            current = self.store.get_conversation(conversation_id)
-            if current.archived_at is not None:
-                raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
-            # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
-            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
-                return self.store.create_run(conversation_id, operation_id, message)
-            # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
-            # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
-            composition, identity = self.store.resolve_run_composition(current)
-            if identity.scope_kind == "expert":
-                expert_record = self.store.get_expert(identity.scope_id)
-                if expert_record.archived_at is not None:
-                    raise ConflictError("expert_archived", "所属 Expert 已归档，请先恢复后再运行")
-            elif identity.scope_kind == "workspace_expert":
-                self.store.require_workspace_expert_execution(
-                    identity.scope_id,
-                    workspace_id=identity.workspace_id,
-                )
-            expert = effective_expert(identity, current)
-            # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
-            # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。
-            if identity.workspace_id:
-                workspace = self.store.get_workspace(identity.workspace_id)
-                if workspace.archived_at is not None:
-                    raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
-            if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
-                return self.store.create_run(conversation_id, operation_id, message)
-            execution_policy = workspace_sandbox_policy(identity.workspace)
-            toolchain = self._resolve_toolchain(
-                working_root=Path(identity.workspace),
-                readable_roots=execution_policy.readable_roots,
-                writable_roots=execution_policy.writable_roots,
+        while True:
+            conversation = self.store.get_conversation(conversation_id)
+            initial_identity = self.store.runtime_identity_for_conversation(conversation)
+            lock_ids = self._lock_ids_for_identity(initial_identity)
+            async with self.locked_runtimes(lock_ids):
+                result = await self._admit_run_in_locked(conversation_id, operation_id, message, lock_ids)
+                if result is not None:
+                    return result
+
+    async def _admit_run_in_locked(
+        self, conversation_id: str, operation_id: str, message: str, lock_ids: set[str]
+    ) -> tuple | None:
+        """在已持有的锁内复核身份；锁集合变化返回 None 让外层全放后重取。"""
+        current = self.store.get_conversation(conversation_id)
+        if current.archived_at is not None:
+            raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
+        # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
+        if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+            return self.store.create_run(conversation_id, operation_id, message)
+        # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
+        # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
+        composition, identity = self.store.resolve_run_composition(current)
+        if self._lock_ids_for_identity(identity) != lock_ids:
+            return None
+        if identity.scope_kind == "expert":
+            expert_record = self.store.get_expert(identity.scope_id)
+            if expert_record.archived_at is not None:
+                raise ConflictError("expert_archived", "所属 Expert 已归档，请先恢复后再运行")
+        elif identity.scope_kind == "workspace_expert":
+            self.store.require_workspace_expert_execution(
+                identity.scope_id,
+                workspace_id=identity.workspace_id,
             )
-            if toolchain is None:
-                runtime_request = await self.runtime.prepare_request(expert)
-            else:
-                runtime_request = await self.runtime.prepare_request(
-                    expert,
-                    toolchain_manifest_hash=toolchain.manifest_hash,
-                )
-            return self.store.create_run(
-                conversation_id,
-                operation_id,
-                message,
-                runtime_request=runtime_request,
-                composition=composition,
-                identity=identity,
-                toolchain=toolchain,
+        expert = effective_expert(identity, current)
+        # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
+        # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。
+        if identity.workspace_id:
+            workspace = self.store.get_workspace(identity.workspace_id)
+            if workspace.archived_at is not None:
+                raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+        if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+            return self.store.create_run(conversation_id, operation_id, message)
+        execution_policy = workspace_sandbox_policy(identity.workspace)
+        toolchain = self._resolve_toolchain(
+            working_root=Path(identity.workspace),
+            readable_roots=execution_policy.readable_roots,
+            writable_roots=execution_policy.writable_roots,
+        )
+        if toolchain is None:
+            runtime_request = await self.runtime.prepare_request(expert)
+        else:
+            runtime_request = await self.runtime.prepare_request(
+                expert,
+                toolchain_manifest_hash=toolchain.manifest_hash,
             )
+        return self.store.create_run(
+            conversation_id,
+            operation_id,
+            message,
+            runtime_request=runtime_request,
+            composition=composition,
+            identity=identity,
+            toolchain=toolchain,
+        )

@@ -6,11 +6,13 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from application.ports import RuntimeLocks
 from application.runs.ports import AskExpertContext, RuntimeAdapter
 from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
@@ -32,6 +34,21 @@ _USAGE_KEYS = (
 )
 
 
+class _LocalRuntimeLocks:
+    """未注入共享锁表时的单实例兜底；生产固定注入 RunAdmission 的同一张锁表。"""
+
+    def __init__(self):
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    @asynccontextmanager
+    async def locked_runtimes(self, runtime_ids):
+        ordered = [self._locks.setdefault(item, asyncio.Lock()) for item in sorted(set(runtime_ids))]
+        async with AsyncExitStack() as stack:
+            for lock in ordered:
+                await stack.enter_async_context(lock)
+            yield
+
+
 class AskExpertStore(Protocol):
     """ask_expert 所需的最小持久化能力；由 Store facade 注入。"""
 
@@ -40,6 +57,8 @@ class AskExpertStore(Protocol):
     def current_attempt_id(self, run_id: str) -> str | None: ...
 
     def workspace_expert_execution(self, workspace_expert_id: str) -> WorkspaceExpertExecution | None: ...
+
+    def has_active_execution_for_workspace_expert(self, workspace_expert_id: str) -> bool: ...
 
     def create_invocation(self, **kwargs: Any) -> Any: ...
 
@@ -93,6 +112,7 @@ class AskExpertService:
         emit: EventEmitter,
         *,
         timeout_seconds: float = 300.0,
+        locks: RuntimeLocks | None = None,
     ):
         if timeout_seconds <= 0:
             raise ValueError("ask_expert timeout_seconds 必须大于 0")
@@ -100,10 +120,7 @@ class AskExpertService:
         self.runtime = runtime
         self.emit = emit
         self.timeout_seconds = timeout_seconds
-        self._locks: dict[str, asyncio.Lock] = {}
-
-    def _lock(self, workspace_expert_id: str) -> asyncio.Lock:
-        return self._locks.setdefault(workspace_expert_id, asyncio.Lock())
+        self.locks = locks if locks is not None else _LocalRuntimeLocks()
 
     async def invoke(
         self,
@@ -126,10 +143,40 @@ class AskExpertService:
                 f"ask_expert.task 不能超过 {MAX_TASK_CHARS} 字符",
             )
 
-        async with self._lock(workspace_expert_id.strip()):
-            execution = self.store.workspace_expert_execution(workspace_expert_id.strip())
+        target = workspace_expert_id.strip()
+        preview = self.store.workspace_expert_execution(target)
+        lock_ids = {target}
+        if preview is not None:
+            lock_ids.add(preview.expert_id)
+        # 内存锁只覆盖短准入：核对配置并持久化活动 Invocation 后即释放，不覆盖子模型调用。
+        async with self.locks.locked_runtimes(lock_ids):
+            execution = self.store.workspace_expert_execution(target)
             self._validate_execution(context, execution)
-            return await self._invoke_locked(context, execution, clean_task)
+            prepared = self._begin_invocation(context, execution)
+        return await self._invoke_locked(context, execution, clean_task, *prepared)
+
+    def _begin_invocation(self, context: AskExpertContext, execution: WorkspaceExpertExecution):
+        run = self.store.get_run(context.run_id)
+        if run.status not in ACTIVE_STATUSES:
+            raise ConflictError("ask_expert_run_inactive", "父 Run 已结算，不能发起 ask_expert")
+        if run.conversation_id != context.conversation_id:
+            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与父 Run 不一致")
+        if self.store.current_attempt_id(context.run_id) != context.attempt_id:
+            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与当前 Attempt 不一致")
+        if self.store.has_active_execution_for_workspace_expert(execution.workspace_expert_id):
+            raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
+
+        thread_id = f"inv-{context.run_id}-{context.attempt_id}-{uuid.uuid4().hex}"
+        invocation = self.store.create_invocation(
+            run_id=context.run_id,
+            attempt_id=context.attempt_id,
+            invocation_thread_id=thread_id,
+            parent_invocation_id=None,
+            workspace_expert_id=execution.workspace_expert_id,
+            status="pending",
+        )
+        self.store.update_invocation(invocation.id, status="running", started=True)
+        return run, invocation, self._payload(context, invocation), thread_id
 
     @staticmethod
     def _validate_context(context: AskExpertContext) -> None:
@@ -175,41 +222,26 @@ class AskExpertService:
         context: AskExpertContext,
         execution: WorkspaceExpertExecution,
         task: str,
+        run: Any,
+        invocation: Any,
+        payload: dict,
+        thread_id: str,
     ) -> str:
-        run = self.store.get_run(context.run_id)
-        if run.status not in ACTIVE_STATUSES:
-            raise ConflictError("ask_expert_run_inactive", "父 Run 已结算，不能发起 ask_expert")
-        if run.conversation_id != context.conversation_id:
-            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与父 Run 不一致")
-        if self.store.current_attempt_id(context.run_id) != context.attempt_id:
-            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与当前 Attempt 不一致")
-
-        thread_id = f"inv-{context.run_id}-{context.attempt_id}-{uuid.uuid4().hex}"
-        invocation = self.store.create_invocation(
-            run_id=context.run_id,
-            attempt_id=context.attempt_id,
-            invocation_thread_id=thread_id,
-            parent_invocation_id=None,
-            workspace_expert_id=execution.workspace_expert_id,
-            status="pending",
-        )
-        self.store.update_invocation(invocation.id, status="running", started=True)
-        payload = self._payload(context, invocation)
-        await self.emit(run, "invocation.started", {**payload, "task_chars": len(task)})
-        logger.info(
-            "ask_expert invocation started",
-            extra={
-                "event": "ask_expert.started",
-                "run_id": context.run_id,
-                "attempt_id": context.attempt_id,
-                "invocation_id": invocation.id,
-                "conversation_id": context.conversation_id,
-                "workspace_expert_id": execution.workspace_expert_id,
-                "context": {**payload, "task_chars": len(task)},
-            },
-        )
-
         try:
+            await self.emit(run, "invocation.started", {**payload, "task_chars": len(task)})
+            logger.info(
+                "ask_expert invocation started",
+                extra={
+                    "event": "ask_expert.started",
+                    "run_id": context.run_id,
+                    "attempt_id": context.attempt_id,
+                    "invocation_id": invocation.id,
+                    "conversation_id": context.conversation_id,
+                    "workspace_expert_id": execution.workspace_expert_id,
+                    "context": {**payload, "task_chars": len(task)},
+                },
+            )
+
             child_request = await self._child_request(context, execution, invocation.id)
         except asyncio.CancelledError:
             self._finish(invocation.id, "cancelled", error="ask_expert_cancelled")

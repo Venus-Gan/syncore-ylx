@@ -62,6 +62,7 @@ class RunCoordinator:
             runtime,
             self.journal.emit,
             timeout_seconds=ask_expert_timeout_seconds,
+            locks=self.admission,
         )
         binder = getattr(runtime, "bind_ask_expert_backend", None)
         if callable(binder):

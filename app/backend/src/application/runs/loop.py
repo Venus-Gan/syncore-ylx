@@ -208,6 +208,8 @@ class ExecutionLoop:
         context = self.store.execution_context_for_run(run_id)
         run = context["run"]
         attempt = context["attempt"]
+        # 本任务固定执行身份；迟到回调只允许携带此身份，不能重新推导当前 Attempt。
+        run._execution_attempt_id = attempt.id
         with log_context(**_run_ids(run, attempt.id)):
             await self._execute_snapshot(
                 run, attempt, context["snapshot"], message, resume_decision, toolchain=context.get("toolchain")
@@ -295,7 +297,12 @@ class ExecutionLoop:
         )
         try:
             try:
-                self.store.transition(run.id, ("pending", "waiting_for_approval"), "running")
+                self.store.transition(
+                    run.id,
+                    ("pending", "waiting_for_approval"),
+                    "running",
+                    expected_attempt_id=runtime_request.event_attempt_id,
+                )
             except WorkbenchError as exc:
                 if exc.code != "run_status_conflict":
                     raise
@@ -343,7 +350,7 @@ class ExecutionLoop:
                 elif event_type == "a2ui":
                     for payload in event.get("messages", []):
                         surface = payload.get("createSurface", {}).get("surfaceId", run.id)
-                        saved = self.store.save_a2ui(run, surface, payload)
+                        saved = self.store.save_a2ui(run, surface, payload, attempt_id=runtime_request.event_attempt_id)
                         await self.journal.emit(
                             run,
                             "a2ui.message",
@@ -353,7 +360,9 @@ class ExecutionLoop:
                     await self.journal.emit(run, "a2ui.error", {"message": str(event.get("message", "A2UI 解析失败"))})
                 elif event_type == "hitl_required":
                     try:
-                        approval = self.store.create_pending_approval(run, event)
+                        approval = self.store.create_pending_approval(
+                            run, event, attempt_id=runtime_request.event_attempt_id
+                        )
                     except WorkbenchError as exc:
                         if exc.code != "approval_already_exists":
                             raise
@@ -402,6 +411,7 @@ class ExecutionLoop:
                         event["size"],
                         root_kind=str(event.get("root_kind") or "workspace"),
                         content_hash=event.get("content_hash"),
+                        attempt_id=runtime_request.event_attempt_id,
                     )
                     await self.journal.emit(
                         run,
@@ -418,7 +428,12 @@ class ExecutionLoop:
                     )
                 elif event_type == "usage":
                     payload = event.get("payload") or {}
-                    self.store.record_usage(run.id, payload, call_id=payload.get("call_id"))
+                    self.store.record_usage(
+                        run.id,
+                        payload,
+                        call_id=payload.get("call_id"),
+                        attempt_id=runtime_request.event_attempt_id,
+                    )
                 elif event_type and event_type.startswith("tool."):
                     payload = event.get("payload", {})
                     call_id = str(payload.get("tool_call_id") or "")
@@ -475,7 +490,9 @@ class ExecutionLoop:
                 )
                 return
             if self.drafts.get(run.id):
-                saved = self.store.complete_message(run, self.drafts[run.id])
+                saved = self.store.complete_message(
+                    run, self.drafts[run.id], attempt_id=runtime_request.event_attempt_id
+                )
                 await self.journal.emit(run, "message.completed", {"id": saved.id, "content": saved.content})
             self.drafts.pop(run.id, None)
             await self._settle_terminal(run, "succeeded", None, {"status": "succeeded"})
@@ -526,7 +543,7 @@ class ExecutionLoop:
             current = self.store.get_run(run.id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":
                 return False
-            attempt_id = self.store.current_attempt_id(run.id)
+            attempt_id = getattr(run, "_execution_attempt_id", None) or self.store.current_attempt_id(run.id)
             # 证据必须先于终态提交；此窗口内 Run 仍 active，retry 会被拒绝。
             await self._await_shielded_finalize(run, target, attempt_id)
             if self.store.get_run(run.id).status == "cancelling":
@@ -538,6 +555,7 @@ class ExecutionLoop:
                     target,
                     error,
                     unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                    expected_attempt_id=attempt_id,
                 )
             except WorkbenchError as exc:
                 if exc.code != "run_status_conflict":
@@ -628,7 +646,7 @@ class ExecutionLoop:
             payload = {"status": resolved, "reason": reason}
             if resolved == "interrupted":
                 payload["unknown_side_effects"] = True
-            attempt_id = self.store.current_attempt_id(run.id)
+            attempt_id = getattr(run, "_execution_attempt_id", None) or self.store.current_attempt_id(run.id)
             await self._await_shielded_finalize(run, resolved, attempt_id)
             if self.store.get_run(run.id).status in TERMINAL_STATUSES:
                 return False
@@ -639,6 +657,7 @@ class ExecutionLoop:
                     resolved,
                     error,
                     unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                    expected_attempt_id=attempt_id,
                 )
             except WorkbenchError as exc:
                 if exc.code != "run_status_conflict":
@@ -669,7 +688,12 @@ class ExecutionLoop:
                 return
             if run.status != "cancelling":
                 try:
-                    self.store.transition(run_id, ACTIVE_STATUSES, "cancelling")
+                    self.store.transition(
+                        run_id,
+                        ACTIVE_STATUSES,
+                        "cancelling",
+                        expected_attempt_id=self.store.current_attempt_id(run_id),
+                    )
                 except WorkbenchError as exc:
                     if exc.code != "run_status_conflict":
                         raise

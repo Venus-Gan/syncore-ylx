@@ -274,6 +274,37 @@ describe('RunTrace 编码报告边界', () => {
     expect(screen.queryByText('编码报告')).not.toBeInTheDocument();
   });
 
+  it('保留重命名路径，仅为文本差异展示增删行数', () => {
+    const file = {path: 'new.ts', old_path: 'old.ts', status: 'renamed', binary: false, oversized: false, additions: 2, deletions: 1};
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [], commands: [], change_sets: [],
+          report: {
+            status: 'unverified', verified_tests: [], unverified: [], limitations: [],
+            changed_files: [
+              file,
+              {...file, path: 'new.png', old_path: 'old.png', binary: true},
+              {...file, path: 'large.txt', old_path: null, status: 'modified', oversized: true},
+              {...file, path: 'large.bin', old_path: null, status: 'modified', binary: true, oversized: true},
+            ],
+          },
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('old.ts → new.ts +2 -1')).toBeInTheDocument();
+    expect(screen.getByText('old.png → new.png · 二进制 · 仅元数据')).toBeInTheDocument();
+    expect(screen.getByText('large.txt · 超大文件 · 仅元数据')).toBeInTheDocument();
+    expect(screen.getByText('large.bin · 二进制 · 超大文件 · 仅元数据')).toBeInTheDocument();
+  });
+
   it('完整展示超过六项文件、长命令和退出码，不截断', () => {
     const files = Array.from({length: 7}, (_, index) => ({
       path: 'src/f' + (index + 1) + '.ts', status: 'modified', binary: false, oversized: false,

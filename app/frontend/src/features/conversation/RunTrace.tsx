@@ -308,7 +308,12 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         <div>
           <b>修改文件 · {report?.changed_files?.length ?? 0}</b>
           <ReportList
-            items={(report?.changed_files ?? []).map(file => file.path + '  +' + file.additions + ' -' + file.deletions)}
+            items={(report?.changed_files ?? []).map(file => {
+              const path = file.old_path ? file.old_path + ' → ' + file.path : file.path;
+              const flags = [file.binary && '二进制', file.oversized && '超大文件'].filter(Boolean);
+              if (flags.length) return [path, ...flags, '仅元数据'].join(' · ');
+              return path + '  +' + file.additions + ' -' + file.deletions;
+            })}
             empty="无文件变化证据"
           />
         </div>

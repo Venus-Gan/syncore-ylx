@@ -538,6 +538,7 @@ async def _run_to_approval(tmp_path: Path, prompt: str = "write a file", content
     }
     assert sent_tools
     assert sent_tools.issubset(set(ALLOWED_TOOL_NAMES))
+    assert "shell" not in sent_tools
     assert {"write_file", "ask_user_question"}.issubset(sent_tools)
     return server, store, coordinator, run
 

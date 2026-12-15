@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import os
 import platform
 import re
@@ -276,3 +279,73 @@ async def test_persisted_snapshot_policy_and_grant_drive_real_jail(tmp_path):
 
     assert result.exit_code == 0, result.stderr_preview
     assert restored_grant.executables[0].version in result.stdout_preview
+
+
+def _dual_root_grant(tmp_path, system):
+    from composition.toolchain import ExplicitToolchainGrantResolver
+    from domain.toolchain import COMMAND_MOUNT
+
+    if system:
+        git = shutil.which("git")
+        chroot = shutil.which("gnuchroot") or shutil.which("chroot")
+        if not git or not chroot:
+            pytest.skip("需要两个不同系统目录下的 git 和 GNU chroot")
+        tools = {"git": Path(git).resolve(), "chroot": Path(chroot).resolve()}
+        if {item.parent for item in tools.values()} != {Path(Path.cwd().anchor, "usr", d) for d in ("bin", "sbin")}:
+            pytest.skip("本机 Git 与 GNU chroot 不在预期系统根中")
+    else:
+        tools = {"one": tmp_path / "usr/bin/one", "two": tmp_path / "bin/two"}
+        for name, executable in tools.items():
+            executable.parent.mkdir(parents=True)
+            executable.write_text(f"#!/bin/sh\necho '{name} 1.2.3'\n")
+            executable.chmod(0o755)
+            (executable.parent / "unlisted").write_bytes(executable.read_bytes())
+            (executable.parent / "unlisted").chmod(0o755)
+    requirements = []
+    for name, executable in tools.items():
+        version = subprocess.check_output([executable, "--version"], text=True).splitlines()[0].split()[-1]
+        item = {
+            "name": name,
+            "root": str(executable.parent),
+            "executable": str(executable),
+            "declared_version": version,
+        }
+        if not system:
+            item.update(root_mount_path=str(COMMAND_MOUNT), mount_path=str(COMMAND_MOUNT / name))
+        requirements.append(item)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"toolchain_version": "dual-root", "requirements": requirements}))
+    workspace = tmp_path / "workspace"
+    grant = ExplicitToolchainGrantResolver(manifest).resolve(
+        working_root=workspace, readable_roots=(workspace,), writable_roots=(workspace,)
+    )
+    return grant, tools
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+@pytest.mark.parametrize("system", [False, True], ids=["same-basename", "system-bins"])
+async def test_distinct_command_roots_preserve_grant_in_real_jail(tmp_path, system):
+    from domain.toolchain import COMMAND_MOUNT, SYSTEM_BIN_DIRS, ToolchainGrant
+    from execution.bwrap import BwrapExecutionBackend
+
+    grant, tools = await asyncio.to_thread(_dual_root_grant, tmp_path, system)
+    expected = tuple(COMMAND_MOUNT / item.parent.relative_to(item.anchor) for item in tools.values())
+    assert grant.path == expected and len(set(expected)) == 2 and SYSTEM_BIN_DIRS.isdisjoint(grant.path)
+    assert {root.mount_path for root in grant.roots} == set(expected)
+    for command in grant.executables:
+        assert command.mount_path == expected[list(tools).index(command.name)] / command.name
+        assert command.sha256 == hashlib.sha256(tools[command.name].read_bytes()).hexdigest()
+    frozen = ToolchainGrant.from_dict(grant.to_dict())
+    assert frozen.manifest_hash == grant.manifest_hash
+    checks = [f'test "$PATH" = "{os.pathsep.join(map(str, expected))}"', "! command -v unlisted", "! command -v cat"]
+    for name, mount in zip(tools, expected, strict=True):
+        checks += [f'test "$(command -v {name})" = "{mount / name}"', f'test ! -w "{mount}"', f"{name} --version"]
+    request = _request_with_grant(tmp_path, frozen, command=("/bin/sh", "-c", " && ".join(checks)))
+    backend = BwrapExecutionBackend(toolchain=frozen, require_toolchain=True)
+    try:
+        result = await (await backend.start(request)).wait()
+        assert result.exit_code == 0, result.stderr_preview
+        assert all(version in result.stdout_preview for version in frozen.declared.values())
+        assert frozen.manifest_hash == grant.manifest_hash
+    finally:
+        await backend.close()

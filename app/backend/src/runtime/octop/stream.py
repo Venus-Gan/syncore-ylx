@@ -6,7 +6,7 @@ from typing import Any
 from a2ui_projector import A2UIStreamProjector, part_payload
 from approval_actions import build_resume_decisions, normalize_hitl_event
 from artifacts import build_artifact_events
-from domain.policy import ALLOWED_TOOL_NAMES
+from domain.policy import allowed_tools_for_run
 from reasoning import apply_reasoning_level
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_request import RuntimeRequest
@@ -78,7 +78,7 @@ class StreamProjector:
                 user="local-user",
                 source="workbench",
                 model=request.model_ref,
-                allowed_tools=[*ALLOWED_TOOL_NAMES, *(["shell"] if request.allow_shell else [])],
+                allowed_tools=list(allowed_tools_for_run(allow_shell=request.allow_shell)),
                 configurable=configurable or None,
             )
             chat_request = self.observability.annotate(

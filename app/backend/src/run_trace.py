@@ -112,6 +112,14 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
         call_id = str(payload.get("tool_call_id") or f"seq:{event.seq}")
         attempt_id = str(getattr(event, "attempt_id", None) or payload.get("attempt_id") or "")
         execution_id = str(payload.get("execution_id") or "")
+        # Runtime 的工具投影已进入 steps。只有 Host 执行或旧版命令事件才提供命令事实。
+        if (
+            not execution_id
+            and "status" in payload
+            and not payload.get("command_display")
+            and "exit_code" not in payload
+        ):
+            continue
         call_key = (attempt_id, call_id)
         matching = aliases.setdefault(call_key, [])
         key = (attempt_id, execution_id, call_id)

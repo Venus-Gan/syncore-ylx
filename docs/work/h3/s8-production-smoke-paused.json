@@ -1,0 +1,99 @@
+{
+  "task": "inclusive",
+  "sample": 1,
+  "mode": "real_agent",
+  "model": "deepseek-v4.1-flash-1214",
+  "protocol": "openai.chat.completions.tools",
+  "run_id": "6211e128aced46b2880b9af105ea63af",
+  "attempt_id": "4df1ea872d214465bb213f02b666cdf2",
+  "run_status": "waiting_for_approval",
+  "run_events": [
+    "run.composition_selected",
+    "run.started"
+  ],
+  "error": null,
+  "toolchain": {
+    "versions": {
+      "cat": "9.7",
+      "cp": "9.7",
+      "git": "2.53.0",
+      "ls": "9.7",
+      "mkdir": "9.7",
+      "mv": "9.7",
+      "pytest": "9.2.0",
+      "python": "3.13.18",
+      "rm": "9.7",
+      "touch": "9.7"
+    },
+    "manifest_hash": "d6077d12c6a30a80b968725de802e74ced39bd9f271ae519407ac5b144f64920",
+    "snapshot_hash": "d6077d12c6a30a80b968725de802e74ced39bd9f271ae519407ac5b144f64920"
+  },
+  "turns": [
+    {
+      "http": 200,
+      "feedback": [],
+      "shell_offered": true,
+      "aliases": []
+    },
+    {
+      "http": 200,
+      "feedback": [],
+      "shell_offered": true,
+      "aliases": []
+    }
+  ],
+  "tools": [
+    {
+      "name": "shell",
+      "tool_call_id": "call_00_YEZ6xKafLkdZERY6WhF14531",
+      "status": "completed",
+      "error_code": null
+    }
+  ],
+  "commands": [
+    {
+      "turn": 1,
+      "tool_call_id": "call_00_YEZ6xKafLkdZERY6WhF14531",
+      "command": "ls -la && cat solution.py 2>/dev/null; echo \"---\"; cat test_solution.py 2>/dev/null",
+      "exit_code": 0,
+      "sandbox": "workspace_write",
+      "preview_bytes": {
+        "stdout": 525,
+        "stderr": 0
+      },
+      "stderr_preview": "",
+      "bounded": true,
+      "failure_summary": null,
+      "passed": null,
+      "preview": null,
+      "edited": false,
+      "solution": "1abe31b829c18b809341fe328ba31a5082c1b627bd111bb5fa1ab00d0dd79701",
+      "test_unchanged": true,
+      "errors": [],
+      "execution_id": "b35ecb6f231e44ff95f37a7b230a4b6d"
+    }
+  ],
+  "test_sha256": "1d911663fda399b02e1167fe1ef86afefc1cf6e3c0488b8fe43850dacfcbdf81",
+  "success": false,
+  "trace_status": "unverified",
+  "limitations": [
+    "change_set_missing",
+    "no_test_evidence"
+  ],
+  "verified_tests": [],
+  "unverified": [
+    "non_test_command",
+    "no_test_evidence"
+  ],
+  "criteria": {
+    "production_tools": true,
+    "run_succeeded": false,
+    "trace_matches": true,
+    "edit_fail_feedback_repair_pass": false,
+    "bounded_sandbox": true,
+    "test_unchanged": true,
+    "only_solution_changed": false,
+    "verified_patch": false
+  },
+  "runner_exit": 1
+}

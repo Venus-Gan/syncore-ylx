@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S7 ChangeSet、受管 patch、RunTrace 编码报告与最终验收切片已完成集成验收；生产 Shell 仍未开放
+> 活动业务工作为 H3 分支验证。S8 编码与安全门禁已通过，分支中的生产 shell 仅对有冻结授权的 Run 开放，尚未部署。
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -15,7 +15,7 @@
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
-| H3 安全 Shell 与编码验证闭环 | 分支实施中 | 目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)，未完成整阶段验收 |
+| H3 安全 Shell 与编码验证闭环 | 分支实施中 | 目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -32,6 +32,14 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S8 生产装配复验
+
+[生产装配复验](work/h3/s8-production-smoke.md) 保留一次审批暂停记录。补齐脚本的拒绝与恢复处理后，独立真实 Run 在拒绝额外写入权限后通过普通 shell 完成自修与 ChangeSet。两组双根真实 jail、无授权拒绝及回环对照通过。后端 930 项和公共契约 31 项通过，OpenAPI 快照一致。生产授权条件未放宽。
+
+### 2026-12-15 H3-S8 B3 编码闭环与授权开放
+
+修复工具链缺少常用命令和自修后 Run 仍失败的问题。[六次独立采样与安全矩阵](work/h3/s8-b3-acceptance.md) 通过后，仅向授权 Run 提供 shell。真实 HTTP 审批、拒绝、重复提交和无授权关闭均通过。后端全量 926 项通过，其中 H3 有 341 项。忽略文件写入无法完整验证，六份 RunTrace 均保留 unverified。
 
 ### 2026-12-15 H3-S7 B2 RunTrace 编码报告
 

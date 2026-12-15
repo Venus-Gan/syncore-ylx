@@ -8,7 +8,7 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any, Protocol
 
@@ -17,6 +17,7 @@ from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
+from domain.toolchain import SYSTEM_BIN_DIRS, ToolchainGrant
 from errors import WorkbenchError
 from logging_setup import current_request_ids, log_context, request_log_context
 from runtime_request import runtime_memory_namespace
@@ -114,6 +115,47 @@ def _run_ids(run, attempt_id: str | None) -> dict[str, str | None]:
     }
 
 
+@dataclass
+class _ToolOutcome:
+    pending: set[tuple[str, str]] = field(default_factory=set)
+    failed_calls: set[str] = field(default_factory=set)
+    last_failed: bool = False
+    permanent_failure: bool = False
+    unknown: bool = False
+
+    def record(self, kind: str, payload: dict) -> None:
+        call_id = str(payload.get("tool_call_id") or "")
+        # Host execution 和 Agent 投影可能使用相同 call_id，分别核对结算。
+        key = (call_id, str(payload.get("execution_id") or ""))
+        if kind == "tool.started":
+            self.pending.add(key)
+            return
+        if kind not in {"tool.completed", "tool.failed"}:
+            return
+        self.pending.discard(key)
+        if payload.get("name") == "ask_expert":
+            return
+        self.unknown |= bool(payload.get("unknown_side_effects"))
+        # 审批恢复流可能附带无实际调用 ID 的 index 占位投影，不能用它证明自修。
+        attributed = bool(call_id) and not call_id.startswith("index:")
+        if kind == "tool.completed" and not attributed:
+            return
+        self.last_failed = kind == "tool.failed"
+        if self.last_failed:
+            if call_id:
+                self.failed_calls.add(call_id)
+            # 无法归因、存储失败或未结算的调用均不能由后续普通成功覆盖。
+            codes = (payload.get("error"), payload.get("error_code"))
+            self.permanent_failure |= (
+                not attributed
+                or bool(payload.get("spool_errors"))
+                or any(
+                    code in ("execution_artifact_failed", "tool_incomplete", "execution_unsettled", "storage_failed")
+                    for code in codes
+                )
+            )
+
+
 class ExecutionLoop:
     """一次 Run 的流消费、draft、取消和终态结算；不拥有事件缓冲或 HTTP。"""
 
@@ -167,9 +209,13 @@ class ExecutionLoop:
         run = context["run"]
         attempt = context["attempt"]
         with log_context(**_run_ids(run, attempt.id)):
-            await self._execute_snapshot(run, attempt, context["snapshot"], message, resume_decision)
+            await self._execute_snapshot(
+                run, attempt, context["snapshot"], message, resume_decision, toolchain=context.get("toolchain")
+            )
 
-    async def _execute_snapshot(self, run, attempt, snapshot, message: str | None, resume_decision: str | None) -> None:
+    async def _execute_snapshot(
+        self, run, attempt, snapshot, message: str | None, resume_decision: str | None, *, toolchain
+    ) -> None:
         expert = self.store.get_runtime_identity(
             snapshot.runtime_id,
             scope_kind=snapshot.scope_kind,
@@ -189,6 +235,9 @@ class ExecutionLoop:
             a2ui_enabled=bool(snapshot.a2ui_enabled),
         )
         runtime_view = SimpleNamespace(
+            shell_granted=isinstance(toolchain, ToolchainGrant)
+            and toolchain.manifest_hash == getattr(snapshot, "toolchain_manifest_hash", "")
+            and SYSTEM_BIN_DIRS.isdisjoint(toolchain.path),
             id=run.id,
             conversation_id=run.conversation_id,
             operation_id=run.operation_id,
@@ -238,9 +287,6 @@ class ExecutionLoop:
 
     async def _execute_run(self, run, runtime_request, message: str | None, resume_decision: str | None) -> None:
         initial = resume_decision is None
-        execution_failed = False
-        failed_tool_calls: list[str] = []
-        failed_unknown = False
         started = time.perf_counter()
         first_delta_logged = False
         logger.info(
@@ -381,18 +427,19 @@ class ExecutionLoop:
                             self.pending_tool_calls[run.id].add(call_id)
                         elif event_type in ("tool.completed", "tool.failed"):
                             self.pending_tool_calls[run.id].discard(call_id)
-                    if event_type == "tool.failed" and str(payload.get("name") or "") != "ask_expert":
-                        execution_failed = True
-                        if call_id:
-                            failed_tool_calls.append(call_id)
-                        failed_unknown = failed_unknown or bool(payload.get("unknown_side_effects"))
                     await self.journal.emit(run, event_type, payload)
             current = self.store.get_run(run.id)
             if current.status == "cancelling":
                 await self._settle_cancel(run, "cancel_race")
                 return
-            if execution_failed and not self._has_unknown_invocation(run.id):
-                # 工具失败是 Run 终态；不再产出 message.completed/run.completed，也不回放工具。
+            # 跨审批恢复按持久序号重建，忽略重试前的 Attempt。读取失败进入异常结算。
+            outcome = _ToolOutcome()
+            for event in self.journal.store.durable_events(run.id, 0):
+                if event.attempt_id == runtime_request.event_attempt_id and event.type.startswith("tool."):
+                    outcome.record(event.type, event.payload)
+            if (
+                outcome.last_failed or outcome.permanent_failure or outcome.unknown
+            ) and not self._has_unknown_invocation(run.id):
                 await self._settle_terminal(
                     run,
                     "failed",
@@ -401,12 +448,12 @@ class ExecutionLoop:
                         "status": "failed",
                         "reason": "tool_failed",
                         "error_code": "tool_execution_failed",
-                        "tool_call_ids": sorted(failed_tool_calls),
-                        "unknown_side_effects": failed_unknown,
+                        "tool_call_ids": sorted(outcome.failed_calls),
+                        "unknown_side_effects": outcome.unknown,
                     },
                 )
                 return
-            if self.pending_tool_calls.get(run.id):
+            if outcome.pending or self.pending_tool_calls.get(run.id):
                 # 工具已接受但没有结果：不能伪装为成功，也不得自动重放非幂等副作用。
                 await self._settle_terminal(
                     run,

@@ -439,3 +439,4 @@ def test_octop_config_hash_binds_toolchain_manifest_hash(tmp_path):
     )[0]
 
     assert without_grant.config_hash != with_grant.config_hash
+    assert not without_grant.allow_shell and with_grant.allow_shell

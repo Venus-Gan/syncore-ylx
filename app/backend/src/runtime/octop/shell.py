@@ -161,4 +161,7 @@ def build_shell_tool(backend: ShellBackend | None):
         )
         return await run_shell_arguments(backend, _arguments(args), context)
 
+    # 默认 ToolNode 会重新抛出 ToolException。将已脱敏的失败预览作为 error
+    # ToolMessage 回送模型，保留 Host 的 tool.failed 事实与审批中断语义。
+    shell.handle_tool_error = True
     return shell

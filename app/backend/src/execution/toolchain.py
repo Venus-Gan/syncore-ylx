@@ -395,7 +395,14 @@ class ToolchainDoctor:
         text = stdout.decode("utf-8", errors="replace").strip()
         if not text:
             raise ToolchainUnavailable(f"工具 {name} 没有版本输出")
-        versions = _VERSION_TOKEN_PATTERN.findall(text.splitlines()[0])
+        line = text.splitlines()[0]
+        # GNU coreutils 输出独立的两段版本。整行匹配，不能把三段版本截成前缀。
+        if "(GNU coreutils)" in line:
+            match = re.fullmatch(rf"{re.escape(name)} \(GNU coreutils\) (\d+\.\d+(?:\.\d+)?)", line)
+            if not match:
+                raise ToolchainUnavailable(f"工具 {name} 版本输出不唯一")
+            return match[1]
+        versions = _VERSION_TOKEN_PATTERN.findall(line)
         if len(versions) != 1:
             raise ToolchainUnavailable(f"工具 {name} 版本输出不唯一")
         return versions[0]

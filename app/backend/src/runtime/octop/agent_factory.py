@@ -22,6 +22,7 @@ class _RuntimeEntry:
     config_hash: str
     runtime_revision: int
     provider_fingerprints: dict[str, str]
+    allow_shell: bool = False
     memory_namespace: str = ""
     a2ui_streams: dict[str, object] = field(default_factory=dict)
 
@@ -110,6 +111,7 @@ class AgentFactory:
         if (
             existing is not None
             and existing.config_hash == request.config_hash
+            and existing.allow_shell == request.allow_shell
             and existing.runtime_revision == request.runtime_revision
             and (not existing.memory_namespace or existing.memory_namespace == request.resolved_memory_namespace)
         ):
@@ -133,6 +135,7 @@ class AgentFactory:
             config_hash=request.config_hash,
             runtime_revision=request.runtime_revision,
             provider_fingerprints=dict(fingerprints),
+            allow_shell=request.allow_shell,
             memory_namespace=request.resolved_memory_namespace,
         )
         self.entries[request.runtime_id] = entry

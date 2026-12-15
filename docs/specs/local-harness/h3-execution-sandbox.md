@@ -92,6 +92,8 @@ ToolchainGrant
 
 - 工具清单由 Host 显式声明，doctor 用 argv、超时和无 Shell 的方式探测版本与实际路径。
 - 冻结 realpath、版本、sha256、mount path 和 manifest hash，并进入 ExecutionSnapshot/config_hash。
+- 生产 resolver 在冻结前将系统命令按 Host 完整根分别投影。例如 `/usr/bin` 映射至 `/opt/h3-bin/usr/bin`，`/bin` 映射至 `/opt/h3-bin/bin`。每个根仅只读绑定逐项验证的命令。PATH 按授权顺序包含对应目录，执行时不重写冻结摘要。
+- `security_snapshot.allowed_tools` 是策略上限。每个 Run 由 `allowed_tools_for_run` 过滤实际工具。只有有效冻结 ToolchainGrant 与快照摘要一致且 PATH 不直接包含系统命令目录时，才允许生产 `shell`。没有授权的普通文本请求仍可运行。
 - realpath 位于可替换 writable root、父目录不可信、版本不符或工具缺失时返回 toolchain_unavailable；不回退宿主 PATH 或未验证版本。
 - mise 通过受控解析定位实际版本目录，不把 shim 当工具本体，不执行登录 profile；项目 .venv/node_modules 按 working_root 规则使用。
 
@@ -304,7 +306,7 @@ bwrap
 3. 第二次测试通过，生成写前/写后 Diff 与 ChangeSet。
 4. 最终报告列出修改文件、实际命令、退出码、已验证与未验证项。
 5. 多任务、多次采样记录成功率；不能用单个手工演示代替回归。
-6. 只有上述安全矩阵与真实编码闭环通过后，才把 bash/execute 加入生产工具白名单；否则保持 disabled。
+6. 只有上述安全矩阵与真实编码闭环通过后，才允许持有有效冻结 ToolchainGrant 的 Run 使用生产工具 `shell`。未授权时保持关闭，`bash` 和 `execute` 不作为别名开放。
 
 ## 10. 禁止合入的情况
 
@@ -313,4 +315,4 @@ bwrap
 - 仅复用文件路径正则，未保护 Shell 的 mount/env/network/toolchain。
 - 在 Windows 用 Job Object 声称满足完整沙箱。
 - 把非 Git 或 ignored Shell 写入声称为完整 ChangeSet。
-- 未通过真实仓库测试闭环就把 bash/execute 加入生产工具白名单。
+- 未通过真实仓库测试闭环就开放生产 `shell`，或通过 `bash`、`execute` 别名绕过授权。

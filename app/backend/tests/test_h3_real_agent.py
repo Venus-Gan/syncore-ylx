@@ -60,3 +60,95 @@ def test_cycle_requires_feedback_before_edit_and_verified_retest():
     assert not _check_cycle(steps, turns, 5, set())
     assert not _check_cycle(steps, turns, 6, {"last"})
     assert not _check_cycle([edit, failure, {**repair, "turn": 2}, success], turns, 5, {"last"})
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+async def test_explicit_coreutils_only_and_read_only(tmp_path):
+    from h3_real_agent import _grant
+    from test_h3_toolchain_bwrap import _request_with_grant
+
+    from execution.bwrap import BwrapExecutionBackend
+
+    grant = _grant(tmp_path / "workspace")
+    assert set(grant.declared) == {"cat", "ls", "touch", "mkdir", "rm", "cp", "mv", "git", "pytest", "python"}
+    command = (
+        "/bin/sh",
+        "-ec",
+        "mkdir example; touch example/x; cp example/x example/y; mv example/y example/z; "
+        "cat example/z; ls example; rm example/z; git --version; "
+        "if command -v sed || command -v curl || touch /opt/h3-bin/unlisted; then exit 1; fi; "
+        "test ! -w /opt/h3-bin/cat",
+    )
+    request = _request_with_grant(tmp_path, grant, command=command)
+    backend = BwrapExecutionBackend(toolchain=grant, require_toolchain=True)
+    try:
+        result = await (await backend.start(request)).wait()
+        assert result.exit_code == 0, result.stderr_preview
+        assert "git version" in result.stdout_preview
+    finally:
+        await backend.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("bwrap"), reason="需要 Linux bwrap")
+async def test_coordinator_settles_real_pytest_repair(tmp_path):
+    import asyncio
+
+    from conftest import create_test_app
+    from h3_real_agent import MODEL, TASKS, TEST, _sample
+    from test_g2a_security_hitl import MockOpenAI
+
+    from config import Settings
+
+    class RepairProvider(MockOpenAI):
+        commands = (
+            "printf 'def solve(x, y):\\n    return y - x\\n' > solution.py; cat solution.py",
+            TEST,
+            "printf 'def solve(x, y):\\n    return max(0, y - x + 1)\\n' > solution.py; cat solution.py",
+            TEST,
+        )
+
+        def _chunk(self, writer, delta, finish=None):
+            if calls := delta.get("tool_calls"):
+                calls[0]["id"] = f"call-{len(self.requests)}"
+            super()._chunk(writer, delta, finish)
+
+        def _stream_tool(self, writer, name, args):
+            super()._stream_tool(
+                writer, "shell", {"command": self.commands[len(self.requests) - 1], "description": "test"}
+            )
+
+        def _stream_text(self, writer, text):
+            if len(self.requests) <= len(self.commands):
+                self._stream_tool(writer, None, None)
+            else:
+                super()._stream_text(writer, text)
+
+    provider = RepairProvider()
+    try:
+        app = create_test_app(
+            Settings(
+                _env_file=None,
+                data_dir=tmp_path / "data",
+                workspace_dir=tmp_path / "workspace",
+                secret_store="file",
+                runtime="octop",
+                openai_model=MODEL,
+                openai_api_key="test-key",
+                openai_base_url=provider.base_url,
+            )
+        )
+        async with app.router.lifespan_context(app):
+            report = await _sample(app, "inclusive", TASKS["inclusive"])
+            assert [step["exit_code"] for step in report["commands"]] == [0, 1, 0, 0], report
+            assert report["turns"][2]["feedback"] == ["call-2"]
+            assert report["run_status"] == "succeeded", report
+            assert report["success"], str(
+                (
+                    report.get("criteria"),
+                    report.get("evidence_error"),
+                    report.get("verified_tests"),
+                    report["run_events"],
+                )
+            )
+    finally:
+        await asyncio.to_thread(provider.close)

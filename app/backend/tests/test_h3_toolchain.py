@@ -357,3 +357,27 @@ def test_doctor_bounds_probe_output_and_kills_group_immediately(tmp_path):
 
     assert raised.value.code == "toolchain_unavailable"
     assert elapsed < 2.0, f"输出超限后仍等待了 {elapsed:.2f}s"
+
+
+@pytest.mark.parametrize(
+    "output,accepted",
+    [
+        ("cat (GNU coreutils) 9.9", True),
+        ("cat (GNU coreutils) 9.90", False),
+        ("cat (GNU coreutils) 9.9.1", False),
+        ("cat (GNU coreutils) 9.9beta", False),
+        ("cat (GNU coreutils) 9.9 9.9", False),
+        ("cat (GNU coreutils) 9.9.1 9.9", False),
+        ("unknown 9.9", False),
+    ],
+)
+def test_gnu_coreutils_exact_version(tmp_path, output, accepted):
+    from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolchainUnavailable, ToolRequirement
+
+    executable = _tool_script(tmp_path, "cat", output)
+    declaration = ToolchainDeclaration("test", (ToolRequirement("cat", executable, tmp_path, "9.9"),))
+    if accepted:
+        assert ToolchainDoctor().doctor(declaration).declared["cat"] == "9.9"
+    else:
+        with pytest.raises(ToolchainUnavailable):
+            ToolchainDoctor().doctor(declaration)

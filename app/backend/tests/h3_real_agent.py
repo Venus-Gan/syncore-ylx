@@ -110,6 +110,8 @@ def _grant(root: Path):
     target = (executable.parent / executable.readlink()).absolute() if executable.is_symlink() else python
     if target.resolve(strict=True) != python:
         raise RuntimeError("unexpected_venv_link")
+    example = lock.parent / "docs/work/h3/s8-tools.example.json"
+    commands = ToolchainDeclaration.from_dict(json.loads(example.read_text(encoding="utf-8")))
     requirements = (
         ToolRequirement(
             "python",
@@ -120,6 +122,7 @@ def _grant(root: Path):
             root_mount_path=target.parent.parent,
         ),
         ToolRequirement("pytest", pytest, venv, pytest_version, version_args=("--version",)),
+        *commands.requirements,
     )
     return ToolchainDoctor().doctor(
         ToolchainDeclaration("h3-s8-real-agent", requirements, env={"LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}),
@@ -235,16 +238,14 @@ async def _sample(app, name: str, task: dict) -> dict:
         identity=identity,
         toolchain=grant,
     )
-    run = store.transition(run.id, "pending", "running")
     context = store.execution_context_for_run(run.id)
     attempt_id = context["attempt"].id
-    request = replace(
-        request,
-        run_context={"run_id": run.id, "conversation_id": conversation.id, "operation_id": run.operation_id},
-        attempt_id=attempt_id,
-        allow_shell=True,
-    )
-    turns, observations, tools = [], [], []
+    restore = runtime.request_from_run
+
+    def for_sample(*args, **kwargs):
+        return replace(restore(*args, **kwargs), allow_shell=True)
+
+    turns, observations = [], []
     host = runtime._agents.shell_backend
     original_execute = host.execute_for_agent
     solution = root / "solution.py"
@@ -294,18 +295,23 @@ async def _sample(app, name: str, task: dict) -> dict:
 
     error = None
     try:
-        with patch.object(host, "execute_for_agent", capture), _observe_provider(turns, observations):
-            async with asyncio.timeout(240):
-                async for event in runtime.stream(request, conversation.id, run.id, message, None):
-                    if event["type"] in ("tool.failed", "tool.completed"):
-                        tools.append(
-                            {k: event["payload"].get(k) for k in ("name", "tool_call_id", "status", "error_code")}
-                        )
-                    if event["type"] == "hitl_required":
-                        error = "approval_required"
+        with (
+            patch.object(host, "execute_for_agent", capture),
+            patch.object(runtime, "request_from_run", for_sample),
+            _observe_provider(turns, observations),
+        ):
+            coordinator = app.state.coordinator
+            coordinator.start_run(run.id, message)
+            await asyncio.wait_for(coordinator.tasks[run.id], timeout=240)
     except Exception as exc:
         error = type(exc).__name__
-    status = "failed" if error else "succeeded"
+    status = store.get_run(run.id).status
+    events = list(store.durable_events(run.id, 0))
+    tools = [
+        {k: event.payload.get(k) for k in ("name", "tool_call_id", "status", "error_code")}
+        for event in events
+        if event.type in ("tool.failed", "tool.completed") and not event.payload.get("execution_id")
+    ]
     report = {
         "task": name,
         "sample": 1,
@@ -314,7 +320,8 @@ async def _sample(app, name: str, task: dict) -> dict:
         "protocol": PROTOCOL,
         "run_id": run.id,
         "attempt_id": attempt_id,
-        "runtime_status": status,
+        "run_status": status,
+        "run_events": [event.type for event in events if event.type.startswith("run.")],
         "error": error,
         "toolchain": {"versions": dict(grant.declared), "manifest_hash": grant.manifest_hash},
         "turns": turns,
@@ -324,8 +331,6 @@ async def _sample(app, name: str, task: dict) -> dict:
         "success": False,
     }
     try:
-        await app.state.coordinator.change_sets.finalize_run(run, attempt_id, status)
-        store.transition(run.id, "running", status)
         _collect(store, conversation.id, report, task, expected)
     except Exception as exc:
         report["evidence_error"] = type(exc).__name__
@@ -352,6 +357,7 @@ def _collect(store, conversation_id, report, task, expected):
         )
     verified = {item["tool_call_id"] for item in report["verified_tests"] if item["command_display"] == TEST}
     criteria = {
+        "run_succeeded": report["run_status"] == "succeeded" and report["run_events"][-1:] == ["run.completed"],
         "trace_matches": matched and bool(steps),
         "edit_fail_feedback_repair_pass": bool(_check_cycle(steps, report["turns"], task["cases"], verified)),
         "bounded_sandbox": bool(steps)

@@ -298,7 +298,7 @@ async def _sample(app, name: str, task: dict) -> dict:
                 "sandbox": result.get("sandbox"),
                 "preview_bytes": sizes,
                 "stderr_preview": result.get("stderr_preview", "")[:500].replace(str(root), "<workspace>"),
-                "bounded": sizes == result.get("preview_bytes") and max(sizes.values()) <= 65536,
+                "bounded": sizes == result.get("preview_bytes") and sum(sizes.values()) <= 65536,
                 "failure_summary": failed[0] if failed and "assert" in stdout else None,
                 "passed": int(passed[1]) if passed else None,
                 "preview": stdout[:1800].replace(str(root), "<workspace>") if shell_request.command == TEST else None,

@@ -22,29 +22,9 @@ from domain.execution import (
     ProcessResult,
     SpoolMetadata,
 )
+from execution.output import preview_pair
 
 _DEFAULT_OUTPUT_LIMIT_BYTES = 64 * 1024
-_TRUNCATION_MARKER = b"...[truncated]..."
-
-
-def _bounded_preview(raw: bytes, limit_bytes: int) -> tuple[str, int]:
-    """返回有界 UTF-8 head/tail 预览及未保留的原始内容字节数。
-
-    非 UTF-8 字节只在模型文本预览中省略；spool 仍按原始 bytes 统计和哈希。
-    """
-    if len(raw) <= limit_bytes:
-        return raw.decode("utf-8", errors="ignore"), 0
-    if limit_bytes <= len(_TRUNCATION_MARKER):
-        preview = raw[:limit_bytes].decode("utf-8", errors="ignore")
-        return preview, len(raw) - len(preview.encode("utf-8"))
-    available = limit_bytes - len(_TRUNCATION_MARKER)
-    head = available // 2
-    tail = available - head
-    tail_bytes = raw[-tail:] if tail else b""
-    head_preview = raw[:head].decode("utf-8", errors="ignore")
-    tail_preview = tail_bytes.decode("utf-8", errors="ignore")
-    omitted = len(raw) - len(head_preview.encode("utf-8")) - len(tail_preview.encode("utf-8"))
-    return head_preview + _TRUNCATION_MARKER.decode("ascii") + tail_preview, omitted
 
 
 def _raw_bytes(value: str | bytes) -> bytes:
@@ -140,8 +120,7 @@ class _FakeExecutionHandle:
         policy = self._scenario.output_policy or OutputPolicy.from_legacy_limit(self._output_limit_bytes())
         stdout_raw = b"".join(self._chunks(_raw_bytes(self._scenario.stdout)))
         stderr_raw = b"".join(self._chunks(_raw_bytes(self._scenario.stderr)))
-        stdout_preview, stdout_omitted = _bounded_preview(stdout_raw, policy.preview_bytes_per_stream)
-        stderr_preview, stderr_omitted = _bounded_preview(stderr_raw, policy.preview_bytes_per_stream)
+        preview = preview_pair(stdout_raw, stderr_raw, policy)
         stdout_allowance = min(policy.spool_bytes_per_stream, policy.spool_bytes_total_per_attempt)
         stdout_spool = _spool("stdout", stdout_raw, stdout_allowance, self._scenario.spool_artifact)
         stderr_allowance = min(
@@ -151,12 +130,12 @@ class _FakeExecutionHandle:
         stderr_spool = _spool("stderr", stderr_raw, stderr_allowance, self._scenario.spool_artifact)
 
         if stdout_raw:
-            self._emit(ProcessEvent.stdout(sequence=self._next_sequence(), data=stdout_preview))
-            if stdout_omitted or stdout_spool.artifact_truncated:
+            self._emit(ProcessEvent.stdout(sequence=self._next_sequence(), data=preview.stdout))
+            if preview.stdout_omitted or stdout_spool.artifact_truncated:
                 self._emit(ProcessEvent.truncated(sequence=self._next_sequence(), data="stdout"))
         if stderr_raw:
-            self._emit(ProcessEvent.stderr(sequence=self._next_sequence(), data=stderr_preview))
-            if stderr_omitted or stderr_spool.artifact_truncated:
+            self._emit(ProcessEvent.stderr(sequence=self._next_sequence(), data=preview.stderr))
+            if preview.stderr_omitted or stderr_spool.artifact_truncated:
                 self._emit(ProcessEvent.truncated(sequence=self._next_sequence(), data="stderr"))
         if self._scenario.spool_artifact is not None:
             self._emit(
@@ -166,22 +145,17 @@ class _FakeExecutionHandle:
                 )
             )
 
-        preview_parts = [part for part in (stdout_preview, stderr_preview) if part]
-        output_preview, combined_omitted = _bounded_preview(
-            "\n".join(preview_parts).encode("utf-8"), policy.preview_bytes_total
-        )
-        self._output_preview = output_preview
-        self._stdout_preview = stdout_preview
-        self._stderr_preview = stderr_preview
-        self._stdout_omitted_bytes = stdout_omitted
-        self._stderr_omitted_bytes = stderr_omitted
+        self._output_preview = preview.combined
+        self._stdout_preview = preview.stdout
+        self._stderr_preview = preview.stderr
+        self._stdout_omitted_bytes = preview.stdout_omitted
+        self._stderr_omitted_bytes = preview.stderr_omitted
         self._stdout_spool = stdout_spool
         self._stderr_spool = stderr_spool
         self._output_truncated = any(
             (
-                stdout_omitted > 0,
-                stderr_omitted > 0,
-                combined_omitted > 0,
+                preview.stdout_omitted,
+                preview.stderr_omitted,
                 stdout_spool.artifact_truncated,
                 stderr_spool.artifact_truncated,
             )

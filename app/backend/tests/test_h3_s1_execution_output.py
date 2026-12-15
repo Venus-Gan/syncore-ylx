@@ -159,3 +159,40 @@ def test_output_policy_defaults_keep_preview_and_spool_budgets_separate():
     assert policy.spool_bytes_total_per_attempt == 16 * 1024 * 1024
     assert policy.on_spool_limit == "truncate"
     assert policy.preview_strategy == "head_tail"
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+async def test_total_preview_budget_counts_both_streams_without_charging_a_separator(tmp_path, delta):
+    from domain.execution import OutputPolicy
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    policy = OutputPolicy(preview_bytes_per_stream=48, preview_bytes_total=48)
+    backend = FakeExecutionBackend(
+        FakeExecutionScenario(stdout="a" * 24, stderr="b" * (24 + delta), output_policy=policy)
+    )
+    handle = await backend.start(_request(tmp_path))
+    result = await handle.wait()
+    assert len(result.stdout_preview.encode()) + len(result.stderr_preview.encode()) == min(48, 48 + delta)
+    assert len(result.output_preview.encode()) <= 48
+    assert result.stdout_preview == "a" * 24 and result.stdout_omitted_bytes == 0
+    assert result.stderr_preview.startswith("b") and result.stderr_preview.endswith("b")
+    assert result.stderr_omitted_bytes == (18 if delta == 1 else 0)
+    assert result.output_truncated is (delta == 1)
+    assert [e.data async for e in handle.events() if e.type == "truncated"] == (["stderr"] if delta == 1 else [])
+    assert result.stderr_spool.observed_bytes == result.stderr_spool.stored_bytes == 24 + delta
+    assert not result.stderr_spool.artifact_truncated
+
+
+async def test_preview_redistributes_short_stream_share_and_counts_invalid_bytes(tmp_path):
+    from domain.execution import OutputPolicy
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    policy = OutputPolicy(preview_bytes_per_stream=32, preview_bytes_total=32)
+    backend = FakeExecutionBackend(
+        FakeExecutionScenario(stdout=b"OK\xff", stderr="始" + "x" * 32 + "终", output_policy=policy)
+    )
+    result = await (await backend.start(_request(tmp_path))).wait()
+    assert result.stdout_preview == "OK" and result.stdout_omitted_bytes == 1
+    assert result.stderr_preview == "始xxx...[truncated]...xxx终"
+    assert result.stderr_omitted_bytes == 26
+    assert result.stdout_spool.stored_bytes == 3 and result.stderr_spool.stored_bytes == 38

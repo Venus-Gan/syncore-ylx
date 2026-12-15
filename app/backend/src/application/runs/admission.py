@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from domain.policy import workspace_sandbox_policy
-from domain.toolchain import ToolchainUnavailable
+from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 from errors import ConflictError, WorkbenchError
 
 
@@ -39,7 +39,7 @@ class AdmissionStore(Protocol):
         message: str,
         runtime_request: Any = None,
         *,
-        toolchain: Any = None,
+        toolchain: ToolchainGrant | None = None,
     ) -> tuple[Any, bool]: ...
 
 

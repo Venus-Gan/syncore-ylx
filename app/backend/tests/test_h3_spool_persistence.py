@@ -607,6 +607,8 @@ async def test_execution_settles_once_without_disclosing_errors(host, fault, mon
         "tool.completed" if fault == "success" else "tool.failed",
     ]
     assert "private" not in json.dumps([e.payload for e in facts])
+    if fault in {"stream", "launch"}:
+        assert facts[-1].payload["preview"] == {"stdout": "", "stderr": "", "truncated": False}
     if fault == "stream":
         assert not any(e["type"] == "execution.stdout" for e in journal.buffers[request.run_id])
         assert facts[-1].payload["unknown_side_effects"]
@@ -661,3 +663,70 @@ async def test_real_execution_records_bounded_facts_and_reopens_raw_bytes(host):
             assert files.read_page(item.id, offset=0, limit=32) == expected
     finally:
         restored.engine.dispose()
+
+
+@pytest.mark.parametrize("exit_code", [0, 7])
+async def test_shell_preview_is_bounded_and_redacted_only_in_durable_summary(host, exit_code):
+    from application.runs.record_execution import execute_tool
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    request = make_request(host)
+    request = replace(request, command=f'cat "{request.scope.runtime_home}/settings" /private/other')
+    stdout = "done\nAPI_TOKEN=hidden-value\n" + str(request.scope.working_root) + "\n" + "界" * 500
+    stderr = (
+        "warning\nghp_exampleValue\nAuthorization: Bearer sensitive-value\nC:\\Users\\tester\\data\n/private/other\n"
+    )
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    backend = FakeExecutionBackend(FakeExecutionScenario(stdout=stdout, stderr=stderr, exit_code=exit_code))
+    summary = await execute_tool(request, backend=backend, journal=journal, include_preview=True)
+    assert summary["stdout_preview"] == stdout and summary["stderr_preview"] == stderr
+    facts = host.durable_events(request.run_id, 0)[1:]
+    assert [e.type for e in facts] == [
+        "tool.started",
+        "execution.started",
+        "execution.exited",
+        "tool.failed" if exit_code else "tool.completed",
+    ]
+    assert facts[0].payload["preview"] == {"stdout": "", "stderr": "", "truncated": False}
+    assert facts[0].payload["preview_bytes"] == {"stdout": 0, "stderr": 0}
+    assert "preview" not in facts[2].payload
+    payload = facts[-1].payload
+    assert payload["preview_bytes"] == {"stdout": len(stdout.encode()), "stderr": len(stderr.encode())}
+    preview = payload["preview"]
+    assert preview["stdout"].startswith("done") and preview["stderr"].startswith("warning")
+    assert "界" in preview["stdout"] and preview["truncated"] and not payload["output_truncated"]
+    assert max(len(preview[k].encode()) for k in ("stdout", "stderr")) <= 512
+    encoded = json.dumps([e.payload for e in facts])
+    for forbidden in (
+        "exampleValue",
+        "hidden-value",
+        "sensitive-value",
+        "tester",
+        "/private/other",
+        str(request.scope.working_root),
+        str(request.scope.runtime_home),
+    ):
+        assert forbidden not in encoded
+    assert any(
+        e["type"] == "execution.stdout" and e["payload"]["data"] == stdout for e in journal.buffers[request.run_id]
+    )
+
+
+async def test_durable_excerpt_omits_detached_tail_and_preserves_safe_head(host):
+    from application.runs.record_execution import execute_tool
+    from domain.execution import OutputPolicy
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    request = make_request(host)
+    journal = EventJournal(host, snapshot_provider=lambda _: {})
+    backend = FakeExecutionBackend(
+        FakeExecutionScenario(
+            stdout="passed\n" + "a" * 100 + "\nPASSWORD=" + "z" * 100 + "hidden-tail",
+            output_policy=OutputPolicy(preview_bytes_per_stream=64, preview_bytes_total=64),
+        )
+    )
+    result = await execute_tool(request, backend=backend, journal=journal, include_preview=True)
+    assert result["stdout_preview"].endswith("hidden-tail")
+    preview = host.durable_events(request.run_id, 0)[-1].payload["preview"]
+    assert preview["truncated"] and preview["stdout"].startswith("passed")
+    assert "hidden-tail" not in preview["stdout"]

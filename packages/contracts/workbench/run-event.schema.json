@@ -171,6 +171,41 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "tool.started",
+              "tool.completed",
+              "tool.failed"
+            ]
+          },
+          "payload": {
+            "properties": {
+              "name": {
+                "const": "shell"
+              }
+            },
+            "required": [
+              "name",
+              "execution_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "preview": {
+                "$ref": "#/$defs/shellPreview"
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -441,6 +476,29 @@
           "type": "string",
           "maxLength": 65536,
           "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "shellPreview": {
+      "type": "object",
+      "description": "Host 脱敏摘录，每流最多 512 UTF-8 字节。truncated 包含执行预览或持久摘录的截断。",
+      "required": [
+        "stdout",
+        "stderr",
+        "truncated"
+      ],
+      "properties": {
+        "stdout": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "stderr": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "truncated": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

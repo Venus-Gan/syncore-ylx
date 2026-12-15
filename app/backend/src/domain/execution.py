@@ -219,6 +219,9 @@ class ExecutionRequest:
         return _policy_hash(self.scope.policy)
 
 
+PREVIEW_TRUNCATION_MARKER = "...[truncated]..."
+
+
 @dataclass(frozen=True, slots=True)
 class OutputPolicy:
     """模型预览与持久 spool 的独立字节预算。"""

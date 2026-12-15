@@ -240,6 +240,8 @@ Run 事件外层至少包含 `version`、`run_id`、`conversation_id`、`operati
 - `a2ui.message`。
 - `artifact.available`。
 
+Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先均分，短流剩余份额可转给另一流，仍受单流上限约束。首尾标记计入预览开销，省略量只计原始字节。持久工具事件另存[脱敏摘录](../../contracts/README.md#工作台执行事件)，实时输出块不落库。RunTrace 展示 patch 的 SHA-256 前 12 位、Attempt 与限制。npm/pnpm 测试脚本的帮助与版本查询不计入测试证据。
+
 原始 LangGraph state、内部 configurable 和未筛选 runtime chunk 不属于对外接口。0021 起每次实际执行都有持久 RunAttempt；SSE 顶层与 payload 携带真实 `attempt_id`，Approval、Artifact、RunEvent 与 AgentInvocation 通过表列关联同一 Attempt。F05 的 `invocation.started/completed/failed/cancelled/timed_out` 事件继续使用父 Run 的 `run_id/attempt_id`，payload 另带 `invocation_id/parent_invocation_id/workspace_expert_id`；子调用不进入消息 delta，也不创建侧栏 Conversation。事件 seq 跨 Attempt 单调递增，新 Attempt 不复用旧序号；Run 状态由 Attempt/HITL 汇总，旧 Run 列只保留兼容投影。
 
 ## 6. 数据结构与存储

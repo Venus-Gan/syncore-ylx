@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from application.runs.change_set import ChangeSetRun
 from domain.change_set import ChangeSet, ChangeSetLimitation
 from domain.execution import ExecutionRequest
 from execution.change_set import ChangeSetBaseline, ChangeSetRecorder
@@ -111,7 +112,7 @@ class HostChangeSetManager:
             state.baseline = None
             state.baseline_attempt_id = None
 
-    async def reconcile_outcome(self, run: Any, attempt_id: str, outcome: str) -> None:
+    async def reconcile_outcome(self, run: ChangeSetRun, attempt_id: str, outcome: str) -> None:
         async with self._lock:
             if self.store.reconcile_change_set_outcome(run.id, attempt_id, outcome):
                 return
@@ -135,7 +136,7 @@ class HostChangeSetManager:
                 home=latest.scope.runtime_home if latest is not None else None,
             )
 
-    async def finalize_run(self, run: Any, attempt_id: str, outcome: str) -> None:
+    async def finalize_run(self, run: ChangeSetRun, attempt_id: str, outcome: str) -> None:
         async with self._lock:
             state = self._states.get(run.id)
             if state is None:
@@ -213,7 +214,9 @@ class HostChangeSetManager:
                 home=state.latest.scope.runtime_home,
             )
 
-    async def _finalize_lost(self, run: Any, attempt_id: str, outcome: str, latest: ExecutionRequest | None) -> None:
+    async def _finalize_lost(
+        self, run: ChangeSetRun, attempt_id: str, outcome: str, latest: ExecutionRequest | None
+    ) -> None:
         activity = self.store.last_shell_start(run.id, attempt_id)
         if activity is None:
             return
@@ -234,7 +237,7 @@ class HostChangeSetManager:
 
     async def _persist(
         self,
-        run: Any,
+        run: ChangeSetRun,
         change_set: ChangeSet,
         *,
         attempt_id: str,
@@ -321,7 +324,7 @@ class HostChangeSetManager:
 
     async def _persist_failure(
         self,
-        run: Any,
+        run: ChangeSetRun,
         attempt_id: str,
         execution_id: str,
         tool_call_id: str,

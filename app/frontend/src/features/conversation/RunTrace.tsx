@@ -308,7 +308,12 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         <div>
           <b>修改文件 · {report?.changed_files?.length ?? 0}</b>
           <ReportList
-            items={(report?.changed_files ?? []).map(file => file.path + '  +' + file.additions + ' -' + file.deletions)}
+            items={(report?.changed_files ?? []).map(file => {
+              const path = file.old_path ? file.old_path + ' → ' + file.path : file.path;
+              const flags = [file.binary && '二进制', file.oversized && '超大文件'].filter(Boolean);
+              if (flags.length) return [path, ...flags, '仅元数据'].join(' · ');
+              return path + '  +' + file.additions + ' -' + file.deletions;
+            })}
             empty="无文件变化证据"
           />
         </div>
@@ -327,16 +332,23 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
                 ? (changeSet.attempt_id.length > 12 ? changeSet.attempt_id.slice(0, 8) : changeSet.attempt_id)
                 : '未知';
               const limits = (changeSet.limitations ?? []).length ? (changeSet.limitations ?? []).join(' / ') : '无限制';
-              const label = changeSet.artifact_id.slice(0, 8) + ' · Attempt ' + attempt + ' · '
+              const digest = changeSet.patch_sha256?.slice(0, 12) || '未知';
+              const label = changeSet.artifact_id.slice(0, 8) + ' · SHA-256 ' + digest + ' · Attempt ' + attempt + ' · '
                 + (changeSet.complete ? '完整' : '不完整') + ' · ' + limits + ' · ' + changeSet.outcome;
               return (
                 <li key={changeSet.artifact_id}>
                   {onDownloadArtifact ? (
-                    <button type="button" className="run-trace-report-link" title={label} onClick={() => onDownloadArtifact(changeSet.artifact_id)}>
+                    <button
+                      type="button"
+                      className="run-trace-report-link"
+                      title={changeSet.patch_sha256 || label}
+                      aria-description={changeSet.patch_sha256 || undefined}
+                      onClick={() => onDownloadArtifact(changeSet.artifact_id)}
+                    >
                       {label}
                     </button>
                   ) : (
-                    <span>{label}</span>
+                    <span title={changeSet.patch_sha256 || undefined}>{label}</span>
                   )}
                 </li>
               );

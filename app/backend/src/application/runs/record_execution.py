@@ -9,8 +9,55 @@ from typing import Any
 
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
-from domain.execution import ExecutionRequest, ProcessResult
+from domain.execution import PREVIEW_TRUNCATION_MARKER, ExecutionRequest, ProcessResult
 from domain.shell import display_command
+
+_DURABLE_PREVIEW_BYTES = 512
+_SENSITIVE_OUTPUT = re.compile(
+    r"(?i)secret|token|password|passwd|api[-_]?key|access[-_]?key|credential|private|authorization|cookie|session|"
+    r"bearer\s|sk-|gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}|[\\/]|[\x00-\x08\x0b-\x1f\x7f]"
+)
+
+
+def _command_display(request: ExecutionRequest) -> str:
+    command = request.command if isinstance(request.command, str) else " ".join(request.command)
+    # 先隐藏实际根路径，再做长度限制，避免截断时泄露路径前缀。
+    for root in (request.scope.working_root, request.scope.runtime_home):
+        command = command.replace(str(root), "[path]").replace(root.as_posix(), "[path]")
+    # 其他绝对路径也可能指向 Host 目录。保留常用空设备名和相对路径。
+    command = re.sub(r"""(?<![\w./])/(?!dev/(?:null|zero)\b)(?=[^/\s'";|&])[^\s'";|&]+""", "[path]", command)
+    return display_command(command)
+
+
+def _durable_stream(text: str, omitted: int) -> tuple[str, bool]:
+    # 被省略部分可能包含敏感值的键名或路径前缀，不能直接公布孤立的尾部。
+    if omitted:
+        text, marker, _ = text.partition(PREVIEW_TRUNCATION_MARKER)
+        if not marker:
+            return "[redacted]", True
+    if "-----BEGIN" in text:
+        return "[redacted]", bool(omitted)
+    # 先按行脱敏再截取，处理带引号的 JSON、认证头、路径和二进制控制符。
+    lines = []
+    size = 0
+    for line in text.splitlines(keepends=True):
+        if _SENSITIVE_OUTPUT.search(line) or display_command(line, truncate=False) != line:
+            line = "[redacted]" + ("\n" if line.endswith("\n") else "")
+        raw = line.encode()
+        if size + len(raw) > _DURABLE_PREVIEW_BYTES:
+            lines.append(raw[: _DURABLE_PREVIEW_BYTES - size].decode(errors="ignore"))
+            return "".join(lines), True
+        lines.append(line)
+        size += len(raw)
+    return "".join(lines), bool(omitted)
+
+
+def _durable_preview(result: ProcessResult | None = None) -> dict:
+    if result is None:
+        return {"stdout": "", "stderr": "", "truncated": False}
+    stdout, out_cut = _durable_stream(result.stdout_preview, result.stdout_omitted_bytes)
+    stderr, err_cut = _durable_stream(result.stderr_preview, result.stderr_omitted_bytes)
+    return {"stdout": stdout, "stderr": stderr, "truncated": out_cut or err_cut}
 
 
 def _exit_summary(result: ProcessResult) -> dict:
@@ -38,6 +85,9 @@ async def execute_tool(
     correlation = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
 
     async def emit(kind: str, **payload: Any) -> None:
+        if kind in {"tool.started", "tool.completed", "tool.failed"}:
+            payload.setdefault("preview_bytes", {"stdout": 0, "stderr": 0})
+            payload.setdefault("preview", _durable_preview())
         await journal.emit(run, kind, {**correlation, **payload}, attempt_id=request.attempt_id)
 
     await emit(
@@ -45,9 +95,7 @@ async def execute_tool(
         name="shell",
         sandbox=request.policy.mode,
         command_summary="shell" if isinstance(request.command, str) else "argv",
-        command_display=display_command(
-            request.command if isinstance(request.command, str) else " ".join(request.command)
-        ),
+        command_display=_command_display(request),
         cwd="working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
     )
     try:
@@ -155,8 +203,12 @@ async def execute_tool(
         if errors:
             summary["spool_errors"] = sorted(errors)
         failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
-        await emit("tool.failed" if failed else "tool.completed", name="shell", **summary)
-        # 只投影给 Agent 工具结果；不进入持久 RunEvent 契约。
+        # 关联或终态不可信的输出不能作为本次调用的持久证据。
+        preview = _durable_preview(
+            result if failure_code in (None, "execution_cancelled", "execution_artifact_failed") else None
+        )
+        await emit("tool.failed" if failed else "tool.completed", name="shell", preview=preview, **summary)
+        # 完整的模型预算预览仅投影给 Agent，持久事件只保留独立脱敏摘录。
         if include_preview:
             summary["stdout_preview"] = result.stdout_preview
             summary["stderr_preview"] = result.stderr_preview

@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-15
-> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 已完成并集成验收（PR #16，待合并 main）
+> 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 已完成并集成验收（PR #16 已合并）
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：无进行中的功能开发。H3 已完成并集成验收，8 张实施票均已关闭，S8 frontier 已清空；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放。尚未合并 main，尚未部署，生产授权条件未放宽。
+> 活动业务工作：无进行中的功能开发。H3 已完成并集成验收，8 张实施票均已关闭，S8 frontier 已清空；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放。已合并 main（PR #16），尚未部署，生产授权条件未放宽。
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -15,7 +15,7 @@
 | H1 存量治理与公共内核 | 已完成 | 代码边界、执行值对象与回归基线已建立，见[路线](roadmap.md) |
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
-| H3 安全 Shell 与编码验证闭环 | 已完成（PR #16，待合并 main） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
+| H3 安全 Shell 与编码验证闭环 | 已完成（PR #16 已合并） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
 | H4–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -35,7 +35,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-15 H3 最终全量验证
 
-在 `d8b660d1ae534e74f8ac67bca2c6547dc959ecbc` 上完成后端全量 **962 passed**、公共契约 **32 passed**、前端 **151 passed**；TypeScript typecheck、Ruff 检查 **244 个文件**、OpenAPI 快照与 TypeScript 生成物一致、文档、跨平台路径和内部架构检查均通过。S8 B3 的 inclusive 与 pages 各 **3/3**，最终生产装配 smoke succeeded；生产 Shell 仅向持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 保持禁用。以上验证仅覆盖 integration 分支与 Linux x86_64 环境；未合并 main、未部署、未执行生产迁移。
+在 `d8b660d1ae534e74f8ac67bca2c6547dc959ecbc` 上完成后端全量 **962 passed**、公共契约 **32 passed**、前端 **151 passed**；TypeScript typecheck、Ruff 检查 **244 个文件**、OpenAPI 快照与 TypeScript 生成物一致、文档、跨平台路径和内部架构检查均通过。S8 B3 的 inclusive 与 pages 各 **3/3**，最终生产装配 smoke succeeded；生产 Shell 仅向持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 保持禁用。以上验证仅覆盖 H3 分支与 Linux x86_64 环境；已合并 main（PR #16），未部署、未执行生产迁移。
 
 ### 2026-12-15 H3-S8 生产装配复验
 
@@ -123,7 +123,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-当前无进行中的功能开发。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 integration 分支集成验收并关闭，S8 frontier 已清空。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；分支尚未合并 main，尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
+当前无进行中的功能开发。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

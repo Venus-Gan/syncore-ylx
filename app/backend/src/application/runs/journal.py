@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any, Protocol
 
+from application.sqlite_write_worker import SQLiteWriteWorker
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
 
@@ -56,6 +57,7 @@ class EventJournal:
         heartbeat_seconds: float = 15.0,
         *,
         snapshot_provider: Callable[[str], dict],
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.buffer_size = buffer_size
@@ -63,6 +65,11 @@ class EventJournal:
         self.buffers: dict[str, deque[dict]] = defaultdict(lambda: deque(maxlen=self.buffer_size))
         self.subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
         self.snapshot_provider = snapshot_provider
+        self.write_worker = write_worker
+        # 同一 Run 的提交与广播必须串行，避免较早 seq 在 worker 中等待时被后一条抢先发布。
+        self._emit_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # 已提交但尚未进入 buffer 的 emit 数；此时 run.seq 已前进，读取方不能误判为缺口。
+        self._inflight: dict[str, int] = defaultdict(int)
 
     async def emit(
         self,
@@ -74,39 +81,66 @@ class EventJournal:
         allow_historical_attempt: bool = False,
     ) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
-        current = self.store.current_attempt_id(run.id)
-        payload_attempt_id = payload.get("attempt_id")
-        if attempt_id is None:
-            attempt_id = payload_attempt_id
-        if payload_attempt_id is not None and attempt_id is not None and payload_attempt_id != attempt_id:
-            raise ValueError("执行事件 Attempt 与载荷不一致")
-        if attempt_id is not None and attempt_id != current and not allow_historical_attempt:
-            raise ValueError("执行事件不属于当前 Attempt")
-        attempt_id = attempt_id if attempt_id is not None else current
-        seq, conversation_id, operation_id = self.store.append_event(
-            run.id,
-            event_type,
-            payload,
-            durable=durable,
-            attempt_id=attempt_id,
-            allow_historical_attempt=allow_historical_attempt,
-        )
-        event = {
-            "version": "1",
-            "run_id": run.id,
-            "conversation_id": conversation_id,
-            "operation_id": operation_id,
-            "attempt_id": attempt_id,
-            "seq": seq,
-            "type": event_type,
-            "payload": {**payload, **({"attempt_id": attempt_id} if attempt_id else {})},
-        }
-        # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
-        self.buffers[run.id].append(event)
-        for queue in list(self.subscribers[run.id]):
-            if not self._offer(queue, event):
-                self._disconnect_subscriber(run.id, queue)
-        return event
+
+        def append() -> tuple[str | None, int, str, str]:
+            current = self.store.current_attempt_id(run.id)
+            payload_attempt_id = payload.get("attempt_id")
+            resolved_attempt_id = payload_attempt_id if attempt_id is None else attempt_id
+            if (
+                payload_attempt_id is not None
+                and resolved_attempt_id is not None
+                and payload_attempt_id != resolved_attempt_id
+            ):
+                raise ValueError("执行事件 Attempt 与载荷不一致")
+            if resolved_attempt_id is not None and resolved_attempt_id != current and not allow_historical_attempt:
+                raise ValueError("执行事件不属于当前 Attempt")
+            resolved_attempt_id = resolved_attempt_id if resolved_attempt_id is not None else current
+            seq, conversation_id, operation_id = self.store.append_event(
+                run.id,
+                event_type,
+                payload,
+                durable=durable,
+                attempt_id=resolved_attempt_id,
+                allow_historical_attempt=allow_historical_attempt,
+            )
+            return resolved_attempt_id, seq, conversation_id, operation_id
+
+        def publish(outcome: tuple[str | None, int, str, str]) -> dict:
+            resolved_attempt_id, seq, conversation_id, operation_id = outcome
+            event = {
+                "version": "1",
+                "run_id": run.id,
+                "conversation_id": conversation_id,
+                "operation_id": operation_id,
+                "attempt_id": resolved_attempt_id,
+                "seq": seq,
+                "type": event_type,
+                "payload": {**payload, **({"attempt_id": resolved_attempt_id} if resolved_attempt_id else {})},
+            }
+            # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
+            self.buffers[run.id].append(event)
+            for queue in list(self.subscribers[run.id]):
+                if not self._offer(queue, event):
+                    self._disconnect_subscriber(run.id, queue)
+            return event
+
+        async with self._emit_locks[run.id]:
+            if self.write_worker is None:
+                return publish(append())
+            self._inflight[run.id] += 1
+            try:
+                future = self.write_worker.submit(append)
+                try:
+                    outcome = await asyncio.shield(future)
+                except asyncio.CancelledError:
+                    # 已提交的序号仍是事实；取消也要等落定并保留这次提交后的发布，
+                    # 否则订阅者只能等到下次心跳才发现 durable 事件。
+                    with contextlib.suppress(Exception):
+                        publish(await asyncio.shield(future))
+                    raise
+                return publish(outcome)
+            finally:
+                self._inflight[run.id] -= 1
 
     @staticmethod
     def _offer(queue: asyncio.Queue, event: dict) -> bool:
@@ -176,12 +210,17 @@ class EventJournal:
                 latest_seq = run.seq
 
                 if latest_seq > cursor and (next_seq is None or next_seq > cursor + 1):
-                    reset = self._reset_event(run, latest_seq, "delta_gap")
-                    cursor = latest_seq
-                    yield reset
-                    continue
+                    if self._inflight.get(run.id, 0) > 0:
+                        # 写事务已提交、buffer 发布尚未执行：这是短暂过渡，不是 seq 缺口。
+                        # 等发布入队后从同一 cursor 继续，不能用 run.reset 跳过已提交序号。
+                        next_seq = None
+                    else:
+                        reset = self._reset_event(run, latest_seq, "delta_gap")
+                        cursor = latest_seq
+                        yield reset
+                        continue
 
-                if next_seq is not None:
+                if next_seq is not None and next_seq == cursor + 1:
                     event = available[next_seq]
                     cursor = next_seq
                     yield event
@@ -189,7 +228,7 @@ class EventJournal:
                         return
                     continue
 
-                if run.status in TERMINAL_STATUSES:
+                if run.status in TERMINAL_STATUSES and self._inflight.get(run.id, 0) == 0:
                     return
 
                 try:

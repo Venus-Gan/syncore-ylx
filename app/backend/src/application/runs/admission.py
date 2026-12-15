@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from application.runs.expert import effective_expert
 from application.runs.locking import locked_many
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
+from application.sqlite_write_worker import SQLiteWriteWorker
 from domain.policy import workspace_sandbox_policy
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 from errors import ConflictError, WorkbenchError
@@ -59,12 +60,20 @@ class RunAdmission:
         store: AdmissionStore,
         runtime: RuntimeAdapter,
         toolchain_resolver: ToolchainGrantResolver | None = None,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.runtime = runtime
         self.toolchain_resolver = toolchain_resolver
+        self.write_worker = write_worker
         self.runtime_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.conversation_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    async def _write(self, operation):
+        """把准入内的完整同步 SQLite 写单元交给有界 worker。"""
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     def locked_runtimes(self, runtime_ids):
         """按 ID 排序获取多个运行身份临界区，避免配置变更与 Run 准入交错。"""
@@ -93,7 +102,7 @@ class RunAdmission:
         run = self.store.get_run(run_id)
         lock_ids = self._lock_ids_for_identity(run)
         async with self.locked_conversations({run.conversation_id}), self.locked_runtimes(lock_ids):
-            return self.store.retry_run(run_id)
+            return await self._write(lambda: self.store.retry_run(run_id))
 
     def _resolve_toolchain(self, *, working_root: Path, readable_roots, writable_roots):
         """resolver 显式失败关闭；解析失败不得回退到无 grant 的系统模式。"""
@@ -127,7 +136,7 @@ class RunAdmission:
             raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
         # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
         if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
-            return self.store.create_run(conversation_id, operation_id, message)
+            return await self._write(lambda: self.store.create_run(conversation_id, operation_id, message))
         # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
         # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
         composition, identity = self.store.resolve_run_composition(current)
@@ -142,10 +151,9 @@ class RunAdmission:
                 identity.scope_id,
                 workspace_id=identity.workspace_id,
             )
-            if (
-                self.store.active_run_for_conversation(conversation_id) is None
-                and self.store.has_active_execution_for_workspace_expert(identity.scope_id)
-            ):
+            if self.store.active_run_for_conversation(
+                conversation_id
+            ) is None and self.store.has_active_execution_for_workspace_expert(identity.scope_id):
                 raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
         expert = effective_expert(identity, current)
         # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
@@ -155,7 +163,7 @@ class RunAdmission:
             if workspace.archived_at is not None:
                 raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
         if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
-            return self.store.create_run(conversation_id, operation_id, message)
+            return await self._write(lambda: self.store.create_run(conversation_id, operation_id, message))
         execution_policy = workspace_sandbox_policy(identity.workspace)
         toolchain = self._resolve_toolchain(
             working_root=Path(identity.workspace),
@@ -169,12 +177,14 @@ class RunAdmission:
                 expert,
                 toolchain_manifest_hash=toolchain.manifest_hash,
             )
-        return self.store.create_run(
-            conversation_id,
-            operation_id,
-            message,
-            runtime_request=runtime_request,
-            composition=composition,
-            identity=identity,
-            toolchain=toolchain,
+        return await self._write(
+            lambda: self.store.create_run(
+                conversation_id,
+                operation_id,
+                message,
+                runtime_request=runtime_request,
+                composition=composition,
+                identity=identity,
+                toolchain=toolchain,
+            )
         )

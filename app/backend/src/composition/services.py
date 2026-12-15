@@ -82,14 +82,16 @@ def build_services(
     settings: Any,
     expert_lifecycle: ExpertService | None = None,
     workspace_expert_lifecycle: WorkspaceExpertService | None = None,
+    sqlite_write_worker: Any | None = None,
 ) -> ApplicationServices:
-    change_sets = HostChangeSetManager(store)
+    change_sets = HostChangeSetManager(store, write_worker=sqlite_write_worker)
     coordinator.attach_change_sets(change_sets)
     shell = HostShellExecutor(
         store,
         lambda grant: BwrapExecutionBackend(toolchain=grant, require_toolchain=True),
         coordinator.journal,
         change_sets=change_sets,
+        write_worker=sqlite_write_worker,
     )
     shell_binder = getattr(getattr(coordinator, "runtime", None), "bind_shell_backend", None)
     if callable(shell_binder):
@@ -135,6 +137,7 @@ def build_services(
             coordinator,
             binding,
             settings.openai_model,
+            write_worker=sqlite_write_worker,
         ),
         experts=ExpertQueries(expert_store),
         expert_commands=ExpertCommands(
@@ -144,12 +147,14 @@ def build_services(
             binding,
             coordinator,
             settings.openai_model,
+            write_worker=sqlite_write_worker,
         ),
         workspace_experts=WorkspaceExpertQueries(workspace_expert_store),
         workspace_expert_commands=WorkspaceExpertCommands(
             workspace_expert_store,
             WorkspaceExpertRuntimeAdapter(coordinator),
             coordinator,
+            write_worker=sqlite_write_worker,
         ),
         memory_commits=MemoryCommitQueries(memory_commit_store),
         memory_commit_commands=MemoryCommitCommands(memory_commit_store),
@@ -162,6 +167,7 @@ def build_services(
             binding,
             spool_cleanup,
             coordinator,
+            write_worker=sqlite_write_worker,
         ),
         providers=ProviderQueries(provider_catalog),
         provider_commands=ProviderCommands(
@@ -170,6 +176,7 @@ def build_services(
             provider_references,
             provider_runtime,
             coordinator,
+            write_worker=sqlite_write_worker,
         ),
         runs=RunQueries(
             RunReaderAdapter(store),

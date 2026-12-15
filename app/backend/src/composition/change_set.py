@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from application.runs.change_set import ChangeSetRun
+from application.sqlite_write_worker import SQLiteWriteWorker
 from domain.change_set import ChangeSet, ChangeSetLimitation
 from domain.execution import ExecutionRequest
 from execution.change_set import ChangeSetBaseline, ChangeSetRecorder
@@ -38,13 +39,25 @@ class _State:
 class HostChangeSetManager:
     """一个 Host 进程内的 Run 级管理器；Recorder 跨 retry 保留到 Host 关闭。"""
 
-    def __init__(self, store: Any, *, max_patch_bytes: int = _DEFAULT_MAX_PATCH_BYTES):
+    def __init__(
+        self,
+        store: Any,
+        *,
+        max_patch_bytes: int = _DEFAULT_MAX_PATCH_BYTES,
+        write_worker: SQLiteWriteWorker | None = None,
+    ):
         if isinstance(max_patch_bytes, bool) or not isinstance(max_patch_bytes, int) or max_patch_bytes < 0:
             raise ValueError("max_patch_bytes 必须是非负整数")
         self.store = store
         self.max_patch_bytes = max_patch_bytes
+        self.write_worker = write_worker
         self._states: dict[str, _State] = {}
         self._lock = asyncio.Lock()
+
+    async def _write(self, operation):
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     async def ensure_baseline(self, request: ExecutionRequest) -> None:
         async with self._lock:
@@ -114,7 +127,7 @@ class HostChangeSetManager:
 
     async def reconcile_outcome(self, run: ChangeSetRun, attempt_id: str, outcome: str) -> None:
         async with self._lock:
-            if self.store.reconcile_change_set_outcome(run.id, attempt_id, outcome):
+            if await self._write(lambda: self.store.reconcile_change_set_outcome(run.id, attempt_id, outcome)):
                 return
             state = self._states.get(run.id)
             if state is None or (not state.execution_started and state.baseline is None):
@@ -297,15 +310,17 @@ class HostChangeSetManager:
             history_limitations,
         )
         try:
-            self.store.save_change_set_patch(
-                run,
-                artifact_id=artifact_id,
-                attempt_id=attempt_id,
-                execution_id=execution_id,
-                tool_call_id=tool_call_id,
-                size=size,
-                content_hash=sha256,
-                metadata=metadata,
+            await self._write(
+                lambda: self.store.save_change_set_patch(
+                    run,
+                    artifact_id=artifact_id,
+                    attempt_id=attempt_id,
+                    execution_id=execution_id,
+                    tool_call_id=tool_call_id,
+                    size=size,
+                    content_hash=sha256,
+                    metadata=metadata,
+                )
             )
         except Exception:
             logger.exception("ChangeSet artifact registration failed", extra={"event": "change_set.artifact_failed"})
@@ -345,15 +360,17 @@ class HostChangeSetManager:
                 failure_code,
             )
             with contextlib.suppress(Exception):
-                self.store.save_change_set_patch(
-                    run,
-                    artifact_id=artifact_id,
-                    attempt_id=attempt_id,
-                    execution_id=execution_id,
-                    tool_call_id=tool_call_id,
-                    size=0,
-                    content_hash=_EMPTY_SHA256,
-                    metadata=metadata,
+                await self._write(
+                    lambda: self.store.save_change_set_patch(
+                        run,
+                        artifact_id=artifact_id,
+                        attempt_id=attempt_id,
+                        execution_id=execution_id,
+                        tool_call_id=tool_call_id,
+                        size=0,
+                        content_hash=_EMPTY_SHA256,
+                        metadata=metadata,
+                    )
                 )
         await self._emit_finalize_failed(run.id, attempt_id, execution_id, tool_call_id, failure_code)
 
@@ -368,18 +385,20 @@ class HostChangeSetManager:
         if self.store.change_set_finalize_failed_exists(run_id, attempt_id):
             return
         try:
-            self.store.append_event(
-                run_id,
-                "change_set.finalize_failed",
-                {
-                    "status": "failed",
-                    "reason": "change_set_finalize_failed",
-                    "error_code": error_code,
-                    "limitation": "finalize_failed",
-                    "execution_id": execution_id,
-                    "tool_call_id": tool_call_id,
-                },
-                attempt_id=attempt_id,
+            await self._write(
+                lambda: self.store.append_event(
+                    run_id,
+                    "change_set.finalize_failed",
+                    {
+                        "status": "failed",
+                        "reason": "change_set_finalize_failed",
+                        "error_code": error_code,
+                        "limitation": "finalize_failed",
+                        "execution_id": execution_id,
+                        "tool_call_id": tool_call_id,
+                    },
+                    attempt_id=attempt_id,
+                )
             )
         except Exception:
             logger.exception("ChangeSet finalize failure event failed", extra={"event": "change_set.event_failed"})

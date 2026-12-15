@@ -6,6 +6,7 @@ from pathlib import Path
 from application.artifacts.ports import ArtifactSpoolCleanup
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
+from application.sqlite_write_worker import SQLiteWriteWorker
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
@@ -50,6 +51,7 @@ class WorkspaceCommands:
         locks: RuntimeLocks,
         bindings: ProviderBindings,
         default_model: str,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.reader = reader
         self.writer = writer
@@ -59,6 +61,12 @@ class WorkspaceCommands:
         self.locks = locks
         self.bindings = bindings
         self.default_model = default_model
+        self.write_worker = write_worker
+
+    async def _write(self, operation):
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return self.writer.create(root_path, name)
@@ -126,23 +134,25 @@ class WorkspaceCommands:
             if next_provider is not None and (provider_or_model_changed or reasoning_changed):
                 self.bindings.validate_reasoning_level(next_provider, next_model, next_reasoning)
 
-            return self.writer.update_runtime_config(
-                workspace_id,
-                prompt=prompt,
-                provider_id=provider_id,
-                provider_id_set=provider_set,
-                model=next_model,
-                thinking=next_thinking,
-                thinking_set=thinking_set,
-                reasoning_level=next_reasoning,
-                reasoning_level_set=reasoning_level_set,
-                expected_revision=expected_revision,
+            return await self._write(
+                lambda: self.writer.update_runtime_config(
+                    workspace_id,
+                    prompt=prompt,
+                    provider_id=provider_id,
+                    provider_id_set=provider_set,
+                    model=next_model,
+                    thinking=next_thinking,
+                    thinking_set=thinking_set,
+                    reasoning_level=next_reasoning,
+                    reasoning_level_set=reasoning_level_set,
+                    expected_revision=expected_revision,
+                )
             )
 
     async def archive(self, workspace_id: str) -> WorkspaceView:
         runtime_homes = self.deletion.runtime_homes_for_workspace(workspace_id)
         async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
-            return self.writer.archive(workspace_id)
+            return await self._write(lambda: self.writer.archive(workspace_id))
 
     def unarchive(self, workspace_id: str) -> WorkspaceView:
         return self.writer.unarchive(workspace_id)

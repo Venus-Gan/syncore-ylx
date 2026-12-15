@@ -9,6 +9,7 @@ from application.conversations.ports import (
 )
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
+from application.sqlite_write_worker import SQLiteWriteWorker
 from application.views import (
     ContextUsageView,
     ConversationParticipantView,
@@ -83,6 +84,7 @@ class ConversationCommands:
         providers: ProviderBindings,
         spools: ArtifactSpoolCleanup,
         locks: RuntimeLocks,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.conversations = conversations
         self.writer = writer
@@ -91,6 +93,12 @@ class ConversationCommands:
         self.providers = providers
         self.spools = spools
         self.locks = locks
+        self.write_worker = write_worker
+
+    async def _write(self, operation):
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     async def create(
         self,
@@ -100,10 +108,10 @@ class ConversationCommands:
         expert_owner_id: str | None = None,
     ) -> ConversationView:
         if expert_owner_id is None:
-            return self.writer.create(workspace_id, title)
+            return await self._write(lambda: self.writer.create(workspace_id, title))
         # 与 Expert 归档共用同一运行身份锁，避免归档检查与新建会话交错。
         async with self.locks.locked_runtimes({expert_owner_id}):
-            return self.writer.create(workspace_id, title, expert_owner_id=expert_owner_id)
+            return await self._write(lambda: self.writer.create(workspace_id, title, expert_owner_id=expert_owner_id))
 
     def rename(self, conversation_id: str, title: str) -> ConversationView:
         return self.writer.rename(conversation_id, title)
@@ -111,7 +119,7 @@ class ConversationCommands:
     async def archive(self, conversation_id: str) -> ConversationView:
         expert = self.experts.effective_expert(conversation_id)
         async with self.locks.locked_runtimes({expert.id}):
-            return self.writer.archive(conversation_id)
+            return await self._write(lambda: self.writer.archive(conversation_id))
 
     def unarchive(self, conversation_id: str) -> ConversationView:
         return self.writer.unarchive(conversation_id)
@@ -139,13 +147,15 @@ class ConversationCommands:
                 else None
             )
             self.providers.validate_reasoning_level(provider_id, model, next_level)
-            return self.writer.update_model(
-                conversation_id,
-                provider_id,
-                model,
-                thinking,
-                next_level,
-                reasoning_level_set,
+            return await self._write(
+                lambda: self.writer.update_model(
+                    conversation_id,
+                    provider_id,
+                    model,
+                    thinking,
+                    next_level,
+                    reasoning_level_set,
+                )
             )
 
     async def attach_participant(
@@ -154,11 +164,11 @@ class ConversationCommands:
         workspace_expert_id: str,
     ) -> ConversationParticipantView:
         async with self.locks.locked_conversations({conversation_id}):
-            return self.writer.attach_participant(conversation_id, workspace_expert_id)
+            return await self._write(lambda: self.writer.attach_participant(conversation_id, workspace_expert_id))
 
     async def detach_participant(self, conversation_id: str, workspace_expert_id: str) -> None:
         async with self.locks.locked_conversations({conversation_id}):
-            self.writer.detach_participant(conversation_id, workspace_expert_id)
+            await self._write(lambda: self.writer.detach_participant(conversation_id, workspace_expert_id))
 
     async def update_next_composition(
         self,
@@ -174,7 +184,7 @@ class ConversationCommands:
         except ValueError as exc:
             raise WorkbenchError("next_composition_invalid", str(exc), 422) from exc
         async with self.locks.locked_conversations({conversation_id}):
-            return self.writer.update_next_composition(conversation_id, next_composition)
+            return await self._write(lambda: self.writer.update_next_composition(conversation_id, next_composition))
 
     async def delete(self, conversation_id: str) -> None:
         expert = self.experts.effective_expert(conversation_id)
@@ -183,4 +193,4 @@ class ConversationCommands:
             # 先完成受管 spool 清理；失败时 checkpoint 与 DB 均保留供重试。
             self.spools.delete_conversation(conversation_id)
             await self.runtime.delete_conversation(expert, conversation_id)
-            self.writer.delete(conversation_id)
+            await self._write(lambda: self.writer.delete(conversation_id))

@@ -15,6 +15,7 @@ from application.runs.journal import (
 )
 from application.runs.loop import ExecutionLoop, safe_error
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
+from application.sqlite_write_worker import SQLiteWriteWorker
 from approval_actions import normalize_hitl_event
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
@@ -46,16 +47,19 @@ class RunCoordinator:
         cancel_timeout_seconds: float = 1.0,
         ask_expert_timeout_seconds: float = 300.0,
         toolchain_resolver: ToolchainGrantResolver | None = None,
+        sqlite_write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.runtime = runtime
+        self.sqlite_write_worker = sqlite_write_worker
         self.change_sets = None
-        self.admission = RunAdmission(store, runtime, toolchain_resolver)
+        self.admission = RunAdmission(store, runtime, toolchain_resolver, write_worker=sqlite_write_worker)
         self.journal = EventJournal(
             store,
             buffer_size=buffer_size,
             heartbeat_seconds=heartbeat_seconds,
             snapshot_provider=self.public_snapshot,
+            write_worker=sqlite_write_worker,
         )
         self.ask_expert = AskExpertService(
             store,
@@ -63,6 +67,7 @@ class RunCoordinator:
             self.journal.emit,
             timeout_seconds=ask_expert_timeout_seconds,
             locks=self.admission,
+            write_worker=sqlite_write_worker,
         )
         binder = getattr(runtime, "bind_ask_expert_backend", None)
         if callable(binder):
@@ -74,12 +79,18 @@ class RunCoordinator:
             normalize_hitl_event=normalize_hitl_event,
             cancel_timeout_seconds=cancel_timeout_seconds,
             ask_expert=self.ask_expert,
+            write_worker=sqlite_write_worker,
         )
 
     def attach_change_sets(self, manager) -> None:
         """由 composition 注入 Run 级 ChangeSet 管理器；loop 不导入 adapter。"""
         self.change_sets = manager
         self.loop.change_sets = manager
+
+    async def _write(self, operation):
+        if self.sqlite_write_worker is None:
+            return operation()
+        return await self.sqlite_write_worker.run(operation)
 
     async def recover_interrupted_change_sets(self) -> None:
         """启动中断后，在接收新 Attempt 前补齐 Shell ChangeSet 的 baseline_lost。"""
@@ -183,11 +194,13 @@ class RunCoordinator:
         result: str,
         note: str | None,
     ) -> None:
-        self.store.settle_unknown_side_effects(
-            run_id,
-            actor=actor,
-            result=result,
-            note=note,
+        await self._write(
+            lambda: self.store.settle_unknown_side_effects(
+                run_id,
+                actor=actor,
+                result=result,
+                note=note,
+            )
         )
 
     async def approve(
@@ -200,14 +213,16 @@ class RunCoordinator:
         expected_interrupt_id: str | None = None,
     ) -> None:
         run = self.store.get_run(run_id)
-        approval_id = self.store.claim_approval(
-            run_id,
-            decision,
-            answer=answer,
-            expected_action_hash=expected_action_hash,
-            expected_interrupt_id=expected_interrupt_id,
+        approval_id = await self._write(
+            lambda: self.store.claim_approval(
+                run_id,
+                decision,
+                answer=answer,
+                expected_action_hash=expected_action_hash,
+                expected_interrupt_id=expected_interrupt_id,
+            )
         )
-        resume = self.store.claimed_resume(run_id)
+        resume = await self._write(lambda: self.store.claimed_resume(run_id))
         resume["answer"] = answer
         logger.info(
             "run approval decided",
@@ -251,3 +266,5 @@ class RunCoordinator:
         finally:
             if self.change_sets is not None:
                 await self.change_sets.close()
+            if getattr(self, "sqlite_write_worker", None) is not None:
+                await self.sqlite_write_worker.close()

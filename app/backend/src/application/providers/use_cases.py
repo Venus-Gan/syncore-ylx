@@ -4,6 +4,7 @@ import re
 
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderCatalog, ProviderReferences, ProviderRuntime, ProviderWriter
+from application.sqlite_write_worker import SQLiteWriteWorker
 from application.views import (
     ProviderDiscoveryResult,
     ProviderDraft,
@@ -50,12 +51,19 @@ class ProviderCommands:
         references: ProviderReferences,
         runtime: ProviderRuntime,
         locks: RuntimeLocks,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.catalog = catalog
         self.writer = writer
         self.references = references
         self.runtime = runtime
         self.locks = locks
+        self.write_worker = write_worker
+
+    async def _write(self, operation):
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     def import_config(self, payload: dict) -> list[ProviderView]:
         return self.catalog.import_config(payload)
@@ -71,17 +79,19 @@ class ProviderCommands:
                 candidate = f"{base}-{suffix}"
                 suffix += 1
             provider_id = candidate
-        return self.writer.create(
-            ProviderDraft(
-                id=provider_id,
-                name=draft.name.strip(),
-                protocol=draft.protocol,
-                base_url=draft.base_url,
-                models_path=draft.models_path,
-                default_headers=draft.default_headers,
-                enabled=draft.enabled,
-                models=draft.models,
-                credential=draft.credential,
+        return await self._write(
+            lambda: self.writer.create(
+                ProviderDraft(
+                    id=provider_id,
+                    name=draft.name.strip(),
+                    protocol=draft.protocol,
+                    base_url=draft.base_url,
+                    models_path=draft.models_path,
+                    default_headers=draft.default_headers,
+                    enabled=draft.enabled,
+                    models=draft.models,
+                    credential=draft.credential,
+                )
             )
         )
 
@@ -96,14 +106,14 @@ class ProviderCommands:
         async with self.locks.locked_runtimes(runtime_ids):
             if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
-            record = self.writer.update(provider_id, patch, models if models_set else None)
+            record = await self._write(lambda: self.writer.update(provider_id, patch, models if models_set else None))
             if runtime_ids:
-                self.references.bump_runtime_revisions(runtime_ids)
+                await self._write(lambda: self.references.bump_runtime_revisions(runtime_ids))
                 await self.runtime.invalidate_runtimes(runtime_ids)
             return record
 
     async def delete(self, provider_id: str) -> None:
-        runtime_ids = self.writer.delete(provider_id)
+        runtime_ids = await self._write(lambda: self.writer.delete(provider_id))
         if runtime_ids:
             await self.runtime.invalidate_runtimes(runtime_ids)
 
@@ -119,9 +129,9 @@ class ProviderCommands:
         async with self.locks.locked_runtimes(runtime_ids):
             if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
-            action()
+            await self._write(action)
             if runtime_ids:
-                self.references.bump_runtime_revisions(runtime_ids)
+                await self._write(lambda: self.references.bump_runtime_revisions(runtime_ids))
                 await self.runtime.invalidate_runtimes(runtime_ids)
 
     async def discover(

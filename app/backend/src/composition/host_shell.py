@@ -11,6 +11,7 @@ from application.runs.change_set import ChangeSetLifecycle
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from application.runs.record_execution import execute_tool
+from application.sqlite_write_worker import SQLiteWriteWorker
 from domain.execution import ExecutionRequest
 from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest, shell_action_hash
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
@@ -37,11 +38,18 @@ class HostShellExecutor:
         backend_factory: BackendFactory,
         journal: EventJournal,
         change_sets: ChangeSetLifecycle | None = None,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.backend_factory = backend_factory
         self.journal = journal
         self.change_sets = change_sets
+        self.write_worker = write_worker
+
+    async def _write(self, operation):
+        if self.write_worker is None:
+            return operation()
+        return await self.write_worker.run(operation)
 
     def _validate_context(self, context: ShellToolContext) -> None:
         try:
@@ -176,10 +184,12 @@ class HostShellExecutor:
             if request.requires_approval:
                 try:
                     # spawn 前最后一跳；失败时不启动 bwrap。
-                    self.store.consume_shell_approval_for_spawn(
-                        request,
-                        context,
-                        expected_action_hash=expected_action_hash,
+                    await self._write(
+                        lambda: self.store.consume_shell_approval_for_spawn(
+                            request,
+                            context,
+                            expected_action_hash=expected_action_hash,
+                        )
                     )
                 except ShellApprovalError as exc:
                     if self.change_sets is not None:

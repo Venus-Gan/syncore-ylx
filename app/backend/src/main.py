@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import WORKSPACE_PICK_PATH, router
+from application.sqlite_write_worker import SQLiteWriteWorker
 from composition import build_services, build_toolchain_resolver
 from config import Settings, get_settings
 from contract_gate import (
@@ -104,6 +105,8 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         settings.secure_database_file()
         store = WorkbenchStore(database_url, settings.data_dir)
         store.ensure_bootstrap(settings.openai_model, settings.workspace_dir)
+        sqlite_write_worker = SQLiteWriteWorker(max_workers=1, max_pending=64)
+        app.state.sqlite_write_worker = sqlite_write_worker
         secrets = SecretStore(
             settings.data_dir,
             mode=settings.secret_store,
@@ -143,6 +146,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             settings.event_buffer_size,
             ask_expert_timeout_seconds=settings.ask_expert_timeout_seconds,
             toolchain_resolver=build_toolchain_resolver(settings),
+            sqlite_write_worker=sqlite_write_worker,
         )
         app.state.services = build_services(
             store=store,
@@ -152,6 +156,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             secret_store=lambda: app.state.secret_store,
             coordinator=app.state.coordinator,
             settings=settings,
+            sqlite_write_worker=sqlite_write_worker,
         )
         await app.state.coordinator.recover_interrupted_change_sets()
         app.state.settings = settings

@@ -1,6 +1,6 @@
 # H4 工作区：长任务可靠性与可控性
 
-> 状态：设计已闭环，13 张实施票已发布；H4 已进入实施，H4-P1（#18）正在开发。当前 frontier 为 [#18 H4-P1](https://github.com/Venus-Gan/syncore-ylx/issues/18)。
+> 状态：设计已闭环，13 张实施票已发布；H4-P1（#18）已有实现，H4-P2（#19）正在开发。当前 frontier 为 [#19 H4-P2](https://github.com/Venus-Gan/syncore-ylx/issues/19)。
 > 本文件只维护阶段范围、票据依赖与证据入口，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -49,4 +49,4 @@
 
 ## 4. 验证边界
 
-H4 已进入实施：H4-P1（#18）的统一实例准入与活动执行身份已有实现和[回归集](../../../app/backend/tests/test_h4_p1_instance_admission.py)，尚未合并，也没有阶段级运行可靠性验收。每张票实施时仍需按 Spec、ADR、直接调用方和测试策略选择回归，并保留独立证据；阶段状态以[项目当前状态](../../status.md)为准。
+H4 已进入实施：H4-P1（#18）的统一实例准入与活动执行身份已有实现和[回归集](../../../app/backend/tests/test_h4_p1_instance_admission.py)；H4-P2（#19）的有界 SQLite 写 worker 与 SSE 等待语义已有实现和[写 worker 回归](../../../app/backend/tests/test_h4_p2_sqlite_write_worker.py)、[SSE 等待语义回归](../../../app/backend/tests/test_h4_p2_sse_wait_semantics.py)，均尚未合并，也没有阶段级运行可靠性验收。每张票实施时仍需按 Spec、ADR、直接调用方和测试策略选择回归，并保留独立证据；阶段状态以[项目当前状态](../../status.md)为准。

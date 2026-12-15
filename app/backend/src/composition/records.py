@@ -445,4 +445,7 @@ def run_trace_view(payload: dict[str, Any]) -> RunTraceView:
             )
             for item in payload.get("invocations") or []
         ],
+        commands=payload.get("commands") or [],
+        change_sets=payload.get("change_sets") or [],
+        report=payload.get("report") or {},
     )

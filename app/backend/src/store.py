@@ -1050,7 +1050,12 @@ class WorkbenchStore:
             return list(
                 session.scalars(
                     select(ArtifactRecord)
-                    .options(undefer(ArtifactRecord.change_set_metadata))
+                    .options(
+                        undefer(ArtifactRecord.change_set_metadata),
+                        undefer(ArtifactRecord.attempt_id),
+                        undefer(ArtifactRecord.execution_id),
+                        undefer(ArtifactRecord.tool_call_id),
+                    )
                     .where(
                         ArtifactRecord.run_id == run_id,
                         ArtifactRecord.root_kind == "change_set_patch",

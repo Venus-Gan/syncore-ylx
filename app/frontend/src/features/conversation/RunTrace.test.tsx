@@ -1,4 +1,4 @@
-import {cleanup, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {ExecutionSnapshot, Run, RunAttempt} from '../../api/types';
 import {RunTrace} from './RunTrace';
@@ -197,5 +197,57 @@ describe('RunTrace 请求级组合', () => {
       />,
     );
     expect(screen.getByText(/请求组合 · WorkspaceExpert workspace-expert-1234 · 2 位参与者 · cccccccc/)).toBeInTheDocument();
+  });
+});
+
+describe('RunTrace 编码报告', () => {
+  it('展示修改文件、命令退出码、patch 链接与验证边界', () => {
+    const onDownloadArtifact = vi.fn();
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1',
+          status: 'succeeded',
+          usage: null,
+          started_at: NOW,
+          ended_at: NOW,
+          steps: [],
+          commands: [{
+            run_id: 'run-1', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-1', command_display: 'pytest -q', status: 'completed',
+            exit_code: 0, timed_out: false, cancelled: false, unknown_side_effects: false,
+            output_limit_reached: false, duration_ms: 12, artifact_ids: [], error_code: null,
+          }],
+          change_sets: [{
+            artifact_id: 'abcd1234efgh', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-1', complete: true, limitations: [], history_limitations: [],
+            files: [{path: 'src/a.ts', status: 'modified', binary: false, oversized: false, additions: 2, deletions: 1}],
+            summary: {files: 1, added: 0, modified: 1, deleted: 0, renamed: 0, type_changed: 0, binary: 0, oversized: 0, additions: 2, deletions: 1},
+            patch_sha256: 'a'.repeat(64), patch_size: 12, outcome: 'succeeded', attempts: [],
+          }],
+          report: {
+            status: 'verified',
+            changed_files: [{path: 'src/a.ts', status: 'modified', binary: false, oversized: false, additions: 2, deletions: 1}],
+            verified_tests: [{tool_call_id: 'call-1', command_display: 'pytest -q', exit_code: 0}],
+            unverified: [],
+            limitations: [],
+          },
+        }}
+        onDownloadArtifact={onDownloadArtifact}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('编码报告')).toBeInTheDocument();
+    expect(screen.getByText(/修改文件 · 1/)).toBeInTheDocument();
+    expect(screen.getByText(/src\/a.ts/)).toBeInTheDocument();
+    expect(screen.getAllByText(/pytest -q exit 0/).length).toBeGreaterThan(0);
+    expect(screen.getByText('已验证')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /abcd1234/}));
+    expect(onDownloadArtifact).toHaveBeenCalledWith('abcd1234efgh');
   });
 });

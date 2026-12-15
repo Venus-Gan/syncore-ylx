@@ -846,6 +846,36 @@ async def test_change_set_patch_http_full_and_paged_download(tmp_path: Path, cli
         ).status_code
         == 403
     )
+    store.append_event(
+        run.id,
+        "tool.started",
+        {
+            "name": "shell",
+            "execution_id": "execution-http",
+            "tool_call_id": "call-http",
+            "command_display": "pytest -q",
+        },
+        attempt_id=artifact.attempt_id,
+    )
+    store.append_event(
+        run.id,
+        "tool.completed",
+        {
+            "name": "shell",
+            "execution_id": "execution-http",
+            "tool_call_id": "call-http",
+            "exit_code": 0,
+            "artifact_ids": [],
+        },
+        attempt_id=artifact.attempt_id,
+    )
+    trace = client.get(f"/api/workbench/runs/{run.id}/trace")
+    assert trace.status_code == 200
+    body = trace.json()
+    assert body["commands"][0]["command_display"] == "pytest -q"
+    assert body["commands"][0]["exit_code"] == 0
+    assert body["change_sets"][0]["artifact_id"] == artifact.id
+    assert body["report"]["status"] == "unverified"
 
 
 @POSIX_ONLY
@@ -1267,3 +1297,4 @@ async def test_reconcile_outcome_persists_missing_artifact_with_actual_outcome(t
     assert len(artifacts) == 1
     assert artifacts[0].change_set_metadata["outcome"] == "interrupted"
     assert artifacts[0].change_set_metadata["complete"] is False
+    assert artifacts[0].change_set_metadata["attempts"][0]["attempt_id"] == attempt_id

@@ -1069,6 +1069,19 @@ details[open].run-trace.is-live .run-trace-steps { order: 1; }
 .run-trace-executor { margin: 0; padding: 7px 8px 0; color: var(--text-faint); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
 .run-trace-composition { margin: 0; padding: 2px 8px 0; color: var(--text-faint); font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
 .run-trace.is-settled .run-trace-steps { border-top: 1px solid var(--line); }
+.run-trace-report { border-top: 1px solid var(--line); padding: 8px; }
+.run-trace-report h4 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; color: var(--text-soft); font-size: 10px; font-weight: 600; }
+.run-trace-report-status { color: var(--text-faint); font-size: 9px; font-weight: 500; }
+.run-trace-report-status.is-verified { color: var(--success); }
+.run-trace-report-status.is-unverified { color: var(--danger); }
+.run-trace-report-grid, .run-trace-report-validation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.run-trace-report-validation { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.run-trace-report-grid b, .run-trace-report-validation b { display: block; margin-bottom: 3px; color: var(--text-faint); font-size: 9px; font-weight: 600; }
+.run-trace-report-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 9px; line-height: 1.4; }
+.run-trace-report-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-trace-report-list li.is-empty { color: var(--text-faint); }
+.run-trace-report-link { display: block; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: var(--accent-readable); font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.run-trace-report-link:hover { text-decoration: underline; }
 @keyframes run-live-breath {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent); opacity: 1; }
   70% { box-shadow: 0 0 0 7px transparent; opacity: 0.72; }

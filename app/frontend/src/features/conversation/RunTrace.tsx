@@ -9,6 +9,7 @@ interface RunTraceProps {
   approval: ApprovalPayload | null;
   historical?: HistoricalTrace | null;
   onOpenSettings?: () => void;
+  onDownloadArtifact?: (artifactId: string) => void;
 }
 
 type MutableTraceStep = {-readonly [K in keyof RunTraceStep]: RunTraceStep[K]};
@@ -182,7 +183,40 @@ function invocationRows(invocations: readonly RunInvocation[]): {invocation: Run
 }
 
 /** 运行中状态贴底；终态/开始答复后汇总到顶部，过程默认折叠。 */
-export function RunTrace({run, events, reasoning, draft, approval, historical, onOpenSettings}: RunTraceProps) {
+const reasonLabels: Record<string, string> = {
+  non_test_command: '非测试命令',
+  test_failed: '测试失败',
+  test_unknown: '结果未知',
+  test_timed_out: '测试超时',
+  test_cancelled: '测试取消',
+  test_output_limit: '输出超限',
+  change_set_missing: '缺少 ChangeSet',
+  change_set_incomplete: 'ChangeSet 不完整',
+  history_incomplete: '历史证据不完整',
+  no_test_evidence: '没有测试证据',
+};
+
+const limitationLabels: Record<string, string> = {
+  non_git_workspace: '非 Git 工作区',
+  ignored_shell_writes: '忽略文件写入未归因',
+  submodule_unattributed: '子模块未归因',
+  baseline_lost: '基线丢失',
+  finalize_failed: '收尾失败',
+  patch_oversized: 'patch 超限',
+};
+
+function ReportList({items, empty}: {items: readonly string[]; empty: string}) {
+  const visible = items.slice(0, 6);
+  return (
+    <ul className="run-trace-report-list">
+      {visible.map(item => <li key={item}>{item}</li>)}
+      {!visible.length && <li className="is-empty">{empty}</li>}
+      {items.length > visible.length && <li className="is-empty">还有 {items.length - visible.length} 项</li>}
+    </ul>
+  );
+}
+
+export function RunTrace({run, events, reasoning, draft, approval, historical, onOpenSettings, onDownloadArtifact}: RunTraceProps) {
   if (!run) return null;
   const terminal = terminalStatuses.has(run.status);
   const answering = !terminal && Boolean(draft.trim());
@@ -191,6 +225,9 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
   const attempt = currentAttempt(run.attempts ?? [], run.active_attempt_id);
   const executor = executorLabel(attempt);
   const composition = compositionLabel(run.composition, attempt);
+  const report = historical?.report ?? null;
+  const changeSets = historical?.change_sets ?? [];
+  const commands = (historical?.commands ?? []).filter(command => command.command_display);
   if (steps.length === 0 && invocations.length === 0 && !terminal) return null;
   const lastTool = [...steps].reverse().find(step => step.kind === 'tool' && step.status === 'running');
   const current = approval
@@ -263,6 +300,65 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
     </ol>
   );
 
+  const reportBlock = report || changeSets.length ? (
+    <section className="run-trace-report" aria-label="编码报告">
+      <h4>
+        编码报告
+        {report && <span className={'run-trace-report-status is-' + report.status}>{report.status === 'verified' ? '已验证' : '未验证'}</span>}
+      </h4>
+      <div className="run-trace-report-grid">
+        <div>
+          <b>修改文件 · {report?.changed_files?.length ?? 0}</b>
+          <ReportList
+            items={(report?.changed_files ?? []).map(file => file.path + '  +' + file.additions + ' -' + file.deletions)}
+            empty="无文件变化证据"
+          />
+        </div>
+        <div>
+          <b>命令退出码</b>
+          <ReportList
+            items={commands.map(command => command.command_display + '  exit ' + (command.exit_code === null ? 'unknown' : command.exit_code))}
+            empty="无 shell 命令"
+          />
+        </div>
+        <div>
+          <b>ChangeSet / patch</b>
+          <ul className="run-trace-report-list">
+            {changeSets.map(changeSet => (
+              <li key={changeSet.artifact_id}>
+                {onDownloadArtifact ? (
+                  <button type="button" className="run-trace-report-link" onClick={() => onDownloadArtifact(changeSet.artifact_id)}>
+                    {changeSet.artifact_id.slice(0, 8)} · {changeSet.patch_size}B · {changeSet.outcome}
+                  </button>
+                ) : (
+                  <span>{changeSet.artifact_id.slice(0, 8)} · {changeSet.patch_size}B · {changeSet.outcome}</span>
+                )}
+              </li>
+            ))}
+            {!changeSets.length && <li className="is-empty">没有可下载 patch</li>}
+          </ul>
+        </div>
+      </div>
+      <div className="run-trace-report-validation">
+        <div>
+          <b>已验证测试</b>
+          <ReportList items={(report?.verified_tests ?? []).map(test => test.command_display + '  exit 0')} empty="无通过测试证据" />
+        </div>
+        <div>
+          <b>未验证原因</b>
+          <ReportList
+            items={(report?.unverified ?? []).map(item => reasonLabels[item.reason] ?? item.reason)}
+            empty="无未验证项"
+          />
+        </div>
+        <div>
+          <b>限制</b>
+          <ReportList items={(report?.limitations ?? []).map(item => limitationLabels[item] ?? item)} empty="无额外限制" />
+        </div>
+      </div>
+    </section>
+  ) : null;
+
   const errorNotice = terminal && run.error ? (
     <section className="run-error-notice" role="alert">
       <strong>运行错误详情</strong>
@@ -281,6 +377,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
           {composition && <p className="run-trace-composition">{composition}</p>}
           {stepList}
           {invocationList}
+          {reportBlock}
         </details>
         {errorNotice}
       </>
@@ -304,6 +401,7 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
       {composition && <p className="run-trace-composition">{composition}</p>}
       {stepList}
       {invocationList}
+      {reportBlock}
     </details>
   );
 }

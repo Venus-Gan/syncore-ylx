@@ -90,3 +90,10 @@ mise exec -- python scripts/check_docs.py
 4. 读取、分页和删除统一 `dirfd + O_NOFOLLOW`；校验目录/文件 owner、mode、单链接、打开前后身份及 hash/size。Conversation/Workspace 清理复用该安全删除，不直接 unlink；失败保留记录供重试，本阶段不实现全局 GC、自动 commit/rollback、最终 RunTrace 报告视图或前端。
 5. 0033 只新增可空 `change_set_metadata`，旧行保持 NULL；[迁移 Runbook](../../runbooks/0033-change-set-patch.md)记录重复升级、部分 DDL、备份恢复与有行降级守卫。生产 revision 仍为 0028。
 6. 生产 Shell 白名单、真实模型报告和跨平台准入仍属于后续票，不能以本阶段测试替代。
+
+## 7. 阶段 B2 RunTrace 与编码报告
+
+- RunTrace 的 `commands` 来自 durable `tool.started/completed/failed`，按 run/attempt/execution/tool_call 关联；只使用已持久化的脱敏 `command_display`、退出码与超时/取消/未知/输出限制标志，不重新执行或猜测。
+- `change_sets` 来自 `change_set_metadata` 与受管 Artifact，提供可下载 patch artifact_id、complete/limitations、files/summary、patch hash/size、outcome、attempts/history_limitations；不返回临时 tree OID 或 patch 正文。
+- 报告仅将明确识别的 pytest、`uv run pytest`、`pnpm/npm test`、vitest、ruff 等测试命令且 `exit_code=0` 列为 verified；失败、非测试、unknown、ChangeSet 不完整、baseline_lost、非 Git、ignored 和无测试证据进入 unverified/limitations。
+- 前端只在现有 RunTrace 折叠区增加修改文件、命令退出码、patch 授权链接和 verified/unverified 报告，不改变整体布局或样式系统；模型仍只看到摘要与 ID。

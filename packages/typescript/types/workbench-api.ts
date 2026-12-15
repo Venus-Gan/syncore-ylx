@@ -1953,6 +1953,144 @@ export type components = {
             /** Ended At */
             readonly ended_at: string | null;
         };
+        /** RunTraceAttemptDTO */
+        readonly RunTraceAttemptDTO: {
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Change Set Id */
+            readonly change_set_id: string;
+            /** Complete */
+            readonly complete: boolean;
+            /** Files */
+            readonly files?: readonly components["schemas"]["RunTraceFileDTO"][];
+        };
+        /** RunTraceChangeSetDTO */
+        readonly RunTraceChangeSetDTO: {
+            /** Artifact Id */
+            readonly artifact_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Execution Id */
+            readonly execution_id: string;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Complete */
+            readonly complete: boolean;
+            /** Limitations */
+            readonly limitations?: readonly string[];
+            /** History Limitations */
+            readonly history_limitations?: readonly string[];
+            /** Files */
+            readonly files?: readonly components["schemas"]["RunTraceFileDTO"][];
+            readonly summary: components["schemas"]["RunTraceChangeSummaryDTO"];
+            /** Patch Sha256 */
+            readonly patch_sha256: string;
+            /** Patch Size */
+            readonly patch_size: number;
+            /** Outcome */
+            readonly outcome: string;
+            /** Attempts */
+            readonly attempts?: readonly components["schemas"]["RunTraceAttemptDTO"][];
+        };
+        /** RunTraceChangeSummaryDTO */
+        readonly RunTraceChangeSummaryDTO: {
+            /**
+             * Files
+             * @default 0
+             */
+            readonly files: number;
+            /**
+             * Added
+             * @default 0
+             */
+            readonly added: number;
+            /**
+             * Modified
+             * @default 0
+             */
+            readonly modified: number;
+            /**
+             * Deleted
+             * @default 0
+             */
+            readonly deleted: number;
+            /**
+             * Renamed
+             * @default 0
+             */
+            readonly renamed: number;
+            /**
+             * Type Changed
+             * @default 0
+             */
+            readonly type_changed: number;
+            /**
+             * Binary
+             * @default 0
+             */
+            readonly binary: number;
+            /**
+             * Oversized
+             * @default 0
+             */
+            readonly oversized: number;
+            /**
+             * Additions
+             * @default 0
+             */
+            readonly additions: number;
+            /**
+             * Deletions
+             * @default 0
+             */
+            readonly deletions: number;
+        };
+        /** RunTraceCommandDTO */
+        readonly RunTraceCommandDTO: {
+            /** Run Id */
+            readonly run_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Execution Id */
+            readonly execution_id: string;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Command Display */
+            readonly command_display: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "running" | "completed" | "failed" | "unknown";
+            /** Exit Code */
+            readonly exit_code?: number | null;
+            /**
+             * Timed Out
+             * @default false
+             */
+            readonly timed_out: boolean;
+            /**
+             * Cancelled
+             * @default false
+             */
+            readonly cancelled: boolean;
+            /**
+             * Unknown Side Effects
+             * @default false
+             */
+            readonly unknown_side_effects: boolean;
+            /**
+             * Output Limit Reached
+             * @default false
+             */
+            readonly output_limit_reached: boolean;
+            /** Duration Ms */
+            readonly duration_ms?: number | null;
+            /** Artifact Ids */
+            readonly artifact_ids?: readonly string[];
+            /** Error Code */
+            readonly error_code?: string | null;
+        };
         /** RunTraceDTO */
         readonly RunTraceDTO: {
             /** Run Id */
@@ -1971,6 +2109,56 @@ export type components = {
             readonly steps?: readonly components["schemas"]["RunTraceStepDTO"][];
             /** Invocations */
             readonly invocations?: readonly components["schemas"]["RunInvocationDTO"][];
+            /** Commands */
+            readonly commands?: readonly components["schemas"]["RunTraceCommandDTO"][];
+            /** Change Sets */
+            readonly change_sets?: readonly components["schemas"]["RunTraceChangeSetDTO"][];
+            readonly report?: components["schemas"]["RunTraceReportDTO"] | null;
+        };
+        /** RunTraceFileDTO */
+        readonly RunTraceFileDTO: {
+            /** Path */
+            readonly path: string;
+            /** Status */
+            readonly status: string;
+            /** Old Path */
+            readonly old_path?: string | null;
+            /**
+             * Binary
+             * @default false
+             */
+            readonly binary: boolean;
+            /**
+             * Oversized
+             * @default false
+             */
+            readonly oversized: boolean;
+            /**
+             * Additions
+             * @default 0
+             */
+            readonly additions: number;
+            /**
+             * Deletions
+             * @default 0
+             */
+            readonly deletions: number;
+        };
+        /** RunTraceReportDTO */
+        readonly RunTraceReportDTO: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "verified" | "unverified";
+            /** Changed Files */
+            readonly changed_files?: readonly components["schemas"]["RunTraceFileDTO"][];
+            /** Verified Tests */
+            readonly verified_tests?: readonly components["schemas"]["RunTraceVerifiedTestDTO"][];
+            /** Unverified */
+            readonly unverified?: readonly components["schemas"]["RunTraceUnverifiedDTO"][];
+            /** Limitations */
+            readonly limitations?: readonly string[];
         };
         /** RunTraceStepDTO */
         readonly RunTraceStepDTO: {
@@ -1996,6 +2184,21 @@ export type components = {
             readonly duration_ms?: number | null;
             /** Detail */
             readonly detail?: string | null;
+        };
+        /** RunTraceUnverifiedDTO */
+        readonly RunTraceUnverifiedDTO: {
+            /** Reason */
+            readonly reason: string;
+            readonly command?: components["schemas"]["RunTraceCommandDTO"] | null;
+        };
+        /** RunTraceVerifiedTestDTO */
+        readonly RunTraceVerifiedTestDTO: {
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Command Display */
+            readonly command_display: string;
+            /** Exit Code */
+            readonly exit_code: number;
         };
         /** SecretStoreStatusDTO */
         readonly SecretStoreStatusDTO: {

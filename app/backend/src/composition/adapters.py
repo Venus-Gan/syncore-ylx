@@ -996,6 +996,7 @@ class RunTraceAdapter:
                 run,
                 list(self.store.durable_events(run_id, 0)),
                 self.store.invocations_for_run(run_id),
+                self.store.change_set_artifacts_for_run(run_id),
             )
         )
 

@@ -128,7 +128,9 @@ class HostChangeSetManager:
                 attempt_id=attempt_id,
                 execution_id=execution_id,
                 tool_call_id=tool_call_id,
-                attempts=(),
+                attempts=(change_set,),
+                prior_attempts=state.prior_attempts,
+                history_limitations=state.prior_limitations,
                 outcome=outcome,
                 home=latest.scope.runtime_home if latest is not None else None,
             )

@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S7 B1 ChangeSet 生命周期、受管 patch 读取/分页、0033 运维与本票定向验证已完成，待 Lead 验收；S6/S5/S3 已分别完成隔离验收，生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S7 B2 RunTrace 编码报告与最终验收切片实施中；S7 B1 ChangeSet 生命周期、受管 patch 读取/分页和 0033 运维已完成定向验证；生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -32,6 +32,10 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-15 H3-S7 B2 RunTrace 编码报告
+
+[H3-S7 B2](work/h3/s7-changeset.md)：RunTrace 新增 commands/change_sets/report。命令从 durable tool.started/completed/failed 事件合并，携带 run/attempt/execution/tool_call、脱敏 command_display、exit_code、timed_out/cancelled/unknown/output_limit 与 Artifact IDs；ChangeSet 投影可下载 patch Artifact、complete/limitations、files/summary、patch hash/size、outcome、attempts/history_limitations，不暴露临时 tree OID 或 patch 正文。报告只把明确识别的 pytest/uv run pytest/pnpm|npm test/vitest/ruff 且 exit_code=0 的命令列为 verified；失败、非测试、unknown、ChangeSet 不完整及无测试证据均进入 unverified/limitations。前端 Inspector RunTrace 增加紧凑报告区，patch 仍走会话授权下载。验证：后端全量 887 passed、公共契约 30 passed、前端 Vitest 148 passed、TypeScript typecheck、Ruff、OpenAPI 一致性、文档、跨平台路径和内部架构检查通过；未执行真实模型验收或生产 Shell 开放。
 
 ### 2026-12-15 H3-S7 B1 ChangeSet 生命周期与受管 Patch
 

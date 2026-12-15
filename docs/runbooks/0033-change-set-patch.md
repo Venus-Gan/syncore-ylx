@@ -12,7 +12,7 @@
 - 支持旧版本：0032_h3_shell_approvals 及之前的现有迁移链。
 - 仅给 artifacts 增加可空 JSON 列 change_set_metadata；保存 ChangeSet 的文件事实、摘要、baseline、limitations、patch hash/size 与逐 Attempt 摘要。
 - 不修改既有 Artifact 行；旧行保持 NULL，旧普通附件与 execution_spool 行为不变。
-- 不修改 API 字段、RunEvent Schema 或客户端类型；change_set_patch 使用独立 Artifact 授权和下载分支。
+- DDL 不修改 API 字段；本次变更已有 RunEvent/TypeScript 变化（change_set.finalize_failed 与生成物），见 [S7 证据](../work/h3/s7-changeset.md)。change_set_patch 使用独立 Artifact 授权和下载分支。
 - 生产数据根仍停留在 0028_h2_snapshot_prompt；本迁移只在隔离库和后续受控升级中执行。
 
 ## Expand / Contract 阶段

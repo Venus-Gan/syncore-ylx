@@ -124,3 +124,29 @@ def test_ancestor_symlink_and_writable_ancestor_fail_closed(tmp_path: Path):
     finally:
         tmp_path.chmod(0o700)
     assert path.exists()
+
+
+@POSIX_ONLY
+def test_delete_uses_open_root_fd_when_path_is_swapped(tmp_path: Path, monkeypatch):
+    import hashlib
+
+    store, path = _store(tmp_path)
+    root = store.root
+    moved = tmp_path / "moved-root"
+    real_unlink = os.unlink
+    swapped = False
+
+    def swapping_unlink(name, *, dir_fd=None):
+        nonlocal swapped
+        if not swapped and name == path.name and dir_fd is not None:
+            swapped = True
+            os.rename(root, moved)
+            root.mkdir(0o700)
+            (root / path.name).write_bytes(b"replacement")
+        return real_unlink(name, dir_fd=dir_fd)
+
+    monkeypatch.setattr("execution.change_set_store.os.unlink", swapping_unlink)
+    store.delete(ARTIFACT_ID, size=len(CONTENT), sha256=hashlib.sha256(CONTENT).hexdigest())
+    assert swapped
+    assert not (moved / path.name).exists()
+    assert (root / path.name).read_bytes() == b"replacement"

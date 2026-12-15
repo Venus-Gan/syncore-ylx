@@ -53,7 +53,7 @@
 
 `ChangeSetRecorder` 以一个 Run 为生命周期；每个 Attempt 调用 begin/finish，保存自己的 delta。`aggregate(run_id)` 使用首个 Attempt 的基线与最后一个 after 生成累计 ChangeSet，并保留每个 Attempt 的 ChangeSet 作为中间证据。
 
-如果中途工作根不再是 Git（或先非 Git 后恢复 Git），累计结果显式 `complete=false`、`limitations=("non_git_workspace",)`，不会伪造跨缺口累计，也不会因首摘要不一致抛异常。Recorder 状态不跨进程恢复；阶段 B 在 Run 终态统一 `finish`、`aggregate`、写 Artifact 和 `close`。同一 Attempt 的多条 standing 命令只复用一次基线；显式重试创建新 Attempt 和新基线，并生成独立 Artifact。
+如果中途工作根不再是 Git（或先非 Git 后恢复 Git），累计结果显式 `complete=false`、`limitations=("non_git_workspace",)`，不会伪造跨缺口累计，也不会因首摘要不一致抛异常。Recorder 状态不跨进程恢复；阶段 B 在 Run 终态统一 `finish`、`aggregate` 和写 Artifact；Recorder 不随 Run 终态关闭，只在 Host 关闭且活动 Run 结算完成后 close。同一 Attempt 的多条 standing 命令只复用一次基线；显式重试创建新 Attempt 和新基线，并生成独立 Artifact。
 
 ## 5. 验证证据
 
@@ -84,7 +84,7 @@ mise exec -- python scripts/check_docs.py
 
 ## 6. 阶段 B 实现
 
-1. `HostChangeSetManager` 在 `HostShellExecutor` 首次 spawn 前调用 `begin`；同一 Run/Attempt 的后续命令复用基线。Run 终态由 `ExecutionLoop` 调用 `finish`、`aggregate`、持久化和 `close`。
+1. `HostChangeSetManager` 在 `HostShellExecutor` 首次 spawn 前调用 `begin`；同一 Run/Attempt 的后续命令复用基线。Run 终态由 `ExecutionLoop` 调用 `finish`、`aggregate` 和持久化；Recorder 只在 Host 关闭且活动 Run 结算完成后由 Coordinator 关闭。
 2. 成功、失败、取消、审批拒绝和异常均走同一终态结算；`finish`/持久化失败写 `finalize_failed`，跨重启无基线写 `baseline_lost`，不以空结果冒充没有变化。
 3. patch 写入 `runtime_home/change_set_patch/<artifact-id>.patch`（0700 owner 目录、0600 单链接文件）；Artifact 元数据保存 `files`、`summary`、`baseline_kind/digest`、`complete`、`limitations`、`patch_sha256`、`patch_size`、Run/Attempt/Execution/tool_call 关联和逐 Attempt 摘要。下载使用独立授权链，核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home 精确映射和 metadata 关联；支持完整与 offset/limit 1–65536 分页，offset=size 返回空页，超出 416，不暴露 scratch tree OID。
 4. 读取、分页和删除统一 `dirfd + O_NOFOLLOW`；校验目录/文件 owner、mode、单链接、打开前后身份及 hash/size。Conversation/Workspace 清理复用该安全删除，不直接 unlink；失败保留记录供重试，本阶段不实现全局 GC、自动 commit/rollback、最终 RunTrace 报告视图或前端。

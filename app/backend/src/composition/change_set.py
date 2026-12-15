@@ -65,7 +65,6 @@ class HostChangeSetManager:
                 return
             if state.baseline is not None:
                 if state.baseline_attempt_id == request.attempt_id:
-                    state.latest = request
                     return
                 raise RuntimeError("change_set_attempt_pending")
             if request.attempt_id in state.closed_attempts:
@@ -77,7 +76,6 @@ class HostChangeSetManager:
             )
             state.baseline = baseline
             state.baseline_attempt_id = request.attempt_id
-            state.latest = request
             state.execution_started = False
 
     def _load_prior(self, run_id: str) -> tuple[tuple[dict, ...], tuple[str, ...], bool]:
@@ -98,6 +96,7 @@ class HostChangeSetManager:
         async with self._lock:
             state = self._states.get(request.run_id)
             if state is not None and state.baseline_attempt_id == request.attempt_id:
+                state.latest = request
                 state.execution_started = True
 
     async def discard_baseline(self, request: ExecutionRequest) -> None:
@@ -111,6 +110,28 @@ class HostChangeSetManager:
             await state.recorder.discard(state.baseline)
             state.baseline = None
             state.baseline_attempt_id = None
+
+    async def reconcile_outcome(self, run: Any, attempt_id: str, outcome: str) -> None:
+        async with self._lock:
+            if self.store.reconcile_change_set_outcome(run.id, attempt_id, outcome):
+                return
+            state = self._states.get(run.id)
+            if state is None or (not state.execution_started and state.baseline is None):
+                return
+            latest = state.latest
+            execution_id = latest.execution_id if latest is not None else "unknown"
+            tool_call_id = latest.tool_call_id if latest is not None else "unknown"
+            change_set = _incomplete(run.id, attempt_id, execution_id, "baseline_lost")
+            await self._persist(
+                run,
+                change_set,
+                attempt_id=attempt_id,
+                execution_id=execution_id,
+                tool_call_id=tool_call_id,
+                attempts=(),
+                outcome=outcome,
+                home=latest.scope.runtime_home if latest is not None else None,
+            )
 
     async def finalize_run(self, run: Any, attempt_id: str, outcome: str) -> None:
         async with self._lock:
@@ -139,10 +160,7 @@ class HostChangeSetManager:
                 final_set = series.aggregate
                 attempts = series.attempts
                 if state.prior_evidence:
-                    limitations = tuple(
-                        dict.fromkeys((*final_set.limitations, *state.prior_limitations, "baseline_lost"))
-                    )
-                    final_set = replace(final_set, complete=False, limitations=limitations)
+                    final_set = replace(final_set, complete=False)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -156,10 +174,7 @@ class HostChangeSetManager:
                     final_set = _incomplete(run.id, attempt_id, state.latest.execution_id, "finalize_failed")
                     attempts = ()
                 if state.prior_evidence:
-                    limitations = tuple(
-                        dict.fromkeys((*final_set.limitations, *state.prior_limitations, "baseline_lost"))
-                    )
-                    final_set = replace(final_set, complete=False, limitations=limitations)
+                    final_set = replace(final_set, complete=False)
                 await self._persist(
                     run,
                     final_set,
@@ -168,6 +183,7 @@ class HostChangeSetManager:
                     tool_call_id=state.latest.tool_call_id,
                     attempts=attempts,
                     prior_attempts=state.prior_attempts,
+                    history_limitations=state.prior_limitations,
                     outcome=outcome,
                     home=state.latest.scope.runtime_home,
                     failure_code=failure_code,
@@ -190,6 +206,7 @@ class HostChangeSetManager:
                 tool_call_id=state.latest.tool_call_id,
                 attempts=attempts,
                 prior_attempts=state.prior_attempts,
+                history_limitations=state.prior_limitations,
                 outcome=outcome,
                 home=state.latest.scope.runtime_home,
             )
@@ -225,6 +242,7 @@ class HostChangeSetManager:
         outcome: str,
         home: Any,
         prior_attempts: tuple[dict, ...] = (),
+        history_limitations: tuple[str, ...] = (),
         failure_code: str | None = None,
     ) -> bool:
         if self.store.change_set_artifact(run.id, attempt_id) is not None:
@@ -271,6 +289,7 @@ class HostChangeSetManager:
             outcome,
             failure_code,
             prior_attempts,
+            history_limitations,
         )
         try:
             self.store.save_change_set_patch(
@@ -375,6 +394,29 @@ async def _close_quietly(recorder: ChangeSetRecorder) -> None:
         logger.exception("ChangeSet scratch cleanup failed", extra={"event": "change_set.cleanup_failed"})
 
 
+def _merge_attempt_entries(prior: tuple[dict, ...], current: tuple[ChangeSet, ...]) -> list[dict]:
+    entries: dict[str, dict] = {}
+    order: list[str] = []
+    for item in prior:
+        attempt_id = item.get("attempt_id")
+        if not isinstance(attempt_id, str):
+            continue
+        if attempt_id not in entries:
+            order.append(attempt_id)
+        entries[attempt_id] = item
+    for change_set in current:
+        attempt_id = change_set.attempt_id
+        if attempt_id not in entries:
+            order.append(attempt_id)
+        entries[attempt_id] = {
+            "attempt_id": change_set.attempt_id,
+            "change_set_id": change_set.change_set_id,
+            "complete": change_set.complete,
+            "files": [asdict(file) for file in change_set.files],
+        }
+    return [entries[attempt_id] for attempt_id in order]
+
+
 def _metadata(
     change_set: ChangeSet,
     run_id: str,
@@ -385,6 +427,7 @@ def _metadata(
     outcome: str,
     failure_code: str | None = None,
     prior_attempts: tuple[dict, ...] = (),
+    history_limitations: tuple[str, ...] = (),
 ) -> dict:
     payload = {
         "schema_version": 1,
@@ -403,18 +446,8 @@ def _metadata(
         "patch_sha256": change_set.patch_sha256,
         "patch_size": len(change_set.patch),
         "outcome": outcome,
-        "attempts": [
-            *prior_attempts,
-            *[
-                {
-                    "attempt_id": item.attempt_id,
-                    "change_set_id": item.change_set_id,
-                    "complete": item.complete,
-                    "files": [asdict(file) for file in item.files],
-                }
-                for item in attempts
-            ],
-        ],
+        "history_limitations": list(history_limitations),
+        "attempts": _merge_attempt_entries(prior_attempts, attempts),
     }
     if failure_code is not None:
         payload["failure_code"] = failure_code

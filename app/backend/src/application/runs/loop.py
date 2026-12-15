@@ -500,6 +500,7 @@ class ExecutionLoop:
                     extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
                 )
                 return False
+            await self._reconcile_change_set_outcome(run, attempt_id, target)
             if target != "succeeded":
                 self.store.cancel_pending_approvals(run.id)
                 self.store.resolve_approval(run.id, success=False)
@@ -515,6 +516,20 @@ class ExecutionLoop:
                 allow_historical_attempt=True,
             )
             return True
+
+    async def _reconcile_change_set_outcome(self, run, attempt_id: str | None, outcome: str) -> None:
+        if self.change_sets is None or not attempt_id:
+            return
+        reconcile = getattr(self.change_sets, "reconcile_outcome", None)
+        if not callable(reconcile):
+            return
+        try:
+            await reconcile(run, attempt_id, outcome)
+        except Exception:
+            logger.exception(
+                "change set outcome reconciliation failed",
+                extra={"event": "change_set.reconcile_failed"},
+            )
 
     async def _finalize_change_set(self, run, outcome: str, attempt_id: str | None = None) -> None:
         if self.change_sets is None:
@@ -585,6 +600,7 @@ class ExecutionLoop:
                 if current.status in TERMINAL_STATUSES:
                     return False
                 raise
+            await self._reconcile_change_set_outcome(run, attempt_id, resolved)
             self.store.cancel_pending_approvals(run.id)
             self.store.cancel_shell_approvals(run.id)
             self.store.resolve_approval(run.id, success=False)

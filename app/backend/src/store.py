@@ -1027,6 +1027,24 @@ class WorkbenchStore:
                 )
             )
 
+    def reconcile_change_set_outcome(self, run_id: str, attempt_id: str, outcome: str) -> bool:
+        with self.sessions.begin() as session:
+            item = session.scalar(
+                select(ArtifactRecord).where(
+                    ArtifactRecord.run_id == run_id,
+                    ArtifactRecord.attempt_id == attempt_id,
+                    ArtifactRecord.root_kind == "change_set_patch",
+                )
+            )
+            if item is None:
+                return False
+            metadata = dict(item.change_set_metadata or {})
+            metadata["outcome"] = outcome
+            if outcome != "succeeded":
+                metadata["complete"] = False
+            item.change_set_metadata = metadata
+            return True
+
     def change_set_artifacts_for_run(self, run_id: str) -> list[ArtifactRecord]:
         with self.sessions() as session:
             return list(

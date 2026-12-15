@@ -136,7 +136,7 @@ async def test_standing_commands_reuse_attempt_baseline_and_persist_downloadable
     assert len(artifacts) == 1
     artifact = artifacts[0]
     assert artifact.attempt_id == first.attempt_id
-    assert artifact.execution_id == "execution-2"
+    assert artifact.execution_id == "execution-1"
     assert artifact.change_set_metadata["complete"] is False
     assert "ignored_shell_writes" in artifact.change_set_metadata["limitations"]
     assert artifact.change_set_metadata["summary"]["files"] == 1
@@ -954,7 +954,8 @@ async def test_restart_retry_carries_baseline_lost_evidence_and_attempts(tmp_pat
         latest = artifacts[-1]
         assert latest.attempt_id != first_attempt
         assert latest.change_set_metadata["complete"] is False
-        assert "baseline_lost" in latest.change_set_metadata["limitations"]
+        assert "baseline_lost" in latest.change_set_metadata["history_limitations"]
+        assert "baseline_lost" not in latest.change_set_metadata["limitations"]
         assert {item["attempt_id"] for item in latest.change_set_metadata["attempts"]} >= {
             first_attempt,
             request.attempt_id,
@@ -1111,7 +1112,9 @@ async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_
     state = manager._states[run.id]
     assert state.baseline is not None
     await manager.finalize_run(run, context.attempt_id, "failed")
-    assert len(_artifacts(store, run.id)) == 1
+    artifacts = _artifacts(store, run.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].change_set_metadata["tool_call_id"] == "call-standing"
 
 
 @POSIX_ONLY
@@ -1192,3 +1195,75 @@ async def test_repeated_cancel_does_not_duplicate_finalize_or_consume_baseline(t
     await asyncio.wait_for(asyncio.gather(first, second), timeout=2)
     assert store.get_run(run.id).status == "cancelled"
     assert manager.calls == ["cancelled"]
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_host_close_reconciles_succeeded_artifact_to_interrupted_run(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    run = store.get_run(run.id)
+    store.transition(run.id, ("pending",), "running")
+
+    class SlowSucceededManager(HostChangeSetManager):
+        def __init__(self):
+            super().__init__(store)
+            self.finalized = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def finalize_run(self, run, attempt_id, outcome):
+            await super().finalize_run(run, attempt_id, "succeeded")
+            self.finalized.set()
+            await self.release.wait()
+
+    manager = SlowSucceededManager()
+    request = _request(store, run, scope, execution_id="execution-close-reconcile")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "close.txt").write_text("close\n", encoding="utf-8")
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=manager,
+    )
+    close = asyncio.create_task(loop._settle_cancel(run, "host_closing", "interrupted"))
+    await asyncio.wait_for(manager.finalized.wait(), timeout=3)
+    assert store.get_run(run.id).status == "running"
+    manager.release.set()
+    assert await asyncio.wait_for(close, timeout=3) is True
+    assert store.get_run(run.id).status == "interrupted"
+    artifact = _artifacts(store, run.id)[0]
+    assert artifact.change_set_metadata["outcome"] == "interrupted"
+    assert artifact.change_set_metadata["complete"] is False
+
+
+def test_attempt_history_deduplicates_by_id_and_preserves_order():
+    from composition.change_set import _incomplete, _merge_attempt_entries
+
+    prior = (
+        {"attempt_id": "a", "change_set_id": "a" * 32, "complete": False, "files": []},
+        {"attempt_id": "a", "change_set_id": "a" * 32, "complete": False, "files": []},
+    )
+    current = (
+        _incomplete("run-dedupe", "a", "execution-a", "baseline_lost"),
+        _incomplete("run-dedupe", "b", "execution-b", "baseline_lost"),
+    )
+    merged = _merge_attempt_entries(prior, current)
+    assert [item["attempt_id"] for item in merged] == ["a", "b"]
+    assert len(merged) == 2
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_reconcile_outcome_persists_missing_artifact_with_actual_outcome(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    attempt_id = store.current_attempt_id(run.id)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-reconcile-missing")
+    await manager.ensure_baseline(request)
+    await manager.mark_execution_started(request)
+    await manager.reconcile_outcome(run, attempt_id, "interrupted")
+    artifacts = _artifacts(store, run.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].change_set_metadata["outcome"] == "interrupted"
+    assert artifacts[0].change_set_metadata["complete"] is False

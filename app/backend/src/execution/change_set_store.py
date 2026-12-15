@@ -143,39 +143,44 @@ class ChangeSetPatchStore:
         name = self._name(artifact_id)
         root_fd = self._open_root(create=False)
         try:
-            before = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-            self._check_file(before)
-            if before.st_size != size:
-                raise PermissionError("change_set_patch 长度不符")
-            fd = os.open(name, os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=root_fd)
-            try:
-                opened = os.fstat(fd)
-                after_open = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-                for info in (opened, after_open):
-                    self._check_file(info)
-                    if not os.path.samestat(before, info) or info.st_size != size:
-                        raise PermissionError("change_set_patch 打开前身份变化")
-                chunks: list[bytes] = []
-                remaining = size + 1
-                while remaining:
-                    chunk = os.read(fd, min(remaining, 65536))
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-                    remaining -= len(chunk)
-                after_read = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
-                if not os.path.samestat(before, after_read) or after_read.st_size != size:
-                    raise PermissionError("change_set_patch 读取后身份变化")
-            finally:
-                os.close(fd)
+            content = self._read_verified_fd(root_fd, name, size=size, sha256=sha256)
         finally:
             os.close(root_fd)
-        content = b"".join(chunks)
-        if len(content) != size or hashlib.sha256(content).hexdigest() != sha256:
-            raise PermissionError("change_set_patch 摘要不符")
         if offset == size or limit is None:
             return content[offset:]
         return content[offset : offset + limit]
+
+    @staticmethod
+    def _read_verified_fd(root_fd: int, name: str, *, size: int, sha256: str) -> bytes:
+        before = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+        ChangeSetPatchStore._check_file(before)
+        if before.st_size != size:
+            raise PermissionError("change_set_patch 长度不符")
+        fd = os.open(name, os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=root_fd)
+        try:
+            opened = os.fstat(fd)
+            after_open = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            for info in (opened, after_open):
+                ChangeSetPatchStore._check_file(info)
+                if not os.path.samestat(before, info) or info.st_size != size:
+                    raise PermissionError("change_set_patch 打开前身份变化")
+            chunks: list[bytes] = []
+            remaining = size + 1
+            while remaining:
+                chunk = os.read(fd, min(remaining, 65536))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            after_read = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            if not os.path.samestat(before, after_read) or after_read.st_size != size:
+                raise PermissionError("change_set_patch 读取后身份变化")
+        finally:
+            os.close(fd)
+        content = b"".join(chunks)
+        if len(content) != size or hashlib.sha256(content).hexdigest() != sha256:
+            raise PermissionError("change_set_patch 摘要不符")
+        return content
 
     def delete(self, artifact_id: str, *, size: int | None = None, sha256: str | None = None) -> None:
         name = self._name(artifact_id)
@@ -192,7 +197,7 @@ class ChangeSetPatchStore:
             if size is not None or sha256 is not None:
                 if size is None or sha256 is None:
                     raise ValueError("change_set_patch 删除校验参数不完整")
-                self.read_verified(artifact_id, size=size, sha256=sha256)
+                self._read_verified_fd(root_fd, name, size=size, sha256=sha256)
             after = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
             if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino):
                 raise PermissionError("change_set_patch 删除前文件身份变化")

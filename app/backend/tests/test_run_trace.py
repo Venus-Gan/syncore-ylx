@@ -368,7 +368,13 @@ def test_legacy_empty_execution_upgrades_once_and_e2_stays_separate():
         event(4, "tool.completed", {"tool_call_id": "call-1", "execution_id": "e2", "exit_code": 0}),
     ]
     trace = build_run_trace(run, events)
-    assert [(item["execution_id"], item["status"]) for item in trace["commands"]] == [
-        ("e1", "failed"),
-        ("e2", "completed"),
-    ]
+    assert len(trace["commands"]) == 2
+    first = trace["commands"][0]
+    assert first["execution_id"] == "e1"
+    assert first["status"] == "failed"
+    assert first["exit_code"] == 1
+    assert first["tool_call_id"] == "call-1"
+    second = trace["commands"][1]
+    assert second["execution_id"] == "e2"
+    assert second["status"] == "completed"
+    assert second["exit_code"] == 0

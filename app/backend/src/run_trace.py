@@ -117,7 +117,13 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
         key = (attempt_id, execution_id, call_id)
         command = commands.get(key)
         legacy_key = (attempt_id, "", call_id)
-        if command is None and execution_id and legacy_key in commands:
+        legacy_command = commands.get(legacy_key)
+        if (
+            command is None
+            and execution_id
+            and legacy_command is not None
+            and legacy_command["execution_id"] in {"", execution_id}
+        ):
             command = commands.pop(legacy_key)
             command["execution_id"] = execution_id
             key = (attempt_id, execution_id, call_id)

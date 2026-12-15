@@ -1,6 +1,6 @@
 # H3 工作区：安全 Shell 与编码验证闭环
 
-> 状态：设计已闭环，8 张实施票已发布；S1–S6 已完成集成验收。后续边界见各票。
+> 状态：设计已闭环，8 张实施票已发布；S1–S7 已完成集成验收。后续边界见各票。
 > 本文件只维护阶段范围、证据入口和票据依赖，不复制 Spec 字段或实施进度。
 
 ## 1. 正式事实源
@@ -23,7 +23,7 @@
 | H3-S4 | [#11 进程身份与统一生命周期](https://github.com/Venus-Gan/syncore-ylx/issues/11) | #9 | 超时/取消/关闭、后代回收、PID 复用保护 |
 | H3-S5 | [#12 大输出 Spool Artifact 与事件](https://github.com/Venus-Gan/syncore-ylx/issues/12) | #11 | 8/16 MiB、截断继续、授权读取、删除生命周期与三层事件 |
 | H3-S6 | [#13 Shell 工具与精确升级审批](https://github.com/Venus-Gan/syncore-ylx/issues/13) | #10、#12 | 已集成验收：A 最小输入与一次性 hash/TTL 审批；B1 HostShellExecutor、真实 standing sandbox 与 git_write 单次审批；B2 Agent shell 工具、人类审批接线、默认关闭装配与复审修复；[A 证据](s6-shell-approval.md)、[B1 证据](s6-b1-host-shell.md)、[B2 证据](s6-b2-agent-tool.md)，白名单仍关闭 |
-| H3-S7 | [#14 ChangeSet 与编码验证报告](https://github.com/Venus-Gan/syncore-ylx/issues/14) | #13 | 脏工作区、多 Attempt、非 Git 限制、patch 与 RunTrace；[阶段 A/B1/B2 证据](s7-changeset.md) |
+| H3-S7 | [#14 ChangeSet 与编码验证报告](https://github.com/Venus-Gan/syncore-ylx/issues/14) | #13 | 已集成验收：脏工作区、多 Attempt、非 Git 限制、patch 与 RunTrace；[阶段 A/B1/B2 证据](s7-changeset.md) |
 | H3-S8 | [#15 真实编码闭环验收与生产开放](https://github.com/Venus-Gan/syncore-ylx/issues/15) | #14 | 真实模型、多任务采样，通过后才开放生产 Shell |
 
 依赖图：
@@ -34,7 +34,7 @@
           #11 → #12 ─┴→ #13 → #14 → #15
 ~~~
 
-当前 frontier 为 #14；S6 已完成集成验收并释放 #14，生产 shell 仍未开放，真实模型与生产开放属于 #15。S3/S5 已完成集成验收，不提前并行修改同一接缝。
+当前 frontier 为 #15；S7 已完成集成验收并释放 #15，生产 shell 仍未开放，真实模型与生产开放属于 #15。S3/S5 已完成集成验收，不提前并行修改同一接缝。
 
 ## 3. 固定边界
 
@@ -45,4 +45,4 @@
 
 ## 4. 验证边界
 
-当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收，以及 S5 输出/spool、授权读取与 Workspace/Run 删除生命周期集成验收、S6 Shell 工具与精确审批集成验收。生产 Shell、审批、ChangeSet 和真实模型成功率仍待后续票验证。不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。
+当前已完成源码调研、设计评审、Issue 回读、S1 Fake 契约、S2 真实 bwrap、S3 ToolchainGrant 快照和 S4 进程生命周期集成验收，以及 S5 输出/spool、授权读取与 Workspace/Run 删除生命周期集成验收、S6 Shell 工具与精确审批集成验收、S7 ChangeSet 与编码报告集成验收。生产 Shell、审批、ChangeSet 和真实模型成功率仍待后续票验证。不能以 Spec、ADR、Issue 状态或单票测试代替后续完成证据。

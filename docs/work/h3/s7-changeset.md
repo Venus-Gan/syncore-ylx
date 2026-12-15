@@ -1,6 +1,6 @@
 # H3-S7 阶段 A/B：私有 ChangeSet 捕获、生命周期与持久 Artifact
 
-> 状态：阶段 A/B1 已实现；B2 RunTrace 与编码报告已实现，待 Lead 验收。真实模型与生产 Shell 仍未开放。
+> 状态：阶段 A/B1/B2 已完成集成验收。真实模型与生产 Shell 仍未开放。
 > 事实源：Issue #14、[H3 Spec §2.5、§7](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
 ## 1. 范围与接缝

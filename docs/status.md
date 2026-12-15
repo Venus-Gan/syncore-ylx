@@ -4,7 +4,7 @@
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H3 分支验证；S7 B2 RunTrace 编码报告与最终验收切片已实现，待 Lead 验收；S7 B1 ChangeSet 生命周期、受管 patch 读取/分页和 0033 运维已完成定向验证；生产 Shell 仍未开放
+> 活动业务工作：H3 分支验证；S7 ChangeSet、受管 patch、RunTrace 编码报告与最终验收切片已完成集成验收；生产 Shell 仍未开放
 
 本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)。
 
@@ -110,7 +110,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，S6-A 已完成双轴清账，S6-B1 等待 Lead 验收；依赖与验收见[H3 工作区](work/h3/index.md)。
+H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`）。合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。已清理 27 个本地已合并分支与 3 个远端已合并分支，仓库只保留 `main` 主线。H3 的 8 张实施票为 GitHub Issues #8–#15，分支实施中，S6、S7 已完成集成验收，当前 frontier 为 #15；依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

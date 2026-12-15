@@ -11,6 +11,8 @@ regexes = [
 
 [[allowlists]]
 description = "H3 Shell 审批测试使用的假凭据样例，不是真实凭据"
+condition = "AND"
+paths = ['''^app/backend/tests/test_h3_shell_approval\.py$''']
 regexes = [
   '''cookie-secret-123''',
   '''url-pass-987''',

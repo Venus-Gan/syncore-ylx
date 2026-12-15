@@ -27,7 +27,8 @@ async def test_binary_streams_have_distinct_host_files_and_paged_reads(tmp_path)
     backend = BwrapExecutionBackend()
     result = await (await backend.start(request)).wait()
     await backend.close()
-    assert result.exit_code == 7 and not result.output_truncated
+    assert result.exit_code == 7 and result.output_truncated
+    assert result.stdout_omitted_bytes == 1 and result.stderr_omitted_bytes == 0
     root = request.scope.runtime_home / "execution_spool"
     store = ExecutionSpool(root, request.attempt_id)
     assert result.stdout_spool.artifact_id != result.stderr_spool.artifact_id
@@ -69,7 +70,8 @@ async def test_real_dual_stream_quota_keeps_true_tail_and_exit(tmp_path, delta):
         assert meta.sha256 == hashlib.sha256(expected).hexdigest()
         assert store.read_page(meta.artifact_id, offset=quota - 5, limit=9) == expected[quota - 5 :]
         assert preview.startswith(fill.decode()) and preview.endswith(tail.decode())
-        assert omitted == size - 65536 + len(b"...[truncated]...")
+        assert len(preview.encode()) == 32768
+        assert omitted == size - 32768 + len(b"...[truncated]...")
     assert sum([len(e.data.encode()) async for e in handle.events() if e.stream]) <= 2 * 65536
 
 
@@ -271,3 +273,25 @@ async def test_stalled_disk_does_not_publish_a_late_write_after_drain_deadline(t
         await backend.close()
     assert await asyncio.to_thread(discarded.wait, 2)
     assert not list(root.glob("*/*"))
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+async def test_real_pair_preview_matches_fake_at_total_boundary(tmp_path, delta):
+    from execution.fake import FakeExecutionBackend, FakeExecutionScenario
+
+    stdout = "界" * 8
+    stderr = "b" * (24 + delta)
+    request = _request(tmp_path, command=f"printf '{stdout}'; printf '{stderr}' >&2")
+    policy = OutputPolicy(preview_bytes_per_stream=48, preview_bytes_total=48)
+    backend = BwrapExecutionBackend(output_policy=policy)
+    handle = await backend.start(request)
+    result = await handle.wait()
+    await backend.close()
+    fake = FakeExecutionBackend(FakeExecutionScenario(stdout=stdout, stderr=stderr, output_policy=policy))
+    expected = await (await fake.start(request)).wait()
+    assert len(result.stdout_preview.encode()) + len(result.stderr_preview.encode()) <= 48
+    assert result.stdout_preview == expected.stdout_preview == stdout
+    assert result.stderr_preview == expected.stderr_preview
+    assert result.stderr_omitted_bytes == expected.stderr_omitted_bytes == (18 if delta == 1 else 0)
+    assert result.output_truncated is expected.output_truncated is (delta == 1)
+    assert [e.data async for e in handle.events() if e.type == "truncated"] == (["stderr"] if delta == 1 else [])

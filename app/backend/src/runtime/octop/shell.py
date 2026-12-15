@@ -39,11 +39,15 @@ def _arguments(args: ShellArgs) -> dict[str, Any]:
 
 
 def _safe_preview(value: object, context: ShellToolContext) -> str:
+    # 占位符也算模型预览字节，脱敏不能扩大已分配的单流或双流总预算。
+    def mask(source: str, label: str) -> str:
+        return label if len(label) <= len(source.encode()) else "*"
+
     text = str(value or "")
     for root, label in ((context.scope.working_root, "<workspace>"), (context.scope.runtime_home, "<runtime>")):
-        text = text.replace(root.as_posix(), label)
-    text = re.sub(r"sk-[A-Za-z0-9_-]{4,}", "[redacted]", text)
-    text = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[redacted]", text)
+        text = text.replace(root.as_posix(), mask(root.as_posix(), label))
+    text = re.sub(r"sk-[A-Za-z0-9_-]{4,}", lambda m: mask(m[0], "[redacted]"), text)
+    text = re.sub(r"(?i)(bearer\s+)([A-Za-z0-9._~+/=-]+)", lambda m: m[1] + mask(m[2], "[redacted]"), text)
     return text
 
 

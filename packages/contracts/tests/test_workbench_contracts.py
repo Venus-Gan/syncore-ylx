@@ -240,3 +240,15 @@ def test_openapi_run_trace_report_and_legacy_compatibility():
     assert {"artifact_id", "complete", "limitations", "files", "patch_sha256", "outcome", "attempts"} <= set(change_set)
     report = schemas["RunTraceReportDTO"]["properties"]
     assert {"status", "changed_files", "verified_tests", "unverified", "limitations"} <= set(report)
+
+
+def test_host_shell_preview_is_optional_bounded_and_closed():
+    validator = jsonschema.Draft202012Validator(load("workbench/run-event.schema.json"))
+    preview = {"stdout": "x" * 512, "stderr": "", "truncated": True}
+    for kind in ("tool.started", "tool.completed", "tool.failed"):
+        payload = {"name": "shell", "execution_id": "exec-1"}
+        validator.validate(event(kind, payload))
+        validator.validate(event(kind, {**payload, "preview": preview}))
+        for invalid in ({"path": "x"}, {"stdout": "x" * 513}, {"stderr": "x" * 513}, {"truncated": 1}):
+            assert not validator.is_valid(event(kind, {**payload, "preview": {**preview, **invalid}}))
+    validator.validate(event("tool.completed", {"name": "read_file", "preview": "legacy"}))

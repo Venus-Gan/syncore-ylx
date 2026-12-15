@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-15 — H3 输出与编码证据修复
+
+- [工作台](history/agent-workbench/2026-12.md)统一限制双流预览，在 RunTrace 展示 patch 摘要，并排除帮助与版本查询产生的假测试证据。[RunEvent v1](contracts/README.md#工作台执行事件)为 Host Shell 持久事件增加可选脱敏摘录，兼容旧回放。
+
 ## 2026-12-15 — H3-S6 B2 Agent Shell 工具与人类审批接线
 
 - 新增默认关闭的 Agent `shell` 工具，模型参数统一经 ShellToolRequest.from_model_arguments；standing 可连续调用，升级通过 interrupt 暂停，只有携带 expected_action_hash 的真实人类 HTTP 决策才能 claim/cancel shell 审批并恢复执行。shell_approvals 复用既有 ApprovalDTO/SSE/UI，旧 Approval 兼容；工具结果只返回脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭，真实模型留给 #15。详见[B2 证据](work/h3/s6-b2-agent-tool.md)。

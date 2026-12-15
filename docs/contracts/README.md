@@ -22,7 +22,9 @@
 
 [RunEvent v1](../../packages/contracts/workbench/run-event.schema.json) 的执行事件由 Host EventJournal 生产，经 Run SSE 交给 Web API 消费。四类新事件都要求关联当前 Attempt、Execution 和工具调用，外层与载荷中的 Attempt 必须相同；Host 还会校验实际归属。启动与退出是持久事实；标准输出和错误输出是有界实时块，不能从历史事件还原文件。块内 sequence 是执行内顺序，重连仍使用外层 Run seq，缺口按 run.reset 处理。
 
-旧事件形状不变。严格穷举类型的客户端应先更新[生成的类型](../../packages/typescript/types/workbench-events.ts)再接收新事件。载荷约束以 JSON Schema 为准，TypeScript 的事件名联合不替代运行时校验。无新增 HTTP 接口；Artifact ID 不是下载授权。
+Host 的 execute_tool 在带 execution_id 的 Shell 工具事件中写入 preview。开始时、启动失败或无法核实归属时，正文为空。结算时 stdout 和 stderr 各保留至多 512 个 UTF-8 字节。敏感行、路径和无法判断上下文的截断尾部不进入摘录。preview.truncated 表示执行预览或摘录有省略，preview_bytes 仍计量执行预览，spool 的存储事实独立保留。JSON Schema 的 maxLength 按字符计，生产者额外执行字节上限。
+
+旧事件可以缺少 preview，既有客户端可忽略该字段，无需回填。回滚生产者后仍可读取历史事件。严格穷举类型的客户端应先更新[生成的类型](../../packages/typescript/types/workbench-events.ts)再接收新事件。载荷约束以 JSON Schema 为准，TypeScript 的事件名联合不替代运行时校验。无新增 HTTP 接口；Artifact ID 不是下载授权。
 
 ### 受管输出下载
 

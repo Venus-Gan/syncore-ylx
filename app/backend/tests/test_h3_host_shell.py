@@ -735,3 +735,19 @@ def test_human_decision_expired_claim_fails_closed(tmp_path):
         assert store.shell_approval(run.id, context.tool_call_id)["status"] == "expired"
     finally:
         store.engine.dispose()
+
+
+@needs_bwrap
+@pytest.mark.asyncio
+async def test_model_preview_redaction_cannot_expand_dual_stream_budget(tmp_path):
+    store, run, _journal, host = _host(tmp_path, _grant(tmp_path))
+    try:
+        context = _context(store, run, tool_call_id="agent-pair-budget")
+        # 两流原始内容合计小于 64 KiB，短敏感值换成长占位符会再次突破总预算。
+        command = "i=0; while [ $i -lt 3500 ]; do echo sk-abcd; echo 'Bearer x' >&2; i=$((i+1)); done"
+        payload = json.loads(await run_shell_arguments(host, {"command": command, "description": "输出预算"}, context))
+        out, err = payload["stdout_preview"], payload["stderr_preview"]
+        assert out and err and "sk-abcd" not in out and "Bearer x" not in err
+        assert len(out.encode()) + len(err.encode()) <= 65536
+    finally:
+        store.engine.dispose()

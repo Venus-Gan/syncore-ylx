@@ -247,7 +247,8 @@ describe('RunTrace 编码报告', () => {
     expect(screen.getByText(/src\/a.ts/)).toBeInTheDocument();
     expect(screen.getAllByText(/pytest -q exit 0/).length).toBeGreaterThan(0);
     expect(screen.getByText('已验证')).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: /Attempt attempt-2/})).toBeInTheDocument();
+    const patch = screen.getByRole('button', {name: /SHA-256 a{12} · Attempt attempt-2 · 完整 · 无限制/});
+    expect(patch).toHaveAttribute('title', 'a'.repeat(64));
     expect(screen.getByRole('button', {name: /完整/})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: /abcd1234/}));
     expect(onDownloadArtifact).toHaveBeenCalledWith('abcd1234efgh');

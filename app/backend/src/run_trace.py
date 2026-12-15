@@ -264,6 +264,8 @@ def _is_test_command(command: str) -> bool:
         return _pytest_is_execution(tokens[3:])
     if name in {"pnpm", "npm"}:
         rest = tokens[1:]
+        if any(argument in {"--version", "-V", "-h", "--help"} for argument in rest):
+            return False
         if rest[:1] == ["test"]:
             return True
         return rest[:2] == ["run", "test"]

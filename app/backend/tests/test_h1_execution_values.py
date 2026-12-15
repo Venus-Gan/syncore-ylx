@@ -306,11 +306,13 @@ def test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap(
         "change_set.py",
         "change_set_store.py",
         "fake.py",
+        "output.py",
         "process.py",
         "spool.py",
         "toolchain.py",
     ]
-    for path in (execution_root / "__init__.py", execution_root / "fake.py"):
+    assert "execution.fake" not in (execution_root / "bwrap.py").read_text(encoding="utf-8")
+    for path in (execution_root / "__init__.py", execution_root / "fake.py", execution_root / "output.py"):
         source = path.read_text(encoding="utf-8")
         for forbidden in ("subprocess", "create_subprocess", "bwrap"):
             assert forbidden not in source, f"{path.name} 不应包含 Host 执行实现: {forbidden}"

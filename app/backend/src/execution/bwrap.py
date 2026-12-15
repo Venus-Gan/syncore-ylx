@@ -20,7 +20,7 @@ from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
 from domain.policy import SandboxPolicy
 from domain.toolchain import COMMAND_MOUNT
-from execution.fake import _bounded_preview
+from execution.output import preview_pair
 from execution.process import ProcessRef
 from execution.spool import ExecutionSpool, SpoolStream
 from execution.toolchain import ToolchainDoctor, ToolchainGrant, ToolchainUnavailable
@@ -449,26 +449,25 @@ class _BwrapExecutionHandle:
     ) -> None:
         stdout_raw = bytes(self._stdout.raw)
         stderr_raw = bytes(self._stderr.raw)
-        stdout_preview, stdout_omitted = _bounded_preview(stdout_raw, self._policy.preview_bytes_per_stream)
-        stderr_preview, stderr_omitted = _bounded_preview(stderr_raw, self._policy.preview_bytes_per_stream)
+        preview = preview_pair(stdout_raw, stderr_raw, self._policy)
+        stdout_omitted = preview.stdout_omitted + self._stdout.observed - len(stdout_raw)
+        stderr_omitted = preview.stderr_omitted + self._stderr.observed - len(stderr_raw)
         stdout_spool = self._stdout.metadata()
         stderr_spool = self._stderr.metadata()
-        for state, spool in ((self._stdout, stdout_spool), (self._stderr, stderr_spool)):
+        for state, spool, omitted in (
+            (self._stdout, stdout_spool, stdout_omitted),
+            (self._stderr, stderr_spool, stderr_omitted),
+        ):
             if state.spool.error:
                 self._emit(
                     ProcessEvent.failed(sequence=self._next_sequence(), data=f"{state.spool.error}:{state.stream}")
                 )
-            if state.observed > state.emitted or spool.artifact_truncated:
+            if omitted or spool.artifact_truncated:
                 self._emit(ProcessEvent.truncated(sequence=self._next_sequence(), data=state.stream))
-        combined, combined_omitted = _bounded_preview(
-            "\n".join(part for part in (stdout_preview, stderr_preview) if part).encode("utf-8"),
-            self._policy.preview_bytes_total,
-        )
         truncated = any(
             (
                 stdout_omitted,
                 stderr_omitted,
-                combined_omitted,
                 stdout_spool.artifact_truncated,
                 stderr_spool.artifact_truncated,
             )
@@ -478,11 +477,11 @@ class _BwrapExecutionHandle:
             duration_seconds=max(0.0, monotonic() - self._started_at),
             timed_out=timed_out,
             cancelled=cancelled,
-            output_preview=combined,
-            stdout_preview=stdout_preview,
-            stderr_preview=stderr_preview,
-            stdout_omitted_bytes=stdout_omitted + max(0, self._stdout.observed - len(stdout_raw)),
-            stderr_omitted_bytes=stderr_omitted + max(0, self._stderr.observed - len(stderr_raw)),
+            output_preview=preview.combined,
+            stdout_preview=preview.stdout,
+            stderr_preview=preview.stderr,
+            stdout_omitted_bytes=stdout_omitted,
+            stderr_omitted_bytes=stderr_omitted,
             stdout_spool=stdout_spool,
             stderr_spool=stderr_spool,
             output_truncated=truncated,

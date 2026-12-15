@@ -11,6 +11,11 @@ from runtime_adapter import FakeRuntime
 @pytest.mark.parametrize(
     "first,extra,outcome",
     [
+        ({"name": "read_file"}, "read_success", "succeeded"),
+        ({"name": "read_file"}, "read_failure", "failed"),
+        ({"name": "read_file"}, "read_unknown", "failed"),
+        ({"name": "read_file"}, None, "failed"),
+        ({"name": "read_file", "unknown_side_effects": True}, "read_success", "failed"),
         ({"exit_code": 1}, "completed", "succeeded"),
         ({"exit_code": 1}, "failed", "failed"),
         ({"exit_code": 1}, "expert", "failed"),
@@ -39,10 +44,12 @@ async def test_durable_tool_outcome(settings, first, extra, outcome):
                     run, "tool.started", {"name": "shell", "tool_call_id": "missing" if extra == "unsettled" else None}
                 )
             if extra:
+                tool = "ask_expert" if extra == "expert" else first.get("name", "shell")
                 yield {
-                    "type": "tool.failed" if extra == "failed" else "tool.completed",
+                    "type": "tool.failed" if extra in {"failed", "read_failure"} else "tool.completed",
                     "payload": {
-                        "name": "ask_expert" if extra == "expert" else "shell",
+                        "name": tool,
+                        "unknown_side_effects": extra == "read_unknown",
                         "tool_call_id": "index:0" if extra == "placeholder" else "second",
                     },
                 }
@@ -60,5 +67,5 @@ async def test_durable_tool_outcome(settings, first, extra, outcome):
         assert [e.type for e in events if e.type in ("run.failed", "run.completed", "run.interrupted")] == [
             "run.completed" if outcome == "succeeded" else "run." + outcome
         ]
-        if first.get("unknown_side_effects"):
+        if first.get("unknown_side_effects") or extra == "read_unknown":
             assert events[-1].payload["unknown_side_effects"] is True

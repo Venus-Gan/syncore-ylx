@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from run_trace import _is_test_command, build_run_trace
 
 
@@ -203,6 +205,25 @@ def _command_events(execution_id, exit_code=0, call_id="call-1", attempt_id="att
             },
         ),
     ]
+
+
+@pytest.mark.parametrize("manager", ["pnpm", "npm"])
+@pytest.mark.parametrize("script", ["test", "run test --"])
+@pytest.mark.parametrize("flag", ["--help", "-h", "--version", "-V"])
+def test_package_info_command_is_not_test_evidence_even_with_zero_exit(manager, script, flag):
+    run = SimpleNamespace(
+        id="run-info",
+        status="succeeded",
+        usage=None,
+        created_at="2026-12-15T00:00:00+00:00",
+        updated_at="2026-12-15T00:00:05+00:00",
+    )
+    events = _command_events("execution-info")
+    events[0].payload["command_display"] = f"{manager} {script} {flag}"
+    trace = build_run_trace(run, events)
+    assert trace["commands"][0]["exit_code"] == 0
+    assert trace["report"]["verified_tests"] == []
+    assert "non_test_command" in {item["reason"] for item in trace["report"]["unverified"]}
 
 
 def test_commands_keep_distinct_execution_ids_and_old_empty_fallback():

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, undefer
 
 from db_models import (
     A2UIMessageRecord,
@@ -1025,6 +1025,20 @@ class WorkbenchStore:
                     ArtifactRecord.attempt_id == attempt_id,
                     ArtifactRecord.root_kind == "change_set_patch",
                 )
+            )
+
+    def change_set_artifacts_for_run(self, run_id: str) -> list[ArtifactRecord]:
+        with self.sessions() as session:
+            return list(
+                session.scalars(
+                    select(ArtifactRecord)
+                    .options(undefer(ArtifactRecord.change_set_metadata))
+                    .where(
+                        ArtifactRecord.run_id == run_id,
+                        ArtifactRecord.root_kind == "change_set_patch",
+                    )
+                    .order_by(ArtifactRecord.created_at)
+                ).all()
             )
 
     def change_set_runtime_home(self, run_id: str, attempt_id: str) -> Path:

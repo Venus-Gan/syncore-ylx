@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import sqlite3
 import stat
 import subprocess
 from pathlib import Path
@@ -231,6 +232,7 @@ async def test_retry_creates_independent_artifact_and_cross_restart_is_incomplet
 
 
 @POSIX_ONLY
+@needs_git
 @pytest.mark.asyncio
 async def test_non_git_and_patch_limit_are_persisted_as_incomplete(tmp_path: Path):
     store, conversation, run, scope = _setup(tmp_path)
@@ -279,6 +281,9 @@ async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, 
         async def ensure_baseline(self, request):
             self.calls.append("baseline")
 
+        async def mark_execution_started(self, request):
+            self.calls.append("started")
+
         async def finalize_run(self, run, attempt_id, outcome):
             self.calls.append("finalize")
 
@@ -303,7 +308,7 @@ async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, 
     monkeypatch.setattr(host_shell_module, "execute_tool", Tool.execute_tool)
     summary = await host.execute(request, context)
     assert summary["exit_code"] == 0
-    assert manager.calls == ["baseline", "execute"]
+    assert manager.calls == ["baseline", "started", "execute"]
 
 
 @pytest.mark.asyncio
@@ -311,8 +316,14 @@ async def test_execution_loop_finalizes_change_set_before_terminal_event():
     from types import SimpleNamespace
 
     class Store:
-        def transition(self, *args, **kwargs):
-            return None
+        def __init__(self):
+            self.status = "running"
+
+        def get_run(self, run_id):
+            return SimpleNamespace(status=self.status)
+
+        def transition(self, run_id, _sources, target, *args, **kwargs):
+            self.status = target
 
         def current_attempt_id(self, run_id):
             return "attempt-1"
@@ -436,6 +447,7 @@ def _seed_interrupted_shell(tmp_path: Path) -> tuple[Settings, str, str]:
         store.engine.dispose()
 
 
+@POSIX_ONLY
 def test_real_create_app_lifespan_recovers_interrupted_shell_change_set(tmp_path: Path):
     settings, run_id, attempt_id = _seed_interrupted_shell(tmp_path)
     with authorized_client(create_app(settings)) as client:
@@ -519,6 +531,12 @@ async def test_patch_write_failure_persists_finalize_failed_artifact_and_event(t
     assert len(events) == 1
     assert events[0].payload["error_code"] == "change_set_patch_write_failed"
     assert events[0].payload["limitation"] == "finalize_failed"
+    with pytest.raises(WorkbenchError) as unavailable:
+        ArtifactAdapter(store).resolve(
+            artifacts[0].id,
+            ArtifactRead(conversation_id=conversation.id),
+        )
+    assert unavailable.value.code == "artifact_unavailable"
     await manager.finalize_run(run, request.attempt_id, "failed")
     assert len([event for event in store.durable_events(run.id, 0) if event.type == "change_set.finalize_failed"]) == 1
 
@@ -584,7 +602,14 @@ async def test_cancel_path_finalizes_before_terminal_transition():
     calls: list[str] = []
 
     class Store:
-        def transition(self, *args, **kwargs):
+        def __init__(self):
+            self.status = "running"
+
+        def get_run(self, run_id):
+            return SimpleNamespace(status=self.status)
+
+        def transition(self, run_id, _sources, target, *args, **kwargs):
+            self.status = target
             calls.append("transition")
 
         def current_attempt_id(self, run_id):
@@ -627,6 +652,7 @@ async def test_cancel_path_finalizes_before_terminal_transition():
     assert calls[:3] == ["finalize", "transition", "event"]
 
 
+@POSIX_ONLY
 @pytest.mark.asyncio
 async def test_discard_baseline_prevents_old_attempt_from_polluting_retry(tmp_path: Path):
     store, conversation, run, scope = _setup(tmp_path)
@@ -662,6 +688,9 @@ async def test_consume_failure_discards_old_baseline_before_retry(tmp_path: Path
 
         async def ensure_baseline(self, execution):
             self.calls.append("ensure")
+
+        async def mark_execution_started(self, execution):
+            self.calls.append("started")
 
         async def discard_baseline(self, execution):
             self.calls.append("discard")
@@ -759,6 +788,7 @@ async def test_ensure_begin_failure_cleans_state_and_allows_retry(tmp_path: Path
 
 
 @POSIX_ONLY
+@needs_git
 @pytest.mark.asyncio
 async def test_change_set_patch_http_full_and_paged_download(tmp_path: Path, client):
     store = client.app.state.store
@@ -837,6 +867,7 @@ async def test_workspace_cleanup_removes_managed_patch_via_store(tmp_path: Path)
 
 
 @POSIX_ONLY
+@needs_git
 @pytest.mark.asyncio
 async def test_change_set_patch_authorization_rejects_association_tampering(tmp_path: Path, client):
     store = client.app.state.store
@@ -894,3 +925,248 @@ async def test_change_set_patch_authorization_rejects_association_tampering(tmp_
     with store.sessions.begin() as session:
         session.get(ExecutionSnapshotRecord, context["snapshot"].id).runtime_home = original_home
     assert client.get(url, params=params).status_code == 200
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_restart_retry_carries_baseline_lost_evidence_and_attempts(tmp_path: Path):
+    settings, run_id, first_attempt = _seed_interrupted_shell(tmp_path)
+    with authorized_client(create_app(settings)) as client:
+        store = client.app.state.store
+        lost = _artifacts(store, run_id)[0]
+        assert "baseline_lost" in lost.change_set_metadata["limitations"]
+        with sqlite3.connect(settings.data_dir / "workbench.db") as connection:
+            connection.execute("UPDATE run_attempts SET unknown_side_effects=0 WHERE id=?", (first_attempt,))
+        retried, _ = store.retry_run(run_id)
+        context = store.execution_context_for_run(retried.id)
+        scope = RuntimeScope.workspace(
+            workspace_id=context["snapshot"].scope_id,
+            working_root=Path(context["snapshot"].working_root),
+            runtime_home=Path(context["snapshot"].runtime_home),
+            policy=workspace_sandbox_policy(Path(context["snapshot"].working_root)),
+        )
+        manager = HostChangeSetManager(store)
+        request = _request(store, retried, scope, execution_id="execution-restart-retry")
+        await manager.ensure_baseline(request)
+        (scope.working_root / "after-restart.txt").write_text("after\n", encoding="utf-8")
+        await manager.finalize_run(retried, request.attempt_id, "failed")
+        artifacts = _artifacts(store, run_id)
+        latest = artifacts[-1]
+        assert latest.attempt_id != first_attempt
+        assert latest.change_set_metadata["complete"] is False
+        assert "baseline_lost" in latest.change_set_metadata["limitations"]
+        assert {item["attempt_id"] for item in latest.change_set_metadata["attempts"]} >= {
+            first_attempt,
+            request.attempt_id,
+        }
+        assert latest.change_set_metadata["attempts"][0]["attempt_id"] == first_attempt
+        await manager.close()
+
+
+@POSIX_ONLY
+@pytest.mark.asyncio
+async def test_coordinator_close_closes_recorder_after_active_run_finalization(tmp_path: Path):
+    from coordinator import RunCoordinator
+
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    calls: list[str] = []
+
+    class Manager:
+        async def finalize_run(self, run, attempt_id, outcome):
+            calls.append("finalize")
+
+        async def close(self):
+            calls.append("recorder_closed")
+
+    class Runtime:
+        def cancel(self, expert, conversation_id):
+            return None
+
+        async def close(self):
+            return None
+
+    loop = ExecutionLoop(
+        store,
+        runtime=Runtime(),
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=Manager(),
+    )
+    task = asyncio.create_task(asyncio.Event().wait())
+    loop.tasks[run.id] = task
+    coordinator = object.__new__(RunCoordinator)
+    coordinator.loop = loop
+    coordinator.change_sets = loop.change_sets
+    await coordinator.close()
+    assert calls == ["finalize", "recorder_closed"]
+    assert store.get_run(run.id).status == "interrupted"
+
+
+class _SlowManager:
+    def __init__(self):
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.calls: list[str] = []
+
+    async def ensure_baseline(self, request):
+        return None
+
+    async def mark_execution_started(self, request):
+        return None
+
+    async def discard_baseline(self, request):
+        return None
+
+    async def finalize_run(self, run, attempt_id, outcome):
+        self.calls.append(outcome)
+        self.started.set()
+        await self.release.wait()
+
+    async def close(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_success_wins_slow_finalize_and_cancel_does_not_rewrite(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    manager = _SlowManager()
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=manager,
+    )
+    success = asyncio.create_task(loop._settle_terminal(run, "succeeded", None, {"status": "succeeded"}))
+    await asyncio.wait_for(manager.started.wait(), timeout=2)
+    cancel = asyncio.create_task(loop.cancel(run.id))
+    await asyncio.sleep(0)
+    manager.release.set()
+    assert await asyncio.wait_for(success, timeout=2) is True
+    await asyncio.wait_for(cancel, timeout=2)
+    assert store.get_run(run.id).status == "succeeded"
+    assert manager.calls == ["succeeded"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_wins_and_success_cannot_transition(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    manager = _SlowManager()
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=manager,
+    )
+    cancel = asyncio.create_task(loop.cancel(run.id))
+    await asyncio.wait_for(manager.started.wait(), timeout=2)
+    success = asyncio.create_task(loop._settle_terminal(run, "succeeded", None, {"status": "succeeded"}))
+    await asyncio.sleep(0)
+    manager.release.set()
+    await asyncio.wait_for(cancel, timeout=2)
+    assert await asyncio.wait_for(success, timeout=2) is False
+    assert store.get_run(run.id).status == "cancelled"
+    assert manager.calls == ["cancelled"]
+
+
+@POSIX_ONLY
+@needs_git
+@pytest.mark.asyncio
+async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_path: Path, monkeypatch):
+    from composition import host_shell as host_shell_module
+
+    store, run, journal, base_host = _host(tmp_path, _grant(tmp_path))
+    context = _context(store, run, tool_call_id="call-standing")
+
+    class Backend:
+        toolchain_manifest_hash = context.snapshot.toolchain.manifest_hash
+
+        async def close(self):
+            return None
+
+    async def fake_execute_tool(request, *, backend, journal, include_preview=False):
+        return {"exit_code": 0}
+
+    manager = HostChangeSetManager(store)
+    host = HostShellExecutor(store, lambda _grant: Backend(), journal, change_sets=manager)
+    monkeypatch.setattr(host_shell_module, "execute_tool", fake_execute_tool)
+    first = _shell_request(context, "true")
+    await host.execute(first, context)
+
+    second_context = _context(store, run, tool_call_id="call-consume-later")
+    second = _shell_request(second_context, "true", git_write=True)
+    host.request_approval(second, second_context)
+    host.approve(second, second_context)
+
+    def broken_consume(*args, **kwargs):
+        raise ShellApprovalError("shell_approval_consumed", "already consumed")
+
+    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    with pytest.raises(HostShellError):
+        await host.execute(second, second_context)
+    state = manager._states[run.id]
+    assert state.baseline is not None
+    await manager.finalize_run(run, context.attempt_id, "failed")
+    assert len(_artifacts(store, run.id)) == 1
+
+
+@POSIX_ONLY
+@needs_git
+@pytest.mark.asyncio
+async def test_empty_patch_downloads_and_missing_patch_is_not_forbidden(tmp_path: Path):
+    import hashlib
+
+    store, conversation, run, scope = _setup(tmp_path)
+    _init_repo(scope.working_root)
+    manager = HostChangeSetManager(store)
+    request = _request(store, run, scope, execution_id="execution-empty")
+    await manager.ensure_baseline(request)
+    (scope.working_root / "empty.txt").write_text("empty\n", encoding="utf-8")
+    await manager.finalize_run(run, request.attempt_id, "succeeded")
+    artifact = _artifacts(store, run.id)[0]
+    path = scope.runtime_home / "change_set_patch" / f"{artifact.id}.patch"
+    empty_hash = hashlib.sha256(b"").hexdigest()
+    with store.sessions.begin() as session:
+        item = session.get(ArtifactRecord, artifact.id)
+        metadata = dict(item.change_set_metadata)
+        metadata["patch_size"] = 0
+        metadata["patch_sha256"] = empty_hash
+        item.change_set_metadata = metadata
+        item.size = 0
+        item.content_hash = empty_hash
+    path.write_bytes(b"")
+    empty = ArtifactAdapter(store).resolve(artifact.id, ArtifactRead(conversation_id=conversation.id))
+    assert empty.content == b"" and empty.total_size == 0
+    path.unlink()
+    with pytest.raises(WorkbenchError) as missing:
+        ArtifactAdapter(store).resolve(artifact.id, ArtifactRead(conversation_id=conversation.id))
+    assert missing.value.code == "artifact_not_found"
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_slow_finalize_shields_evidence_task(tmp_path: Path):
+    store, conversation, run, scope = _setup(tmp_path)
+    store.transition(run.id, ("pending",), "running")
+    manager = _SlowManager()
+    loop = ExecutionLoop(
+        store,
+        runtime=None,
+        journal=EventJournal(store, snapshot_provider=store.snapshot),
+        normalize_hitl_event=lambda event: event,
+        change_sets=manager,
+    )
+    success = asyncio.create_task(loop._settle_terminal(run, "succeeded", None, {"status": "succeeded"}))
+    await asyncio.wait_for(manager.started.wait(), timeout=2)
+    success.cancel()
+    await asyncio.sleep(0)
+    manager.release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(success, timeout=2)
+    assert manager.calls == ["succeeded"]
+    assert store.get_run(run.id).status == "running"
+    assert await loop._settle_cancel(run, "host_closing", "interrupted") is True
+    assert store.get_run(run.id).status == "interrupted"

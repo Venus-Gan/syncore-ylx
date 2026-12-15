@@ -37,7 +37,7 @@
 
 ## 备份、失败处理与恢复
 
-- 迁移前按现有 Host DB 备份流程备份；0033 后备份 manifest 需要 artifacts.change_set_metadata。
+- 迁移前按现有 Host DB 备份流程备份；备份 manifest 仍按既有表/计数与校验和检查，不声称做列级检查；恢复后另行验证 artifacts.change_set_metadata。
 - DDL 失败保留原数据库；从迁移前备份恢复到新目录，再重新升级，不直接清理部分列。
 - 恢复演练覆盖旧行 NULL、integrity_check、foreign_key_check 和重复升级。
 - 降级仅在不存在 change_set_patch 行时可用；生产恢复优先使用迁移前备份，不默认依赖 downgrade。

@@ -103,3 +103,24 @@ def test_content_replacement_and_hash_size_mismatch_fail_closed(tmp_path: Path):
         store.delete(ARTIFACT_ID, size=len(CONTENT), sha256=original)
     with pytest.raises(PermissionError):
         store.read_verified(ARTIFACT_ID, size=len(CONTENT), sha256=hashlib.sha256(b"XXXXXXXXXX").hexdigest() + "0")
+
+
+@POSIX_ONLY
+def test_ancestor_symlink_and_writable_ancestor_fail_closed(tmp_path: Path):
+    target = tmp_path / "real"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    with pytest.raises(OSError):
+        ChangeSetPatchStore(link / "change_set_patch").write(ARTIFACT_ID, CONTENT)
+
+    store, path = _store(tmp_path)
+    tmp_path.chmod(0o777)
+    try:
+        with pytest.raises(PermissionError):
+            store.read_verified(ARTIFACT_ID, size=len(CONTENT), sha256="0" * 64)
+        with pytest.raises(PermissionError):
+            store.delete(ARTIFACT_ID)
+    finally:
+        tmp_path.chmod(0o700)
+    assert path.exists()

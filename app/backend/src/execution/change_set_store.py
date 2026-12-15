@@ -31,7 +31,34 @@ class ChangeSetPatchStore:
             raise ValueError("无效的 change_set_patch ID")
         return f"{artifact_id}.patch"
 
+    def _validate_ancestors(self) -> None:
+        anchor = Path(self.root.anchor)
+        current = anchor
+        for part in self.root.parent.relative_to(anchor).parts:
+            current = current / part
+            try:
+                fd = os.open(current, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW)
+            except OSError as exc:
+                raise PermissionError("ChangeSet patch 祖先目录不可信") from exc
+            try:
+                info = os.fstat(fd)
+            finally:
+                os.close(fd)
+            if not stat.S_ISDIR(info.st_mode):
+                raise PermissionError("ChangeSet patch 祖先不是目录")
+            euid = os.geteuid() if hasattr(os, "geteuid") else info.st_uid
+            if info.st_uid not in {euid, 0}:
+                raise PermissionError("ChangeSet patch 祖先 owner 不符")
+            mode = stat.S_IMODE(info.st_mode)
+            if info.st_uid == 0 and mode & stat.S_ISVTX:
+                continue
+            if mode & 0o002:
+                raise PermissionError("ChangeSet patch 祖先目录对所有人可写")
+            if mode & 0o020 and info.st_gid != os.getgid():
+                raise PermissionError("ChangeSet patch 祖先目录对异组可写")
+
     def _open_root(self, *, create: bool) -> int:
+        self._validate_ancestors()
         parent = self.root.parent
         parent_fd = os.open(parent, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW)
         try:
@@ -166,6 +193,10 @@ class ChangeSetPatchStore:
                 if size is None or sha256 is None:
                     raise ValueError("change_set_patch 删除校验参数不完整")
                 self.read_verified(artifact_id, size=size, sha256=sha256)
+            after = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino):
+                raise PermissionError("change_set_patch 删除前文件身份变化")
+            self._check_file(after)
             os.unlink(name, dir_fd=root_fd)
         finally:
             os.close(root_fd)

@@ -386,6 +386,4 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 验证按影响面分层，不以文档存在或空接口判定能力：
 
 - Fake runtime 覆盖 Run 状态机、取消、HITL 与恢复，不依赖真实模型或外部网络。
-- Octop 集成测试覆盖 manager 生命周期、事件映射、资源释放与 checkpoint。
-- 契约测试覆盖 SSE 顺序、重连、快照降级、敏感字段过滤和 A2UI Catalog。
-- repository 集成测试固定事务归属、事件序号、审批一次性领取、消息归档与 Artifact 元数据。
+- 浏览器验收覆盖 Workspace/Conversation/Run 主链路、专家双作用域、恢复与响应式关键路径。

@@ -4433,8 +4433,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 产物不存在 */
+            /** @description 产物不存在；change_set_patch 已登记但文件缺失且非 finalize_failed */
             readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description change_set_patch 只有 finalize_failed 元数据、无可下载文件 */
+            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

@@ -35,7 +35,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-15 H3-S7 B1 ChangeSet 生命周期与受管 Patch
 
-[H3-S7 B1](work/h3/s7-changeset.md)：同一 Run 的 Recorder/首基线跨 retry 保留，每 Attempt 独立 begin/finish/Artifact，aggregate 使用 first baseline → 最后 after；启动 lifespan 恢复 interrupted Shell Run 为 baseline_lost，终态先完成 ChangeSet finalize 再提交 Run 终态。change_set_patch 独立核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home、metadata 与 Execution/tool_call，支持完整和 offset/limit 1–65536 分页；文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600、单链接与 hash/size 校验。持久化失败写 finalize_failed Artifact 和 change_set.finalize_failed RunEvent；会话/Workspace 清理复用同一安全删除。0033 迁移 Runbook 覆盖旧行 NULL、重复升级、部分 DDL、备份恢复和降级守卫；生产 revision 仍为 0028。未实现最终 RunTrace DTO、报告或前端。
+[H3-S7 B1](work/h3/s7-changeset.md)：同一 Run 的 Recorder/首基线跨 retry 保留，每 Attempt 独立 begin/finish/Artifact，aggregate 使用 first baseline → 最后 after；启动 lifespan 恢复 interrupted Shell Run 为 baseline_lost，终态先完成 ChangeSet finalize 再提交 Run 终态。change_set_patch 独立核对 Conversation owner、Run/Attempt/历史 Snapshot、runtime_home、metadata 与 Execution/tool_call，支持完整和 offset/limit 1–65536 分页；文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600、单链接与 hash/size 校验。持久化失败写 finalize_failed Artifact；DB 登记本身失败时可能只有 change_set.finalize_failed RunEvent 而无 Artifact；会话/Workspace 清理复用同一安全删除。0033 迁移 Runbook 覆盖旧行 NULL、重复升级、部分 DDL、备份恢复和降级守卫；生产 revision 仍为 0028。未实现最终 RunTrace DTO、报告或前端。
 
 ### 2026-12-15 H3-S6 B2 Agent Shell 工具与人类审批接线
 

@@ -3083,7 +3083,10 @@
             "description": "无权读取、关联无效或文件校验失败"
           },
           "404": {
-            "description": "产物不存在"
+            "description": "产物不存在；change_set_patch 已登记但文件缺失且非 finalize_failed"
+          },
+          "409": {
+            "description": "change_set_patch 只有 finalize_failed 元数据、无可下载文件"
           },
           "416": {
             "description": "offset 超出受管产物字节数、分页参数越界或普通产物不支持分页"

@@ -185,6 +185,8 @@ class HostShellExecutor:
                     if self.change_sets is not None:
                         await self.change_sets.discard_baseline(execution)
                     raise HostShellError(exc.code, str(exc)) from exc
+            if self.change_sets is not None:
+                await self.change_sets.mark_execution_started(execution)
             return await execute_tool(
                 execution,
                 backend=backend,

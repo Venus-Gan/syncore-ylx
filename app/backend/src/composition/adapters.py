@@ -1036,6 +1036,11 @@ class ArtifactAdapter:
                 offset=offset,
                 limit=limit,
             )
+        except FileNotFoundError as exc:
+            limitations = (item.change_set_metadata or {}).get("limitations", [])
+            if "finalize_failed" in limitations:
+                raise WorkbenchError("artifact_unavailable", "ChangeSet 证据不可用", 409) from exc
+            raise WorkbenchError("artifact_not_found", "ChangeSet patch 不存在", 404) from exc
         except ChangeSetPatchRangeError as exc:
             raise WorkbenchError("artifact_range_invalid", "分页范围无效", 416) from exc
         except (ValueError, OSError) as exc:

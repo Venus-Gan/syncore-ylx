@@ -1,4 +1,4 @@
-# gitleaks 配置：在默认规则基础上，仅豁免测试夹具里被 generic-api-key 误报的假幂等键。
+# gitleaks 配置：在默认规则基础上，仅豁免测试夹具里的假凭据与假幂等键。
 [extend]
 useDefault = true
 
@@ -7,4 +7,16 @@ description = "F07 MemoryCommit 测试使用的假幂等键，不是真实凭据
 regexes = [
   '''f07-isolation-key''',
   '''f07-create-1''',
+]
+
+[[allowlists]]
+description = "H3 Shell 审批测试使用的假凭据样例，不是真实凭据"
+regexes = [
+  '''cookie-secret-123''',
+  '''url-pass-987''',
+  '''cli-api-555''',
+  '''cli-pass-777''',
+  '''bearer-token-888''',
+  '''curl-pass-111''',
+  '''curl-pass-222''',
 ]

@@ -55,6 +55,7 @@ from composition.records import (
     workspace_view,
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
+from domain.shell import ShellApprovalError
 from errors import WorkbenchError
 from execution.change_set_store import ChangeSetPatchRangeError, ChangeSetPatchStore
 from execution.spool import ExecutionSpool
@@ -910,12 +911,15 @@ class ShellApprovalAdapter:
         decision: str,
         expected_action_hash: str,
     ) -> dict:
-        return self.store.decide_shell_approval_human(
-            run_id,
-            tool_call_id,
-            decision,
-            expected_action_hash,
-        )
+        try:
+            return self.store.decide_shell_approval_human(
+                run_id,
+                tool_call_id,
+                decision,
+                expected_action_hash,
+            )
+        except ShellApprovalError as exc:
+            raise WorkbenchError(exc.code, str(exc), 409) from exc
 
 
 class RunAdmissionAdapter:

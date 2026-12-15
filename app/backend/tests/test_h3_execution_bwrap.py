@@ -118,13 +118,15 @@ async def test_bwrap_masks_sensitive_files_and_host_environment(tmp_path, monkey
             "/bin/sh",
             "-c",
             "[ ! -s .env ] && [ ! -s .env.local ] && [ ! -e .octop/private ] "
-            "&& [ ! -s nested/.env ] && [ ! -e nested/.ssh/id_rsa ] "
+            "&& [ ! -s nested/.env ] && [ ! -e nested/.ssh/id_rsa ] && [ ! -e SecretStore/fixture ] "
             "&& ! printenv HOST_SECRET && ! printenv HTTPS_PROXY",
         ),
     )
     root = request.scope.working_root
     (root / ".env").write_text("HOST_SECRET=from-dotenv", encoding="utf-8")
     (root / ".env.local").write_text("HOST_SECRET=from-dotenv-local", encoding="utf-8")
+    (root / "SecretStore").mkdir()
+    (root / "SecretStore" / "fixture").write_text("test-only", encoding="utf-8")
     (root / ".octop").mkdir()
     (root / ".octop" / "private").write_text("runtime-private", encoding="utf-8")
     (root / "nested" / ".ssh").mkdir(parents=True)

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import platform
 import shutil
 import subprocess
 from dataclasses import replace
 
+import httpx
 import pytest
 from test_h3_execution_bwrap import _request
 
@@ -184,3 +186,41 @@ async def test_bwrap_missing_or_broken_never_falls_back_to_host(tmp_path):
     await backend.close()
     assert result.exit_code == 42
     assert not sentinel.exists()
+
+
+@pytest.mark.skipif(not shutil.which("curl") or not shutil.which("getent"), reason="需要 curl 和 getent")
+async def test_bwrap_cannot_fetch_host_package_or_resolve_names(tmp_path):
+    # 只用回环地址和保留域名。先证明 Host 可读取本次测试提供的包，避免服务未启动导致假阳性。
+    requests = []
+
+    async def serve(reader, writer):
+        try:
+            requests.append(await reader.readline())
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nfixture")
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"http://127.0.0.1:{port}/fixture.whl"
+        async with httpx.AsyncClient(trust_env=False) as client:
+            assert (await client.get(url)).content == b"fixture"
+        request = _request(
+            tmp_path,
+            command=(
+                "/bin/sh",
+                "-c",
+                f"curl -fsS --max-time 2 -o fixture.whl {url}; test $? -eq 7 || exit 1; "
+                "getent hosts h3-fixture.invalid; test $? -eq 2 || exit 2; "
+                "test ! -e fixture.whl",
+            ),
+        )
+        backend = BwrapExecutionBackend()
+        try:
+            result = await (await backend.start(request)).wait()
+        finally:
+            await backend.close()
+        assert result.exit_code == 0, result.stderr_preview
+        assert len(requests) == 1

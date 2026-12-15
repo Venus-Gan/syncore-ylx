@@ -1,5 +1,6 @@
 """真实 Agent 夹具的本地回归，不发起模型请求。"""
 
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -63,8 +64,14 @@ def test_cycle_requires_feedback_before_edit_and_verified_retest():
     assert not _check_cycle([edit, failure, {**repair, "turn": 2}, success], turns, 5, {"last"})
 
 
+def _example_tools_available() -> bool:
+    example = Path(__file__).resolve().parents[3] / "docs/work/h3/s8-tools.example.json"
+    requirements = json.loads(example.read_text(encoding="utf-8"))["requirements"]
+    return all(Path(tool["executable"]).is_file() for tool in requirements)
+
+
 requires_example_tools = pytest.mark.skipif(
-    sys.platform != "linux" or not shutil.which("bwrap") or not Path("/usr/bin/gnucat").is_file(),
+    sys.platform != "linux" or not shutil.which("bwrap") or not _example_tools_available(),
     reason="需要 Linux bwrap 和 S8 示例清单锁定的 GNU 工具",
 )
 

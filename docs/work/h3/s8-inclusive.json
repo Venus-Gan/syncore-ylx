@@ -1,0 +1,92 @@
+{
+  "task": "inclusive",
+  "sample": 1,
+  "mode": "real_agent",
+  "model": "deepseek-v4.1-flash-1214",
+  "protocol": "openai.chat.completions.tools",
+  "run_id": "2a3caa73471842878f3372a1a74f9334",
+  "attempt_id": "718c34e4376342ba99dbdb61d0a1ea03",
+  "runtime_status": "failed",
+  "error": "ToolException",
+  "toolchain": {
+    "versions": {
+      "python": "3.13.18",
+      "pytest": "9.2.0"
+    },
+    "manifest_hash": "c219b527ec1c40f54b0b676895630ddb4860855b7f847a917d7bc85dc28fe53d"
+  },
+  "turns": [
+    {
+      "http": 200,
+      "feedback": []
+    }
+  ],
+  "tools": [],
+  "commands": [
+    {
+      "turn": 1,
+      "tool_call_id": "call_00_sveyFznKAakMlBdh2KHn2383",
+      "command": "ls -la; printf '%s\\n' '---'; cat solution.py; printf '%s\\n' '---'; cat test_solution.py",
+      "exit_code": 127,
+      "sandbox": "workspace_write",
+      "preview_bytes": {
+        "stdout": 8,
+        "stderr": 80
+      },
+      "bounded": true,
+      "failure_summary": null,
+      "passed": null,
+      "preview": null,
+      "edited": false,
+      "solution": "1abe31b829c18b809341fe328ba31a5082c1b627bd111bb5fa1ab00d0dd79701",
+      "test_unchanged": true,
+      "errors": [],
+      "execution_id": "c914ce740b774de2be05f85921eeb2bc"
+    }
+  ],
+  "test_sha256": "1d911663fda399b02e1167fe1ef86afefc1cf6e3c0488b8fe43850dacfcbdf81",
+  "success": false,
+  "trace_status": "unverified",
+  "limitations": [
+    "ignored_shell_writes",
+    "change_set_incomplete",
+    "no_test_evidence"
+  ],
+  "verified_tests": [],
+  "unverified": [
+    "non_test_command",
+    "no_test_evidence"
+  ],
+  "criteria": {
+    "trace_matches": true,
+    "edit_fail_feedback_repair_pass": false,
+    "bounded_sandbox": true,
+    "test_unchanged": true,
+    "only_solution_changed": false,
+    "verified_patch": false
+  },
+  "modified_files": [],
+  "change_set": {
+    "change_set_id": "fa24d11c87974652b93a712407200831",
+    "baseline_kind": "git_tree",
+    "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "complete": false,
+    "limitations": [
+      "ignored_shell_writes"
+    ],
+    "summary": {
+      "files": 0,
+      "added": 0,
+      "modified": 0,
+      "deleted": 0,
+      "renamed": 0,
+      "type_changed": 0,
+      "binary": 0,
+      "oversized": 0,
+      "additions": 0,
+      "deletions": 0
+    },
+    "artifact_id": "45e8140438951461aca36c40786207a3"
+  },
+  "patch": ""
+}

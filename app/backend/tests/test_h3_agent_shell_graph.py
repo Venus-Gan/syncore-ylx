@@ -21,9 +21,9 @@ needs_bwrap = pytest.mark.skipif(
 )
 
 
-def _graph(host, *, handle_errors=False):
+def _graph(host):
     builder = StateGraph(MessagesState)
-    node = ToolNode([build_shell_tool(host)], handle_tool_errors=lambda exc: str(exc) if handle_errors else None)
+    node = ToolNode([build_shell_tool(host)])
     builder.add_node("tools", node)
     builder.add_edge(START, "tools")
     builder.add_edge("tools", END)
@@ -108,7 +108,7 @@ async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
     store, run, _journal, host = _host(tmp_path, grant)
     context = store.execution_context_for_run(run.id)
     config = _config(run, context["attempt"].id, "graph-failure")
-    graph = _graph(host, handle_errors=True)
+    graph = _graph(host)
     try:
         result = await graph.ainvoke(
             {
@@ -129,6 +129,7 @@ async def test_real_toolnode_failure_does_not_add_completed(tmp_path):
         assert message.status == "error"
         payload = json.loads(str(message.content))
         assert payload["exit_code"] == 7
+        assert message.tool_call_id == "graph-failure"
         assert payload["sandbox"] == "workspace_write"
         assert "failed-output" in payload["stdout_preview"]
         events = [event.type for event in store.durable_events(run.id, 0)]
@@ -146,7 +147,7 @@ async def test_real_graph_human_reject_does_not_execute(tmp_path):
     store, run, _journal, host = _host(tmp_path, grant)
     context = store.execution_context_for_run(run.id)
     config = _config(run, context["attempt"].id, "graph-human-reject")
-    graph = _graph(host, handle_errors=True)
+    graph = _graph(host)
     try:
         paused = await graph.ainvoke(
             {
@@ -188,7 +189,7 @@ async def test_real_toolnode_spool_storage_failure_is_error_without_completed(tm
     store, run, _journal, host = _host(tmp_path, grant)
     context = store.execution_context_for_run(run.id)
     config = _config(run, context["attempt"].id, "graph-spool-failure")
-    graph = _graph(host, handle_errors=True)
+    graph = _graph(host)
 
     def fail_spool(*_args, **_kwargs):
         raise RuntimeError("simulated spool failure")

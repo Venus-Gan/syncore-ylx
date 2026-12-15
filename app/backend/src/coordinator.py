@@ -49,6 +49,7 @@ class RunCoordinator:
     ):
         self.store = store
         self.runtime = runtime
+        self.change_sets = None
         self.admission = RunAdmission(store, runtime, toolchain_resolver)
         self.journal = EventJournal(
             store,
@@ -73,6 +74,11 @@ class RunCoordinator:
             cancel_timeout_seconds=cancel_timeout_seconds,
             ask_expert=self.ask_expert,
         )
+
+    def attach_change_sets(self, manager) -> None:
+        """由 composition 注入 Run 级 ChangeSet 管理器；loop 不导入 adapter。"""
+        self.change_sets = manager
+        self.loop.change_sets = manager
 
     # 以下属性只暴露既有测试/调用方使用的观察面，写入方仍是唯一所有者。
     @property

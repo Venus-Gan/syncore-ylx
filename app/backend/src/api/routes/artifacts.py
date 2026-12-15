@@ -70,7 +70,7 @@ def artifact(
     if isinstance(download, ArtifactBytes):
         return Response(
             download.content,
-            media_type="application/octet-stream",
+            media_type=download.content_type,
             headers={
                 "Content-Disposition": f'attachment; filename="{download.filename}"',
                 "Cache-Control": "no-store",

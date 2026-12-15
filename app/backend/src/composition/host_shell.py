@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import uuid4
 
+from application.runs.change_set import ChangeSetLifecycle
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from application.runs.record_execution import execute_tool
@@ -30,10 +31,17 @@ BackendFactory = Callable[[ToolchainGrant], ExecutionBackend]
 class HostShellExecutor:
     """一次 Shell 调用的 Host 侧编排；批准与执行是独立步骤。"""
 
-    def __init__(self, store, backend_factory: BackendFactory, journal: EventJournal):
+    def __init__(
+        self,
+        store,
+        backend_factory: BackendFactory,
+        journal: EventJournal,
+        change_sets: ChangeSetLifecycle | None = None,
+    ):
         self.store = store
         self.backend_factory = backend_factory
         self.journal = journal
+        self.change_sets = change_sets
 
     def _validate_context(self, context: ShellToolContext) -> None:
         try:
@@ -160,6 +168,11 @@ class HostShellExecutor:
             actual = getattr(backend, "toolchain_manifest_hash", None)
             if actual != expected:
                 raise HostShellError("toolchain_mismatch", "backend 与冻结 ToolchainGrant 不一致")
+            if self.change_sets is not None:
+                try:
+                    await self.change_sets.ensure_baseline(execution)
+                except Exception as exc:
+                    raise HostShellError("change_set_start_failed", "无法建立 ChangeSet 基线") from exc
             if request.requires_approval:
                 try:
                     # spawn 前最后一跳；失败时不启动 bwrap。

@@ -852,3 +852,26 @@ async def test_ignored_env_dependency_and_log_content_is_never_read_or_emitted(t
     assert "SECRET_NODE_MODULES" not in rendered
     assert change_set.complete is False
     assert "ignored_shell_writes" in change_set.limitations
+
+
+@POSIX_ONLY
+@needs_git
+async def test_patch_total_byte_limit_keeps_file_facts_without_partial_patch(tmp_path):
+    repo, _home = _repo(tmp_path)
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    recorder = ChangeSetRecorder(_scope(repo, runtime_home), max_patch_bytes=16)
+    baseline = await recorder.begin(run_id="run", attempt_id="attempt", execution_id="execution")
+    (repo / "tracked.txt").write_text("tracked-after-with-a-long-line\n", encoding="utf-8")
+    (repo / "added.txt").write_text("added-content\n", encoding="utf-8")
+    try:
+        change_set = await recorder.finish(baseline)
+        assert change_set.patch == b""
+        assert "patch_oversized" in change_set.limitations
+        assert change_set.complete is False
+        assert {item.path for item in change_set.files} >= {"tracked.txt", "added.txt"}
+        series = await recorder.aggregate("run")
+        assert series.aggregate.patch == b""
+        assert "patch_oversized" in series.aggregate.limitations
+    finally:
+        await recorder.close()

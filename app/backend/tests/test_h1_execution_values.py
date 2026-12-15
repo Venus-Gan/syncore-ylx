@@ -304,6 +304,7 @@ def test_execution_keeps_shell_tools_closed_and_restricts_host_backend_to_bwrap(
         "__init__.py",
         "bwrap.py",
         "change_set.py",
+        "change_set_store.py",
         "fake.py",
         "process.py",
         "spool.py",

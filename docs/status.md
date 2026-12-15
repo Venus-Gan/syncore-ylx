@@ -2,7 +2,7 @@
 
 > 更新日期：2026-12-15
 > 当前阶段：H2 与云灵汐 UI/UX redesign 已合并，H3 分支实施中
-> FUNCTIONAL_HEAD：`0032_h3_shell_approvals`
+> FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
 > 活动业务工作：H3 分支验证；S6 B1 Host Shell 执行器与真实 standing sandbox 已完成定向验证，待 Lead 验收；S5、S3 与 S6-A 已完成隔离验收，生产 Shell 仍未开放
 
@@ -24,8 +24,8 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0032_h3_shell_approvals` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0032，S6 阶段 A 未执行生产迁移 |
+| 功能迁移 head | `0033_h3_change_set_patch` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0033，S6/S7 阶段未执行生产迁移 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 

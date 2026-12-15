@@ -5,7 +5,7 @@ import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -988,6 +988,70 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             run = self._execution_run(session, request, starting=False)
             self._artifacts.save_execution_spools(session, run, request, result)
+
+    def save_change_set_patch(
+        self,
+        run: RunRecord,
+        *,
+        artifact_id: str,
+        attempt_id: str,
+        execution_id: str,
+        tool_call_id: str,
+        size: int,
+        content_hash: str,
+        metadata: dict,
+    ) -> ArtifactRecord:
+        with self.sessions.begin() as session:
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None or attempt.run_id != run.id:
+                raise ValueError("ChangeSet Attempt 归属不符")
+            return self._artifacts.save_change_set_patch(
+                session,
+                run,
+                artifact_id=artifact_id,
+                attempt_id=attempt_id,
+                execution_id=execution_id,
+                tool_call_id=tool_call_id,
+                size=size,
+                content_hash=content_hash,
+                metadata=metadata,
+            )
+
+    def change_set_artifact(self, run_id: str, attempt_id: str) -> ArtifactRecord | None:
+        with self.sessions() as session:
+            return session.scalar(
+                select(ArtifactRecord).where(
+                    ArtifactRecord.run_id == run_id,
+                    ArtifactRecord.attempt_id == attempt_id,
+                    ArtifactRecord.root_kind == "change_set_patch",
+                )
+            )
+
+    def change_set_runtime_home(self, run_id: str, attempt_id: str) -> Path:
+        with self.sessions() as session:
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None or attempt.run_id != run_id:
+                raise ValueError("ChangeSet Attempt 归属不符")
+            snapshot = self._attempts.snapshot(session, attempt.execution_snapshot_id)
+            if snapshot is None or not snapshot.runtime_home:
+                raise ValueError("ChangeSet 运行根缺失")
+            return Path(snapshot.runtime_home)
+
+    def last_shell_start(self, run_id: str, attempt_id: str) -> dict | None:
+        with self.sessions() as session:
+            event = session.scalar(
+                select(RunEventRecord)
+                .where(
+                    RunEventRecord.run_id == run_id,
+                    RunEventRecord.attempt_id == attempt_id,
+                    RunEventRecord.type == "tool.started",
+                )
+                .order_by(RunEventRecord.seq.desc())
+                .limit(1)
+            )
+            if event is None or not isinstance(event.payload, dict) or event.payload.get("name") != "shell":
+                return None
+            return dict(event.payload)
 
     def save_artifact(
         self,

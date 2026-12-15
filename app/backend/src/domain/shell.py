@@ -112,6 +112,10 @@ def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def display_command(value: str, *, truncate: bool = True) -> str:
+    return _display(value, truncate=truncate)
+
+
 def _display(value: str, *, truncate: bool = True) -> str:
     if _SENSITIVE_INVOCATION.search(value):
         return "[redacted]"

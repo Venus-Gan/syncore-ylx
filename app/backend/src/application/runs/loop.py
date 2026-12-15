@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
@@ -124,6 +125,7 @@ class ExecutionLoop:
         normalize_hitl_event: HitlNormalizer,
         cancel_timeout_seconds: float = 1.0,
         ask_expert: Any | None = None,
+        change_sets: ChangeSetLifecycle | None = None,
     ):
         self.store = store
         self.runtime = runtime
@@ -131,6 +133,7 @@ class ExecutionLoop:
         self.normalize_hitl_event = normalize_hitl_event
         self.cancel_timeout_seconds = cancel_timeout_seconds
         self.ask_expert = ask_expert
+        self.change_sets = change_sets
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
@@ -478,10 +481,22 @@ class ExecutionLoop:
             self.store.resolve_approval(run.id, success=False)
         # 所有终态都不能保留可消费的 Shell 升级审批。
         self.store.cancel_shell_approvals(run.id)
+        await self._finalize_change_set(run, target)
         if target == "failed":
             logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
         await self.journal.emit(run, "run." + ("completed" if target == "succeeded" else target), payload)
         return True
+
+    async def _finalize_change_set(self, run, outcome: str) -> None:
+        if self.change_sets is None:
+            return
+        attempt_id = self.store.current_attempt_id(run.id)
+        if not attempt_id:
+            return
+        try:
+            await self.change_sets.finalize_run(run, attempt_id, outcome)
+        except Exception:
+            logger.exception("change set finalization failed", extra={"event": "change_set.finalize_failed"})
 
     def _has_unknown_invocation(self, run_id: str) -> bool:
         checker = getattr(self.ask_expert, "has_unknown_side_effects", None)
@@ -517,6 +532,7 @@ class ExecutionLoop:
         self.store.cancel_shell_approvals(run.id)
         self.store.resolve_approval(run.id, success=False)
         self.drafts.pop(run.id, None)
+        await self._finalize_change_set(run, resolved)
         logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
         await self.journal.emit(run, "run." + resolved, payload)
         return True

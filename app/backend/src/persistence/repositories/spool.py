@@ -149,6 +149,43 @@ def authorized_spool_root(session: Session, data_dir: Path, item: ArtifactRecord
     return _authorized_spool_root(session, data_dir, run, owner, snapshot)
 
 
+def authorized_change_set_patch_root(
+    session: Session,
+    data_dir: Path,
+    item: ArtifactRecord,
+    conversation_id: str | None,
+) -> Path:
+    check_execution_ids(conversation_id, item.attempt_id, item.execution_id, item.tool_call_id)
+    if (
+        item.root_kind != "change_set_patch"
+        or item.relative_path != ""
+        or not item.content_hash
+        or len(item.content_hash) != 64
+        or item.size < 0
+        or not isinstance(item.change_set_metadata, dict)
+        or item.change_set_metadata.get("patch_sha256") != item.content_hash
+        or item.change_set_metadata.get("patch_size") != item.size
+    ):
+        raise ValueError("无效的 ChangeSet Artifact")
+    run = session.get(RunRecord, item.run_id)
+    if run is None or run.conversation_id != conversation_id:
+        raise ValueError("Run 归属不符")
+    owner = session.get(ConversationRecord, conversation_id)
+    if (
+        owner is None
+        or (owner.workspace_id is None) == (owner.expert_owner_id is None)
+        or (owner.workspace_id, owner.expert_owner_id) != (item.workspace_id, item.expert_owner_id)
+    ):
+        raise ValueError("会话归属不符")
+    attempt = session.get(RunAttemptRecord, item.attempt_id)
+    if attempt is None or attempt.run_id != run.id:
+        raise ValueError("Attempt 归属不符")
+    snapshot = session.get(ExecutionSnapshotRecord, attempt.execution_snapshot_id)
+    if snapshot is None:
+        raise ValueError("执行快照不存在")
+    return _snapshot_home(data_dir, run, owner, snapshot) / "change_set_patch"
+
+
 def authorized_spool_root_for_attempt(
     session: Session,
     data_dir: Path,

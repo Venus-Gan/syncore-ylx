@@ -219,7 +219,7 @@ def artifact_root(store, record) -> Path:
 
 
 def _resolve_artifact(store, record) -> tuple[Path, os.stat_result]:
-    if record.root_kind == "execution_spool":
+    if record.root_kind in {"execution_spool", "change_set_patch"}:
         raise WorkbenchError("artifact_forbidden", "受管输出不能按普通路径读取", 403)
     parts = _relative_parts(record.relative_path)
     if _is_sensitive(parts):

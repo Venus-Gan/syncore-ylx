@@ -648,7 +648,9 @@ async def test_real_execution_records_bounded_facts_and_reopens_raw_bytes(host):
         assert facts[-2].payload["exit_code"] == 7 and facts[-1].payload["artifact_ids"] == summary["artifact_ids"]
         assert all(e.attempt_id == request.attempt_id for e in facts)
         encoded = json.dumps([summary, *[e.payload for e in facts]])
-        assert len(encoded) < 5000 and "private-output" not in encoded and "head -c" not in encoded
+        assert len(encoded) < 5000
+        assert facts[0].payload["command_display"] == request.command
+        assert "head -c" in facts[0].payload["command_display"]
         assert str(request.scope.runtime_home) not in encoded and str(request.scope.working_root) not in encoded
         artifacts = restored.snapshot(facts[0].conversation_id)["artifacts"]
         assert {item.id for item in artifacts} == set(summary["artifact_ids"])

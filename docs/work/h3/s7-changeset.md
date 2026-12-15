@@ -1,11 +1,11 @@
-# H3-S7 阶段 A：私有 ChangeSet 捕获与 unified diff
+# H3-S7 阶段 A/B：私有 ChangeSet 捕获、生命周期与持久 Artifact
 
-> 状态：阶段 A 已实现；尚未接入 RunTrace、Artifact、API 或最终编码报告。
+> 状态：阶段 A/B 已实现；最终 RunTrace DTO、报告视图和前端未实现。
 > 事实源：Issue #14、[H3 Spec §2.5、§7](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
 ## 1. 范围与接缝
 
-本阶段只新增 Host 内部 ChangeSet 捕获器，不注册 Agent 工具、不修改生产 Shell 白名单、不写数据库/RunEvent，也不自动 commit、checkout、reset 或 rollback。
+阶段 A 只新增 Host 内部 ChangeSet 捕获器；阶段 B 把 Run 生命周期的 ChangeSet 终态持久化为受管 Artifact，不注册 Agent 工具、不修改生产 Shell 白名单、不自动 commit/checkout/reset/rollback。
 
 | 接缝 | 行为 |
 | --- | --- |
@@ -14,7 +14,7 @@
 | ChangeSetRecorder.aggregate | 用 Run 的首个 Attempt 基线与最后 after 汇总；中途失去仓库时保持不完整 |
 | [ChangeSet 领域值](../../../app/backend/src/domain/change_set.py) | 只持有可持久事实；不包含 scratch tree OID、路径或 Git 进程对象 |
 
-阶段 B 才负责在 RunTrace/Artifact 层消费这些值；本阶段返回的 `ChangeSetBaseline` 不能跨进程恢复，Host 崩溃时没有 ChangeSet 结果属于明确未完成，不能猜测为完整。
+阶段 B 在 Run 终态消费这些值并写入 Artifact；`ChangeSetBaseline` 不能跨进程恢复。Host 重启后若已有 Shell 启动事实但没有基线，仍写 `complete=false`、`limitations=("baseline_lost",)` 的明确未完成 Artifact，不能猜测为完整。
 
 ## 2. 私有 Git 快照
 
@@ -53,11 +53,11 @@
 
 `ChangeSetRecorder` 以一个 Run 为生命周期；每个 Attempt 调用 begin/finish，保存自己的 delta。`aggregate(run_id)` 使用首个 Attempt 的基线与最后一个 after 生成累计 ChangeSet，并保留每个 Attempt 的 ChangeSet 作为中间证据。
 
-如果中途工作根不再是 Git（或先非 Git 后恢复 Git），累计结果显式 `complete=false`、`limitations=("non_git_workspace",)`，不会伪造跨缺口累计，也不会因首摘要不一致抛异常。当前不持久化 Recorder 状态，也不做跨重启恢复；这属于阶段 B 的 Run/Artifact 生命周期。
+如果中途工作根不再是 Git（或先非 Git 后恢复 Git），累计结果显式 `complete=false`、`limitations=("non_git_workspace",)`，不会伪造跨缺口累计，也不会因首摘要不一致抛异常。Recorder 状态不跨进程恢复；阶段 B 在 Run 终态统一 `finish`、`aggregate`、写 Artifact 和 `close`。同一 Attempt 的多条 standing 命令只复用一次基线；显式重试创建新 Attempt 和新基线，并生成独立 Artifact。
 
 ## 5. 验证证据
 
-[真实临时仓库测试](../../../app/backend/tests/test_h3_change_set.py) 覆盖：
+[真实临时仓库测试](../../../app/backend/tests/test_h3_change_set.py) 与 [生命周期/Artifact 测试](../../../app/backend/tests/test_h3_change_set_lifecycle.py) 覆盖：
 
 - staged 与 unstaged 脏基线、untracked、ignored 路径归因、rename、binary、oversized、类型变化与 symlink 内容不跟随；文件与目录互换及 oversized 子文件不进入父 entry patch。
 - 恶意 clean/process filter 与 `post-index-change` hook 的 marker 均未产生；Git 子进程使用固定安全 PATH 与私有 HOME。
@@ -66,9 +66,12 @@
 - 父目录 symlink 指向外部目录时返回 `change_set_symlink_unattributed`，外部 `SECRET_OUTSIDE` 不进入 patch；目录→文件与文本子文件→目录均能生成正确事实并通过 `git apply --check --reverse`。文件→目录且子文件 oversized 时 patch 有意不包含该子文件，只保留文件事实，不能反向还原完整目录。
 - 32 MiB oversized 文件快照使用流式 hash（stdin fd），断言父进程 maxrss 增量小于 16 MiB 且 fd 数不增加超过 2；新增与撤销 ignore 规则的两轮及 aggregate 都不会改变预存文件事实，也不会读取 ignored 内容。
 - 非 Git、Git→非 Git、Git→非 Git→Git 的 aggregate 不崩溃且保持不完整；子目录工作根使用 workspace-relative tree；close 失败可诊断并可重试；runtime_home/execution_changes 普通文件返回稳定错误。
+- 同一 Attempt 多条 standing 命令只建立一次基线；重试生成独立 Attempt/Artifact；跨重启无基线写 `baseline_lost` incomplete；非 Git 与 patch 上限写明确 limitation。
+- `change_set_patch` Artifact 保存文件事实、摘要、baseline、limitations 和 patch hash/size；下载校验会话归属与 hash/size，错误会话/缺失会话拒绝；会话删除清理受管 patch 文件。
+- Shell `tool.started` 持久化脱敏 `command_display`；执行关联与退出事实仍由既有 `execution_id`/`tool_call_id`/`execution.exited` 提供。
 
 ~~~bash
-(cd app/backend && mise exec -- uv run --no-sync pytest -o addopts= -q tests/test_h3_change_set.py tests/test_h1_execution_values.py --tb=short)
+(cd app/backend && mise exec -- uv run --no-sync pytest -o addopts= -q tests/test_h3_change_set.py tests/test_h3_change_set_lifecycle.py tests/test_h1_execution_values.py --tb=short)
 (cd app/backend && mise exec -- uv run --no-sync ruff check src/domain/change_set.py src/execution/change_set.py tests/test_h3_change_set.py tests/test_h1_execution_values.py)
 (cd app/backend && mise exec -- uv run --no-sync pytest -o addopts= -q)
 mise exec -- python scripts/verify_cross_platform_registry.py
@@ -77,12 +80,12 @@ mise exec -- uv run --directory apps/cli --locked --extra dev python ../../scrip
 mise exec -- python scripts/check_docs.py
 ~~~
 
-未验证：Windows 实机、submodule 内容归因、跨重启基线恢复、所有 Git 转换下的 patch 回放；ignored 路径只做存在性归因，不发生产出。当前实现每次快照对每个 tracked/untracked 非 ignored 文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长；ls-files、diff、patch 的总输出和最终 patch 字节数在 Stage A 没有总量上限，不能宣称端到端恒定内存。固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行。
+未验证：Windows 实机、submodule 内容归因、跨重启基线的文件内容恢复、所有 Git 转换下的 patch 回放；ignored 路径只做存在性归因，不发生产出。当前实现每次快照对每个 tracked/untracked 非 ignored 文件启动一个 `hash-object`、每个目录构造一次 `mktree`、每个文本变更 entry 执行一次 `diff-tree -p`，成本随工作树/变更数线性增长。最终 patch 有 8 MiB 上限；ls-files/diff 的中间输出仍未单独设置总字节上限。固定 PATH 是 POSIX `/usr/bin:/bin`，Windows 需单独设计。Git filter/hook 已用真实恶意配置验证不被执行。
 
-## 6. 阶段 B 接缝
+## 6. 阶段 B 实现
 
-1. Run 准入后创建 Recorder；审批通过、首次 spawn 前调用 `begin(run_id, attempt_id, execution_id)`。
-2. 执行终止并拿到真实退出事实后调用 `finish(baseline)`。失败要作为明确 ChangeSet 错误处理，不能以空结果冒充没有变化。
-3. 把 `files`、`summary`、`patch`、`patch_sha256`、`baseline_digest`、`complete`、`limitations` 持久化为 Host 受管 `change_set_patch` Artifact，再在 RunTrace 关联同一 run/attempt/execution/tool_call；模型只拿摘要、限制和 ID，不拿 scratch 路径。
-4. Run 结束时调用 `aggregate` 生成累计证据，随后 `close()` 清理 scratch；Stage B 必须为最终 patch 总字节设置上限，并在超出时明确 limitation/错误，不能把当前无界输出直接持久化。删除生命周期沿用 Artifact/Run 的既有授权与清理，不在本阶段实现全局 GC。
+1. `HostChangeSetManager` 在 `HostShellExecutor` 首次 spawn 前调用 `begin`；同一 Run/Attempt 的后续命令复用基线。Run 终态由 `ExecutionLoop` 调用 `finish`、`aggregate`、持久化和 `close`。
+2. 成功、失败、取消、审批拒绝和异常均走同一终态结算；`finish`/持久化失败写 `finalize_failed`，跨重启无基线写 `baseline_lost`，不以空结果冒充没有变化。
+3. patch 写入 `runtime_home/change_set_patch/<artifact-id>.patch`（0700 目录、0600 文件）；Artifact 元数据保存 `files`、`summary`、`baseline_kind/digest`、`complete`、`limitations`、`patch_sha256`、`patch_size`、Run/Attempt/Execution/tool_call 关联和逐 Attempt 摘要。下载沿用 Artifact 的会话授权与 hash/size 校验，不暴露 scratch tree OID。
+4. 删除生命周期沿用 Artifact/Run 的既有授权与清理；本阶段不实现全局 GC、自动 commit/rollback、最终 RunTrace 报告视图或前端。
 5. 生产 Shell 白名单、真实模型报告和跨平台准入仍属于后续票，不能以本阶段测试替代。

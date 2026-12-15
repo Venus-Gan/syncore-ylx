@@ -12,6 +12,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+
 from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
@@ -52,10 +54,12 @@ from composition.records import (
     workspace_expert_view,
     workspace_view,
 )
-from db_models import ArtifactRecord, WorkspaceRetentionRecord, iso_now
+from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
 from errors import WorkbenchError
+from execution.change_set_store import ChangeSetPatchStore
 from execution.spool import ExecutionSpool
 from persistence.repositories.spool import (
+    authorized_change_set_patch_root,
     authorized_spool_root,
     authorized_spool_roots_for_conversation,
     authorized_spool_roots_for_workspace,
@@ -89,7 +93,7 @@ def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
 
 
 class SpoolCleanupAdapter:
-    """按已核实 Run/Attempt归属清理受管 spool；失败不删除 DB 或 Home。"""
+    """按已核实 Run/Attempt 归属清理受管 spool 与 ChangeSet patch；失败不删除 DB 或 Home。"""
 
     def __init__(self, store: Any):
         self.store = store
@@ -98,6 +102,7 @@ class SpoolCleanupAdapter:
         try:
             with self.store.sessions() as session:
                 targets = authorized_spool_roots_for_conversation(session, self.store.data_dir, conversation_id)
+                change_set_files = _change_set_patch_files(session, self.store.data_dir, conversation_id)
         except (OSError, ValueError) as exc:
             logger.warning(
                 "execution spool cleanup authorization failed",
@@ -108,6 +113,7 @@ class SpoolCleanupAdapter:
             )
             raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409) from exc
         self._delete(targets, conversation_id=conversation_id)
+        _delete_files(change_set_files, conversation_id=conversation_id)
 
     def delete_workspace(self, workspace_id: str) -> None:
         try:
@@ -162,6 +168,35 @@ class SpoolCleanupAdapter:
                     },
                 )
                 raise WorkbenchError("artifact_spool_delete_failed", "受管输出清理失败，删除已中止", 409) from exc
+
+
+def _change_set_patch_files(session, data_dir: Path, conversation_id: str) -> list[Path]:
+    run_ids = select(RunRecord.id).where(RunRecord.conversation_id == conversation_id)
+    artifacts = session.scalars(
+        select(ArtifactRecord).where(
+            ArtifactRecord.run_id.in_(run_ids),
+            ArtifactRecord.root_kind == "change_set_patch",
+        )
+    )
+    paths = []
+    for item in artifacts:
+        root = authorized_change_set_patch_root(session, data_dir, item, conversation_id)
+        paths.append(root / f"{item.id}.patch")
+    return paths
+
+
+def _delete_files(paths: list[Path], *, conversation_id: str | None = None) -> None:
+    for path in paths:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            logger.warning(
+                "ChangeSet patch cleanup failed",
+                extra={"event": "artifact.change_set_delete_failed", "context": {"conversation_id": conversation_id}},
+            )
+            raise WorkbenchError("artifact_spool_delete_failed", "受管 ChangeSet 清理失败，删除已中止", 409) from exc
 
 
 class WorkspaceStoreAdapter:
@@ -957,10 +992,22 @@ class ArtifactAdapter:
                 raise WorkbenchError("artifact_not_found", "Artifact 不存在", 404)
             if item.root_kind == "execution_spool":
                 return self._spool(session, item, options)
+            if item.root_kind == "change_set_patch":
+                return self._change_set_patch(session, item, options)
             if options.paged:
                 raise WorkbenchError("artifact_range_invalid", "普通产物不支持字节分页", 416)
             file, info = open_artifact(self.store, item)
             return ArtifactFile(file, info, item.content_type, item.name)
+
+    def _change_set_patch(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
+        if options.paged:
+            raise WorkbenchError("artifact_range_invalid", "ChangeSet patch 不支持分页", 416)
+        try:
+            root = authorized_change_set_patch_root(session, self.store.data_dir, item, options.conversation_id)
+            content = ChangeSetPatchStore(root).read_verified(item.id, size=item.size, sha256=item.content_hash)
+        except (WorkbenchError, ValueError, OSError) as exc:
+            raise WorkbenchError("artifact_forbidden", "ChangeSet patch 不可读取", 403) from exc
+        return ArtifactBytes(content, "change_set.patch", item.size, "text/x-diff")
 
     def _spool(self, session, item: ArtifactRecord, options: ArtifactRead) -> ArtifactBytes:
         try:

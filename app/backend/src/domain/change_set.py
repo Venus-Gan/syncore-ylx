@@ -13,11 +13,21 @@ ChangeSetLimitation = Literal[
     "non_git_workspace",
     "ignored_shell_writes",
     "submodule_unattributed",
+    "baseline_lost",
+    "finalize_failed",
+    "patch_oversized",
 ]
 
 _BASELINE_KINDS = frozenset({"git_tree", "unavailable"})
 _FILE_STATUSES = frozenset({"added", "modified", "deleted", "renamed", "type_changed"})
-_LIMITATION_ORDER = ("non_git_workspace", "ignored_shell_writes", "submodule_unattributed")
+_LIMITATION_ORDER = (
+    "non_git_workspace",
+    "ignored_shell_writes",
+    "submodule_unattributed",
+    "baseline_lost",
+    "finalize_failed",
+    "patch_oversized",
+)
 _LIMITATIONS = frozenset(_LIMITATION_ORDER)
 
 
@@ -193,8 +203,8 @@ class ChangeSet:
                 raise ValueError("unavailable 基线不能有摘要")
             if self.complete:
                 raise ValueError("unavailable 基线不能声明完整")
-            if "non_git_workspace" not in self.limitations:
-                raise ValueError("unavailable 基线必须声明 non_git_workspace")
+            if not {"non_git_workspace", "baseline_lost", "finalize_failed"} & set(self.limitations):
+                raise ValueError("unavailable 基线必须声明 non_git_workspace、baseline_lost 或 finalize_failed")
             if self.files or self.patch:
                 raise ValueError("unavailable 基线不能伪造文件或 patch")
         unknown = set(self.limitations) - _LIMITATIONS

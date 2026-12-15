@@ -605,6 +605,8 @@ class ArtifactRecord(Base):
     stream: Mapped[str | None] = mapped_column(String(6), deferred=True)
     observed_bytes: Mapped[int | None] = mapped_column(deferred=True)
     artifact_truncated: Mapped[bool | None] = mapped_column(deferred=True)
+    # 0033：change_set_patch 的持久文件列表、摘要、baseline 与 limitations。
+    change_set_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True, deferred=True)
     relative_path: Mapped[str] = mapped_column(Text)
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(default=0)

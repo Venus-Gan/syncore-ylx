@@ -32,6 +32,7 @@ from domain.change_set import (
 from domain.ownership import RuntimeScope
 
 _DEFAULT_MAX_FILE_BYTES = 1024 * 1024
+_DEFAULT_MAX_PATCH_BYTES = 8 * 1024 * 1024
 _DEFAULT_GIT_TIMEOUT_SECONDS = 30.0
 _SAFE_PATH = "/usr/bin:/bin"
 _ZERO_OID = frozenset({"0" * 40, "0" * 64})
@@ -164,12 +165,15 @@ class ChangeSetRecorder:
         *,
         git_executable: str | None = None,
         max_file_bytes: int = _DEFAULT_MAX_FILE_BYTES,
+        max_patch_bytes: int = _DEFAULT_MAX_PATCH_BYTES,
         git_timeout_seconds: float = _DEFAULT_GIT_TIMEOUT_SECONDS,
     ) -> None:
         if not isinstance(scope, RuntimeScope):
             raise TypeError("ChangeSetRecorder.scope 必须是 RuntimeScope")
         if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int) or max_file_bytes < 0:
             raise ValueError("ChangeSetRecorder.max_file_bytes 必须是非负整数")
+        if isinstance(max_patch_bytes, bool) or not isinstance(max_patch_bytes, int) or max_patch_bytes < 0:
+            raise ValueError("ChangeSetRecorder.max_patch_bytes 必须是非负整数")
         if isinstance(git_timeout_seconds, bool) or not isinstance(git_timeout_seconds, (int, float)):
             raise ValueError("ChangeSetRecorder.git_timeout_seconds 必须是正数")
         if git_timeout_seconds <= 0:
@@ -178,6 +182,7 @@ class ChangeSetRecorder:
         self.scope = scope
         self._git = str(Path(executable).resolve()) if executable else None
         self._max_file_bytes = max_file_bytes
+        self._max_patch_bytes = max_patch_bytes
         self._timeout = float(git_timeout_seconds)
         self._lock = asyncio.Lock()
         self._scratch: Path | None = None
@@ -760,13 +765,16 @@ class ChangeSetRecorder:
     ) -> ChangeSet:
         files: tuple[ChangeSetFile, ...] = ()
         patch = b""
+        patch_oversized = False
         submodules = before.has_submodules or after.has_submodules
         if before.tree != after.tree:
-            files, patch, diff_submodules = await self._diff(repository, before, after, blocked_paths)
+            files, patch, diff_submodules, patch_oversized = await self._diff(repository, before, after, blocked_paths)
             submodules = submodules or diff_submodules
         limitations: list[ChangeSetLimitation] = ["ignored_shell_writes"]
         if submodules:
             limitations.append("submodule_unattributed")
+        if patch_oversized:
+            limitations.append("patch_oversized")
         return ChangeSet(
             change_set_id=uuid.uuid4().hex,
             run_id=run_id,
@@ -788,7 +796,7 @@ class ChangeSetRecorder:
         before: _Snapshot,
         after: _Snapshot,
         blocked_paths: frozenset[str],
-    ) -> tuple[tuple[ChangeSetFile, ...], bytes, bool]:
+    ) -> tuple[tuple[ChangeSetFile, ...], bytes, bool, bool]:
         env = repository.object_env
         raw = await self._run_git(
             [
@@ -814,6 +822,8 @@ class ChangeSetRecorder:
         numstat = _parse_numstat(stats.stdout)
         files: list[ChangeSetFile] = []
         patches: list[bytes] = []
+        patch_bytes = 0
+        patch_oversized = False
         submodules = False
         sizes = await self._object_sizes(entries, repository)
         for entry in entries:
@@ -857,9 +867,15 @@ class ChangeSetRecorder:
                     deletions=deletions,
                 )
             )
-            if not binary and not oversized:
-                patches.append(await self._patch_entry(repository, before.tree, after.tree, old_path, path))
-        return tuple(files), b"".join(patches), submodules
+            if not binary and not oversized and not patch_oversized:
+                entry_patch = await self._patch_entry(repository, before.tree, after.tree, old_path, path)
+                if patch_bytes + len(entry_patch) > self._max_patch_bytes:
+                    patch_oversized = True
+                    patches.clear()
+                else:
+                    patches.append(entry_patch)
+                    patch_bytes += len(entry_patch)
+        return tuple(files), b"".join(patches), submodules, patch_oversized
 
     async def _patch_entry(
         self,

@@ -225,26 +225,31 @@ def build_bwrap_plan(
     )
     if toolchain is not None:
         created_dirs: set[Path] = set()
+        command_dirs: list[Path] = []
         for toolchain_root in toolchain.roots:
             for parent in _parent_chain(toolchain_root.mount_path):
                 if parent not in created_dirs:
                     argv.extend(("--dir", str(parent)))
                     created_dirs.add(parent)
-            if toolchain_root.mount_path == COMMAND_MOUNT:
+            if toolchain_root.mount_path.is_relative_to(COMMAND_MOUNT):
                 # 独立命令目录只投影逐项校验的文件，不能把整个系统 bin 加入授权 PATH。
                 target = toolchain_root.mount_path
+                command_dirs.append(target)
+                created_dirs.add(target)
                 argv.extend(("--tmpfs", str(target)))
                 for item in toolchain.executables:
-                    if not item.mount_path.is_relative_to(target):
+                    if item.mount_path.parent != target:
                         continue
                     if item.mount_path != target / item.name or not item.host_realpath.is_relative_to(
                         toolchain_root.host_realpath
                     ):
                         raise SandboxExecutionError("toolchain_unavailable", "独立命令的来源或挂载名不匹配")
                     argv.extend(("--ro-bind", str(item.host_realpath), str(item.mount_path)))
-                argv.extend(("--remount-ro", str(target)))
             else:
                 argv.extend(("--ro-bind", str(toolchain_root.host_realpath), str(toolchain_root.mount_path)))
+        # 若声明的根有父子关系，先挂完子目录再从内向外锁定。
+        for target in reversed(command_dirs):
+            argv.extend(("--remount-ro", str(target)))
     for parent in _parent_chain(root):
         argv.extend(("--dir", str(parent)))
     argv.extend(("--bind" if root in policy.writable_roots else "--ro-bind", str(root), str(root)))

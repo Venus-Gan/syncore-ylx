@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import platform
 import shutil
 import subprocess
@@ -190,7 +191,10 @@ async def test_bwrap_missing_or_broken_never_falls_back_to_host(tmp_path):
 
 @pytest.mark.skipif(not shutil.which("curl") or not shutil.which("getent"), reason="需要 curl 和 getent")
 async def test_bwrap_cannot_fetch_host_package_or_resolve_names(tmp_path):
-    # 只用回环地址和保留域名。先证明 Host 可读取本次测试提供的包，避免服务未启动导致假阳性。
+    # 同一 hosts 查询在 Host 必须能返回回环地址，在隔离环境中不能读取 Host 记录。
+    lookup = ["getent", "-s", "files", "hosts", "localhost"]
+    addresses = (await asyncio.to_thread(subprocess.check_output, lookup, text=True)).splitlines()
+    assert addresses and all(ipaddress.ip_address(line.split()[0]).is_loopback for line in addresses)
     requests = []
 
     async def serve(reader, writer):
@@ -213,7 +217,7 @@ async def test_bwrap_cannot_fetch_host_package_or_resolve_names(tmp_path):
                 "/bin/sh",
                 "-c",
                 f"curl -fsS --max-time 2 -o fixture.whl {url}; test $? -eq 7 || exit 1; "
-                "getent hosts h3-fixture.invalid; test $? -eq 2 || exit 2; "
+                f"{' '.join(lookup)}; test $? -eq 2 || exit 2; "
                 "test ! -e fixture.whl",
             ),
         )

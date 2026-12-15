@@ -15,7 +15,19 @@ from typing import Any
 from application.runs.ports import ToolchainGrantResolver
 from config import Settings
 from domain.toolchain import COMMAND_MOUNT, SYSTEM_BIN_DIRS, ToolchainGrant, ToolchainUnavailable
-from execution.toolchain import ToolchainDeclaration, ToolchainDoctor
+from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
+
+
+def _project_command(item: ToolRequirement) -> ToolRequirement:
+    # 在 doctor 冻结前按完整 Host 根分配目录，兼容旧清单中的平铺目标。
+    if (
+        item.root not in SYSTEM_BIN_DIRS
+        and item.mount_path.parent not in SYSTEM_BIN_DIRS
+        and not item.root_mount_path.is_relative_to(COMMAND_MOUNT)
+    ):
+        return item
+    target = COMMAND_MOUNT / item.root.relative_to(item.root.anchor)
+    return replace(item, mount_path=target / item.name, root_mount_path=target)
 
 
 class NoToolchainGrantResolver:
@@ -62,16 +74,8 @@ class ExplicitToolchainGrantResolver:
             raise ToolchainUnavailable("Toolchain manifest 必须是 JSON object")
         try:
             declaration = ToolchainDeclaration.from_dict(payload)
-            # 旧 manifest 可能只列出 /usr/bin/git。把该文件映射成独立命令，
-            # 不能把未声明的同目录命令一并放入 PATH。
             declaration = replace(
-                declaration,
-                requirements=tuple(
-                    replace(item, mount_path=COMMAND_MOUNT / item.name, root_mount_path=COMMAND_MOUNT)
-                    if item.mount_path.parent in SYSTEM_BIN_DIRS
-                    else item
-                    for item in declaration.requirements
-                ),
+                declaration, requirements=tuple(_project_command(item) for item in declaration.requirements)
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ToolchainUnavailable("Toolchain manifest 声明无效") from exc

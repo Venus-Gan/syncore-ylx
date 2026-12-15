@@ -90,8 +90,8 @@ async def test_explicit_coreutils_only_and_read_only(tmp_path):
         "-ec",
         "mkdir example; touch example/x; cp example/x example/y; mv example/y example/z; "
         "cat example/z; ls example; rm example/z; git --version; "
-        "if command -v sed || command -v curl || touch /opt/h3-bin/unlisted; then exit 1; fi; "
-        "test ! -w /opt/h3-bin/cat",
+        "if command -v sed || command -v curl || touch /opt/h3-bin/usr/bin/unlisted; then exit 1; fi; "
+        "test ! -w /opt/h3-bin/usr/bin/cat",
     )
     request = _request_with_grant(tmp_path, grant, command=command)
     backend = BwrapExecutionBackend(toolchain=grant, require_toolchain=True)

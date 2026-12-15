@@ -1077,10 +1077,10 @@ details[open].run-trace.is-live .run-trace-steps { order: 1; }
 .run-trace-report-grid, .run-trace-report-validation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .run-trace-report-validation { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
 .run-trace-report-grid b, .run-trace-report-validation b { display: block; margin-bottom: 3px; color: var(--text-faint); font-size: 9px; font-weight: 600; }
-.run-trace-report-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 9px; line-height: 1.4; }
-.run-trace-report-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-trace-report-list { display: grid; gap: 2px; max-height: 140px; overflow-y: auto; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.run-trace-report-list li { min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; }
 .run-trace-report-list li.is-empty { color: var(--text-faint); }
-.run-trace-report-link { display: block; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: var(--accent-readable); font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.run-trace-report-link { display: block; min-width: 0; max-width: 100%; overflow: visible; padding: 0; border: 0; background: none; color: var(--accent-readable); font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
 .run-trace-report-link:hover { text-decoration: underline; }
 @keyframes run-live-breath {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent); opacity: 1; }

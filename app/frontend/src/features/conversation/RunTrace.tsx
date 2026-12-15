@@ -206,12 +206,10 @@ const limitationLabels: Record<string, string> = {
 };
 
 function ReportList({items, empty}: {items: readonly string[]; empty: string}) {
-  const visible = items.slice(0, 6);
   return (
     <ul className="run-trace-report-list">
-      {visible.map(item => <li key={item}>{item}</li>)}
-      {!visible.length && <li className="is-empty">{empty}</li>}
-      {items.length > visible.length && <li className="is-empty">还有 {items.length - visible.length} 项</li>}
+      {items.map((item, index) => <li key={String(index) + ':' + item}>{item}</li>)}
+      {!items.length && <li className="is-empty">{empty}</li>}
     </ul>
   );
 }
@@ -324,17 +322,25 @@ export function RunTrace({run, events, reasoning, draft, approval, historical, o
         <div>
           <b>ChangeSet / patch</b>
           <ul className="run-trace-report-list">
-            {changeSets.map(changeSet => (
-              <li key={changeSet.artifact_id}>
-                {onDownloadArtifact ? (
-                  <button type="button" className="run-trace-report-link" onClick={() => onDownloadArtifact(changeSet.artifact_id)}>
-                    {changeSet.artifact_id.slice(0, 8)} · {changeSet.patch_size}B · {changeSet.outcome}
-                  </button>
-                ) : (
-                  <span>{changeSet.artifact_id.slice(0, 8)} · {changeSet.patch_size}B · {changeSet.outcome}</span>
-                )}
-              </li>
-            ))}
+            {changeSets.map(changeSet => {
+              const attempt = changeSet.attempt_id
+                ? (changeSet.attempt_id.length > 12 ? changeSet.attempt_id.slice(0, 8) : changeSet.attempt_id)
+                : '未知';
+              const limits = (changeSet.limitations ?? []).length ? (changeSet.limitations ?? []).join(' / ') : '无限制';
+              const label = changeSet.artifact_id.slice(0, 8) + ' · Attempt ' + attempt + ' · '
+                + (changeSet.complete ? '完整' : '不完整') + ' · ' + limits + ' · ' + changeSet.outcome;
+              return (
+                <li key={changeSet.artifact_id}>
+                  {onDownloadArtifact ? (
+                    <button type="button" className="run-trace-report-link" title={label} onClick={() => onDownloadArtifact(changeSet.artifact_id)}>
+                      {label}
+                    </button>
+                  ) : (
+                    <span>{label}</span>
+                  )}
+                </li>
+              );
+            })}
             {!changeSets.length && <li className="is-empty">没有可下载 patch</li>}
           </ul>
         </div>

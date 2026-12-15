@@ -247,7 +247,68 @@ describe('RunTrace 编码报告', () => {
     expect(screen.getByText(/src\/a.ts/)).toBeInTheDocument();
     expect(screen.getAllByText(/pytest -q exit 0/).length).toBeGreaterThan(0);
     expect(screen.getByText('已验证')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /Attempt attempt-2/})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /完整/})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: /abcd1234/}));
     expect(onDownloadArtifact).toHaveBeenCalledWith('abcd1234efgh');
+  });
+});
+
+describe('RunTrace 编码报告边界', () => {
+  it('无报告时普通对话不显示编码报告', () => {
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [], commands: [], change_sets: [], report: null,
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('编码报告')).not.toBeInTheDocument();
+  });
+
+  it('完整展示超过六项文件、长命令和退出码，不截断', () => {
+    const files = Array.from({length: 7}, (_, index) => ({
+      path: 'src/f' + (index + 1) + '.ts', status: 'modified', binary: false, oversized: false,
+      additions: index, deletions: 0,
+    }));
+    const longCommand = 'uv run --no-sync pytest tests/very_long_test_file_name.py -q --maxfail=1';
+    render(
+      <RunTrace
+        run={run()}
+        events={[]}
+        reasoning=""
+        draft=""
+        approval={null}
+        historical={{
+          run_id: 'run-1', status: 'succeeded', usage: null,
+          started_at: NOW, ended_at: NOW, steps: [],
+          commands: [{
+            run_id: 'run-1', attempt_id: 'attempt-2', execution_id: 'execution-1',
+            tool_call_id: 'call-long', command_display: longCommand, status: 'failed',
+            exit_code: 137, timed_out: false, cancelled: false, unknown_side_effects: false,
+            output_limit_reached: false, duration_ms: 1, artifact_ids: [], error_code: null,
+          }],
+          change_sets: [],
+          report: {
+            status: 'unverified', changed_files: files, verified_tests: [],
+            unverified: [
+              {reason: 'test_failed', command: null},
+              {reason: 'test_failed', command: null},
+            ],
+            limitations: ['ignored_shell_writes'],
+          },
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/src\/f7\.ts/)).toBeInTheDocument();
+    expect(screen.getByText((content) => content.includes(longCommand) && content.includes('exit 137'))).toBeInTheDocument();
   });
 });

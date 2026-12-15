@@ -352,7 +352,7 @@ class RunTraceView:
     invocations: list[RunInvocationView] = field(default_factory=list)
     commands: list[dict[str, Any]] = field(default_factory=list)
     change_sets: list[dict[str, Any]] = field(default_factory=list)
-    report: dict[str, Any] = field(default_factory=dict)
+    report: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

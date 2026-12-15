@@ -1,6 +1,6 @@
 # H3-S7 阶段 A/B：私有 ChangeSet 捕获、生命周期与持久 Artifact
 
-> 状态：阶段 A/B 已实现；最终 RunTrace DTO、报告视图和前端未实现。
+> 状态：阶段 A/B1 已实现；B2 RunTrace 与编码报告已实现，待 Lead 验收。真实模型与生产 Shell 仍未开放。
 > 事实源：Issue #14、[H3 Spec §2.5、§7](../../specs/local-harness/h3-execution-sandbox.md)、[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)。
 
 ## 1. 范围与接缝
@@ -97,3 +97,10 @@ mise exec -- python scripts/check_docs.py
 - `change_sets` 来自 `change_set_metadata` 与受管 Artifact，提供可下载 patch artifact_id、complete/limitations、files/summary、patch hash/size、outcome、attempts/history_limitations；不返回临时 tree OID 或 patch 正文。
 - 报告仅将明确识别的 pytest、`uv run pytest`、`pnpm/npm test`、vitest、ruff 等测试命令且 `exit_code=0` 列为 verified；失败、非测试、unknown、ChangeSet 不完整、baseline_lost、非 Git、ignored 和无测试证据进入 unverified/limitations。
 - 前端只在现有 RunTrace 折叠区增加修改文件、命令退出码、patch 授权链接和 verified/unverified 报告，不改变整体布局或样式系统；模型仍只看到摘要与 ID。
+
+
+## 8. UI 证据
+
+![H3-S7 B2 RunTrace 编码报告](s7-run-trace.png)
+
+固定场景：1440×1000、light theme、RunTrace 终态折叠区展开；展示修改文件、命令退出码、ChangeSet/patch 的 Attempt/complete/limitations、已验证测试与未验证限制。该报告区是 B2 新增区域，没有可靠的 Before 截图；未用旧页面或伪造数据替代 Before。验证结果：后端全量 893 passed、公共契约 30 passed、前端 Vitest 150 passed、TypeScript typecheck、Ruff、OpenAPI 一致性、文档、跨平台路径和内部架构检查通过。

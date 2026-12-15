@@ -5,14 +5,6 @@ from typing import Any
 
 from domain.execution import TERMINAL_STATUSES as TERMINAL_RUN_STATUSES
 
-_TEST_FAILURE_REASONS = {
-    "failed": "test_failed",
-    "unknown": "test_unknown",
-    "timed_out": "test_timed_out",
-    "cancelled": "test_cancelled",
-    "output_limit": "test_output_limit",
-}
-
 
 def _as_int(value: Any, default: int = 0) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else default
@@ -108,8 +100,9 @@ def _change_sets(artifacts: list[Any], run: Any) -> list[dict[str, Any]]:
 
 
 def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
-    commands: dict[tuple[str, str], dict[str, Any]] = {}
-    order: list[tuple[str, str]] = []
+    commands: dict[tuple[str, str, str], dict[str, Any]] = {}
+    aliases: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    order: list[tuple[str, str, str]] = []
     active = run.status not in TERMINAL_RUN_STATUSES
     for event in events:
         event_type = str(event.type)
@@ -118,8 +111,19 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
         payload = event.payload if isinstance(event.payload, dict) else {}
         call_id = str(payload.get("tool_call_id") or f"seq:{event.seq}")
         attempt_id = str(getattr(event, "attempt_id", None) or payload.get("attempt_id") or "")
-        key = (attempt_id, call_id)
+        execution_id = str(payload.get("execution_id") or "")
+        call_key = (attempt_id, call_id)
+        matching = aliases.setdefault(call_key, [])
+        key = (attempt_id, execution_id, call_id)
         command = commands.get(key)
+        if command is None and execution_id and (attempt_id, "", call_id) in commands:
+            key = (attempt_id, "", call_id)
+            command = commands[key]
+            commands[key]["execution_id"] = execution_id
+            aliases[call_key] = [key]
+        elif command is None and not execution_id and len(matching) == 1:
+            key = matching[0]
+            command = commands[key]
         if command is None:
             command = {
                 "run_id": run.id,
@@ -139,9 +143,12 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
             }
             commands[key] = command
             order.append(key)
+            if key not in matching:
+                matching.append(key)
         if payload.get("command_display"):
             command["command_display"] = str(payload["command_display"])
-        command["execution_id"] = str(payload.get("execution_id") or command["execution_id"])
+        if payload.get("execution_id"):
+            command["execution_id"] = str(payload["execution_id"])
         if event_type in {"tool.completed", "tool.failed"}:
             exit_code = payload.get("exit_code")
             command["exit_code"] = exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None
@@ -161,37 +168,78 @@ def _commands(run: Any, events: list[Any]) -> list[dict[str, Any]]:
     return [commands[key] for key in order]
 
 
-def _strip_wrappers(tokens: list[str]) -> list[str]:
-    while tokens and tokens[0] == "mise" and len(tokens) > 1 and tokens[1] == "exec":
-        tokens = tokens[2:]
-        if tokens and tokens[0] == "--":
+_UV_VALUE_OPTIONS = frozenset(
+    {
+        "--python",
+        "--with",
+        "--with-requirements",
+        "--project",
+        "--directory",
+        "--config",
+        "--group",
+        "--extra",
+        "--only-group",
+        "--no-group",
+        "--env-file",
+        "-p",
+    }
+)
+_MISE_VALUE_OPTIONS = frozenset({"--env", "--shell", "--cd", "-C"})
+
+
+def _consume_options(tokens: list[str], value_options: frozenset[str]) -> list[str]:
+    while tokens:
+        token = tokens[0]
+        if token == "--":
+            return tokens[1:]
+        if token in value_options:
+            tokens = tokens[2:]
+            continue
+        if token.startswith("-"):
             tokens = tokens[1:]
-    if len(tokens) > 1 and tokens[0].rsplit("/", 1)[-1] == "uv" and tokens[1] == "run":
-        tokens = tokens[2:]
-        while tokens and (tokens[0].startswith("-") or tokens[0] == "--"):
-            tokens = tokens[1:]
+            continue
+        return tokens
     return tokens
 
 
+def _strip_wrappers(tokens: list[str]) -> list[str]:
+    while tokens and tokens[0].rsplit("/", 1)[-1] == "mise" and len(tokens) > 1 and tokens[1] == "exec":
+        tokens = _consume_options(tokens[2:], _MISE_VALUE_OPTIONS)
+    if len(tokens) > 1 and tokens[0].rsplit("/", 1)[-1] == "uv" and tokens[1] == "run":
+        tokens = _consume_options(tokens[2:], _UV_VALUE_OPTIONS)
+    return tokens
+
+
+def _pytest_is_execution(arguments: list[str]) -> bool:
+    return not any(
+        argument in {"--version", "--collect-only", "--co", "-h", "--help", "help"} for argument in arguments
+    )
+
+
 def _is_test_command(command: str) -> bool:
+    if any(character in command for character in "&|;\n"):
+        return False
     try:
         tokens = shlex.split(command)
     except ValueError:
-        return False
-    if any(token in {"&&", "||", ";", "|"} for token in tokens):
         return False
     tokens = _strip_wrappers(tokens)
     if not tokens:
         return False
     name = tokens[0].rsplit("/", 1)[-1]
-    if name in {"pytest", "py.test", "vitest"}:
-        return True
+    if name in {"pytest", "py.test"}:
+        return _pytest_is_execution(tokens[1:])
+    if name == "vitest":
+        return _pytest_is_execution(tokens[1:])
     if name in {"python", "python3"} and len(tokens) >= 3 and tokens[1] == "-m" and tokens[2] == "pytest":
-        return True
+        return _pytest_is_execution(tokens[3:])
     if name in {"pnpm", "npm"}:
-        return "test" in tokens[1:3]
+        rest = tokens[1:]
+        if rest[:1] == ["test"]:
+            return True
+        return rest[:2] == ["run", "test"]
     if name == "ruff":
-        return len(tokens) > 1 and tokens[1] in {"check", "format"}
+        return tokens[1:2] == ["check"] or tokens[1:3] == ["format", "--check"]
     return False
 
 
@@ -211,17 +259,19 @@ def _command_failure_reason(command: dict[str, Any]) -> str | None:
     return None
 
 
-def _report(commands: list[dict[str, Any]], change_sets: list[dict[str, Any]]) -> dict[str, Any]:
-    changed_files: list[dict[str, Any]] = []
-    by_path: dict[str, int] = {}
-    for change_set in change_sets:
-        for file in change_set["files"]:
-            index = by_path.get(file["path"])
-            if index is None:
-                by_path[file["path"]] = len(changed_files)
-                changed_files.append(file)
-            else:
-                changed_files[index] = file
+def _report(commands: list[dict[str, Any]], change_sets: list[dict[str, Any]]) -> dict[str, Any] | None:
+    encoding_commands = [command for command in commands if command["command_display"]]
+    if not encoding_commands and not change_sets:
+        return None
+    final_change_set = change_sets[-1] if change_sets else None
+    valid_final = bool(
+        final_change_set
+        and "baseline_lost" not in final_change_set["limitations"]
+        and "finalize_failed" not in final_change_set["limitations"]
+        and not final_change_set["history_limitations"]
+    )
+    changed_files = list(final_change_set["files"]) if valid_final and final_change_set else []
+
     if not change_sets:
         blocking = "change_set_missing"
     elif any(not item["complete"] for item in change_sets):
@@ -241,16 +291,13 @@ def _report(commands: list[dict[str, Any]], change_sets: list[dict[str, Any]]) -
     verified: list[dict[str, Any]] = []
     unverified: list[dict[str, Any]] = []
     recognized = 0
-    for command in commands:
-        if not command["command_display"]:
-            continue
+    test_failed = False
+    for command in encoding_commands:
         if not _is_test_command(command["command_display"]):
             unverified.append({"reason": "non_test_command", "command": command})
             continue
         recognized += 1
         reason = _command_failure_reason(command)
-        if reason is None and blocking:
-            reason = blocking
         if reason is None:
             verified.append(
                 {
@@ -260,12 +307,13 @@ def _report(commands: list[dict[str, Any]], change_sets: list[dict[str, Any]]) -
                 }
             )
         else:
+            test_failed = True
             unverified.append({"reason": reason, "command": command})
     if recognized == 0:
         limitations.append("no_test_evidence")
         unverified.append({"reason": "no_test_evidence", "command": None})
     limitations = list(dict.fromkeys(limitations))
-    status = "verified" if verified and blocking is None else "unverified"
+    status = "verified" if verified and blocking is None and not test_failed else "unverified"
     return {
         "status": status,
         "changed_files": changed_files,

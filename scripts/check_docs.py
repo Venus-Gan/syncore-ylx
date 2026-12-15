@@ -3,29 +3,26 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from pathlib import Path
 import re
 import subprocess
 import sys
+from collections import Counter
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 STATUS_PATTERN = re.compile(r"\[(目录|文件|规划|本地)(?::[^\]]+)?\]")
 STATUS_FILE = ROOT / "docs/status.md"
 MIGRATION_REVISIONS = ROOT / "app/backend/src/migration_revisions.py"
-STATUS_HEAD_PATTERN = re.compile(
-    r"^>\s*FUNCTIONAL_HEAD[：:]\s*`?([^`\s]+)`?\s*$", re.MULTILINE | re.IGNORECASE
-)
+STATUS_HEAD_PATTERN = re.compile(r"^>\s*FUNCTIONAL_HEAD[：:]\s*`?([^`\s]+)`?\s*$", re.MULTILINE | re.IGNORECASE)
 ADR_STATUSES = {"proposed", "accepted", "rejected", "deprecated", "superseded"}
+PHASE_INDEX = ROOT / "docs/specs/local-harness/README.md"
 
 
 def markdown_files() -> list[Path]:
     """模板中的链接在复制后才生效，因此不检查模板自身。"""
     files = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md")]
-    files.extend(
-        path for path in (ROOT / "docs").rglob("*.md") if "templates" not in path.parts
-    )
+    files.extend(path for path in (ROOT / "docs").rglob("*.md") if "templates" not in path.parts)
     return files
 
 
@@ -73,9 +70,74 @@ def check_status(failures: list[str]) -> None:
     declared = head_match.group(1).strip().strip("`")
     expected = revision_value.group(1)
     if declared != expected:
-        failures.append(
-            f"docs/status.md: FUNCTIONAL_HEAD={declared} 与迁移链 {expected} 不一致"
-        )
+        failures.append(f"docs/status.md: FUNCTIONAL_HEAD={declared} 与迁移链 {expected} 不一致")
+
+
+def _table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _phase_statuses(status_text: str) -> dict[str, str]:
+    """读取 docs/status.md 当前阶段表的 Hn -> 状态。"""
+    try:
+        block = status_text.split("## 1. 当前阶段", 1)[1].split("\n## ", 1)[0]
+    except IndexError:
+        return {}
+    statuses: dict[str, str] = {}
+    for line in block.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = _table_cells(line)
+        if len(cells) < 2:
+            continue
+        single = re.match(r"^(H\d+)\b", cells[0])
+        if single:
+            statuses[single.group(1)] = cells[1]
+            continue
+        span = re.match(r"^H(\d+)\s*[–—-]\s*H(\d+)", cells[0])
+        if span:
+            for number in range(int(span.group(1)), int(span.group(2)) + 1):
+                statuses[f"H{number}"] = cells[1]
+    return statuses
+
+
+def check_phase_spec_consistency(failures: list[str]) -> None:
+    """当前阶段表与 spec 索引/正文的实现状态不能互相矛盾。"""
+    if not STATUS_FILE.is_file() or not PHASE_INDEX.is_file():
+        return
+    statuses = _phase_statuses(STATUS_FILE.read_text(encoding="utf-8"))
+    rows: dict[str, list[tuple[str, Path]]] = {}
+    for line in PHASE_INDEX.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = _table_cells(line)
+        if len(cells) < 4 or not re.fullmatch(r"H\d+", cells[0]):
+            continue
+        link = re.search(r"\[[^\]]+\]\(([^)]+)\)", cells[1])
+        if link is None:
+            continue
+        path = (PHASE_INDEX.parent / link.group(1).split("#", 1)[0]).resolve()
+        rows.setdefault(cells[0], []).append((cells[-1], path))
+
+    for phase, phase_status in statuses.items():
+        if phase not in rows:
+            failures.append(f"docs/specs/local-harness/README.md: 缺少当前阶段 {phase} 的 spec 行")
+            continue
+        completed = "已完成" in phase_status
+        not_started = "未开始" in phase_status
+        for state, path in rows[phase]:
+            if completed and "未开始" in state:
+                failures.append(
+                    f"docs/specs/local-harness/README.md: {phase} 当前实现为未开始，"
+                    f"但 docs/status.md 该阶段状态为 {phase_status!r}"
+                )
+            if completed and path.is_file() and "未实施" in metadata(path.read_text(encoding="utf-8"), "状态"):
+                failures.append(f"{path.relative_to(ROOT)}: 状态仍含未实施，但 docs/status.md 的 {phase} 已完成")
+            if not_started and "未开始" not in state:
+                failures.append(
+                    f"docs/specs/local-harness/README.md: {phase} 当前实现不是未开始，"
+                    f"但 docs/status.md 该阶段状态为 {phase_status!r}"
+                )
 
 
 def check_history_indexes(failures: list[str]) -> None:
@@ -231,9 +293,7 @@ def check_runbooks(failures: list[str]) -> None:
             failures.append(f"Runbook {path.name}: 缺少最后验证日期")
         if f"`{module_id}`" not in module_index:
             failures.append(f"Runbook {path.name}: 模块未登记 -> {module_id}")
-        index_row = next(
-            (line for line in index.splitlines() if f"]({path.name})" in line), None
-        )
+        index_row = next((line for line in index.splitlines() if f"]({path.name})" in line), None)
         if index_row is None:
             failures.append(f"Runbook 索引缺少 {path.name}")
         elif not re.search(rf"\|\s*{re.escape(status)}\s*\|", index_row):
@@ -259,6 +319,7 @@ def check_local_paths(failures: list[str]) -> None:
 def main() -> int:
     failures: list[str] = []
     check_status(failures)
+    check_phase_spec_consistency(failures)
     check_history_indexes(failures)
     check_markdown_links(failures)
     check_no_machine_paths(failures)
@@ -272,7 +333,7 @@ def main() -> int:
         for failure in failures:
             print(f"- {failure}", file=sys.stderr)
         return 1
-    print("文档状态、历史索引、链接、目录、模块路径、ADR、Runbook 和本地路径检查通过。")
+    print("文档状态、阶段与 Spec、历史索引、链接、目录、模块路径、ADR、Runbook 和本地路径检查通过。")
     return 0
 
 

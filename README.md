@@ -292,12 +292,15 @@ syncore-ylx/                                      [目录] 项目根目录
 
 ```bash
 mise install
+mise exec -- uv run --directory apps/cli --extra dev ylx install-hooks
 mise exec -- uv run --directory apps/cli --extra dev ylx setup
 mise exec -- uv run --directory apps/cli --extra dev ylx dev
 ```
 
 - Web：`http://127.0.0.1:5173`
 - 后端：`http://127.0.0.1:8000/api/health`
+
+`ylx install-hooks` 设置 `core.hooksPath=.githooks`，启用提交前的跨平台静态检查；该钩子不替代 `ylx test` 与 CI。
 
 `mise exec` 只影响当前命令及其子进程，不做全局版本切换。Python/Node 固定 minor、Rust 使用 stable channel，具体规则见[工具链版本治理](docs/architecture/toolchain-versioning.md)；项目依赖分别由 `uv.lock` 与 `pnpm-lock.yaml` 固定。详细配置、测试和恢复见[Agent 工作台使用手册](docs/runbooks/agent-workbench.md)。
 

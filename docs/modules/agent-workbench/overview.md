@@ -41,7 +41,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 普通 Workspace 运行配置 | 已实现 | 设置页通过 `GET/PATCH /workspaces/{id}/runtime-config` 编辑提示词、Provider/模型、thinking、reasoning 与 `runtime_revision`；default 配置不进入专家列表，旧 `/profiles` 不能修改；活动 Run 阻止 material change，归档 Workspace 拒绝读写 |
 | 专家配置 | 可用（最小范围） | `GET/POST /api/workbench/experts`、`GET/PATCH/DELETE /api/workbench/experts/{id}`、archive/unarchive 与 `POST /experts/{id}/conversations`；default WRC 不进入列表；创建落 `source_workspace_id/working_root` 与 `experts/<id>` Home；活动 Run 同时阻止执行配置 material change 与归档，删除要求已归档、confirm、无活动 Run 且无 WorkspaceExpert 引用；名称不唯一，以 ID 标识；next_composition 与参与者关系已由 0022 开放，F06 已把 WorkspaceExpert 接入下一 Attempt 主执行者，F09/0027 冻结请求级组合，F10/0028 冻结完整 prompt 并清理 Expert 直属状态 |
-| WorkspaceExpert 生命周期 | 可用（最小范围） | `GET/POST /api/workbench/workspace-experts`、`GET/PATCH /workspace-experts/{id}`、sync/archive/delete；创建与显式同步时一起固定 `expert_revision` 和执行配置，实例覆盖 `config_overrides` 独立保存，应用层将 `null` 视为取消覆盖，保留显式 `false`。覆盖、固定基线或归档状态改变后，在实例锁内等待提交成功再关闭旧 runtime。并发演进见 [H4 §2.1](../../specs/local-harness/h4-run-reliability.md#21-事件循环与实例互斥规划)。runtime 为 `workspaces/<id>/runtime/participants/<instance-id>`（0700），不建私有长期 memory；Workspace 活动 Run 阻止变更；归档后退出活跃列表但历史可读，删除需确认且先关闭对应 runtime、隔离 runtime Home、提交后清理；未清理的受控 quarantine 在应用启动时重试；归档实例不能加入新 Conversation；参与者与 next_composition 由 0022 管理，F06 允许活跃实例担任下一 Attempt 主执行者并使用自身 runtime_home 与 Workspace 共享 memory |
+| WorkspaceExpert 生命周期 | 可用（最小范围） | `GET/POST /api/workbench/workspace-experts`、`GET/PATCH /workspace-experts/{id}`、sync/archive/delete；创建与显式同步时一起固定 `expert_revision` 和执行配置，实例覆盖 `config_overrides` 独立保存，应用层将 `null` 视为取消覆盖，保留显式 `false`。覆盖、固定基线或归档状态改变后，在实例锁内等待提交成功再关闭旧 runtime。并发演进见 [H4 §2.1](../../specs/local-harness/h4-run-reliability.md#21-事件循环与实例互斥规划)。runtime 为 `workspaces/<id>/runtime/participants/<instance-id>`（0700），不建私有长期 memory；Workspace 活动 Run 或持久活动 Attempt/Invocation 阻止变更；归档后退出活跃列表但历史可读，删除需确认且先关闭对应 runtime、隔离 runtime Home、提交后清理；未清理的受控 quarantine 在应用启动时重试；归档实例不能加入新 Conversation；参与者与 next_composition 由 0022 管理，F06 允许活跃实例担任下一 Attempt 主执行者并使用自身 runtime_home 与 Workspace 共享 memory |
 | Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；预设与自定义在同一创建视图选择模板；本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退当前 Workspace 的 runtime config；8 档 Reasoning 选择待运行时 gate |
@@ -308,7 +308,9 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 | WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
 | persistence/repositories | Workspace、Conversation、Run+Event、Attempt+Snapshot+Invocation、Approval、Artifact 的内部持久化、Run 状态投影与快照组成输入；只接收调用方 Session，不自行提交；迁移由既有入口管理 |
 | RunCoordinator | 迁移兼容 facade：保留准入、执行、取消、审批和事件接口；只依赖 application/runs 的 RuntimeAdapter port |
-| RunAdmission | 运行身份临界区、归档/幂等校验、RuntimeRequest 装配与 Run 持久化；只依赖 AdmissionStore Protocol |
+| RunAdmission | 按实例身份与所属 Expert 组成的一致锁表获取运行身份临界区（取消安全）、归档/幂等校验、RuntimeRequest 装配与 Run 持久化；只依赖 AdmissionStore Protocol |
+| application/runs/ask_expert.py | 受控 WorkspaceExpert 子调用；与 RunAdmission 共用实例锁表做短准入，持久 Invocation 是活动占用事实 |
+| WorkspaceExpertCommands | WorkspaceExpert 配置、同步、归档与删除；与主执行和子调用共用实例身份锁，数据库复核活动 Attempt/Invocation |
 | ExecutionLoop | 后台任务、runtime 流消费、draft、pending tool、取消/HITL 恢复、终态结算与 Host 关闭；只依赖 ExecutionLoopStore Protocol，重放规范化由 coordinator 注入 Callable |
 | EventJournal | durable event 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 与终态 replay；只依赖 JournalStore Protocol |
 | execute_tool | 已准入 Host 经 ExecutionBackend 和 EventJournal 记录工具与执行生命周期；输出块只在 live buffer，完整原始字节与流摘要由受管 Artifact 关联 |
@@ -340,6 +342,8 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - `cancel` 先进入 `cancelling`，等待上游停止后进入 `cancelled`。
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
+- H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
+- 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；旧 Run、Attempt、Invocation 或 execution 的迟到写入被条件更新拒绝，同 Attempt 已退出 execution 的执行事件同样拒绝。启动恢复同时将活动 Invocation 结算为 interrupted。
 - Agent 配置变更只在相关 Agent 空闲时重建。
 - 0021 起持久 Attempt 是执行关联事实源；SSE、Approval、Artifact 与 Invocation 必须带真实 `attempt_id`，不能用 `run_id` 冒充。
 - 后端启动时将历史非终态 Run 与当前 Attempt 标记为 `interrupted`（`backend_restart`），不自动续跑；恢复必须显式创建新 Attempt。

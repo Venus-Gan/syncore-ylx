@@ -34,6 +34,11 @@ TERMINAL_ATTEMPT_STATUSES: tuple[AttemptStatus, ...] = (
 ATTEMPT_STATUSES: tuple[AttemptStatus, ...] = (*ACTIVE_ATTEMPT_STATUSES, *TERMINAL_ATTEMPT_STATUSES)
 DEFAULT_ATTEMPT_STATUS: AttemptStatus = "pending"
 
+# AgentInvocation 是持久的活动执行身份：pending/running 代表占用实例，终态可留历史。
+ACTIVE_INVOCATION_STATUSES: tuple[str, ...] = ("pending", "running")
+TERMINAL_INVOCATION_STATUSES: tuple[str, ...] = ("succeeded", "failed", "cancelled", "timed_out", "interrupted")
+INVOCATION_STATUSES: tuple[str, ...] = (*ACTIVE_INVOCATION_STATUSES, *TERMINAL_INVOCATION_STATUSES)
+
 ATTEMPT_TRANSITIONS: dict[AttemptStatus, frozenset[AttemptStatus]] = {
     "pending": frozenset({"running", "waiting_for_approval", "cancelled", "failed", "interrupted"}),
     "running": frozenset({"waiting_for_approval", "succeeded", "failed", "cancelled", "interrupted"}),

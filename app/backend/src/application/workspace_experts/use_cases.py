@@ -80,12 +80,18 @@ class WorkspaceExpertCommands:
                 config_overrides=validate_config_overrides({} if config_overrides is None else config_overrides),
             )
 
+    @staticmethod
+    def _instance_lock_ids(instance: WorkspaceExpertView) -> set[str]:
+        """实例与其所属 Expert 共用同一组有序锁，覆盖定义变更与实例变更。"""
+        return {instance.id, instance.expert_id}
+
     async def update_config(
         self,
         workspace_expert_id: str,
         config_overrides: dict[str, Any],
     ) -> WorkspaceExpertView:
-        async with self.locks.locked_runtimes({workspace_expert_id}):
+        initial = self.store.get(workspace_expert_id)
+        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
             instance, changed = self.store.update_config(
                 workspace_expert_id,
                 validate_config_overrides(config_overrides),
@@ -95,21 +101,24 @@ class WorkspaceExpertCommands:
             return instance
 
     async def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        async with self.locks.locked_runtimes({workspace_expert_id}):
+        initial = self.store.get(workspace_expert_id)
+        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
             instance, changed = self.store.sync(workspace_expert_id)
             if changed:
                 await self.runtime.close_runtime(workspace_expert_id)
             return instance
 
     async def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        async with self.locks.locked_runtimes({workspace_expert_id}):
+        initial = self.store.get(workspace_expert_id)
+        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
             instance, changed = self.store.archive(workspace_expert_id)
             if changed:
                 await self.runtime.close_runtime(workspace_expert_id)
             return instance
 
     async def delete(self, workspace_expert_id: str) -> None:
-        async with self.locks.locked_runtimes({workspace_expert_id}):
+        initial = self.store.get(workspace_expert_id)
+        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
             instance = self.store.get(workspace_expert_id)
             if instance.archived_at is not None:
                 await self.runtime.close_runtime(workspace_expert_id)

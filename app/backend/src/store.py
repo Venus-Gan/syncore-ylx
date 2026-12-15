@@ -487,6 +487,17 @@ class WorkbenchStore:
         with self.sessions() as session:
             return self._attempts.active(session, run_id)
 
+    def _require_active_attempt(self, session, run_id: str, attempt_id: str) -> RunAttemptRecord:
+        attempt = self._attempts.active(session, run_id)
+        if attempt is None or attempt.id != attempt_id:
+            raise ConflictError("execution_identity_stale", "写入不属于当前活动 Attempt")
+        return attempt
+
+    def has_active_execution_for_workspace_expert(self, workspace_expert_id: str) -> bool:
+        """持久活动 Attempt/Invocation 是否占用该实例；配置变更不靠进程内锁判定。"""
+        with self.sessions() as session:
+            return self._attempts.has_active_execution_for_workspace_expert(session, workspace_expert_id)
+
     def execution_context_for_run(self, run_id: str) -> dict:
         """返回当前 Attempt 及其唯一 Snapshot；供执行循环消费。"""
         with self.sessions.begin() as session:
@@ -555,6 +566,7 @@ class WorkbenchStore:
         self,
         invocation_id: str,
         *,
+        expected_attempt_id: str | None = None,
         status: str | None = None,
         usage: dict | None = None,
         error: str | None = None,
@@ -565,6 +577,7 @@ class WorkbenchStore:
             return self._attempts.update_invocation(
                 session,
                 invocation_id,
+                expected_attempt_id=expected_attempt_id,
                 status=status,
                 usage=usage,
                 error=error,
@@ -648,6 +661,10 @@ class WorkbenchStore:
                     "run_unknown_side_effects",
                     "上一次执行存在未知副作用，不能自动重放；请先人工结算",
                 )
+            if run.scope_kind == "workspace_expert" and self._attempts.has_active_execution_for_workspace_expert(
+                session, run.scope_id
+            ):
+                raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
             original = self._conversations.user_message_for_run(session, run.id)
             if original is None:
                 raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
@@ -811,6 +828,11 @@ class WorkbenchStore:
                     return existing, True
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
+                if (
+                    identity.scope_kind == "workspace_expert"
+                    and self._attempts.has_active_execution_for_workspace_expert(session, identity.scope_id)
+                ):
+                    raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
                 run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
                 attempt = self._attempts.create_initial(session, run, attempt_snapshot)
                 self._events.append(
@@ -887,12 +909,22 @@ class WorkbenchStore:
         error: str | None = None,
         *,
         unknown_side_effects: bool | None = None,
+        expected_attempt_id: str | None = None,
     ) -> RunRecord:
         """以 expected 为比较条件原子推进 Run 与当前 Attempt。"""
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         with self.sessions.begin() as session:
-            run = self._runs.transition(session, run_id, expected, target, error)
+            if expected_attempt_id is not None:
+                self._require_active_attempt(session, run_id, expected_attempt_id)
+            run = self._runs.transition(
+                session,
+                run_id,
+                expected,
+                target,
+                error,
+                expected_attempt_id=expected_attempt_id,
+            )
             self._attempts.sync_run_status(
                 session,
                 run,
@@ -920,15 +952,29 @@ class WorkbenchStore:
         payload: dict,
         durable: bool = True,
         attempt_id: str | None = None,
+        *,
+        allow_historical_attempt: bool = False,
     ) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
         with self.sessions.begin() as session:
-            if event_type.startswith("execution.") or (event_type.startswith("tool.") and "execution_id" in payload):
-                active = self._attempts.active(session, run_id)
-                if active is None or attempt_id != active.id:
-                    raise ValueError("执行事件不属于当前 Attempt")
-                if event_type.startswith("execution."):
-                    check_execution_event(event_type, payload, active.id, durable=durable)
+            guarded = (
+                attempt_id is not None
+                or event_type.startswith("execution.")
+                or (event_type.startswith("tool.") and "execution_id" in payload)
+            )
+            if guarded:
+                if allow_historical_attempt:
+                    attempt = session.get(RunAttemptRecord, attempt_id) if attempt_id is not None else None
+                    if attempt is None or attempt.run_id != run_id:
+                        raise ValueError("事件不属于当前 Attempt")
+                    if event_type.startswith("execution."):
+                        check_execution_event(event_type, payload, attempt.id, durable=durable)
+                else:
+                    active = self._attempts.active(session, run_id)
+                    if active is None or attempt_id != active.id:
+                        raise ValueError("事件不属于当前 Attempt")
+                    if event_type.startswith("execution."):
+                        check_execution_event(event_type, payload, active.id, durable=durable)
             resolved = attempt_id or self._attempts.active(session, run_id)
             resolved_id = resolved.id if hasattr(resolved, "id") else resolved
             if resolved_id is None:
@@ -936,12 +982,23 @@ class WorkbenchStore:
                 resolved_id = latest.id if latest is not None else None
             return self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
 
-    def complete_message(self, run: RunRecord, content: str) -> MessageRecord:
+    def complete_message(self, run: RunRecord, content: str, *, attempt_id: str | None = None) -> MessageRecord:
         with self.sessions.begin() as session:
+            if attempt_id is not None:
+                self._require_active_attempt(session, run.id, attempt_id)
             return self._conversations.add_message(session, run.conversation_id, run.id, "assistant", content)
 
-    def save_a2ui(self, run: RunRecord, surface_id: str, payload: dict) -> A2UIMessageRecord:
+    def save_a2ui(
+        self,
+        run: RunRecord,
+        surface_id: str,
+        payload: dict,
+        *,
+        attempt_id: str | None = None,
+    ) -> A2UIMessageRecord:
         with self.sessions.begin() as session:
+            if attempt_id is not None:
+                self._require_active_attempt(session, run.id, attempt_id)
             return self._conversations.add_a2ui(session, run.conversation_id, run.id, surface_id, payload)
 
     def _execution_run(self, session, request: ExecutionRequest, *, starting: bool) -> RunRecord:
@@ -1138,9 +1195,13 @@ class WorkbenchStore:
         *,
         root_kind: str = "agent_home",
         content_hash: str | None = None,
+        attempt_id: str | None = None,
     ) -> ArtifactRecord:
         with self.sessions.begin() as session:
-            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            if attempt_id is not None:
+                attempt = self._require_active_attempt(session, run.id, attempt_id)
+            else:
+                attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
             artifact = self._artifacts.save(
                 session,
                 run,
@@ -1155,9 +1216,18 @@ class WorkbenchStore:
             artifact.attempt_id = attempt.id
             return artifact
 
-    def record_usage(self, run_id: str, usage: dict, call_id: str | None = None) -> RunRecord:
+    def record_usage(
+        self,
+        run_id: str,
+        usage: dict,
+        call_id: str | None = None,
+        *,
+        attempt_id: str | None = None,
+    ) -> RunRecord:
         """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
         with self.sessions.begin() as session:
+            if attempt_id is not None:
+                self._require_active_attempt(session, run_id, attempt_id)
             return self._runs.record_usage(session, run_id, usage, call_id)
 
     @staticmethod
@@ -1174,10 +1244,13 @@ class WorkbenchStore:
     def approval_payload(record: ApprovalRecord) -> dict:
         return ApprovalRepository.public_payload(record)
 
-    def create_pending_approval(self, run: RunRecord, event: dict) -> dict:
+    def create_pending_approval(self, run: RunRecord, event: dict, *, attempt_id: str | None = None) -> dict:
         """写入 pending Approval 并把 Run 原子地置为等待审批。"""
         with self.sessions.begin() as session:
-            attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
+            if attempt_id is not None:
+                attempt = self._require_active_attempt(session, run.id, attempt_id)
+            else:
+                attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
             result = self._approvals.create_pending(session, run, event, attempt_id=attempt.id)
             self._attempts.sync_run_status(session, run, "waiting_for_approval")
             return result
@@ -1535,7 +1608,12 @@ class WorkbenchStore:
                         run.id,
                         attempt.id,
                     )
-                unknown = bool(open_calls or flagged)
+                active_invocations = self._attempts.interrupt_active_invocations(
+                    session,
+                    run.id,
+                    "backend_restart: 后端重启，子调用已中断",
+                )
+                unknown = bool(open_calls or flagged or active_invocations)
                 if open_calls:
                     preview = ", ".join(open_calls[:8])
                     if len(open_calls) > 8:
@@ -1543,6 +1621,8 @@ class WorkbenchStore:
                     error = f"backend_restart: unsettled_tool_calls: {preview}"
                 elif flagged:
                     error = "backend_restart: runtime_reported_unknown_side_effects"
+                elif active_invocations:
+                    error = "backend_restart: active_invocations: 后端重启，子调用已中断"
                 else:
                     error = "backend_restart: 后端重启，运行已中断"
                 run.error = error

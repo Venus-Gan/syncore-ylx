@@ -62,6 +62,7 @@ class RunCoordinator:
             runtime,
             self.journal.emit,
             timeout_seconds=ask_expert_timeout_seconds,
+            locks=self.admission,
         )
         binder = getattr(runtime, "bind_ask_expert_backend", None)
         if callable(binder):
@@ -171,7 +172,7 @@ class RunCoordinator:
         await self.loop.cancel(run_id)
 
     async def retry(self, run_id: str) -> None:
-        run, message = self.store.retry_run(run_id)
+        run, message = await self.admission.retry_run(run_id)
         self.loop.start_run(run.id, message)
 
     async def settle_unknown(

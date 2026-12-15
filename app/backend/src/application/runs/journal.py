@@ -34,6 +34,8 @@ class JournalStore(Protocol):
         payload: dict,
         durable: bool = True,
         attempt_id: str | None = None,
+        *,
+        allow_historical_attempt: bool = False,
     ) -> tuple[int, str, str]: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
@@ -73,6 +75,11 @@ class EventJournal:
     ) -> dict:
         durable = event_type not in DURABLE_EXCLUSIONS
         current = self.store.current_attempt_id(run.id)
+        payload_attempt_id = payload.get("attempt_id")
+        if attempt_id is None:
+            attempt_id = payload_attempt_id
+        if payload_attempt_id is not None and attempt_id is not None and payload_attempt_id != attempt_id:
+            raise ValueError("执行事件 Attempt 与载荷不一致")
         if attempt_id is not None and attempt_id != current and not allow_historical_attempt:
             raise ValueError("执行事件不属于当前 Attempt")
         attempt_id = attempt_id if attempt_id is not None else current
@@ -82,6 +89,7 @@ class EventJournal:
             payload,
             durable=durable,
             attempt_id=attempt_id,
+            allow_historical_attempt=allow_historical_attempt,
         )
         event = {
             "version": "1",

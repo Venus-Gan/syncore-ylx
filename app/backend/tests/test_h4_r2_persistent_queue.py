@@ -5,6 +5,7 @@ import asyncio
 import pytest
 from conftest import authorized_client, create_test_app, operation_id
 from httpx2 import ASGITransport, AsyncClient
+from test_h2_ticket04_runtime_data import _wait_terminal
 from test_h4_r1_side_effect_api import _request_entry
 from test_host_logging import OPERATION, _logs
 
@@ -180,6 +181,10 @@ async def test_cancel_interruption_unknown_and_restart_never_auto_promote(settin
         path = f"/api/workbench/conversations/{conversation['id']}/inputs"
         assert client.post(path, json=_input(run, operation_id("h4-blocked"))).status_code == 202
         store.transition(run["id"], "running", "succeeded", unknown_side_effects=True)
+        admission = client.app.state.coordinator.admission
+        assert await admission.promote_queued_input(run["id"], run["active_attempt_id"]) is None
+        assert store.active_run_for_conversation(conversation["id"]) is None
+        assert client.get(path).json()[0]["status"] == "queued"
         for status in ("cancelled", "interrupted", "failed"):
             parent, _ = store.create_run(conversation["id"], operation_id("h4-" + status), "parent")
             store.transition(parent.id, "pending", "running")
@@ -290,6 +295,20 @@ async def test_failed_promotion_keeps_parent_success_and_redacts_exception(clien
     [error] = [entry for entry in logs if entry["event"] == "queue.promotion_failed"]
     assert error["run_id"] == run["id"] and error["attempt_id"] == run["active_attempt_id"]
     assert error["context"]["error_type"] == "RuntimeError"
+    [retained] = client.get(path).json()
+    confirm = f"{path}/{retained['id']}/confirm"
+    failed = client.post(confirm)
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "queue_promotion_failed"
+    assert client.get(path).json() == [retained]
+    monkeypatch.undo()
+    retry = client.post(confirm)
+    assert retry.status_code == 202 and retry.json()["status"] == "consumed"
+    logs = _logs(settings, "private-insert-failure")
+    for response in (failed, retry):
+        entry = _request_entry(logs, response)
+        assert entry["operation_id"] == OPERATION
+        assert entry["run_id"] == run["id"] and entry["attempt_id"] == run["active_attempt_id"]
 
 
 def test_permanent_conversation_deletion_removes_retained_queue(client):
@@ -303,3 +322,140 @@ def test_permanent_conversation_deletion_removes_retained_queue(client):
     with client.app.state.store.engine.connect() as db:
         assert db.exec_driver_sql("SELECT count(*) FROM queued_inputs").scalar() == 0
         assert db.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+
+
+async def test_completion_observer_cannot_overtake_queue_head(client, monkeypatch):
+    from errors import WorkbenchError
+
+    store = client.app.state.store
+    coordinator = client.app.state.coordinator
+    conversation_id = store.list_conversations()[0].id
+    parent, _ = await coordinator.admit_run(conversation_id, operation_id("parent"), "parent")
+    path = f"/api/workbench/conversations/{conversation_id}/inputs"
+    run = client.get(f"/api/workbench/runs/{parent.id}").json()
+    assert client.post(path, json=_input(run, OPERATION)).status_code == 202
+    emit = coordinator.journal.emit
+    observed = []
+
+    async def emit_and_compete(record, event, *args, **kwargs):
+        result = await emit(record, event, *args, **kwargs)
+        if event == "run.completed" and record.id == parent.id:
+            observed.append(client.get(path).json()[0]["status"])
+            try:
+                await coordinator.admit_run(conversation_id, operation_id("overtake"), "later")
+            except WorkbenchError as exc:
+                observed.append(exc.code)
+        return result
+
+    monkeypatch.setattr(coordinator.journal, "emit", emit_and_compete)
+    coordinator.start_run(parent.id, "parent")
+    await asyncio.wait_for(coordinator.tasks[parent.id], timeout=5)
+    await asyncio.gather(*coordinator.tasks.values())
+    assert observed == ["consumed", "run_already_active"]
+    assert len(store.snapshot(conversation_id)["runs"]) == 2
+
+
+@pytest.mark.parametrize("outcome", ["cancelled", "interrupted", "failed", "succeeded"])
+def test_user_can_confirm_only_retained_head_once_after_later_intent(client, settings, outcome):
+    conversation, run = _active_run(client)
+    store = client.app.state.store
+    path = f"/api/workbench/conversations/{conversation['id']}/inputs"
+    first = client.post(path, json=_input(run, OPERATION, message="private-retained-input")).json()
+    confirm = f"{path}/{first['id']}/confirm"
+    assert client.post(confirm).status_code == 409
+    store.transition(run["id"], "running", outcome)
+    other, _ = store.create_run(conversation["id"], operation_id("later"), "unrelated")
+    later = client.get(f"/api/workbench/runs/{other.id}").json()
+    second = client.post(path, json=_input(later, operation_id("new-queue"))).json()
+    store.transition(other.id, "pending", "running")
+    store.transition(other.id, "running", "succeeded")
+    confirm_second = f"{path}/{second['id']}/confirm"
+    assert client.post(confirm_second).status_code == 409
+    accepted = client.post(confirm)
+    assert accepted.status_code == 202, accepted.text
+    receipt = accepted.json()
+    assert receipt["status"] == "consumed"
+    assert receipt["consumed_run_id"]
+    assert client.post(confirm).json() == {**receipt, "idempotent_replay": True}
+    assert len(store.snapshot(conversation["id"])["runs"]) == 3
+    assert _request_entry(_logs(settings, "private-retained-input"), accepted)["operation_id"] == OPERATION
+    assert client.get(path).json()[1]["status"] == "queued"
+
+    assert _wait_terminal(client, receipt["consumed_run_id"])["status"] == "succeeded"
+    assert client.get(path).json()[1]["status"] == "queued"
+    assert client.post(confirm_second).json()["status"] == "consumed"
+
+
+async def test_user_must_reconcile_unknown_on_transferred_attempt_before_confirm(client):
+    conversation, run = _active_run(client)
+    store = client.app.state.store
+    path = f"/api/workbench/conversations/{conversation['id']}/inputs"
+    assert client.post(path, json=_input(run, OPERATION)).status_code == 202
+    retained = client.post(path, json=_input(run, operation_id("transferred"))).json()
+    store.transition(run["id"], "running", "succeeded")
+    admission = client.app.state.coordinator.admission
+    parent, _ = await admission.promote_queued_input(run["id"], run["active_attempt_id"])
+    store.transition(parent.id, "pending", "running")
+    store.transition(parent.id, "running", "interrupted", unknown_side_effects=True)
+    [_, head] = client.get(path).json()
+    assert head["target_attempt_id"] == run["active_attempt_id"]
+    assert head["ready_after_attempt_id"] == store.current_attempt_id(parent.id)
+    confirm = f"{path}/{retained['id']}/confirm"
+    blocked = client.post(confirm)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "run_unknown_side_effects"
+    assert store.active_run_for_conversation(conversation["id"]) is None
+    settled = client.post(
+        f"/api/workbench/runs/{parent.id}/settle-unknown", json={"actor": "owner", "result": "handled"}
+    )
+    assert settled.status_code == 200
+    assert client.get(path).json()[1]["status"] == "queued"
+    assert client.post(confirm).json()["status"] == "consumed"
+
+
+@pytest.mark.parametrize("kind", ["queue", "steer"])
+def test_run_and_control_input_cannot_share_operation_id(client, kind):
+    conversation, run = _active_run(client)
+    base = f"/api/workbench/conversations/{conversation['id']}"
+    conflict = client.post(base + "/inputs", json=_input(run, run["operation_id"], kind=kind))
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "operation_id_conflict"
+    assert client.get(base + "/inputs").json() == []
+    body = _input(run, OPERATION, kind=kind)
+    receipt = client.post(base + "/inputs", json=body).json()
+    assert client.post(base + "/inputs", json=body).json() == {**receipt, "idempotent_replay": True}
+    for patch in ({"source": "automation"}, {"expected_run_seq": run["seq"] + 1}, {"target_run_id": "0" * 32}):
+        response = client.post(base + "/inputs", json={**body, **patch})
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "operation_id_conflict"
+    client.app.state.store.transition(run["id"], "running", "cancelled")
+    reverse = client.post(base + "/runs", json={"operation_id": OPERATION, "message": body["message"]})
+    assert reverse.status_code == 409
+    assert reverse.json()["error"]["code"] == "operation_id_conflict"
+    assert len(client.app.state.store.snapshot(conversation["id"])["runs"]) == 1
+
+
+def test_preflight_advertises_unavailable_steer_and_only_explicit_queue(client, settings):
+    conversation, run = _active_run(client)
+    path = f"/api/workbench/conversations/{conversation['id']}/inputs"
+    preview = client.get(path + "/capabilities")
+    assert preview.status_code == 200
+    assert preview.json() == {
+        "target_run_id": run["id"],
+        "target_attempt_id": run["active_attempt_id"],
+        "expected_run_seq": run["seq"],
+        "queue_available": True,
+        "steer_available": False,
+        "steer_error_code": "steer_unavailable",
+    }
+    assert client.get(path).json() == []
+    steer = client.post(path, json=_input(run, OPERATION, kind="steer")).json()
+    assert steer["error_code"] == preview.json()["steer_error_code"]
+    assert client.post(f"{path}/{steer['id']}/confirm").status_code == 409
+    assert client.get(path).json() == [steer]
+    assert client.post(path, json=_input(run, operation_id("explicit"))).json()["status"] == "queued"
+    client.app.state.store.transition(run["id"], "running", "cancelling")
+    assert client.get(path + "/capabilities").json()["queue_available"] is False
+    current = client.get(f"/api/workbench/runs/{run['id']}").json()
+    assert client.post(path, json=_input(current, operation_id("late"))).status_code == 409
+    assert _request_entry(_logs(settings), preview)["conversation_id"] == conversation["id"]

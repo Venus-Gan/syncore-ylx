@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from application.runs.admission import RunAdmission
 from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
@@ -20,7 +21,6 @@ from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
     await_settled_task,
-    continue_after_settled_write,
     run_sqlite_write,
 )
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
@@ -247,6 +247,7 @@ class ExecutionLoop:
         ask_expert: Any | None = None,
         change_sets: ChangeSetLifecycle | None = None,
         write_worker: SQLiteWriteWorker | None = None,
+        admission: RunAdmission | None = None,
     ):
         self.store = store
         self.runtime = runtime
@@ -263,7 +264,7 @@ class ExecutionLoop:
         self._cancel_inflight: set[str] = set()
         self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
-        self.queued_input_promoter: Callable[[str, str], Any] | None = None
+        self.admission = admission
 
     def start_run(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None = None) -> None:
         if run_id in self.tasks and not self.tasks[run_id].done():
@@ -713,39 +714,62 @@ class ExecutionLoop:
             current = self.store.get_run(run.id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":
                 return False
-            attempt_id = attempt_id
             # 证据必须先于终态提交；此窗口内 Run 仍 active，retry 会被拒绝。
             await self._await_shielded_finalize(run, target, attempt_id)
             if self.store.get_run(run.id).status == "cancelling":
                 return False
             with self._pending_publication(run.id):
-                try:
-                    await run_sqlite_write(
-                        self.write_worker,
-                        lambda: _WorkerRunSnapshot.from_record(
-                            self.store.transition(
-                                run.id,
-                                ACTIVE_STATUSES,
-                                target,
-                                error,
-                                unknown_side_effects=bool(payload.get("unknown_side_effects")),
-                                expected_attempt_id=attempt_id,
-                            )
-                        ),
-                    )
-                except SQLiteWriteSettledCancelled:
-                    # transition 已经提交；取消不能跳过后续清理与终态事件。
-                    pass
-                except WorkbenchError as exc:
-                    if exc.code != "run_status_conflict":
-                        raise
-                    logger.warning(
-                        "terminal transition rejected",
-                        extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
-                    )
-                    return False
-                completion = asyncio.create_task(self._finish_terminal_after_commit(run, target, payload, attempt_id))
+                completion = asyncio.create_task(self._commit_terminal(run, target, error, payload, attempt_id))
                 return await await_settled_task(completion)
+
+    async def _commit_terminal(self, run, target, error, payload, attempt_id) -> bool:
+        admission = self.admission if target == "succeeded" else None
+        guard = admission.locked_conversations({run.conversation_id}) if admission else contextlib.nullcontext()
+        promoted = None
+        async with guard:
+            try:
+                await run_sqlite_write(
+                    self.write_worker,
+                    lambda: _WorkerRunSnapshot.from_record(
+                        self.store.transition(
+                            run.id,
+                            ACTIVE_STATUSES,
+                            target,
+                            error,
+                            unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                            expected_attempt_id=attempt_id,
+                        )
+                    ),
+                )
+            except SQLiteWriteSettledCancelled:
+                # transition 已经提交；取消不能跳过后续清理与终态事件。
+                pass
+            except WorkbenchError as exc:
+                if exc.code != "run_status_conflict":
+                    raise
+                logger.warning(
+                    "terminal transition rejected",
+                    extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
+                )
+                return False
+            if admission is not None and not self.closing:
+                try:
+                    promoted = await admission.promote_locked(run, attempt_id)
+                except Exception as exc:
+                    # SQL 异常可能含输入正文和冻结配置，日志只记类型和父执行身份。
+                    logger.error(
+                        "queued input promotion failed",
+                        extra={
+                            "event": "queue.promotion_failed",
+                            **_run_ids(run, attempt_id),
+                            "context": {"error_type": type(exc).__name__},
+                        },
+                    )
+        # 先释放会话锁再获取事件发布锁，避免与 Resume 的加锁顺序相反。
+        try:
+            return await self._finish_terminal_after_commit(run, target, payload, attempt_id)
+        finally:
+            self._start_promoted_run(promoted)
 
     async def _finish_terminal_after_commit(self, run, target: str, payload: dict, attempt_id: str) -> bool:
         await self._reconcile_change_set_outcome(run, attempt_id, target)
@@ -768,21 +792,6 @@ class ExecutionLoop:
             attempt_id=attempt_id,
             allow_historical_attempt=True,
         )
-        if target == "succeeded" and not self.closing and self.queued_input_promoter is not None:
-            try:
-                await continue_after_settled_write(
-                    self.queued_input_promoter(run.id, attempt_id), self._start_promoted_run
-                )
-            except Exception as exc:
-                # SQL 异常可能含输入正文和冻结配置，日志只记类型和父执行身份。
-                logger.error(
-                    "queued input promotion failed",
-                    extra={
-                        "event": "queue.promotion_failed",
-                        **_run_ids(run, attempt_id),
-                        "context": {"error_type": type(exc).__name__},
-                    },
-                )
         return True
 
     def _start_promoted_run(self, promoted) -> None:

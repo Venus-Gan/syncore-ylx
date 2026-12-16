@@ -2791,6 +2791,133 @@
         }
       }
     },
+    "/api/workbench/conversations/{conversation_id}/inputs/capabilities": {
+      "get": {
+        "summary": "Conversation Input Capabilities",
+        "operationId": "conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationInputCapabilities"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm": {
+      "post": {
+        "summary": "Confirm Conversation Input",
+        "operationId": "confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "input_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Input Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationInputReceipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workbench/runs/{run_id}": {
       "get": {
         "summary": "Get Run",
@@ -4185,6 +4312,67 @@
         ],
         "title": "ConversationDTO"
       },
+      "ConversationInputCapabilities": {
+        "properties": {
+          "target_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Run Id"
+          },
+          "target_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Attempt Id"
+          },
+          "expected_run_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Run Seq"
+          },
+          "queue_available": {
+            "type": "boolean",
+            "title": "Queue Available"
+          },
+          "steer_available": {
+            "type": "boolean",
+            "const": false,
+            "title": "Steer Available"
+          },
+          "steer_error_code": {
+            "type": "string",
+            "const": "steer_unavailable",
+            "title": "Steer Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_run_id",
+          "target_attempt_id",
+          "expected_run_seq",
+          "queue_available",
+          "steer_available",
+          "steer_error_code"
+        ],
+        "title": "ConversationInputCapabilities"
+      },
       "ConversationInputCreate": {
         "properties": {
           "kind": {
@@ -4286,6 +4474,10 @@
             "type": "string",
             "title": "Target Attempt Id"
           },
+          "ready_after_attempt_id": {
+            "type": "string",
+            "title": "Ready After Attempt Id"
+          },
           "expected_run_seq": {
             "type": "integer",
             "title": "Expected Run Seq"
@@ -4372,6 +4564,7 @@
           "sequence",
           "target_run_id",
           "target_attempt_id",
+          "ready_after_attempt_id",
           "expected_run_seq",
           "source",
           "status",

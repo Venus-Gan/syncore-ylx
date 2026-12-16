@@ -26,6 +26,12 @@
 
 若存在同名残表或校验失败，停止启动并保留故障库。用 `verify_backup` 校验升级前备份，`restore_backup` 恢复到新目录，复核旧 revision 后重新升级。默认恢复会将活动 Run 结算为 interrupted。核对已有回执和 Run 绑定，禁止自动重发。仅空表允许降到 0036，任何回执都会触发 `0037_downgrade_requires_review`。退回升级前副本会缺失此后的输入与执行记录，先保留新库并逐项核对。
 
+## 保留队首的处理
+
+1. 读取[会话控制输入](../contracts/README.md#会话控制输入)，核对最早 `queued` 的正文、原始目标及 `ready_after_attempt_id`。取消、中断、失败、Host 重启或 `queue.promotion_failed` 后禁止用新操作 ID 重发同一输入。
+2. 恢复归档的会话，等待当前活动 Run 结束。若前置 Attempt 有未对账副作用，先核对相应 Run 的副作用记录并逐项对账。只有历史汇总且无明细时使用原汇总结算入口。
+3. 用户明确同意投递该条后，对其回执 ID 调用 `POST /api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm`。以 `consumed_run_id` 查看结果。响应丢失时按原 ID 重试，禁止自动确认下一条。
+
 ## 历史链接
 
 见[故障恢复测试](../../app/backend/tests/test_h2_f07_migrations.py)、[工作台历史](../history/agent-workbench/2026-12.md)和[ADR-0033](../adr/0033-h4-recovery-control-evidence.md)。

@@ -4,7 +4,7 @@
 > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R2-C1（#23）待集成
 > FUNCTIONAL_HEAD：`0037_h4_persistent_queue`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3（#18–#22）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C1（#23）覆盖持久排队和 Steer 不可用回执，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3（#18–#22）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C1（#23）覆盖持久排队、队首确认、Steer 能力预读和不可用回执，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -36,7 +36,11 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-R2-C1 持久 Queue
 
-[Queue 回归](../app/backend/tests/test_h4_r2_persistent_queue.py)在隔离 SQLite 和 FakeRuntime 覆盖幂等及冲突、按序消费、异常后保留、重启去重、日志脱敏和 Steer 显式改选。[0037](runbooks/0037-persistent-queue.md)覆盖重复升级、降级保护、残表失败与备份恢复。后端全量一次，`PYTEST_EXIT=0`，1134 passed、3 skipped、23 warnings。3 项 S8 示例因 Linux bwrap 与指定 GNU 工具的环境条件跳过，警告来自 Octop 的模型路由弃用提示。全量收集后补充原始 Attempt 删除级联，另跑 Queue 12 项及迁移和删除相关 64 项均通过。公共契约 32 项、Web 类型、OpenAPI/TS 二次生成、Ruff、文档和架构检查通过。未接入 Web 控件、实际 Steer 投递或保留队列确认接口。未执行生产迁移或部署。
+[Queue 回归](../app/backend/tests/test_h4_r2_persistent_queue.py)在隔离 SQLite 和 FakeRuntime 覆盖幂等及冲突、按序消费、异常后保留、重启去重、日志脱敏和 Steer 显式改选。[0037](runbooks/0037-persistent-queue.md)覆盖重复升级、降级保护、残表失败与备份恢复。初版后端全量一次，`PYTEST_EXIT=0`，1134 passed、3 skipped、23 warnings。3 项 S8 示例因 Linux bwrap 与指定 GNU 工具的环境条件跳过，警告来自 Octop 的模型路由弃用提示。全量收集后补充原始 Attempt 删除级联，另跑 Queue 12 项及迁移和删除相关 64 项均通过。公共契约 32 项、Web 类型、OpenAPI/TS 二次生成、Ruff、文档和架构检查通过。
+
+复审补充终态插队、保留队首确认、转交后 unknown 对账、双向操作 ID 冲突与 Steer 能力预读。后端定向 22 个文件共 292 项通过，8 条 Octop 弃用警告。公共契约 32 项、Web 类型、OpenAPI/TS 二次生成一致性、Ruff 静态检查、改动文件格式、文档与架构检查通过。全后端格式检查仍报告 4 个未改动文件。
+
+同步 H4 分支 `5943bf7` 后，在合并提交 `33e32b9` 与上述修复上执行一次后端全量，`PYTEST_EXIT=0`，1198 passed、3 skipped、23 warnings，耗时 226.44 秒。跳过的 3 项为 `test_h3_real_agent.py` 的 Linux bwrap 和 S8 指定 GNU 工具环境要求，警告均为 Octop 模型路由弃用提示。未接入 Web 控件或实际 Steer 投递。未执行生产迁移或部署。
 
 ### 2026-12-16 H4-R3-B1 离线所有者备份与隔离恢复
 

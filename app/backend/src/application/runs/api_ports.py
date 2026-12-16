@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from domain.conversation_inputs import ConversationInputCommand
 from domain.side_effect import SideEffectSettlement
 
 
@@ -16,7 +17,11 @@ class RunAdmission(Protocol):
 
 
 class RunControl(Protocol):
-    async def submit_input(self, conversation_id: str, body: dict) -> dict: ...
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict: ...
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict: ...
+
+    def input_capabilities(self, conversation_id: str) -> dict: ...
 
     def inputs(self, conversation_id: str) -> list[dict]: ...
 
@@ -63,6 +68,8 @@ class ShellApprovalDecisions(Protocol):
 
 
 class RunReader(Protocol):
+    def input_log_ids(self, conversation_id: str, input_id: str) -> dict[str, str]: ...
+
     def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]: ...
 
     def side_effects(self, run_id: str) -> list[dict]: ...

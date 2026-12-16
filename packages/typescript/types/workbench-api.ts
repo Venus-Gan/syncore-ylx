@@ -850,6 +850,40 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/capabilities": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Input Capabilities */
+        readonly get: operations["conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Confirm Conversation Input */
+        readonly post: operations["confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}": {
         readonly parameters: {
             readonly query?: never;
@@ -1270,6 +1304,27 @@ export type components = {
             /** Updated At */
             readonly updated_at: string;
         };
+        /** ConversationInputCapabilities */
+        readonly ConversationInputCapabilities: {
+            /** Target Run Id */
+            readonly target_run_id: string | null;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string | null;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number | null;
+            /** Queue Available */
+            readonly queue_available: boolean;
+            /**
+             * Steer Available
+             * @constant
+             */
+            readonly steer_available: false;
+            /**
+             * Steer Error Code
+             * @constant
+             */
+            readonly steer_error_code: "steer_unavailable";
+        };
         /** ConversationInputCreate */
         readonly ConversationInputCreate: {
             /**
@@ -1315,6 +1370,8 @@ export type components = {
             readonly target_run_id: string;
             /** Target Attempt Id */
             readonly target_attempt_id: string;
+            /** Ready After Attempt Id */
+            readonly ready_after_attempt_id: string;
             /** Expected Run Seq */
             readonly expected_run_seq: number;
             /** Source */
@@ -4668,6 +4725,105 @@ export interface operations {
                 readonly "application/json": components["schemas"]["ConversationInputCreate"];
             };
         };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputReceipt"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputCapabilities"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+                readonly input_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
         readonly responses: {
             /** @description Successful Response */
             readonly 202: {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -460,7 +461,7 @@ def test_0037_partial_ddl_recovery_preserves_existing_runs(tmp_path: Path):
         store.engine.dispose()
     backup = backup_host_database(database, tmp_path / "backups")
     verify_backup(backup.backup_dir)
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE queued_inputs (id TEXT PRIMARY KEY)")
     with pytest.raises(OperationalError, match="already exists"):
         run_migrations(url, REVISION_0037)
@@ -470,7 +471,7 @@ def test_0037_partial_ddl_recovery_preserves_existing_runs(tmp_path: Path):
     copy_url = f"sqlite:///{restored.database_path.as_posix()}"
     run_migrations(copy_url, REVISION_0037)
     assert current_migration_revision(copy_url) == REVISION_0037
-    with sqlite3.connect(restored.database_path) as db:
+    with closing(sqlite3.connect(restored.database_path)) as db:
         assert db.execute("SELECT id, status FROM runs").fetchall() == [(run.id, "interrupted")]
         assert db.execute("SELECT count(*) FROM queued_inputs").fetchone() == (0,)
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

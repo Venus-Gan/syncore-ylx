@@ -30,6 +30,13 @@ from db_models import (
     new_id,
 )
 from domain.conversation_composition import composition_participant_ids, composition_primary_id
+from domain.conversation_inputs import (
+    QUEUE_ADMISSION_STATUSES,
+    STEER_UNAVAILABLE,
+    CompletedAttempt,
+    ConfirmInput,
+    ConversationInputCommand,
+)
 from domain.execution import (
     ACTIVE_STATUSES,
     DEFAULT_RUN_STATUS,
@@ -46,6 +53,7 @@ from domain.ownership import RuntimeScope, WorkspaceExpertExecution
 from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
 from domain.run_attempts import (
     RUN_REOPEN_SOURCES,
+    AdmittedRun,
     Checkpoint,
     ClaimedResume,
     CommittedApproval,
@@ -869,8 +877,23 @@ class WorkbenchStore:
             session.flush()
             return run, original.content
 
+    @staticmethod
+    def _check_run_operation(session, conversation_id: str, operation_id: str) -> None:
+        # 升级演练会在 0036 及更早的库上构造历史 Run。
+        if not inspect(session.connection()).has_table(QueuedInputRecord.__tablename__):
+            return
+        existing = session.scalar(
+            select(QueuedInputRecord.id).where(
+                QueuedInputRecord.conversation_id == conversation_id,
+                QueuedInputRecord.operation_id == operation_id,
+            )
+        )
+        if existing is not None:
+            raise ConflictError("operation_id_conflict", "该 operation_id 已用于会话控制输入")
+
     def find_run_by_operation(self, conversation_id: str, operation_id: str) -> RunRecord | None:
         with self.sessions() as session:
+            self._check_run_operation(session, conversation_id, operation_id)
             return self._runs.find_by_operation(session, conversation_id, operation_id)
 
     def active_run_for_conversation(self, conversation_id: str) -> RunRecord | None:
@@ -980,6 +1003,15 @@ class WorkbenchStore:
         run_snapshot["composition_json"] = composition_payload
         return run_snapshot, attempt_snapshot
 
+    def _replay_run(self, session, conversation_id, operation_id, message) -> RunRecord | None:
+        existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+        if existing is not None:
+            original = self._conversations.user_message_for_run(session, existing.id)
+            if original and original.content != message:
+                raise ConflictError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+            self._attempts.ensure_for_run(session, existing)
+        return existing
+
     def create_run(
         self,
         conversation_id: str,
@@ -995,12 +1027,9 @@ class WorkbenchStore:
         # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
         # 执行者随后被归档或草稿变化而重新校验当前组合。
         with self.sessions.begin() as session:
-            existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+            self._check_run_operation(session, conversation_id, operation_id)
+            existing = self._replay_run(session, conversation_id, operation_id, message)
             if existing is not None:
-                original = self._conversations.user_message_for_run(session, existing.id)
-                if original and original.content != message:
-                    raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
-                self._attempts.ensure_for_run(session, existing)
                 return existing, True
         if composition is None or identity is None:
             composition, identity = self.resolve_run_composition(conversation)
@@ -1017,12 +1046,11 @@ class WorkbenchStore:
         run_snapshot, attempt_snapshot = self._freeze(conversation, composition, identity, runtime_request, toolchain)
         try:
             with self.sessions.begin() as session:
-                existing = self._runs.find_by_operation(session, conversation_id, operation_id)
-                if existing:
-                    original = self._conversations.user_message_for_run(session, existing.id)
-                    if original and original.content != message:
-                        raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
-                    self._attempts.ensure_for_run(session, existing)
+                # 与控制输入使用相同的 SQLite 写锁，避免两张表同时通过判重。
+                if self.engine.dialect.name == "sqlite":
+                    session.execute(text("BEGIN IMMEDIATE"))
+                existing = self._replay_run(session, conversation_id, operation_id, message)
+                if existing is not None:
                     return existing, True
                 if self._runs.active_for_conversation(session, conversation_id):
                     raise WorkbenchError("run_already_active", "当前会话已有活动 Run")
@@ -1039,7 +1067,7 @@ class WorkbenchStore:
                 return run, False
         except IntegrityError as exc:
             with self.sessions() as session:
-                existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+                existing = self._replay_run(session, conversation_id, operation_id, message)
                 if existing:
                     return existing, True
             raise WorkbenchError("run_already_active", "当前会话已有活动 Run") from exc
@@ -1052,6 +1080,7 @@ class WorkbenchStore:
             session, identity.scope_id
         ):
             raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
+        self._check_run_operation(session, conversation_id, operation_id)
         run = self._runs.create(session, conversation_id, operation_id, run_snapshot)
         attempt = self._attempts.create_initial(session, run, attempt_snapshot)
         self._events.append(
@@ -1082,6 +1111,7 @@ class WorkbenchStore:
             "sequence": record.sequence,
             "target_run_id": record.target_run_id,
             "target_attempt_id": record.target_attempt_id,
+            "ready_after_attempt_id": record.ready_after_attempt_id,
             "expected_run_seq": record.expected_run_seq,
             "source": record.source,
             "status": record.status,
@@ -1094,35 +1124,65 @@ class WorkbenchStore:
             "idempotent_replay": replay,
         }
 
-    def submit_input(self, conversation_id: str, body: dict) -> dict:
+    @staticmethod
+    def _queue_available(run: RunRecord | None, attempt: RunAttemptRecord | None) -> bool:
+        return (
+            run is not None
+            and run.status in QUEUE_ADMISSION_STATUSES
+            and attempt is not None
+            and attempt.status in QUEUE_ADMISSION_STATUSES
+        )
+
+    def input_capabilities(self, conversation_id: str) -> dict:
+        with self.sessions() as session:
+            self._conversations.get(session, conversation_id)
+            run = self._runs.active_for_conversation(session, conversation_id)
+            attempt = self._attempts.active(session, run.id) if run else None
+            return {
+                "target_run_id": run.id if run else None,
+                "target_attempt_id": attempt.id if attempt else None,
+                "expected_run_seq": run.seq if run else None,
+                "queue_available": self._queue_available(run, attempt),
+                "steer_available": False,
+                "steer_error_code": STEER_UNAVAILABLE,
+            }
+
+    def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
         """持久化独立控制 operation；Steer 无安全点时只返回不可用回执。"""
         with self.sessions.begin() as session:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
             self._conversations.get(session, conversation_id)
+            if self._runs.find_by_operation(session, conversation_id, command.operation_id) is not None:
+                raise ConflictError("operation_id_conflict", "该 operation_id 已用于 Run")
             existing = session.scalar(
                 select(QueuedInputRecord).where(
                     QueuedInputRecord.conversation_id == conversation_id,
-                    QueuedInputRecord.operation_id == body["operation_id"],
+                    QueuedInputRecord.operation_id == command.operation_id,
                 )
             )
             if existing is not None:
-                if any(getattr(existing, key) != value for key, value in body.items()):
+                if (
+                    existing.kind != command.kind
+                    or existing.message != command.message
+                    or existing.target_run_id != command.target_run_id
+                    or existing.target_attempt_id != command.target_attempt_id
+                    or existing.expected_run_seq != command.expected_run_seq
+                    or existing.source != command.source
+                ):
                     raise ConflictError("operation_id_conflict", "同一 operation_id 不能用于不同控制输入")
                 return self._input_receipt(existing, replay=True)
-            run = self._runs.get(session, body["target_run_id"])
+            run = self._runs.get(session, command.target_run_id)
             if run.conversation_id != conversation_id:
                 raise ConflictError("control_target_mismatch", "控制输入目标不属于当前会话")
             attempt = self._attempts.active(session, run.id)
             if (
-                run.status not in {"pending", "running", "waiting_for_approval"}
-                or attempt is None
-                or attempt.id != body["target_attempt_id"]
-                or attempt.status not in {"pending", "running", "waiting_for_approval"}
-                or run.seq != body["expected_run_seq"]
+                not self._queue_available(run, attempt)
+                or attempt.id != command.target_attempt_id
+                or run.seq != command.expected_run_seq
             ):
                 raise ConflictError("control_target_conflict", "目标 Run/Attempt 或期望版本已变化")
-            if body["kind"] == "steer" and (run.status != "running" or attempt.status != "running"):
+            if command.kind == "steer" and (run.status != "running" or attempt.status != "running"):
                 raise ConflictError("control_target_conflict", "Steer 目标不是当前 running 主 Attempt")
             sequence = (
                 session.scalar(
@@ -1133,23 +1193,30 @@ class WorkbenchStore:
                 )
                 or 0
             ) + 1
-            kind = body["kind"]
+            kind = command.kind
             record = QueuedInputRecord(
                 conversation_id=conversation_id,
-                operation_id=body["operation_id"],
+                operation_id=command.operation_id,
                 kind=kind,
-                message=body["message"],
+                message=command.message,
                 sequence=sequence,
                 target_run_id=run.id,
                 target_attempt_id=attempt.id,
                 ready_after_attempt_id=attempt.id,
-                expected_run_seq=body["expected_run_seq"],
-                source=body["source"],
+                expected_run_seq=command.expected_run_seq,
+                source=command.source,
                 status="unavailable" if kind == "steer" else "queued",
-                error_code="steer_unavailable" if kind == "steer" else None,
+                error_code=STEER_UNAVAILABLE if kind == "steer" else None,
             )
             session.add(record)
             session.flush()
+            return self._input_receipt(record)
+
+    def input_receipt(self, conversation_id: str, input_id: str) -> dict:
+        with self.sessions() as session:
+            record = session.get(QueuedInputRecord, input_id)
+            if record is None or record.conversation_id != conversation_id:
+                raise NotFoundError("input_not_found", "会话输入不存在")
             return self._input_receipt(record)
 
     def inputs_for_conversation(self, conversation_id: str) -> list[dict]:
@@ -1178,36 +1245,49 @@ class WorkbenchStore:
 
     def promote_queued_input(
         self,
-        completed_run_id: str,
-        attempt_id: str,
+        conversation_id: str,
+        trigger: CompletedAttempt | ConfirmInput,
         *,
         runtime_request,
         composition: RunComposition,
         identity: RuntimeIdentity,
         toolchain: ToolchainGrant | None,
-    ) -> tuple[RunRecord, str] | None:
+    ) -> tuple[AdmittedRun, str] | None:
         """队首领取、新 Run/Attempt、用户消息与消费回执只有一个提交点。"""
         with self.sessions.begin() as session:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
-            completed = self._runs.get(session, completed_run_id)
-            latest = self._attempts.latest(session, completed_run_id)
-            if (
-                completed.status != "succeeded"
-                or latest is None
-                or latest.id != attempt_id
-                or latest.status != "succeeded"
-                or latest.unknown_side_effects
-                or self._side_effects.open_unknown(session, completed_run_id, attempt_id, include_started=True)
-                or self._has_later_intent(session, completed, latest)
-                or self._runs.active_for_conversation(session, completed.conversation_id) is not None
-            ):
-                return None
-            pending = session.scalars(self._queued_inputs(completed.conversation_id).limit(2)).all()
-            if not pending or pending[0].ready_after_attempt_id != attempt_id:
+            pending = session.scalars(self._queued_inputs(conversation_id).limit(2)).all()
+            if not pending or self._runs.active_for_conversation(session, conversation_id) is not None:
                 return None
             head = pending[0]
-            conversation = self._conversations.get(session, completed.conversation_id)
+            if isinstance(trigger, ConfirmInput):
+                if head.id != trigger.input_id:
+                    return None
+                # 转交后必须对账的是上一条消费产生的 Attempt，原始目标只用于重放。
+                previous = session.get(RunAttemptRecord, head.ready_after_attempt_id)
+                if previous is None or previous.status not in TERMINAL_STATUSES:
+                    return None
+                if previous.unknown_side_effects or self._side_effects.open_unknown(
+                    session, previous.run_id, previous.id, include_started=True
+                ):
+                    raise ConflictError("run_unknown_side_effects", "请先对账队首前置 Attempt 的未知副作用")
+            else:
+                completed = self._runs.get(session, trigger.run_id)
+                latest = self._attempts.latest(session, trigger.run_id)
+                if (
+                    completed.conversation_id != conversation_id
+                    or completed.status != "succeeded"
+                    or latest is None
+                    or latest.id != trigger.attempt_id
+                    or head.ready_after_attempt_id != latest.id
+                    or latest.status != "succeeded"
+                    or latest.unknown_side_effects
+                    or self._side_effects.open_unknown(session, completed.id, latest.id, include_started=True)
+                    or self._has_later_intent(session, completed, latest)
+                ):
+                    return None
+            conversation = self._conversations.get(session, conversation_id)
             if conversation.archived_at is not None:
                 return None
             run_snapshot, attempt_snapshot = self._freeze(
@@ -1223,8 +1303,8 @@ class WorkbenchStore:
                 run_snapshot,
                 attempt_snapshot,
             )
-            # 只把紧邻队首交给新 Attempt。取消、Retry 和不相关 Run 均不能唤醒旧队列。
-            if len(pending) == 2:
+            # 人工确认只授权所选输入，不连带放行其他待确认项。
+            if isinstance(trigger, CompletedAttempt) and len(pending) == 2:
                 pending[1].ready_after_attempt_id = attempt.id
             now = iso_now()
             head.status = "consumed"
@@ -1232,7 +1312,7 @@ class WorkbenchStore:
             head.claimed_at = now
             head.consumed_at = now
             head.updated_at = now
-            return run, head.message
+            return AdmittedRun.from_record(run), head.message
 
     def runtime_ids_for_provider(self, provider_id: str) -> set[str]:
         with self.sessions() as session:

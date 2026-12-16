@@ -724,6 +724,15 @@ class RunCreateResult(BaseModel):
     idempotent_replay: bool = False
 
 
+class ConversationInputCapabilities(BaseModel):
+    target_run_id: str | None
+    target_attempt_id: str | None
+    expected_run_seq: int | None
+    queue_available: bool
+    steer_available: Literal[False]
+    steer_error_code: Literal["steer_unavailable"]
+
+
 class ConversationInputCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["queue", "steer"]
@@ -744,6 +753,7 @@ class ConversationInputReceipt(BaseModel):
     sequence: int
     target_run_id: str
     target_attempt_id: str
+    ready_after_attempt_id: str
     expected_run_seq: int
     source: str
     status: Literal["queued", "consumed", "unavailable"]

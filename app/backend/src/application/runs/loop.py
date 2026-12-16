@@ -20,6 +20,7 @@ from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
     await_settled_task,
+    continue_after_settled_write,
     run_sqlite_write,
 )
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
@@ -262,6 +263,7 @@ class ExecutionLoop:
         self._cancel_inflight: set[str] = set()
         self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
+        self.queued_input_promoter: Callable[[str, str], Any] | None = None
 
     def start_run(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None = None) -> None:
         if run_id in self.tasks and not self.tasks[run_id].done():
@@ -766,7 +768,29 @@ class ExecutionLoop:
             attempt_id=attempt_id,
             allow_historical_attempt=True,
         )
+        if target == "succeeded" and not self.closing and self.queued_input_promoter is not None:
+            try:
+                await continue_after_settled_write(
+                    self.queued_input_promoter(run.id, attempt_id), self._start_promoted_run
+                )
+            except Exception as exc:
+                # SQL 异常可能含输入正文和冻结配置，日志只记类型和父执行身份。
+                logger.error(
+                    "queued input promotion failed",
+                    extra={
+                        "event": "queue.promotion_failed",
+                        **_run_ids(run, attempt_id),
+                        "context": {"error_type": type(exc).__name__},
+                    },
+                )
         return True
+
+    def _start_promoted_run(self, promoted) -> None:
+        if promoted is None or self.closing:
+            return
+        next_run, message = promoted
+        self.start_run(next_run.id, message)
+        logger.info("queued input consumed", extra={"event": "queue.consumed", "context": {"target": next_run.id}})
 
     async def _reconcile_change_set_outcome(self, run, attempt_id: str | None, outcome: str) -> None:
         if self.change_sets is None or not attempt_id:

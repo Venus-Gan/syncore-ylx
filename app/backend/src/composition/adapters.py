@@ -956,6 +956,12 @@ class RunControlAdapter:
     async def cancel(self, run_id: str) -> None:
         await self.coordinator.cancel(run_id)
 
+    async def submit_input(self, conversation_id: str, body: dict) -> dict:
+        return await self.coordinator.submit_input(conversation_id, body)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.coordinator.inputs(conversation_id)
+
     async def resume(self, run_id: str, attempt_id: str | None) -> None:
         await self.coordinator.resume(run_id, attempt_id)
 

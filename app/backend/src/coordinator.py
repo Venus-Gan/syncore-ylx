@@ -92,6 +92,7 @@ class RunCoordinator:
             ask_expert=self.ask_expert,
             write_worker=sqlite_write_worker,
         )
+        self.loop.queued_input_promoter = self.admission.promote_queued_input
 
     def attach_change_sets(self, manager) -> None:
         """由 composition 注入 Run 级 ChangeSet 管理器；loop 不导入 adapter。"""
@@ -187,6 +188,16 @@ class RunCoordinator:
 
     async def cancel(self, run_id: str) -> None:
         await self.loop.cancel(run_id)
+
+    async def submit_input(self, conversation_id: str, body: dict) -> dict:
+        async with self.admission.locked_conversations({conversation_id}):
+            return await run_sqlite_write(
+                self.sqlite_write_worker,
+                lambda: self.store.submit_input(conversation_id, body),
+            )
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.store.inputs_for_conversation(conversation_id)
 
     async def resume(self, run_id: str, attempt_id: str | None = None) -> None:
         async with self.journal.serialize_publication(run_id):

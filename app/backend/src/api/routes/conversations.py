@@ -8,6 +8,8 @@ from schemas import (
     ContextUsageDTO,
     ConversationCreate,
     ConversationDTO,
+    ConversationInputCreate,
+    ConversationInputReceipt,
     ConversationModelUpdate,
     ConversationNextCompositionUpdate,
     ConversationParticipantCreate,
@@ -16,6 +18,7 @@ from schemas import (
     ConversationUpdate,
     RunCreate,
     RunCreateResult,
+    WorkbenchErrorResponse,
 )
 
 list_router = APIRouter()
@@ -143,6 +146,32 @@ def snapshot(conversation_id: str, request: Request):
 )
 async def create_run(conversation_id: str, body: RunCreate, request: Request):
     return await services(request).run_commands.create(conversation_id, body.operation_id, body.message)
+
+
+@run_router.post(
+    "/workbench/conversations/{conversation_id}/inputs",
+    response_model=ConversationInputReceipt,
+    responses={status: {"model": WorkbenchErrorResponse} for status in (404, 409, 503)},
+    status_code=202,
+)
+async def create_conversation_input(conversation_id: str, body: ConversationInputCreate, request: Request):
+    request.state.log_ids = {
+        "operation_id": body.operation_id,
+        "conversation_id": conversation_id,
+        "run_id": body.target_run_id,
+        "attempt_id": body.target_attempt_id,
+    }
+    return await services(request).run_commands.submit_input(conversation_id, body.model_dump())
+
+
+@run_router.get(
+    "/workbench/conversations/{conversation_id}/inputs",
+    response_model=list[ConversationInputReceipt],
+    responses={404: {"model": WorkbenchErrorResponse}},
+)
+def conversation_inputs(conversation_id: str, request: Request):
+    request.state.log_ids = {"conversation_id": conversation_id}
+    return services(request).run_commands.inputs(conversation_id)
 
 
 @action_router.post(

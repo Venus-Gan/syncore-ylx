@@ -138,6 +138,8 @@ marketplace
 - 本地或嵌入式宿主默认使用 JSONL 文件 sink，字段、关联 ID、脱敏、轮转和权限遵循公共契约；只有显式配置的平台部署才增加 ELK 或其他 sink。
 - 新增功能或修改运行时，日志设计属于功能设计的一部分，必须与接口、数据模型和测试同一批完成，不能作为上线前补项。
 
+[会话控制输入](../contracts/README.md#会话控制输入)由 Python Host 写入同一 JSONL。请求关联会话、目标 Run/Attempt 和有效操作 ID。消费日志关联父执行和新 Run，失败只附异常类型，输入正文与 SQL 参数不得进入日志。
+
 [Shell 逐项对账](../contracts/README.md#shell-逐项对账)沿用 Python Host 的请求日志。成功和失败均按账本归属关联 Run、会话、Attempt 和 Invocation，省略对账人及备注。
 
 断点证据读取由 Host 统一记录 `runtime.checkpoint_unavailable`，`context` 只包含 Conversation、Run、Attempt 和异常类型；读取异常与超时均不记录图内容、审批答案或异常正文。显式 Resume 后的普通 HITL 继续使用同一 Attempt 身份，但不沿用上一次命名 checkpoint，避免从旧文件审批重复执行。

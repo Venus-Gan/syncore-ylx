@@ -37,7 +37,7 @@ from errors import WorkbenchError
 from execution.bwrap import BwrapExecutionBackend
 from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
 from logging_setup import configure_logging, shutdown_logging
-from migration_revisions import REVISION_0034, REVISION_0035, REVISION_0036
+from migration_revisions import REVISION_0034, REVISION_0035, REVISION_0037
 from migrations_runner import (
     current_migration_revision,
     downgrade_migrations,
@@ -326,11 +326,11 @@ def test_checkpoint_upgrade_is_repeatable_and_downgrade_protects_evidence(client
     downgrade_migrations(url, REVISION_0034)
     run_migrations(url, "head")
     run_migrations(url, "head")
-    assert current_migration_revision(url) == REVISION_0036
+    assert current_migration_revision(url) == REVISION_0037
     _interrupted(client)
     with pytest.raises(RuntimeError, match="0035_downgrade_requires_review"):
         downgrade_migrations(url, REVISION_0034)
-    # 0036 已先降级成功，0035 的证据保护才拦住后续降级。
+    # 0037、0036 已先降级成功，0035 的证据保护才拦住后续降级。
     assert current_migration_revision(url) == REVISION_0035
 
 
@@ -606,7 +606,7 @@ def test_shell_approval_attempt_migration_backfills_and_guards_cross_attempt_his
         fresh = _context(store, run, tool_call_id="shared-call")
 
         run_migrations(url, "head")
-        assert current_migration_revision(url) == REVISION_0036
+        assert current_migration_revision(url) == REVISION_0037
         created = store.create_shell_approval(_request(fresh), fresh)
         assert created["attempt_id"] == fresh.attempt_id != old.attempt_id
         assert store.shell_approval(run.id, old.tool_call_id, attempt_id=old.attempt_id)["status"] == "cancelled"

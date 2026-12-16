@@ -18,6 +18,19 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 会话控制输入
+
+本地授权后使用 `POST /api/workbench/conversations/{conversation_id}/inputs`。Host 以 [FastAPI](../../app/backend/src/api/routes/conversations.py) 为事实源，导出 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 与 [TypeScript](../../packages/typescript/types/workbench-api.ts)。客户端从 Run 读取 `id`、`active_attempt_id` 和 `seq`，分别提交为 `target_run_id`、`target_attempt_id` 和 `expected_run_seq`，另传独立 `operation_id`、`kind`、`message` 和 `source`。
+
+| 响应 | 客户端处理 |
+| --- | --- |
+| 202 `ConversationInputReceipt` | `queue` 可指向 pending、running、waiting_for_approval 的当前 Attempt。`queued` 等待领取，`consumed` 通过 `consumed_run_id` 查询新 Run 或订阅其 SSE，执行结果由该 Run 决定。 |
+| 202 `unavailable` | `steer` 仅接受 running 主执行。无交付证明时保存 `steer_unavailable`，用户明确选择排队后再以新操作 ID 和当前版本提交 `queue`。 |
+| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同会话同键变更内容、来源、类型或目标返回 `operation_id_conflict`。 |
+| 422 / 503 | 修正请求格式，或写 worker 不可用时稍后以原操作 ID 和相同请求重试。 |
+
+`GET` 同一路径按 `sequence` 返回会话回执，包含输入正文。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。取消、中断、失败或未对账 unknown 后保留队首，后续无关 Run 成功也不能代替确认。旧客户端和 RunEvent 无须改动。升级与回退见[0037 迁移](../runbooks/0037-persistent-queue.md)。
+
 ### 工作台显式恢复
 
 `POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。

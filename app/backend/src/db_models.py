@@ -737,6 +737,38 @@ class SideEffectRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class QueuedInputRecord(Base):
+    """持久控制输入及其最终回执；Queue 本身不是活动 Run。"""
+
+    __tablename__ = "queued_inputs"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "operation_id", name="uq_queued_input_operation"),
+        UniqueConstraint("conversation_id", "sequence", name="uq_queued_input_sequence"),
+        Index("ix_queued_inputs_fifo", "conversation_id", "status", "sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    operation_id: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(Text)
+    sequence: Mapped[int] = mapped_column()
+    target_run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    # 会话、工作区和专家的永久清理都先删除 Run 或 Attempt，再删除会话。
+    target_attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id", ondelete="CASCADE"), index=True)
+    # 原始目标保持不变，只有前一条消费事务能转交下一次自动投递权。
+    ready_after_attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id"))
+    expected_run_seq: Mapped[int] = mapped_column()
+    source: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consumed_run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"), nullable=True)
+    claimed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consumed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
 class RunEventRecord(Base):
     __tablename__ = "run_events"
 

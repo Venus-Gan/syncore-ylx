@@ -247,6 +247,20 @@ sequenceDiagram
 | `ylx CLI` | 后续开发启动、检查和测试编排 | CLI 调用真实工程命令 | 只编排，不复制工作台业务逻辑 |
 | `desktop-local` | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md)、[desktop-local 总览](../desktop-local/overview.md) | D0 复用 HTTP/SSE，不预设 Tauri IPC |
 
+### 会话控制输入状态
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: 显式 Queue
+    [*] --> unavailable: Steer 无安全点
+    queued --> queued: 取消、中断、失败、unknown 或写入回滚
+    queued --> consumed: 指定 Attempt 成功且队首事务提交
+    consumed --> [*]
+    unavailable --> [*]
+```
+
+RunAdmission 复用会话锁和执行身份锁。Host 在同一写事务内复核队首、创建 Run 和首个 Attempt、写入消息和初始事件、绑定回执，再将下一条的领取条件转给新 Attempt。事务提交后 ExecutionLoop 启动新 Run。重启、Retry 和无关 Run 的成功均不触发保留输入。
+
 ## 5. 对外接口
 
 以下是已落地入口；精确字段以生成的 OpenAPI/SSE Schema 为准，本表不代替 Schema。
@@ -263,6 +277,7 @@ sequenceDiagram
 | Expert 管理与直属会话 | `GET/POST /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{expert_id}`、`POST /{id}/archive`、`POST /{id}/unarchive`、`POST /{id}/conversations` | v1 | backend / Web | 只返回用户 Expert，不含 default WRC；创建从来源 Workspace 派生 working root 并建立私有 Home；名称/描述不改变 revision，执行配置变化递增；活动 Run 只阻止 material change；归档阻止新直属会话与新 Run，历史会话与快照只读保留；名称不唯一，以 ID 标识 |
 | 旧 Profile API | ~~`/api/workbench/profiles`~~ | 已删除 | — | 07 起所有方法返回 404，不保留兼容别名；OpenAPI 与生成 TypeScript 不含该路径 |
 | Conversation 管理与快照 | HTTP | v1 | backend / Web | DTO 用 `workspace_id` 与 `expert_owner_id` 恰好一个非空表达所有权，不再返回 `profile_id`；创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；`POST /{id}/archive\|unarchive` 管理归档；DELETE 仅允许已归档会话并级联应用读模型；归档会话禁止创建 Run；会话可覆盖 provider/model/thinking；`pending_approval_kind` 用于区分待确认/待回答 |
+| 持久 Queue 与 Steer 回执 | `GET/POST /api/workbench/conversations/{conversation_id}/inputs` | v1 | Host / 工作台 HTTP 客户端 | [会话控制输入](../../contracts/README.md#会话控制输入)，按会话顺序读取或幂等提交 |
 | 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖当前 Workspace runtime config，活动 Run 禁止切换 |
 | 上下文用量 | `GET /api/workbench/conversations/{id}/context-usage` | v1 | backend / Web | 来自 octop context usage；不可用时返回 available=false |
 | 打开工作区目录 | `POST /api/workbench/workspaces/{id}/reveal` | v1 | backend / Web | 仅本机、仅 Workspace 记录路径，使用系统 opener，不执行 shell |
@@ -307,6 +322,7 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 | ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；历史 Snapshot 不就地修改 |
 | Approval | 工作台 | 应用 SQLite `approvals` | [0035](../../runbooks/0035-resume-checkpoint.md) 增加可空 `checkpoint`，记录位置、版本、中断摘要、事件水位与重签来源 | 不对客户端输出图状态或断点位置 |
 | SideEffectRecord | 工作台 | 应用 SQLite `side_effects` | 0034 新增，Run、Attempt 和 tool call 联合唯一，保存动作摘要、冻结配置、scope、Invocation、执行证据引用与对账结论 | [迁移与回退](../../runbooks/0034-shell-side-effects.md)，不回填旧记录，不复制输出正文 |
+| QueuedInput | 工作台 | 应用 SQLite `queued_inputs` | [0037](../../runbooks/0037-persistent-queue.md) 保存独立操作、原始目标、顺序、来源及消费绑定。仅允许指定 Attempt 正常完成后领取队首 |
 | ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；[0036](../../runbooks/0036-shell-approval-attempt.md) 改为 run_id/attempt_id/tool_call_id 联合唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；Retry 后同调用重新申请，旧 Attempt 授权不可领取 |
 | AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；主调用使用会话线程，`ask_expert` 按原 Attempt 关联父调用 | 主调用的父 ID 为空，子调用有独立线程，不生成侧栏 Conversation。历史缺失关系不回填 |
 | MemoryCommit | 工作台 | 应用 SQLite `memory_commits` | 0024 新增；owner 仅 Expert/Workspace；来源 Conversation/Run/Attempt、actor、SHA-256、owner 内 revision、review_status、supersedes/copied_from、撤销/软删除与幂等键 | 显式长期记忆审计；WorkspaceExpert 与 checkpoint 不能成为 owner，也不自动入库 |
@@ -434,6 +450,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
+- [会话控制输入](../../contracts/README.md#会话控制输入)复用 Host JSONL。POST 关联操作、请求、调用链、会话及目标 Run/Attempt。`queue.consumed` 在父执行上下文中记录新 Run ID，`queue.promotion_failed` 只附异常类型，省略输入正文和 SQL 参数。
 - 显式 Resume 复用 Host 请求日志关联 Run 与会话，成功后关联新 Attempt。`runtime.checkpoint_unavailable` 只记录 Conversation、Run、Attempt 和异常类型，不记录图内容、断点位置、命令、审批正文或异常原文；普通 HITL 清除上一次命名 checkpoint，不重复执行旧文件动作。
 - Host 的 `run.approval_decided` 取已领取审批的 `attempt_id`，沿用审批请求的 `request_id` 和 `trace_id`，不记录回答或文件正文。
 - 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。

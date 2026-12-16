@@ -67,6 +67,12 @@ class RunCommands:
         message = "请处理这个 A2UI action：" + json.dumps(action, ensure_ascii=False)
         return await self.create(conversation_id, operation_id, message)
 
+    async def submit_input(self, conversation_id: str, body: dict) -> dict:
+        return await self.control.submit_input(conversation_id, body)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.control.inputs(conversation_id)
+
     async def cancel(self, run_id: str) -> None:
         await self.control.cancel(run_id)
 

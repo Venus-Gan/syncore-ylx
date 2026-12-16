@@ -266,7 +266,12 @@ def _registered_files(db: sqlite3.Connection) -> dict[tuple[str, str], dict[Path
     rows = db.execute(
         "SELECT a.*, r.scope_kind, r.scope_id, r.runtime_id, "
         "s.runtime_id AS snapshot_runtime, s.runtime_home AS snapshot_home, "
-        "w.root_path AS workspace_root, we.id AS participant, c.runtime_home AS workspace_home "
+        # workspace 标识文件相对工作根，直属 Expert 产物的会话所有者仍是 Expert。
+        "CASE WHEN r.scope_kind = 'expert' AND a.expert_owner_id = r.scope_id "
+        "AND s.scope_kind = r.scope_kind AND s.scope_id = r.scope_id AND s.runtime_id = r.runtime_id "
+        "AND s.workspace_id IS r.workspace_id THEN s.working_root "
+        "WHEN r.scope_kind != 'expert' THEN w.root_path END AS workspace_root, "
+        "we.id AS participant, c.runtime_home AS workspace_home "
         "FROM artifacts a JOIN runs r ON r.id = a.run_id "
         "LEFT JOIN run_attempts t ON t.id = a.attempt_id AND t.run_id = r.id "
         "LEFT JOIN execution_snapshots s ON s.id = t.execution_snapshot_id AND s.run_id = r.id "
@@ -279,7 +284,10 @@ def _registered_files(db: sqlite3.Connection) -> dict[tuple[str, str], dict[Path
         path = _artifact_path(row)
         if path is not None:
             if row["root_kind"] == "workspace":
-                owner = ("workspace_artifacts", row["workspace_id"])
+                if row["scope_kind"] == "expert":
+                    owner = ("expert_artifacts", row["expert_owner_id"])
+                else:
+                    owner = ("workspace_artifacts", row["workspace_id"])
             elif row["scope_kind"] == "workspace_expert" and row["participant"] is None:
                 # 终态及每次 Attempt 的归属由 Host 快照的 _ownership_metadata 统一核验。
                 participant = Path("participants") / _safe_component(row["runtime_id"], "runtime_id")
@@ -353,8 +361,11 @@ def _plan_components(
                     if sources is not None:
                         parent = next(parent for parent in path.parents if parent.exists())
                         sources.setdefault(parent, _identity(parent))
-            # 普通 Workspace 只读取逐项登记的路径，独立存放以免与同名运行文件冲突。
-            for name, records in registered.pop(("workspace_artifacts", owner_id), {}).items():
+        if kind in {"workspace", "expert"}:
+            # 只按登记路径取工作根产物，独立存放以免与同名运行文件冲突。
+            for name, records in registered.pop((f"{kind}_artifacts", owner_id), {}).items():
+                if any(row["workspace_root"] != records[0]["workspace_root"] for row in records):
+                    raise BackupError("artifact_invalid", "同一产物路径对应多个工作根")
                 archived = Path("workspace_artifacts") / name
                 source = home / archived if backup is not None else Path(records[0]["workspace_root"]) / name
                 files.append(_FilePlan(source, archived, "artifact_files", records))

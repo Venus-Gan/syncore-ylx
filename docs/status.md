@@ -38,7 +38,9 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 Linux 临时数据根上的 11 文件定向回归共 199 passed，其中[所有者备份](../app/backend/tests/test_h4_r3_owner_backup.py) 51 项、[在线备份](../app/backend/tests/test_backup.py) 20 项。覆盖停写、Host 快照期间源变化、短读与模拟空间耗尽、WAL 已提交页、同库 checkpoint、跨类型同 ID、已删除实例、受管产物及链接校验。原根移走或保留均可只读恢复，重复打开不重复结算，重定位后拒绝写入。合成 0028 DB-only 副本在隔离根升级并统一结算。公共契约 32 passed，OpenAPI 和 TypeScript 再生成无差异。操作步骤见[备份手册](runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
 
-本轮后端全量执行一次，1173 passed、3 skipped、23 条 Octop 弃用警告，`PYTEST_EXIT=0`。跳过项均为 `test_h3_real_agent.py` 对 Linux bwrap 和 S8 指定 GNU 工具的环境要求。[链接用例](testing/cross-platform-risk-registry/owner-backup-links.md)全部执行。全库 Ruff lint、本票文件格式、文档、架构和跨平台检查通过。全库格式检查在集成基线 `20cbe44` 的 0036 迁移、`journal.py`、`stream.py` 和 `test_h4_p1_instance_admission.py` 仍有差异。
+`97cb2be` 后补充直属 Expert 相对产物的快照归属、大小与摘要校验。所有者备份、在线备份、产物、备份身份与参与实例相关 6 个文件定向回归共 125 passed，含新增的 2 项 Expert 用例。此次小修未重跑后端全量。
+
+`97cb2be` 的后端全量执行一次，1173 passed、3 skipped、23 条 Octop 弃用警告，`PYTEST_EXIT=0`。跳过项均为 `test_h3_real_agent.py` 对 Linux bwrap 和 S8 指定 GNU 工具的环境要求。[链接用例](testing/cross-platform-risk-registry/owner-backup-links.md)全部执行。全库 Ruff lint、本票文件格式、文档、架构和跨平台检查通过。全库格式检查在集成基线 `20cbe44` 的 0036 迁移、`journal.py`、`stream.py` 和 `test_h4_p1_instance_admission.py` 仍有差异。
 
 未接入自动停写或重新绑定流程，副本仅供查阅。未在生产数据根、真实满盘或断电、Windows/macOS 上演练，也未验证在线多目录一致性。未改动迁移链、HTTP、公共契约或生成物。
 

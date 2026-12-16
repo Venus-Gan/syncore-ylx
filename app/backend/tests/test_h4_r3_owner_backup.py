@@ -14,6 +14,7 @@ from test_backup import _add_expert_history, _host_database, _make_running_run, 
 from test_h3_spool_deletion import _workspace_expert_target
 from test_host_logging import VALIDATOR
 
+from artifacts import build_artifact_events
 from backup import BackupError, backup_host_database
 from db_models import ArtifactRecord, WorkspaceExpertRecord, new_id
 from logging_setup import JsonFormatter, log_context
@@ -144,6 +145,67 @@ def test_runtime_change_during_host_snapshot_aborts_publication(tmp_path, monkey
         backup_owner_offline(fixture.database, root, maintenance_mode=True)
     assert exc.value.code == "source_changed"
     assert not list(root.iterdir())
+
+
+def _expert_relative_artifact(tmp_path):
+    fixture = _host_database(tmp_path)
+    expert = _add_expert_history(fixture)
+    run, _ = fixture.store.create_run(expert.conversation_id, "expert-relative", "生成报告")
+    assert run.workspace_id == fixture.workspace_id
+    workspace = tmp_path / "workspace"
+    report = workspace / "report.md"
+    content = "专家报告"
+    report.write_bytes(content.encode())
+    (workspace / "private.md").write_bytes(b"unregistered")
+    (event,) = build_artifact_events(workspace, expert.runtime_home, [{"path": report.name, "after": content}])
+    assert event.pop("type") == "artifact"
+    artifact = fixture.store.save_artifact(run, expert.expert_id, **event)
+    assert artifact.root_kind == "workspace"
+    assert artifact.workspace_id is None and artifact.expert_owner_id == expert.expert_id
+    fixture.store.engine.dispose()
+
+    return fixture, expert, run, artifact, report
+
+
+def test_expert_relative_artifact_rejects_unrelated_snapshot(tmp_path):
+    fixture, _, run, _, _ = _expert_relative_artifact(tmp_path)
+    with closing(sqlite3.connect(fixture.database)) as db, db:
+        db.execute("UPDATE execution_snapshots SET scope_id = ? WHERE run_id = ?", (new_id(), run.id))
+    root = tmp_path / "backups"
+    with pytest.raises(BackupError) as exc:
+        backup_owner_offline(fixture.database, root, maintenance_mode=True)
+    assert exc.value.code == "artifact_invalid"
+    assert not list(root.iterdir())
+
+
+def test_expert_relative_artifact_uses_attempt_working_root(tmp_path):
+    fixture, expert, _, artifact, report = _expert_relative_artifact(tmp_path)
+    original = report.read_bytes()
+    # 当前配置可变，历史产物必须读取该 Attempt 冻结的工作根。
+    current = tmp_path / "current"
+    current.mkdir()
+    (current / report.name).write_bytes(b"different")
+    with closing(sqlite3.connect(fixture.database)) as db, db:
+        db.execute("UPDATE workspaces SET root_path = ? WHERE id = ?", (str(current), fixture.workspace_id))
+        db.execute("UPDATE experts SET working_root = ? WHERE id = ?", (str(current), expert.expert_id))
+
+    root = tmp_path / "backups"
+    result = backup_owner_offline(fixture.database, root, maintenance_mode=True)
+    components = {(item["owner_kind"], item["owner_id"]): item for item in result.manifest["components"]}
+    assert not components["workspace", fixture.workspace_id]["files"]
+    component = components["expert", expert.expert_id]
+    archived = "workspace_artifacts/report.md"
+    assert {item["path"] for item in component["files"]} == {"artifacts/expert-report.txt", archived}
+    for name, data in (("hash", b"x" * artifact.size), ("size", b"short")):
+        report.write_bytes(data)
+        with pytest.raises(BackupError) as exc:
+            backup_owner_offline(fixture.database, root, maintenance_mode=True, target_name=name)
+        assert exc.value.code == "artifact_mismatch"
+        assert not (root / name).exists()
+
+    report.parent.rename(tmp_path / "detached")
+    restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
+    assert (restored.restore_dir / component["path"] / archived).read_bytes() == original
 
 
 def test_home_memory_markdown_roundtrip(tmp_path):

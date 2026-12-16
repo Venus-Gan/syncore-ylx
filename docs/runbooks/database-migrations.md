@@ -123,7 +123,7 @@ def rehearse(host_db, backup_root, new_root):
 4. 核对最终目录的 `manifest.json`。`syncore-owner-offline-backup` v1 记录批次、迁移版本、owner 与 runtime 映射、相对路径、大小、SHA-256、覆盖和排除原因。以 `(owner_kind, owner_id)` 定位组件，同号的 Expert 和 WorkspaceExpert 分开核对。`coverage` 为真只说明该类别至少收录一项。
 
    - 对照 Workspace runtime、shared、参与实例和 Expert Home 检查 `MEMORY.md`、运行库与产物目录。`memory.sqlite` 含 `checkpoints` 表时只复制一次，并以 `contains_checkpoints` 标记。
-   - 在 `workspace_artifacts/` 核对逐项登记且大小、摘要匹配的 Workspace 文件。按清单读取受管执行输出与 patch。已删除参与实例只收录快照可定位的登记文件，缺失时检查 `exclusions` 中的 `participant_deleted` 和 `artifact_id`，恢复不会重建该实例。
+   - 在所属组件的 `workspace_artifacts/` 核对逐项登记且大小、摘要匹配的工作根文件。直属 Expert 的相对产物归入该 Expert 组件，来源由对应 Attempt 的 ExecutionSnapshot 确定。若同一组件的同名相对路径指向多个工作根，备份会中止，须核对历史快照和登记记录。按清单读取受管执行输出与 patch。已删除参与实例只收录快照可定位的登记文件，缺失时检查 `exclusions` 中的 `participant_deleted` 和 `artifact_id`，恢复不会重建该实例。
    - 排除普通 Workspace 文件树、SecretStore 和识别出的凭据文件。对话、数据库、输出与 patch 正文仍可能含敏感信息，须限制整个目录访问。
 
 5. 只在副本上核对中断数量和历史终态。`restore_owner_backup` 校验清单、所有权与文件，调用 `WorkbenchStore.interrupt_active_runs()` 统一结算。原 Snapshot 路径只作历史事实，副本文件从 `components` 的映射读取。重读用 `open_database()`，不会重跑结算。不要切换正式 Host 到该根。副本带 SQLite 只读标识，应用拒绝 Store、迁移和新 Attempt。执行前须重新绑定 Workspace、策略和 ToolchainGrant，当前无解锁入口。应用门禁无法约束外部 SQLite 编辑器。

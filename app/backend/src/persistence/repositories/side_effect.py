@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from db_models import AgentInvocationRecord, SideEffectRecord, iso_now
 from domain.side_effect import (
     TERMINAL_SIDE_EFFECT_STATUSES,
+    ReplayConfirmation,
     SideEffectError,
     SideEffectResult,
     SideEffectSettlement,
@@ -141,6 +142,8 @@ class SideEffectRepository:
         side_effect_id: str,
         *,
         evidence_ref: str,
+        action_digest: str,
+        confirmations: tuple[ReplayConfirmation, ...] = (),
         now: datetime | None = None,
     ) -> dict:
         current = _now(now).isoformat()
@@ -148,6 +151,40 @@ class SideEffectRepository:
         if record is None:
             raise SideEffectError("side_effect_not_found", "副作用账本行不存在")
         assert_side_effect_transition(record.status, "started")
+        fingerprint = f"action_sha256:{action_digest}"
+        prior = session.scalars(
+            select(SideEffectRecord).where(
+                SideEffectRecord.run_id == record.run_id,
+                SideEffectRecord.attempt_id != record.attempt_id,
+                SideEffectRecord.tool == record.tool,
+                SideEffectRecord.status != "accepted",
+            )
+        )
+        for source in prior:
+            refs = source.evidence_refs or []
+            if fingerprint not in refs and any(ref.startswith("action_sha256:") for ref in refs):
+                continue
+            # 跨 Attempt 的相同动作必须逐项核对。旧数据缺少比较依据也不能默许重放。
+            if (
+                fingerprint not in refs
+                or not source.settlement
+                or source.settlement.get("result") == "abandoned"
+                or not source.idempotency_key
+                or not source.idempotency_key.strip()
+                or source.idempotency_key != record.idempotency_key
+                or (source.scope_kind, source.scope_id, source.config_hash, source.runtime_revision)
+                != (record.scope_kind, record.scope_id, record.config_hash, record.runtime_revision)
+                or not any(
+                    item.source_id == source.id
+                    and item.target_id == record.id
+                    and item.action_hash == record.action_hash
+                    and item.actor.strip()
+                    for item in confirmations
+                )
+            ):
+                raise SideEffectError("side_effect_replay_forbidden", "缺少逐项对账、幂等依据或独立重放确认")
+            record.evidence_refs = merge_evidence(record.evidence_refs, f"replay_of:{source.id}")
+        record.evidence_refs = merge_evidence(record.evidence_refs, fingerprint)
         record.status = "started"
         record.started_at = current
         record.unknown_reason = None

@@ -12,6 +12,23 @@ from typing import Literal, cast
 
 
 @dataclass(frozen=True, slots=True)
+class Checkpoint:
+    """运行时实际返回的根图暂停位置，不包含动作正文或授权。"""
+
+    thread_id: str
+    checkpoint_ns: str
+    checkpoint_id: str
+    graph_version: str
+    runtime_version: str
+    interrupt_hash: str
+
+    def __post_init__(self) -> None:
+        values = (self.thread_id, self.checkpoint_id, self.graph_version, self.runtime_version, self.interrupt_hash)
+        if self.checkpoint_ns != "" or any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError("缺少可验证的根图断点")
+
+
+@dataclass(frozen=True, slots=True)
 class ClaimedResume:
     """仅本次领取可用的恢复身份。旧字符串只兼容决策转换，不能授权文件写。"""
 
@@ -20,6 +37,7 @@ class ClaimedResume:
     decision: str
     action_requests: int
     answer: str | None = None
+    checkpoint: Checkpoint | None = None
 
 
 ResumeDecision = ClaimedResume | str

@@ -104,6 +104,10 @@ class AdmissionStore(Protocol):
         toolchain: ToolchainGrant | None = None,
     ) -> tuple[Any, bool]: ...
 
+    def resume_checkpoint(self, run_id: str) -> tuple: ...
+
+    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> dict: ...
+
     def retry_run(self, run_id: str) -> tuple[Any, str]: ...
 
 
@@ -145,6 +149,53 @@ class RunAdmission:
         """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    async def resume_run(self, run_id: str, attempt_id: str | None) -> dict:
+        run = self.store.get_run(run_id)
+        async with (
+            self.locked_conversations({run.conversation_id}),
+            self.locked_runtimes(self._lock_ids_for_identity(run)),
+        ):
+            source = self.store.resume_checkpoint(run_id)
+            if attempt_id is not None and attempt_id != source[0]:
+                raise ConflictError("resume_status_conflict", "目标 Attempt 已变化")
+            try:
+                current = self.store.get_conversation(run.conversation_id)
+                _, identity = self.store.resolve_run_composition(current)
+                overrides = (current.provider_id, current.model, current.thinking, current.reasoning_level)
+                if (
+                    current.archived_at
+                    or identity.runtime_id != run.runtime_id
+                    or identity.scope_kind != run.scope_kind
+                    or identity.scope_id != run.scope_id
+                    or identity.runtime_revision != run.runtime_revision
+                    or (identity.workspace_id and self.store.get_workspace(identity.workspace_id).archived_at)
+                    or (identity.scope_kind == "expert" and self.store.get_expert(identity.scope_id).archived_at)
+                ):
+                    raise ConflictError("resume_config_changed", "当前作用域或版本已变化")
+                if identity.scope_kind == "workspace_expert":
+                    self.store.require_workspace_expert_execution(identity.scope_id, workspace_id=identity.workspace_id)
+                policy = workspace_sandbox_policy(identity.workspace)
+                grant = self._resolve_toolchain(
+                    working_root=Path(identity.workspace),
+                    readable_roots=policy.readable_roots,
+                    writable_roots=policy.writable_roots,
+                )
+                options = {"toolchain_manifest_hash": grant.manifest_hash} if grant else {}
+                request = await self.runtime.prepare_request(effective_expert(identity, current), **options)
+            except (ValueError, OSError, RuntimeError) as exc:
+                raise ConflictError("resume_config_changed", "无法确认当前配置") from exc
+            try:
+                position = await self.runtime.checkpoint(identity.runtime_id, run.conversation_id)
+            except (OSError, RuntimeError, ValueError, LookupError) as exc:
+                raise ConflictError("resume_checkpoint_missing", "运行时断点不可用") from exc
+            if position is None:
+                raise ConflictError("resume_checkpoint_missing", "运行时没有可用断点")
+            if position != source[1]:
+                raise ConflictError("resume_checkpoint_changed", "运行时断点或版本已变化")
+            return await run_sqlite_write(
+                self.write_worker, lambda: self.store.resume_run(run_id, source, overrides, identity, request, grant)
+            )
 
     async def retry_run(self, run_id: str) -> tuple:
         """重试沿用主准入的会话锁→运行身份锁顺序，不与子调用或配置变更交错。"""

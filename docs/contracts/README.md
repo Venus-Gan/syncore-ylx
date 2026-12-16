@@ -18,6 +18,19 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 工作台显式恢复
+
+`POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。
+
+| 响应 | 客户端处理 |
+| --- | --- |
+| 202 `RunDTO` | 新 Attempt 引用父 Attempt 和新 Snapshot。通过 `approval.required` 或会话快照读取重新签发的审批，用户另行决定。 |
+| 404 `WorkbenchErrorResponse` | `run_not_found`，重新读取会话。 |
+| 409 `WorkbenchErrorResponse` | `resume_checkpoint_missing`、`resume_checkpoint_changed`、`resume_watermark_changed`、`resume_config_changed` 表示证据不匹配。`resume_status_conflict`、`resume_later_intent`、`workspace_expert_busy`、`resume_invocation_conflict` 表示执行冲突。`run_unknown_side_effects` 需要逐项对账，`resume_result_unverified` 表示无法安全返回原结果。不要自动重试。 |
+| 422 `HTTPValidationError` | 检查请求体类型、目标 ID 与多余字段。 |
+
+原 `retry` 接口仍接受已成功的 Run，按原消息创建新 Attempt。两条路径均注销遗留授权。Replay 需逐项对账、受信执行器提供一致的幂等键并由用户单独确认原调用与本次目标。当前 Shell 和文件写无法保证幂等，因此没有公开重放入口。SSE 和旧客户端兼容，旧审批没有断点证据时显式恢复返回 409。
+
 ### 工作台审批目标
 
 `POST /api/workbench/runs/{run_id}/approval` 使用审批卡返回的 `approval_id` 作为 `interrupt_id`，并可提交 `expected_action_hash`。Web 已传两者。通用审批仅在首个 Attempt 的首次审批兼容同时省略两者，之后至少提交一个。目标缺失或中断不符返回 409 `approval_target_mismatch`，摘要不符返回 409 `approval_hash_mismatch`。客户端应重新读取当前审批卡并由用户核对。Shell 仍要求精确的 `expected_action_hash`。请求和响应结构不变。

@@ -19,7 +19,7 @@
 | H4-P2 | [#19 有界 SQLite 写 worker 与 SSE 等待语义](https://github.com/Venus-Gan/syncore-ylx/issues/19) | #18 | 写事务移出事件循环、worker 落定、心跳/backlog 与提交后顺序 |
 | H4-R1-S1 | [#20 Shell SideEffectRecord 与逐项对账](https://github.com/Venus-Gan/syncore-ylx/issues/20) | #19 | [放行与崩溃窗口](../../../app/backend/tests/test_h4_r1_shell_side_effect_windows.py)、[逐项查询与对账](../../contracts/README.md#shell-逐项对账) |
 | H4-R1-S2 | [#21 文件写与主/子 Invocation 副作用覆盖](https://github.com/Venus-Gan/syncore-ylx/issues/21) | #20 | [调用树恢复与迟到证据](../../../app/backend/tests/test_h4_r1_s2_file_and_invocation_side_effects.py)、[真实 Octop 放行与回滚](../../../app/backend/tests/test_g2a_security_hitl.py) |
-| H4-R1-S3 | [#22 显式 Resume、兼容 Retry 与受控 Replay](https://github.com/Venus-Gan/syncore-ylx/issues/22) | #21 | 可信断点恢复、稳定冲突、新 Attempt 与防自动重放 |
+| H4-R1-S3 | [#22 显式 Resume、兼容 Retry 与受控 Replay](https://github.com/Venus-Gan/syncore-ylx/issues/22) | #21 | [恢复故障矩阵](../../../app/backend/tests/test_h4_r1_explicit_resume.py)、[接口与冲突](../../contracts/README.md#工作台显式恢复) |
 | H4-R2-C1 | [#23 持久 Queue 与 Steer 不可用回执](https://github.com/Venus-Gan/syncore-ylx/issues/23) | #22 | 持久排队、FIFO 提升、异常保留与显式降级选择 |
 | H4-R2-C2 | [#24 Interrupt、Cancel 与迟到控制统一结算](https://github.com/Venus-Gan/syncore-ylx/issues/24) | #23 | 停止新工作、资源结算、条件状态机与迟到事件防护 |
 | H4-R2-B1 | [#25 RunBudget 基础、可信计量与调用次数硬限](https://github.com/Venus-Gan/syncore-ylx/issues/25) | #24 | 跨 Attempt 预算、去重计量、预占与调用/token 硬限 |

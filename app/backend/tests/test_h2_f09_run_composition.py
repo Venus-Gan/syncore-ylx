@@ -335,7 +335,7 @@ def test_0027_backfills_legacy_composition_and_roundtrips_migration(tmp_path):
 
     from contract_gate import initialize_empty_contract
     from domain.run_composition import RunComposition
-    from migration_revisions import REVISION_0026, REVISION_0027, REVISION_0034
+    from migration_revisions import REVISION_0026, REVISION_0027, REVISION_0035
     from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 
     data_dir = tmp_path / "agent"
@@ -347,9 +347,9 @@ def test_0027_backfills_legacy_composition_and_roundtrips_migration(tmp_path):
     _seed_0026_run(database)
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0034
+    assert current_migration_revision(database_url) == REVISION_0035
     script = _migration_script()
-    assert script.get_heads() == [REVISION_0034]
+    assert script.get_heads() == [REVISION_0035]
     assert script.get_revision(REVISION_0027).down_revision == REVISION_0026
 
     with sqlite3.connect(database) as connection:

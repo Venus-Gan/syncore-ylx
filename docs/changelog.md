@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 显式恢复
+
+- [工作台](history/agent-workbench/2026-12.md)支持从已验证的审批断点显式恢复，保留旧 Attempt，重新请求授权。升级至 [0035](runbooks/0035-resume-checkpoint.md) 后可记录新证据。新增 [HTTP 接口](contracts/README.md#工作台显式恢复)与 TypeScript 类型，原 Retry 保持兼容。
+
 ## 2026-12-16 — H4 工作台审批兼容范围
 
 - [工作台审批](contracts/README.md#工作台审批目标)在后续审批和 Retry 时需要明确目标，防止旧响应领取新动作。Web 已发送中断 ID 和动作摘要。文件写的 `tool.started` 改在实际放行时发布。详见[工作台历史](history/agent-workbench/2026-12.md)。

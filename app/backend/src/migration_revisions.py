@@ -24,6 +24,7 @@ REVISION_0031 = "0031_h3_toolchain_snapshot"
 REVISION_0032 = "0032_h3_shell_approvals"
 REVISION_0033 = "0033_h3_change_set_patch"
 REVISION_0034 = "0034_h4_side_effect_ledger"
+REVISION_0035 = "0035_h4_resume_checkpoint"
 
 ORDERED_REVISIONS = (
     REVISION_0016,
@@ -44,11 +45,12 @@ ORDERED_REVISIONS = (
     REVISION_0032,
     REVISION_0033,
     REVISION_0034,
+    REVISION_0035,
 )
 PRECONTRACT_REVISION = REVISION_0017
 CONTRACT_REVISION = REVISION_0018
 # 普通启动在 0018 已应用后可以继续升级到的功能 head；新增后续迁移时同步前移。
-FUNCTIONAL_HEAD = REVISION_0034
+FUNCTIONAL_HEAD = REVISION_0035
 
 
 def revision_rank(revision: str | None) -> int:

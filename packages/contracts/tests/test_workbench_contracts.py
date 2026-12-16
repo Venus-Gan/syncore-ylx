@@ -141,7 +141,19 @@ def test_openapi_exposes_g2b_usage_a2ui_and_artifact_ownership():
 
 
 def test_openapi_exposes_conversation_run_projection():
-    schemas = load("openapi/workbench-openapi.json")["components"]["schemas"]
+    spec = load("openapi/workbench-openapi.json")
+    schemas = spec["components"]["schemas"]
+    resume = spec["paths"]["/api/workbench/runs/{run_id}/resume"]["post"]
+    assert schemas["ResumeRequest"]["additionalProperties"] is False
+    assert schemas["ResumeRequest"]["properties"].keys() == {"attempt_id"}
+    for status, dto in (
+        ("202", "RunDTO"),
+        ("404", "WorkbenchErrorResponse"),
+        ("409", "WorkbenchErrorResponse"),
+        ("422", "HTTPValidationError"),
+    ):
+        response = resume["responses"][status]["content"]["application/json"]
+        assert response["schema"]["$ref"] == f"#/components/schemas/{dto}"
     conversation = schemas["ConversationDTO"]["properties"]
     for field in ("active_run_status", "latest_run_status"):
         variants = conversation[field]["anyOf"]

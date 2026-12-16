@@ -58,6 +58,16 @@ class FileRelease:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplayConfirmation:
+    """单独的人类确认，精确绑定已对账的旧调用和本次受理，普通审批不产生此授权。"""
+
+    source_id: str
+    target_id: str
+    action_hash: str
+    actor: str
+
+
+@dataclass(frozen=True, slots=True)
 class SideEffectResult:
     """随结果事件提交的账本写入请求，固定原调用身份，不能借用当前 Attempt。"""
 

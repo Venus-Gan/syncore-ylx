@@ -174,7 +174,9 @@ class AttemptRepository:
             "toolchain_manifest_hash": "",
         }
 
-    def create_retry(self, session: Session, run: RunRecord) -> RunAttemptRecord:
+    def create_retry(
+        self, session: Session, run: RunRecord, *, refreshed: ToolchainGrant | None = None
+    ) -> RunAttemptRecord:
         previous = self.latest(session, run.id)
         if previous is None:
             previous = self.ensure_for_run(session, run)
@@ -183,6 +185,11 @@ class AttemptRepository:
             raise ValueError("Attempt 缺少 ExecutionSnapshot")
         values = {field: getattr(previous_snapshot, field) for field in SNAPSHOT_FIELDS}
         self._validate_frozen_toolchain(values)
+        if refreshed is not None:
+            refreshed.verify_integrity()
+            if refreshed.manifest_hash != values["toolchain_manifest_hash"]:
+                raise ValueError("工具链清单已变化")
+            values["toolchain"] = refreshed.to_dict()
         snapshot_record = self._create_snapshot(session, run.id, values)
         attempt = RunAttemptRecord(
             run_id=run.id,

@@ -488,6 +488,18 @@ class EventRepository:
             if claimed is not None:
                 raise ConflictError("execution_already_started", "该 Execution 已登记，禁止重复启动")
         if durable:
+            if event_type == "approval.required" and attempt_id and payload.get("approval_id"):
+                approval = session.scalar(
+                    select(ApprovalRecord).where(
+                        ApprovalRecord.run_id == run_id,
+                        ApprovalRecord.attempt_id == attempt_id,
+                        ApprovalRecord.interrupt_id == payload["approval_id"],
+                        ApprovalRecord.status == "pending",
+                        ApprovalRecord.action_hash == payload.get("action_hash"),
+                    )
+                )
+                if approval and approval.checkpoint and "seq" not in approval.checkpoint:
+                    approval.checkpoint = {**approval.checkpoint, "seq": seq}
             stored_payload = dict(payload)
             if attempt_id is not None:
                 stored_payload["attempt_id"] = attempt_id

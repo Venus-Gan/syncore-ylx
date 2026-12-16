@@ -70,6 +70,9 @@ class RunCommands:
     async def cancel(self, run_id: str) -> None:
         await self.control.cancel(run_id)
 
+    async def resume(self, run_id: str, attempt_id: str | None) -> None:
+        await self.control.resume(run_id, attempt_id)
+
     async def retry(self, run_id: str) -> None:
         await self.control.retry(run_id)
 

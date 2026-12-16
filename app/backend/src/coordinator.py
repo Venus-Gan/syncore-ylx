@@ -188,6 +188,12 @@ class RunCoordinator:
     async def cancel(self, run_id: str) -> None:
         await self.loop.cancel(run_id)
 
+    async def resume(self, run_id: str, attempt_id: str | None = None) -> None:
+        async def publish(approval: dict) -> None:
+            await self.journal.emit(run_id, "approval.required", approval, attempt_id=approval["attempt_id"])
+
+        await continue_after_settled_write(self.admission.resume_run(run_id, attempt_id), publish)
+
     async def retry(self, run_id: str) -> None:
         previous = self.loop.tasks.get(run_id)
         if previous is not None and not previous.done() and self.store.get_run(run_id).status in TERMINAL_STATUSES:

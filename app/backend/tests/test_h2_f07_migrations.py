@@ -25,6 +25,7 @@ from migration_revisions import (
     REVISION_0032,
     REVISION_0033,
     REVISION_0034,
+    REVISION_0035,
     revision_includes_memory_commits,
     revision_includes_participants,
     revision_rank,
@@ -70,7 +71,8 @@ def _migration_script() -> ScriptDirectory:
 
 def test_migration_graph_has_single_0025_merge_head_and_no_0023():
     script = _migration_script()
-    assert script.get_heads() == [REVISION_0034]
+    assert script.get_heads() == [REVISION_0035]
+    assert script.get_revision(REVISION_0035).down_revision == REVISION_0034
     assert script.get_revision(REVISION_0034).down_revision == REVISION_0033
     assert script.get_revision(REVISION_0033).down_revision == REVISION_0032
     assert script.get_revision(REVISION_0031).down_revision == REVISION_0030
@@ -148,7 +150,7 @@ def test_0018_upgrades_to_0025_with_memory_commit_and_participant_constraints(tm
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0034
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0035
 
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -227,13 +229,13 @@ def test_old_0024_schema_backfills_participants_and_next_composition_at_0025(tmp
     assert "next_composition" not in conversation_columns
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0034
+    assert current_migration_revision(database_url) == REVISION_0035
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         conversation_columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
     assert {"memory_commits", "conversation_participants"} <= tables
     assert "next_composition" in conversation_columns
-    assert _migration_script().get_heads() == [REVISION_0034]
+    assert _migration_script().get_heads() == [REVISION_0035]
 
 
 def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
@@ -246,11 +248,11 @@ def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
     assert "memory_commits" not in tables
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0034
+    assert current_migration_revision(database_url) == REVISION_0035
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"memory_commits", "conversation_participants"} <= tables
-    assert _migration_script().get_heads() == [REVISION_0034]
+    assert _migration_script().get_heads() == [REVISION_0035]
 
 
 def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: Path):
@@ -265,11 +267,11 @@ def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: 
     assert versions == {REVISION_0022, REVISION_0024}
     assert {"memory_commits", "conversation_participants"} <= tables
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0034
+    assert current_migration_revision(database_url) == REVISION_0035
     with sqlite3.connect(database) as connection:
         versions = {row[0] for row in connection.execute("SELECT version_num FROM alembic_version")}
-    assert versions == {REVISION_0034}
-    assert _migration_script().get_heads() == [REVISION_0034]
+    assert versions == {REVISION_0035}
+    assert _migration_script().get_heads() == [REVISION_0035]
 
 
 def test_0031_backfills_old_snapshots_and_downgrade_requires_review(tmp_path: Path):
@@ -365,7 +367,7 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
         ).fetchone() == (legacy_config_hash,)
     for _ in range(2):
         run_migrations(copy_url, "head")
-        assert current_migration_revision(copy_url) == REVISION_0034
+        assert current_migration_revision(copy_url) == REVISION_0035
         with sqlite3.connect(recovered.database_path) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -417,7 +419,7 @@ def test_0033_nullable_metadata_repeat_upgrade_partial_ddl_restore_and_downgrade
     copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
     for _ in range(2):
         run_migrations(copy_url, "head")
-        assert current_migration_revision(copy_url) == REVISION_0034
+        assert current_migration_revision(copy_url) == REVISION_0035
         with sqlite3.connect(recovered.database_path) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()

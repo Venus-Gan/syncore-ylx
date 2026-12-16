@@ -5,6 +5,7 @@ import time
 from typing import Any
 
 from approval_actions import (
+    QUESTION_TOOL,
     public_tool_content_summary,
     public_tool_parameters,
     public_tool_paths,
@@ -164,7 +165,13 @@ class ToolEventProjector:
         item["args"] += str(chunk.get("args") or "")
         events: list[dict[str, Any]] = []
         # Shell 和文件写只由 Host 在提交放行记录时发布启动事件。
-        if not item["started"] and item["name"] and item["name"] != "shell" and item["name"] not in HITL_TOOL_NAMES:
+        # 问题的参数到齐时仍在等待回答。提前发布会让重启误判为未结算调用。
+        if (
+            not item["started"]
+            and item["name"]
+            and item["name"] not in ("shell", QUESTION_TOOL)
+            and item["name"] not in HITL_TOOL_NAMES
+        ):
             args, valid = self._parse_arguments(item["args"])
             if valid:
                 item["started"] = True

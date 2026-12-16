@@ -7,6 +7,7 @@ from api.sse import event_stream
 from domain.side_effect import SideEffectSettlement
 from schemas import (
     ApprovalRequest,
+    ResumeRequest,
     RunDTO,
     RunTraceDTO,
     SideEffectDTO,
@@ -38,6 +39,21 @@ async def cancel(run_id: str, request: Request):
     use_cases = services(request)
     await use_cases.run_commands.cancel(run_id)
     return use_cases.runs.get(run_id)
+
+
+@router.post(
+    "/workbench/runs/{run_id}/resume",
+    response_model=RunDTO,
+    status_code=202,
+    responses={404: {"model": WorkbenchErrorResponse}, 409: {"model": WorkbenchErrorResponse}},
+)
+async def resume(run_id: str, request: Request, body: ResumeRequest | None = None):
+    use_cases = services(request)
+    request.state.log_ids = use_cases.runs.side_effect_log_ids(run_id, None)
+    await use_cases.run_commands.resume(run_id, body.attempt_id if body else None)
+    run = use_cases.runs.get(run_id)
+    request.state.log_ids["attempt_id"] = run.active_attempt_id
+    return run
 
 
 @router.post("/workbench/runs/{run_id}/retry", response_model=RunDTO, status_code=202)

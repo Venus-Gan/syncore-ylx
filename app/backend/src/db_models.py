@@ -654,6 +654,7 @@ class ApprovalRecord(Base):
     action_hash: Mapped[str] = mapped_column(String(64))
     action_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     risk: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    checkpoint: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
     decision_kind: Mapped[str] = mapped_column(String(24), default="approval", server_default="approval")
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     allowed_decisions: Mapped[list] = mapped_column(JSON, default=lambda: ["approve", "reject"])

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from domain.run_attempts import ResumeDecision
+from domain.run_attempts import Checkpoint, ResumeDecision
 from domain.toolchain import ToolchainGrant
 from runtime_request import RuntimeRequest
 
@@ -96,6 +96,8 @@ class ToolchainGrantResolver(Protocol):
 
 class RuntimeAdapter(Protocol):
     """由 application/runs 拥有的 runtime port，adapter 只实现该接口。"""
+
+    async def checkpoint(self, runtime_id: str, thread_id: str) -> Checkpoint | None: ...
 
     async def prepare_request(
         self,

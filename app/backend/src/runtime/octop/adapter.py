@@ -9,7 +9,7 @@ from a2ui_projector import A2UIStreamProjector
 from application.runs.ports import RuntimeAdapter
 from config import Settings
 from domain.policy import security_snapshot
-from domain.run_attempts import ResumeDecision
+from domain.run_attempts import Checkpoint, ResumeDecision
 from errors import WorkbenchError
 from providers import ProviderService
 from runtime.octop.agent_factory import AgentFactory, _RuntimeEntry
@@ -135,6 +135,13 @@ class OctopRuntime:
                 500,
             )
         return RuntimeRequest.from_run(run, expert, system_prompt)
+
+    async def checkpoint(self, runtime_id: str, thread_id: str) -> Checkpoint | None:
+        entry = self.entries.get(runtime_id)
+        if entry is None:
+            return None
+        agent = self._manager_instance().get_agent(entry.agent_id).agent
+        return await self._checkpoints.paused(agent, thread_id)
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         if isinstance(expert, RuntimeRequest):

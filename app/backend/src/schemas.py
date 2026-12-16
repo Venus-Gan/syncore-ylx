@@ -724,6 +724,11 @@ class RunCreateResult(BaseModel):
     idempotent_replay: bool = False
 
 
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempt_id: str = Field(min_length=1, max_length=32)
+
+
 class ApprovalRequest(BaseModel):
     decision: Literal["approve", "reject", "respond"]
     answer: str | None = Field(default=None, max_length=4000)

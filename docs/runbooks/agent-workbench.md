@@ -181,6 +181,13 @@ SYNCore_E2E_BACKEND_PORT=8001 SYNCore_E2E_FRONTEND_PORT=5174 \
 
 H2 Expert 迁移前必须在停写窗口建立基线：备份 Host DB 和显式 checkpoint DB，记录 schema、表计数、关系与 runtime_id 映射、Agent Home 文件 hash，并在新目录完成恢复验证。06 起备份 manifest 为 v3，只接受迁移后 WRC/Expert 新表与新所有权，v2 迁移前备份需用旧版本代码复核。步骤、失败停止和人工恢复入口见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
+### 显式恢复与重试
+
+1. 重启后先读取 Run 和逐项副作用。保持 `interrupted`，有未对账的调用时先核对实际影响。
+2. 用户选择继续同一意图时，向 [Resume 接口](../contracts/README.md#工作台显式恢复)提交当前中断的 `attempt_id`。202 表示已经创建新 Attempt。重新读取审批卡，确认目标、参数和风险后再作答或批准。
+3. 409 时核对后续意图、活动执行、配置、工具链、图位置和事件水位。缺失或不可信的断点不能从历史记录推测，不自动退回 Retry。
+4. 用户单独选择 Retry 时按原输入重新开始。即使已对账，重复文件写或 Shell 命令仍可能因缺少幂等和独立确认而被拒绝。
+
 ### Shell 副作用对账
 
 文件写也使用以下流程。对 `write_file`、`edit_file`、`delete` 核实目标文件与实际变更，同一审批中的多次调用要分别核对。迟到结果只补充历史证据，已有对账结论会保留。

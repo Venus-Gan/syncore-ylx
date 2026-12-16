@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from sqlalchemy import desc, inspect, select, update
 from sqlalchemy.orm import Session, undefer
 
 from approval_actions import approval_expiry, hash_action, normalize_hitl_event, public_approval
 from db_models import ApprovalRecord, RunAttemptRecord, RunRecord, iso_now
-from domain.run_attempts import ClaimedResume
+from domain.run_attempts import Checkpoint, ClaimedResume
 from errors import ConflictError, WorkbenchError
 
 
@@ -36,13 +38,6 @@ class ApprovalRepository:
         action = normalized["tool_name"]
         title = normalized["title"]
         description = normalized["description"]
-        action_hash = self.action_hash(
-            run.id,
-            interrupt_id,
-            action_payload,
-            run.config_hash,
-            run.runtime_revision,
-        )
         now = iso_now()
         current = session.get(RunRecord, run.id)
         if current is None:
@@ -54,7 +49,17 @@ class ApprovalRepository:
             )
         )
         if existing is not None:
-            raise WorkbenchError("approval_already_exists", "该中断已有审批记录")
+            if not attempt_id or not existing.attempt_id or existing.attempt_id == attempt_id:
+                raise WorkbenchError("approval_already_exists", "该中断已有审批记录")
+            # Retry 可能从运行时收到相同的工具 ID。文件调用仍按原 ID 记账，审批必须换新。
+            interrupt_id = uuid4().hex
+        action_hash = self.action_hash(
+            run.id,
+            interrupt_id,
+            action_payload,
+            run.config_hash,
+            run.runtime_revision,
+        )
         if current.status not in ("pending", "running"):
             raise ConflictError(
                 "run_status_conflict",
@@ -81,11 +86,41 @@ class ApprovalRepository:
             created_at=now,
             updated_at=now,
         )
+        if isinstance(event.get("checkpoint"), Checkpoint):
+            record.checkpoint = {"position": asdict(event["checkpoint"])}
         session.add(record)
         current.status = "waiting_for_approval"
         current.updated_at = now
         session.flush()
         return self.public_payload(record)
+
+    def reissue(self, session: Session, run: RunRecord, attempt_id: str, parent: ApprovalRecord) -> ApprovalRecord:
+        """重新绑定动作和有效期，不复制响应、领取状态或旧中断 ID。"""
+        interrupt_id = uuid4().hex
+        record = ApprovalRecord(
+            run_id=run.id,
+            attempt_id=attempt_id,
+            conversation_id=run.conversation_id,
+            interrupt_id=interrupt_id,
+            kind=parent.kind,
+            decision_kind=parent.decision_kind,
+            status="pending",
+            title=parent.title,
+            description=parent.description,
+            action=parent.action,
+            action_hash=hash_action(run.id, interrupt_id, parent.action_payload, run.config_hash, run.runtime_revision),
+            action_payload=parent.action_payload,
+            risk=parent.risk,
+            runtime_revision=run.runtime_revision,
+            allowed_decisions=parent.allowed_decisions,
+            config_hash=run.config_hash,
+            expires_at=approval_expiry(),
+            checkpoint={"position": parent.checkpoint["position"], "source": parent.id},
+        )
+        session.add(record)
+        run.status = "waiting_for_approval"
+        session.flush()
+        return record
 
     def claim(
         self,
@@ -210,6 +245,9 @@ class ApprovalRepository:
             interrupt_id=record.interrupt_id,
             decision=str(record.response.get("decision") or "reject"),
             action_requests=max(1, count),
+            checkpoint=Checkpoint(**record.checkpoint["position"])
+            if record.checkpoint and "source" in record.checkpoint
+            else None,
         )
 
     def resolve(self, session: Session, run_id: str, success: bool) -> None:

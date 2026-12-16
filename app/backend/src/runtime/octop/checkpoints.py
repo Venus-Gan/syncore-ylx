@@ -3,15 +3,97 @@ from __future__ import annotations
 import contextlib
 import logging
 import sqlite3
+from importlib.metadata import version
 from pathlib import Path
 
+from domain.run_attempts import Checkpoint
 from errors import WorkbenchError
+from runtime_request import config_hash
 
 logger = logging.getLogger("syncore.workbench.runtime")
 
 
 class CheckpointStore:
-    """删除 Octop/LangGraph checkpoint；不读取 Host records。"""
+    """核验或删除 Octop/LangGraph checkpoint；不读取 Host records。"""
+
+    @staticmethod
+    async def paused(
+        agent,
+        thread_id: str,
+        event: dict | None = None,
+        *,
+        run_id: str | None = None,
+        attempt_id: str | None = None,
+    ) -> Checkpoint | None:
+        """只认最新根图唯一 HITL，拒绝并行任务、未提交结果和缺少调用身份的断点。"""
+        config = {"configurable": {"thread_id": thread_id}}
+        try:
+            async with agent.checkpoint_activity(thread_id):
+                state = await agent.graph.aget_state(config)
+                row = await agent.checkpointer.aget_tuple(config)
+            if not row or len(state.tasks) != 1 or len(state.interrupts) != 1:
+                return None
+            location = row.config["configurable"]
+            task, interrupt = state.tasks[0], state.interrupts[0]
+            if (
+                state.config["configurable"] != location
+                or location["thread_id"] != thread_id
+                or location["checkpoint_id"] != row.checkpoint["id"]
+                or task.error
+                or state.next != ("HumanInTheLoopMiddleware.after_model",)
+                or len(row.pending_writes) != 1
+                or row.pending_writes[0][:2] != (task.id, "__interrupt__")
+            ):
+                return None
+            calls = state.values["messages"][-1].tool_calls
+            actions = interrupt.value["action_requests"]
+            if (
+                not calls
+                or len(calls) != len(actions)
+                or any(
+                    not call.get("id") or call["name"] != action["name"] or call["args"] != action["args"]
+                    for call, action in zip(calls, actions, strict=True)
+                )
+            ):
+                return None
+            if event is not None and (
+                event["internal"]["request"] != interrupt.value
+                or event["tool_call_ids"] != [call["id"] for call in calls]
+            ):
+                return None
+            return Checkpoint(
+                thread_id=location["thread_id"],
+                checkpoint_ns=location["checkpoint_ns"],
+                checkpoint_id=location["checkpoint_id"],
+                graph_version=config_hash(
+                    {
+                        "langgraph": version("langgraph"),
+                        "deepagents": version("deepagents"),
+                        "langchain": version("langchain"),
+                        "format": row.checkpoint["v"],
+                        "nodes": sorted(agent.graph.nodes),
+                    }
+                ),
+                runtime_version=version("octop-harness"),
+                interrupt_hash=config_hash(
+                    {"task": task.id, "interrupt": interrupt.id, "request": interrupt.value, "calls": calls}
+                ),
+            )
+        except Exception as exc:
+            # 读证据失败不能妨碍普通 HITL，也不能把原始图内容带到日志。
+            logger.warning(
+                "checkpoint unavailable",
+                extra={
+                    "event": "runtime.checkpoint_unavailable",
+                    "context": {
+                        "conversation_id": thread_id,
+                        "run_id": run_id,
+                        "attempt_id": attempt_id,
+                        "error_type": type(exc).__name__,
+                    },
+                },
+            )
+            return None
 
     @staticmethod
     def delete_persisted_thread(agent_home: str | Path, conversation_id: str) -> None:

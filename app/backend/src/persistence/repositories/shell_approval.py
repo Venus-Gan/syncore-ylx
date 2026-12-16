@@ -67,11 +67,12 @@ class ShellApprovalRepository:
         existing = session.scalar(
             select(ShellApprovalRecord).where(
                 ShellApprovalRecord.run_id == context.run_id,
+                ShellApprovalRecord.attempt_id == context.attempt_id,
                 ShellApprovalRecord.tool_call_id == context.tool_call_id,
             )
         )
         if existing is not None:
-            raise ShellApprovalError("shell_approval_already_exists", "该 tool_call 已有 Shell 审批")
+            raise ShellApprovalError("shell_approval_already_exists", "该 Attempt 的 tool_call 已有 Shell 审批")
         record = ShellApprovalRecord(
             run_id=context.run_id,
             attempt_id=context.attempt_id,
@@ -88,13 +89,26 @@ class ShellApprovalRepository:
         session.flush()
         return _public(record)
 
-    def get(self, session: Session, run_id: str, tool_call_id: str) -> ShellApprovalRecord | None:
-        return session.scalar(
-            select(ShellApprovalRecord).where(
-                ShellApprovalRecord.run_id == run_id,
-                ShellApprovalRecord.tool_call_id == tool_call_id,
-            )
+    def get(
+        self,
+        session: Session,
+        run_id: str,
+        tool_call_id: str,
+        *,
+        attempt_id: str | None = None,
+    ) -> ShellApprovalRecord | None:
+        """按 Attempt 身份取审批；观测路径可只按 Run+call 取最近一条。
+
+        Retry 后同一 tool_call_id 可能在多个 Attempt 各有审批，授权、领取与消费
+        必须给出 attempt_id，不能靠 Run 级唯一性隐式选中旧行。
+        """
+        query = select(ShellApprovalRecord).where(
+            ShellApprovalRecord.run_id == run_id,
+            ShellApprovalRecord.tool_call_id == tool_call_id,
         )
+        if attempt_id is not None:
+            return session.scalar(query.where(ShellApprovalRecord.attempt_id == attempt_id))
+        return session.scalar(query.order_by(desc(ShellApprovalRecord.created_at)).limit(1))
 
     def latest(self, session: Session, run_id: str) -> ShellApprovalRecord | None:
         return session.scalar(
@@ -113,7 +127,7 @@ class ShellApprovalRepository:
         now: datetime | None = None,
     ) -> dict | None:
         current = _now(now)
-        record = self.get(session, context.run_id, context.tool_call_id)
+        record = self.get(session, context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
         if record is None:
             raise ShellApprovalError("shell_approval_not_found", "没有待处理的 Shell 审批")
         if record.status != "pending":
@@ -161,7 +175,7 @@ class ShellApprovalRepository:
         now: datetime | None = None,
     ) -> dict | None:
         current = _now(now)
-        record = self.get(session, context.run_id, context.tool_call_id)
+        record = self.get(session, context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
         if record is None:
             raise ShellApprovalError("shell_approval_not_found", "没有待处理的 Shell 审批")
         if record.status == "consumed":
@@ -207,7 +221,7 @@ class ShellApprovalRepository:
     ) -> dict:
         """拒绝与批准使用同一精确 request/context/action_hash 复核。"""
         current = _now(None)
-        record = self.get(session, context.run_id, context.tool_call_id)
+        record = self.get(session, context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
         if record is None:
             raise ShellApprovalError("shell_approval_not_found", "没有待处理审批")
         if record.status not in _ACTIVE_STATUSES:
@@ -252,15 +266,18 @@ class ShellApprovalRepository:
             .limit(1)
         )
 
-    def cancel_one(self, session: Session, run_id: str, tool_call_id: str) -> int:
+    def cancel_one(self, session: Session, run_id: str, tool_call_id: str, *, attempt_id: str | None = None) -> int:
         current = datetime.now(UTC).isoformat()
+        conditions = [
+            ShellApprovalRecord.run_id == run_id,
+            ShellApprovalRecord.tool_call_id == tool_call_id,
+            ShellApprovalRecord.status.in_(_ACTIVE_STATUSES),
+        ]
+        if attempt_id is not None:
+            conditions.append(ShellApprovalRecord.attempt_id == attempt_id)
         result = session.execute(
             ShellApprovalRecord.__table__.update()
-            .where(
-                ShellApprovalRecord.run_id == run_id,
-                ShellApprovalRecord.tool_call_id == tool_call_id,
-                ShellApprovalRecord.status.in_(_ACTIVE_STATUSES),
-            )
+            .where(*conditions)
             .values(status="cancelled", resolved_at=current, updated_at=current, error_code="approval_rejected")
         )
         return int(result.rowcount or 0)
@@ -292,7 +309,7 @@ class ShellApprovalRepository:
         require_unexpired: bool,
     ) -> bool:
         """允许且仅允许已消费的精确审批把有效策略带入同一次执行。"""
-        record = self.get(session, request.run_id, request.tool_call_id)
+        record = self.get(session, request.run_id, request.tool_call_id, attempt_id=request.attempt_id)
         if record is None or record.status != "consumed":
             return False
         try:

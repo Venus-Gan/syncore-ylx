@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -41,7 +42,14 @@ from domain.execution import (
 from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import RuntimeScope, WorkspaceExpertExecution
 from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
-from domain.run_attempts import RUN_REOPEN_SOURCES, ClaimedResume, aggregate_run_status
+from domain.run_attempts import (
+    RUN_REOPEN_SOURCES,
+    Checkpoint,
+    ClaimedResume,
+    CommittedApproval,
+    ModelSelection,
+    aggregate_run_status,
+)
 from domain.run_composition import (
     CompositionParticipant,
     RunComposition,
@@ -61,11 +69,12 @@ from domain.side_effect import (
     SideEffectError,
     SideEffectResult,
     SideEffectSettlement,
+    file_arguments_hash,
     side_effect_id,
     terminal_side_effect_outcome,
     tool_result_unknown,
 )
-from domain.toolchain import ToolchainGrant
+from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
 from persistence.repositories.artifact import ArtifactRepository
@@ -412,55 +421,58 @@ class WorkbenchStore:
 
         with self.sessions() as session:
             current = self._conversations.get(session, conversation.id)
-            self._conversations.attach_participants(session, [current])
-            draft = getattr(current, "_next_composition", None)
-            participant_ids = composition_participant_ids(draft)
-            primary_id = composition_primary_id(draft)
-            if current.expert_owner_id is not None or current.workspace_id is None:
-                identity = self._conversation_owner_identity(session, current)
-            elif primary_id is not None:
-                identity = resolve_runtime_identity(
-                    session,
-                    primary_id,
-                    scope_kind="workspace_expert",
-                    scope_id=primary_id,
-                    workspace_id=current.workspace_id,
-                )
-            else:
-                identity = self._conversation_owner_identity(session, current)
-            roster: list[CompositionParticipant] = []
-            for participant in getattr(current, "_participants", []):
-                roster.append(
-                    CompositionParticipant(
-                        workspace_expert_id=participant.workspace_expert_id,
-                        workspace_id=str(participant._workspace_id),
-                        instance_archived=participant._workspace_expert_archived_at is not None,
-                        expert_archived=participant._expert_archived_at is not None,
-                    )
-                )
-            composition = RunComposition.create(
-                primary_kind=identity.scope_kind,
-                primary_id=identity.scope_id,
-                participant_workspace_expert_ids=participant_ids,
-                requested_revision=max(1, int(identity.runtime_revision or 1)),
-                created_at=iso_now(),
+            return self._resolve_composition(session, current)
+
+    def _resolve_composition(self, session, current) -> tuple[RunComposition, RuntimeIdentity]:
+        self._conversations.attach_participants(session, [current])
+        draft = getattr(current, "_next_composition", None)
+        participant_ids = composition_participant_ids(draft)
+        primary_id = composition_primary_id(draft)
+        if current.expert_owner_id is not None or current.workspace_id is None:
+            identity = self._conversation_owner_identity(session, current)
+        elif primary_id is not None:
+            identity = resolve_runtime_identity(
+                session,
+                primary_id,
+                scope_kind="workspace_expert",
+                scope_id=primary_id,
+                workspace_id=current.workspace_id,
             )
-            try:
-                validate_composition_participants(
-                    composition,
-                    workspace_id=str(identity.workspace_id),
-                    roster=roster,
+        else:
+            identity = self._conversation_owner_identity(session, current)
+        roster: list[CompositionParticipant] = []
+        for participant in getattr(current, "_participants", []):
+            roster.append(
+                CompositionParticipant(
+                    workspace_expert_id=participant.workspace_expert_id,
+                    workspace_id=str(participant._workspace_id),
+                    instance_archived=participant._workspace_expert_archived_at is not None,
+                    expert_archived=participant._expert_archived_at is not None,
                 )
-            except ValueError as exc:
-                message = str(exc)
-                if "没有加入" in message or "不属于同一" in message:
-                    raise ConflictError("next_composition_invalid", message) from exc
-                if "实例已归档" in message:
-                    raise ConflictError("workspace_expert_archived", message) from exc
-                if "Expert 已归档" in message:
-                    raise ConflictError("expert_archived", message) from exc
-                raise
-            return composition, identity
+            )
+        composition = RunComposition.create(
+            primary_kind=identity.scope_kind,
+            primary_id=identity.scope_id,
+            participant_workspace_expert_ids=participant_ids,
+            requested_revision=max(1, int(identity.runtime_revision or 1)),
+            created_at=iso_now(),
+        )
+        try:
+            validate_composition_participants(
+                composition,
+                workspace_id=str(identity.workspace_id),
+                roster=roster,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            if "没有加入" in message or "不属于同一" in message:
+                raise ConflictError("next_composition_invalid", message) from exc
+            if "实例已归档" in message:
+                raise ConflictError("workspace_expert_archived", message) from exc
+            if "Expert 已归档" in message:
+                raise ConflictError("expert_archived", message) from exc
+            raise
+        return composition, identity
 
     def runtime_identity_for_conversation(self, conversation: ConversationRecord) -> RuntimeIdentity:
         """按 Conversation 所有权与下一轮草稿选择当前请求级运行身份。"""
@@ -677,16 +689,160 @@ class WorkbenchStore:
             raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")
         return execution
 
+    def _resume_source(self, session, run):
+        if run.status != "interrupted" or self._runs.active_for_conversation(session, run.conversation_id):
+            raise ConflictError("resume_status_conflict", "只能恢复无活动执行的中断 Run")
+        attempt = self._attempts.latest(session, run.id)
+        if not attempt or attempt.status != "interrupted":
+            raise ConflictError("resume_status_conflict", "缺少已中断的 Attempt")
+        later = (
+            select(RunRecord.id)
+            .outerjoin(RunAttemptRecord, RunAttemptRecord.run_id == RunRecord.id)
+            .where(
+                RunRecord.conversation_id == run.conversation_id,
+                RunRecord.id != run.id,
+                (RunRecord.created_at >= attempt.created_at) | (RunAttemptRecord.created_at >= attempt.created_at),
+            )
+        )
+        if session.scalar(later.limit(1)):
+            raise ConflictError("resume_later_intent", "会话已有后续用户意图")
+        if attempt.unknown_side_effects or self._side_effects.open_unknown(
+            session, run.id, attempt.id, include_started=True
+        ):
+            raise ConflictError("run_unknown_side_effects", "请先逐项对账")
+        if run.scope_kind == "workspace_expert" and self._attempts.has_active_execution_for_workspace_expert(
+            session, run.scope_id
+        ):
+            raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
+        approval = session.scalar(
+            select(ApprovalRecord)
+            .where(
+                ApprovalRecord.run_id == run.id,
+                ApprovalRecord.attempt_id == attempt.id,
+            )
+            .order_by(ApprovalRecord.created_at.desc())
+            .limit(1)
+        )
+        if not approval or not isinstance(approval.checkpoint, dict):
+            raise ConflictError("resume_checkpoint_missing", "没有已绑定的可信断点")
+        try:
+            position = Checkpoint(**approval.checkpoint["position"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ConflictError("resume_checkpoint_missing", "缺少精确断点身份") from exc
+        last = session.scalar(
+            select(RunEventRecord).where(RunEventRecord.run_id == run.id).order_by(RunEventRecord.seq.desc()).limit(1)
+        )
+        if (
+            not last
+            or last.seq != run.seq
+            or last.seq != approval.checkpoint.get("seq")
+            or last.type != "approval.required"
+            or last.attempt_id != attempt.id
+            or last.payload.get("approval_id") != approval.interrupt_id
+            or last.payload.get("action_hash") != approval.action_hash
+        ):
+            raise ConflictError("resume_watermark_changed", "断点与已提交事件水位不符")
+        if (
+            approval.status != "cancelled"
+            or approval.response is not None
+            or position.thread_id != run.conversation_id
+            or approval.conversation_id != run.conversation_id
+            or approval.config_hash != run.config_hash
+            or approval.runtime_revision != run.runtime_revision
+            or approval.action_hash
+            != self._approvals.action_hash(
+                run.id, approval.interrupt_id, approval.action_payload, run.config_hash, run.runtime_revision
+            )
+        ):
+            raise ConflictError("resume_checkpoint_changed", "审批或线程与断点不匹配")
+        main = self._side_effects.main_invocation(session, run.id, attempt.id, position.thread_id)
+        if not main or main.status != "interrupted" or self._has_interrupted_child(session, run, attempt.id):
+            raise ConflictError("resume_invocation_conflict", "无法确认中断调用身份")
+        # 仅放行前的原动作可重新申请。结果摘要与迟到补证均不能充当可回填的图结果。
+        calls = {item["tool_call_id"]: item["tool"] for item in approval.action_payload.get("file_calls", [])}
+        for effect in self._side_effects.for_run(session, run.id):
+            if effect["attempt_id"] != attempt.id:
+                continue
+            if (
+                effect["status"] != "accepted"
+                or effect["invocation_id"] != main.id
+                or effect["action_hash"] != approval.action_hash
+                or calls.pop(effect["tool_call_id"], None) != effect["tool"]
+            ):
+                raise ConflictError("resume_result_unverified", "无法安全复用调用结果")
+        if calls:
+            raise ConflictError("resume_result_unverified", "缺少逐调用受理证据")
+        return attempt, approval, position
+
+    def resume_checkpoint(self, run_id: str) -> tuple[str, Checkpoint]:
+        with self.sessions() as session:
+            attempt, _, position = self._resume_source(session, self._runs.get(session, run_id))
+            return attempt.id, position
+
+    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> CommittedApproval:
+        """在同一写锁下重读 Host 事实，创建新 Attempt 并签发全新的待决审批。"""
+        with self.sessions.begin() as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            run = self._runs.get(session, run_id)
+            previous, approval, position = self._resume_source(session, run)
+            if source != (previous.id, position):
+                raise ConflictError("resume_checkpoint_changed", "恢复来源已变化")
+            current = self._conversations.get(session, run.conversation_id)
+            try:
+                composition, latest_identity = self._resolve_composition(session, current)
+                RunComposition.from_dict(run.composition_json)
+            except (WorkbenchError, TypeError, ValueError) as exc:
+                raise ConflictError("resume_config_changed", "当前执行组合无法核验") from exc
+            expected, frozen = self._freeze(current, composition, latest_identity, request, toolchain)
+            snapshot = self._attempts.snapshot(session, previous.execution_snapshot_id)
+            original = run.composition_json
+            if (
+                latest_identity != identity
+                or overrides != ModelSelection.from_config(current)
+                or not snapshot
+                or not original
+                or current.archived_at
+                or not run.config_hash
+                or any(getattr(run, field) != expected[field] for field in _RUN_SNAPSHOT_FIELDS)
+                or any(
+                    getattr(snapshot, key) != value
+                    for key, value in frozen.items()
+                    if key not in {"composition_json", "toolchain"}
+                )
+                or snapshot.composition_json != original
+                or any(
+                    original.get(k) != v for k, v in composition.to_dict().items() if k not in {"created_at", "hash"}
+                )
+            ):
+                raise ConflictError("resume_config_changed", "当前执行配置与冻结快照不符")
+            self._approvals.cancel_pending(session, run_id)
+            self._shell_approvals.cancel(session, run_id)
+            try:
+                attempt = self._attempts.create_retry(session, run, refreshed=toolchain)
+            except (KeyError, AttributeError, TypeError, ValueError, ToolchainUnavailable) as exc:
+                raise ConflictError("resume_config_changed", "工具链授权无法复核") from exc
+            run.error = None
+            self._ensure_main_invocation(session, run, attempt.id)
+            renewed = self._approvals.reissue(session, run, attempt.id, approval)
+            self._bind_approval(session, run, attempt, renewed)
+            payload = self._approvals.public_payload(renewed)
+            seq, conversation_id, operation_id = self._events.append(
+                session, run_id, "approval.required", payload, attempt_id=attempt.id
+            )
+            return CommittedApproval(run_id, attempt.id, seq, conversation_id, operation_id, json.dumps(payload))
+
     def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
         """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
         with self.sessions.begin() as session:
             run = self._runs.get(session, run_id)
-            if run.status not in RUN_REOPEN_SOURCES:
+            if run.status not in RUN_REOPEN_SOURCES or self._runs.active_for_conversation(session, run.conversation_id):
                 raise ConflictError("run_retry_active", "Run 尚未结算，不能重试")
             previous = self._attempts.latest(session, run.id)
             if previous is None:
                 previous = self._attempts.ensure_for_run(session, run)
-            if previous.unknown_side_effects or self._side_effects.open_unknown(session, run.id, previous.id):
+            if previous.unknown_side_effects or self._side_effects.open_unknown(
+                session, run.id, previous.id, include_started=True
+            ):
                 raise ConflictError(
                     "run_unknown_side_effects",
                     "上一次执行存在未知副作用，不能自动重放；请先人工结算",
@@ -698,6 +854,8 @@ class WorkbenchStore:
             original = self._conversations.user_message_for_run(session, run.id)
             if original is None:
                 raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
+            self._approvals.cancel_pending(session, run_id)
+            self._shell_approvals.cancel(session, run_id)
             self._attempts.create_retry(session, run)
             run.status = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
             run.error = None
@@ -764,40 +922,7 @@ class WorkbenchStore:
             },
         }
 
-    def create_run(
-        self,
-        conversation_id: str,
-        operation_id: str,
-        message: str,
-        runtime_request=None,
-        *,
-        composition: RunComposition | None = None,
-        identity: RuntimeIdentity | None = None,
-        toolchain: ToolchainGrant | None = None,
-    ) -> tuple[RunRecord, bool]:
-        conversation = self.get_conversation(conversation_id)
-        # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
-        # 执行者随后被归档或草稿变化而重新校验当前组合。
-        with self.sessions.begin() as session:
-            existing = self._runs.find_by_operation(session, conversation_id, operation_id)
-            if existing is not None:
-                original = self._conversations.user_message_for_run(session, existing.id)
-                if original and original.content != message:
-                    raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
-                self._attempts.ensure_for_run(session, existing)
-                return existing, True
-        if composition is None or identity is None:
-            composition, identity = self.resolve_run_composition(conversation)
-        if conversation.expert_owner_id is not None:
-            if identity.scope_kind != "expert" or identity.scope_id != conversation.expert_owner_id:
-                raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
-        elif identity.workspace_id != conversation.workspace_id:
-            raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
-        if identity.scope_kind == "workspace_expert":
-            self.require_workspace_expert_execution(
-                identity.scope_id,
-                workspace_id=conversation.workspace_id or identity.workspace_id,
-            )
+    def _freeze(self, conversation, composition, identity, runtime_request, toolchain):
         snapshot = (
             dict(runtime_request.run_snapshot())
             if runtime_request is not None
@@ -847,6 +972,43 @@ class WorkbenchStore:
         }
         run_snapshot = {field: snapshot.get(field) for field in _RUN_SNAPSHOT_FIELDS}
         run_snapshot["composition_json"] = composition_payload
+        return run_snapshot, attempt_snapshot
+
+    def create_run(
+        self,
+        conversation_id: str,
+        operation_id: str,
+        message: str,
+        runtime_request=None,
+        *,
+        composition: RunComposition | None = None,
+        identity: RuntimeIdentity | None = None,
+        toolchain: ToolchainGrant | None = None,
+    ) -> tuple[RunRecord, bool]:
+        conversation = self.get_conversation(conversation_id)
+        # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
+        # 执行者随后被归档或草稿变化而重新校验当前组合。
+        with self.sessions.begin() as session:
+            existing = self._runs.find_by_operation(session, conversation_id, operation_id)
+            if existing is not None:
+                original = self._conversations.user_message_for_run(session, existing.id)
+                if original and original.content != message:
+                    raise WorkbenchError("operation_id_conflict", "同一 operation_id 不能用于不同消息")
+                self._attempts.ensure_for_run(session, existing)
+                return existing, True
+        if composition is None or identity is None:
+            composition, identity = self.resolve_run_composition(conversation)
+        if conversation.expert_owner_id is not None:
+            if identity.scope_kind != "expert" or identity.scope_id != conversation.expert_owner_id:
+                raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        elif identity.workspace_id != conversation.workspace_id:
+            raise WorkbenchError("conversation_owner_invalid", "Conversation 所有权与运行身份作用域不一致", 500)
+        if identity.scope_kind == "workspace_expert":
+            self.require_workspace_expert_execution(
+                identity.scope_id,
+                workspace_id=conversation.workspace_id or identity.workspace_id,
+            )
+        run_snapshot, attempt_snapshot = self._freeze(conversation, composition, identity, runtime_request, toolchain)
         try:
             with self.sessions.begin() as session:
                 existing = self._runs.find_by_operation(session, conversation_id, operation_id)
@@ -873,7 +1035,7 @@ class WorkbenchStore:
                         "run_id": run.id,
                         "attempt_id": attempt.id,
                         "composition_hash": composition.hash,
-                        "composition": composition_payload,
+                        "composition": run_snapshot["composition_json"],
                     },
                     attempt_id=attempt.id,
                 )
@@ -1328,33 +1490,36 @@ class WorkbenchStore:
                 attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
             result = self._approvals.create_pending(session, run, event, attempt_id=attempt.id)
             approval = self._approvals.for_interrupt(session, run.id, result["approval_id"])
-            calls = approval.action_payload.get("file_calls", [])
-            if calls:
-                ids = {call["tool_call_id"] for call in calls}
-                if "" in ids or len(ids) != len(calls):
-                    raise ConflictError("approval_target_mismatch", "文件审批缺少唯一工具调用身份")
-                _, snapshot = self._attempts.snapshot_for_attempt(session, attempt.id)
-                main = self._ensure_main_invocation(session, run, attempt.id)
-                for call in calls:
-                    self._side_effects.accept(
-                        session,
-                        side_effect_id=side_effect_id(run.id, attempt.id, call["tool_call_id"]),
-                        run_id=run.id,
-                        attempt_id=attempt.id,
-                        conversation_id=run.conversation_id,
-                        invocation_id=main.id,
-                        tool_call_id=call["tool_call_id"],
-                        tool=call["tool"],
-                        action_hash=approval.action_hash,
-                        action_summary=call["tool"],
-                        scope_kind=snapshot.scope_kind,
-                        scope_id=snapshot.scope_id,
-                        config_hash=snapshot.config_hash or "",
-                        runtime_revision=snapshot.runtime_revision,
-                        evidence_ref=f"approval:{approval.id}",
-                    )
-            self._attempts.sync_run_status(session, run, "waiting_for_approval")
+            self._bind_approval(session, run, attempt, approval)
             return result
+
+    def _bind_approval(self, session, run, attempt, approval):
+        calls = approval.action_payload.get("file_calls", [])
+        if calls:
+            ids = {call["tool_call_id"] for call in calls}
+            if "" in ids or len(ids) != len(calls):
+                raise ConflictError("approval_target_mismatch", "文件审批缺少唯一工具调用身份")
+            _, snapshot = self._attempts.snapshot_for_attempt(session, attempt.id)
+            main = self._ensure_main_invocation(session, run, attempt.id)
+            for call in calls:
+                self._side_effects.accept(
+                    session,
+                    side_effect_id=side_effect_id(run.id, attempt.id, call["tool_call_id"]),
+                    run_id=run.id,
+                    attempt_id=attempt.id,
+                    conversation_id=run.conversation_id,
+                    invocation_id=main.id,
+                    tool_call_id=call["tool_call_id"],
+                    tool=call["tool"],
+                    action_hash=approval.action_hash,
+                    action_summary=call["tool"],
+                    scope_kind=snapshot.scope_kind,
+                    scope_id=snapshot.scope_id,
+                    config_hash=snapshot.config_hash or "",
+                    runtime_revision=snapshot.runtime_revision,
+                    evidence_ref=f"approval:{approval.id}",
+                )
+        self._attempts.sync_run_status(session, run, "waiting_for_approval")
 
     def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> ApprovalRecord | None:
         with self.sessions() as session:
@@ -1472,7 +1637,12 @@ class WorkbenchStore:
         else:
             effect_id = self._accept_shell_side_effect(session, shell_request, context, run)["id"]
         self._execution_run(session, request, starting=True)
-        self._side_effects.start(session, effect_id, evidence_ref=f"execution:{request.execution_id}")
+        self._side_effects.start(
+            session,
+            effect_id,
+            evidence_ref=f"execution:{request.execution_id}",
+            action_digest=file_arguments_hash({"command": request.command, "cwd": request.cwd}),
+        )
 
     def _release_file_side_effect(
         self, session, run_id: str, attempt_id: str, payload: dict, release: FileRelease
@@ -1508,7 +1678,9 @@ class WorkbenchStore:
             or effect.action_hash != approval.action_hash
         ):
             raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
-        self._side_effects.start(session, effect.id, evidence_ref=f"tool.started:{call_id}")
+        self._side_effects.start(
+            session, effect.id, evidence_ref=f"tool.started:{call_id}", action_digest=release.arguments_hash
+        )
 
     def file_side_effect_finisher(self, run_id: str, attempt_id: str, event_type: str, payload: dict):
         tool = payload.get("name")
@@ -1969,9 +2141,10 @@ class WorkbenchStore:
             raise ShellApprovalError("shell_approval_expired", "审批已过期")
         return consumed
 
-    def shell_approval(self, run_id: str, tool_call_id: str) -> dict | None:
+    def shell_approval(self, run_id: str, tool_call_id: str, *, attempt_id: str | None = None) -> dict | None:
+        """观测入口：给出 attempt_id 时按 Attempt 取，否则返回最近一条同名审批。"""
         with self.sessions() as session:
-            record = self._shell_approvals.get(session, run_id, tool_call_id)
+            record = self._shell_approvals.get(session, run_id, tool_call_id, attempt_id=attempt_id)
             if record is None:
                 return None
             return {
@@ -1988,9 +2161,9 @@ class WorkbenchStore:
                 "error_code": record.error_code,
             }
 
-    def cancel_shell_approval(self, run_id: str, tool_call_id: str) -> int:
+    def cancel_shell_approval(self, run_id: str, tool_call_id: str, *, attempt_id: str | None = None) -> int:
         with self.sessions.begin() as session:
-            return self._shell_approvals.cancel_one(session, run_id, tool_call_id)
+            return self._shell_approvals.cancel_one(session, run_id, tool_call_id, attempt_id=attempt_id)
 
     def cancel_shell_approvals(self, run_id: str) -> int:
         with self.sessions.begin() as session:

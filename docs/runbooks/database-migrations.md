@@ -4,12 +4,12 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：verified
-> 最后验证：2026-12-16，隔离库 0033 → 0034、重复升级和降级保护。2026-12-15，隔离 SQLite 库验证 0032 → 0033、重复升级、部分 DDL 失败、备份恢复与降级守卫；同轮包含 0029 → 0031 的重复升级、部分 DDL 失败与新目录恢复；2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过；H2 0016/0017、0018 contract、0019–0028 功能迁移、旧 0022/0024 补表、单 head、备份/恢复与正常 Host/API 冒烟已覆盖；真实外部 Provider、Windows/macOS 未验证。当前生产 revision 与验证边界见[项目当前状态](../status.md)。
+> 最后验证：2026-12-16，隔离库 0033 → 0034 → 0035 → 0036、重复升级、历史回填和降级保护。2026-12-15，隔离 SQLite 库验证 0032 → 0033、重复升级、部分 DDL 失败、备份恢复与降级守卫；同轮包含 0029 → 0031 的重复升级、部分 DDL 失败与新目录恢复；2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过；H2 0016/0017、0018 contract、0019–0028 功能迁移、旧 0022/0024 补表、单 head、备份/恢复与正常 Host/API 冒烟已覆盖；真实外部 Provider、Windows/macOS 未验证。当前生产 revision 与验证边界见[项目当前状态](../status.md)。
 > 对应版本或提交：见 Git 历史
 
 ## 1. 当前可用范围
 
-本地工作台已有 Alembic 执行器、0001–0034 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写、运行数据复制、迁移后备份白名单、受控契约删除、0019–0029 功能迁移与旧 0022/0024 补表已建立 Expert/WorkspaceRuntimeConfig、受控运行 Home，并移除旧 Profile 结构。[0030 迁移计划](0030-execution-spool.md)仅扩展执行输出 Artifact 元数据，旧行不回填，已有执行产物时拒绝降级；[0031 迁移计划](0031-toolchain-snapshot.md)新增 ToolchainGrant Snapshot 事实，旧行保持 NULL/空串，存在 grant 时拒绝降级；[0032 迁移计划](0032-shell-approval.md)新增一次性 Shell 审批表，旧库不生成授权，存在 pending/claimed 行时拒绝降级；[0033 迁移计划](0033-change-set-patch.md)给 Artifact 增加可空 ChangeSet 元数据，旧行保持 NULL，存在 change_set_patch 行时拒绝降级。[0034 迁移计划](0034-shell-side-effects.md)增加 Shell 副作用账本，保留原 Attempt 的未知标志，存在任何账本记录时拒绝降级。0017 及更早的普通启动停在 contract 闸门，0018 必须由显式 `scripts/h2_contract_apply.py` 校验 E0 备份、E4 报告与恢复演练后应用；已处于 0018 的库由普通启动继续迁移到当前功能 head。0018 降级不可逆，失败只能使用迁移前备份恢复到新目录。当前 head、生产 revision 和已验证/未验证边界统一见[项目当前状态](../status.md)，迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
+本地工作台已有 Alembic 执行器、0001–0035 迁移和备份/恢复 Python seam；`ylx db ...` 仍是规划命令。H2 的 0016 expand、0017 历史运行身份重写、运行数据复制、迁移后备份白名单、受控契约删除、0019–0029 功能迁移与旧 0022/0024 补表已建立 Expert/WorkspaceRuntimeConfig、受控运行 Home，并移除旧 Profile 结构。[0030 迁移计划](0030-execution-spool.md)仅扩展执行输出 Artifact 元数据，旧行不回填，已有执行产物时拒绝降级；[0031 迁移计划](0031-toolchain-snapshot.md)新增 ToolchainGrant Snapshot 事实，旧行保持 NULL/空串，存在 grant 时拒绝降级；[0032 迁移计划](0032-shell-approval.md)新增一次性 Shell 审批表，旧库不生成授权，存在 pending/claimed 行时拒绝降级；[0033 迁移计划](0033-change-set-patch.md)给 Artifact 增加可空 ChangeSet 元数据，旧行保持 NULL，存在 change_set_patch 行时拒绝降级。[0034 迁移计划](0034-shell-side-effects.md)增加 Shell 副作用账本，保留原 Attempt 的未知标志，存在任何账本记录时拒绝降级。0017 及更早的普通启动停在 contract 闸门，0018 必须由显式 `scripts/h2_contract_apply.py` 校验 E0 备份、E4 报告与恢复演练后应用；已处于 0018 的库由普通启动继续迁移到当前功能 head。0018 降级不可逆，失败只能使用迁移前备份恢复到新目录。当前 head、生产 revision 和已验证/未验证边界统一见[项目当前状态](../status.md)，迁移与恢复演练见[H2 Expert 迁移与恢复手册](h2-expert-migration.md)。
 
 Git 回退只恢复迁移源码，不会撤销已经应用的数据库变化。生产恢复不能默认依赖 `downgrade`。
 
@@ -105,3 +105,5 @@ H2 停写、活动 Run 处理、失败停止和人工恢复步骤见[H2 Expert �
 - [ADR-0007：数据库版本化迁移与 Expand/Contract](../adr/0007-database-schema-evolution.md)
 - [迁移计划模板](../templates/migration-plan.md)
 - [测试策略](../testing/README.md)中的迁移和回归要求
+- [0035 审批断点迁移计划](0035-resume-checkpoint.md)
+- [0036 Shell 审批 Attempt 身份迁移计划](0036-shell-approval-attempt.md)

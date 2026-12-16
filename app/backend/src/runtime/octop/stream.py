@@ -8,7 +8,10 @@ from approval_actions import build_resume_decisions, normalize_hitl_event
 from artifacts import build_artifact_events
 from domain.policy import allowed_tools_for_run
 from domain.run_attempts import ResumeDecision
+from errors import ConflictError
 from reasoning import apply_reasoning_level
+from runtime.octop.checkpoints import CheckpointStore
+from runtime.octop.session_scope import drop_stale_resume_config, pin_resume_config
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_request import RuntimeRequest
 
@@ -50,7 +53,12 @@ class StreamProjector:
         elif request.reasoning_level is not None:
             raise RuntimeError("无法应用 reasoning_level：缺少 Provider 配置")
 
-        if resume_decision:
+        position = getattr(resume_decision, "checkpoint", None)
+        if resume_decision and position is None:
+            # 无 Host 断点的恢复只能依赖运行时缓存；不属于当前 Attempt 的缓存
+            # 必须丢弃，宁可让 Shell 在裸配置下失败关闭，也不跨 Attempt 复用。
+            agent = manager.get_agent(entry.agent_id).agent
+            drop_stale_resume_config(agent, conversation_id, request.event_attempt_id)
             decisions = build_resume_decisions(resume_decision)
             chunks = manager.resume_hitl(entry.agent_id, conversation_id, decisions)
         else:
@@ -89,7 +97,26 @@ class StreamProjector:
                 run_context=request.run_context,
                 runtime_request=request,
             )
-            chunks = manager.stream(entry.agent_id, chat_request)
+            if position is None:
+                chunks = manager.stream(entry.agent_id, chat_request)
+            else:
+                agent = manager.get_agent(entry.agent_id).agent
+                if await CheckpointStore.paused(
+                    agent,
+                    conversation_id,
+                    run_id=run_id,
+                    attempt_id=request.event_attempt_id,
+                ) != position:
+                    raise ConflictError("resume_checkpoint_changed", "审批后断点已变化")
+                # 进程内旧配置不能跨 Attempt 使用；以新身份构造配置并固定确切位置。
+                config = chat_request.to_runnable_config()
+                config["configurable"].update(
+                    checkpoint_id=position.checkpoint_id, checkpoint_ns=position.checkpoint_ns
+                )
+                # 同一份配置既是本轮恢复依据，也是再次暂停后普通 HITL 恢复的依据：
+                # 不回写缓存会让下一轮读到上一 Attempt 的 host_shell 身份。
+                pin_resume_config(agent, conversation_id, config)
+                chunks = manager.resume_hitl(entry.agent_id, conversation_id, build_resume_decisions(resume_decision))
         a2ui_stream = None
         if request.a2ui_enabled:
             processor = self.projector.generator.create_processor(
@@ -182,6 +209,10 @@ class StreamProjector:
                     }
                     break
             if hitl_event is not None:
+                if request.event_attempt_id and hasattr(manager, "get_agent"):
+                    hitl_event["checkpoint"] = await CheckpointStore.paused(
+                        manager.get_agent(entry.agent_id).agent, conversation_id, hitl_event
+                    )
                 yield hitl_event
                 return
             for event in tool_events.close():

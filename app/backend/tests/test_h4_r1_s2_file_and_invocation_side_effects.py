@@ -161,14 +161,16 @@ async def test_late_evidence_is_idempotent_and_cannot_settle_or_retarget_retry(t
     settled = store.settle_side_effect(unknown["id"], run_id=run.id, settlement=decision)
     store.retry_run(run.id)
     current = store.current_attempt_id(run.id)
-    event = approval_event(action_id="next")
+    # 新 Attempt 可以复用调用 ID，但普通审批不能重放已处理的原动作。
+    next_args = {"file_path": "/next.txt", "content": "new body"}
+    event = approval_event(args=next_args, action_id="next")
     event["internal"]["request"]["action_requests"][0]["tool_call_id"] = "hitl-1"
     store.create_pending_approval(store.get_run(run.id), event, attempt_id=current)
     with pytest.raises(WorkbenchError):
         store.claim_approval(run.id, "approve", expected_interrupt_id="hitl-1")
     store.claim_approval(run.id, "approve", expected_interrupt_id="next")
     store.transition(run.id, "waiting_for_approval", "running")
-    _release(store, run, interrupt="next")
+    _release(store, run, interrupt="next", args=next_args)
     journal = EventJournal(store, snapshot_provider=store.snapshot)
     seq = store.get_run(run.id).seq
 

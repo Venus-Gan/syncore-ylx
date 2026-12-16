@@ -341,7 +341,9 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 - Artifact 继承 Conversation 所有权；Workspace 通过 WorkspaceExpert 关联 Expert，ConversationParticipant 表达参与者，next_composition 选择下一次执行者。
 - 专家直属记忆归 Expert，Workspace 内只有共享长期记忆，Host SQLite 不按专家拆库。旧 Profile、`profile_id` 与迁移映射已删除，完整约束见 ADR-0028。
 
-备份只创建和校验 manifest v3，旧 v2 以 `legacy_backup_incompatible` 拒绝。必需表按 revision 包含 Attempt/Snapshot/Invocation、参与者和 MemoryCommit；所有权摘要记录运行身份与记忆来源链，检查孤儿关系。备份不包含 octop memory、Artifact 文件或 Agent Home 文件本体，完整表清单、校验与恢复步骤见[H2 迁移手册](../../runbooks/h2-expert-migration.md)。
+[在线备份](../../../app/backend/src/backup.py)按库使用 SQLite Online Backup，保留 manifest v3 和显式 checkpoint，拒绝 v2。基线核对各 revision 必需表、运行身份和记忆来源链，只统计运行目录。各库有独立快照点。
+
+[离线所有者备份](../../../app/backend/src/owner_backup.py)在调用方停写后按 `(owner_kind, owner_id)` 区分 Workspace、Expert 和 WorkspaceExpert，单独登记 runtime 映射、受管相对位置与文件摘要。备份和执行层共用 [Artifact 路径规则](../../../app/backend/src/artifacts.py)。直属 Expert 的相对产物由所属 Attempt 的快照定位工作根，归档到 Expert 组件。已删除参与实例只据历史快照查找登记文件，缺失文件记录排除原因。恢复只写入全新隔离根，按清单映射取受管文件，保留历史 Snapshot 路径。副本经 Store 统一结算和终态核验后，用 SQLite `application_id` 标记只读。只读连接可查询历史，Store 和迁移连接拒绝打开，执行前须重新绑定 Workspace、策略和 ToolchainGrant。覆盖范围和 DB-only 降级见[备份手册](../../runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
 
 迁移链与功能 head 以 `app/backend/src/migration_revisions.py` 为准。0017 及更早的普通启动停在 contract 闸门，空库走显式初始化命令；已处于 0018 的库由普通启动继续升级。0018 不可逆，恢复只能使用迁移前备份；逐 revision 背景与验证见[工作台历史](../../history/agent-workbench/README.md)，操作步骤见[H2 迁移手册](../../runbooks/h2-expert-migration.md)。
 
@@ -451,6 +453,8 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 ## 9. 可观测性与配置
 
 - [会话控制输入](../../contracts/README.md#会话控制输入)复用 Host JSONL。POST 关联操作、请求、调用链、会话及目标 Run/Attempt。`queue.consumed` 在父执行上下文中记录新 Run ID，`queue.promotion_failed` 只附异常类型，省略输入正文和 SQL 参数。
+- 所有者备份和恢复复用 Host 日志，`owner_backup` 和 `owner_restore` 记录完成或失败，沿用调用方关联标识。失败只记录错误码或异常类型，不输出源路径、清单、凭据或正文。
+
 - 显式 Resume 复用 Host 请求日志关联 Run 与会话，成功后关联新 Attempt。`runtime.checkpoint_unavailable` 只记录 Conversation、Run、Attempt 和异常类型，不记录图内容、断点位置、命令、审批正文或异常原文；普通 HITL 清除上一次命名 checkpoint，不重复执行旧文件动作。
 - Host 的 `run.approval_decided` 取已领取审批的 `attempt_id`，沿用审批请求的 `request_id` 和 `trace_id`，不记录回答或文件正文。
 - 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。

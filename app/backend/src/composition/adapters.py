@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
-import re
 import stat
 import sys
 from dataclasses import asdict
@@ -39,7 +37,7 @@ from application.views import (
     WorkspaceExpertView,
     WorkspaceView,
 )
-from artifacts import open_artifact
+from artifacts import is_spool_filename, open_artifact, spool_attempt_directory
 from composition.records import (
     conversation_participant_view,
     conversation_view,
@@ -72,12 +70,11 @@ from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
 
 logger = logging.getLogger("syncore.workbench.artifacts")
-_MANAGED_SPOOL_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
     """非 Linux 无法安全删除 Linux spool；仅对实际存在的目标 Attempt 失败关闭。"""
-    attempt = root / hashlib.sha256(attempt_id.encode()).hexdigest()
+    attempt = root / spool_attempt_directory(attempt_id)
     try:
         info = attempt.lstat()
     except FileNotFoundError:
@@ -88,7 +85,7 @@ def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
         return True
     try:
         with os.scandir(attempt) as entries:
-            return any(_MANAGED_SPOOL_ID.fullmatch(entry.name) is not None for entry in entries)
+            return any(is_spool_filename(entry.name) for entry in entries)
     except FileNotFoundError:
         return False
     except OSError:

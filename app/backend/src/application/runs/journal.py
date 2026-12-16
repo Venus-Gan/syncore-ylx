@@ -37,6 +37,7 @@ class JournalStore(Protocol):
         attempt_id: str | None = None,
         *,
         allow_historical_attempt: bool = False,
+        extra_append: Callable[[Any], None] | None = None,
     ) -> tuple[int, str, str]: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
@@ -81,7 +82,13 @@ class EventJournal:
         *,
         attempt_id: str | None = None,
         allow_historical_attempt: bool = False,
+        extra_append: Callable[[Any], None] | None = None,
     ) -> dict:
+        """提交 durable 事件并广播。
+
+        extra_append 在同一写事务内执行，供副作用账本把结果事实与对应 RunEvent
+        一起提交；它失败则整笔回滚，不留下只有事件或只有账本的单边事实。
+        """
         durable = event_type not in DURABLE_EXCLUSIONS
 
         def append() -> tuple[str | None, int, str, str]:
@@ -104,6 +111,7 @@ class EventJournal:
                 durable=durable,
                 attempt_id=resolved_attempt_id,
                 allow_historical_attempt=allow_historical_attempt,
+                extra_append=extra_append,
             )
             return resolved_attempt_id, seq, conversation_id, operation_id
 

@@ -436,6 +436,7 @@ def test_workspace_and_expert_delete_remove_shell_approval_rows(tmp_path):
 
     with store.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
+        assert connection.exec_driver_sql("SELECT COUNT(*) FROM side_effects").scalar_one() == 0
 
 
 def test_terminal_run_cannot_claim_or_consume_pending_approval(tmp_path):
@@ -464,6 +465,7 @@ def test_conversation_delete_removes_shell_approval_rows(tmp_path):
 
     with store.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT COUNT(*) FROM shell_approvals").scalar_one() == 0
+        assert connection.exec_driver_sql("SELECT COUNT(*) FROM side_effects").scalar_one() == 0
 
 
 def test_cancelled_shell_approval_does_not_block_0032_downgrade(tmp_path):
@@ -480,6 +482,11 @@ def test_cancelled_shell_approval_does_not_block_0032_downgrade(tmp_path):
         store.transition(run.id, "pending", "failed")
         store.cancel_shell_approvals(run.id)
         assert store.shell_approval(run.id, context.tool_call_id)["status"] == "cancelled"
+        # 在隔离夹具中先验证 0034 守卫，再构造仅有 cancelled 审批的旧库场景。
+        with pytest.raises(RuntimeError, match="0034_downgrade_requires_review"):
+            downgrade_migrations(url, REVISION_0031)
+        with store.engine.begin() as connection:
+            connection.exec_driver_sql("DELETE FROM side_effects")
 
         downgrade_migrations(url, REVISION_0031)
         assert "shell_approvals" not in inspect(store.engine).get_table_names()

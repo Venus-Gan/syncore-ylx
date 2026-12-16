@@ -24,6 +24,9 @@ class RunQueries:
         self.event_source = events
         self.traces = traces
 
+    def side_effects(self, run_id: str) -> list[dict]:
+        return self.runs.side_effects(run_id)
+
     def get(self, run_id: str) -> RunView:
         return self.runs.get(run_id)
 
@@ -65,6 +68,11 @@ class RunCommands:
 
     async def retry(self, run_id: str) -> None:
         await self.control.retry(run_id)
+
+    async def settle_side_effect(
+        self, run_id: str, effect_id: str, *, actor: str, result: str, note: str | None
+    ) -> dict:
+        return await self.control.settle_side_effect(run_id, effect_id, actor=actor, result=result, note=note)
 
     async def settle_unknown(
         self,

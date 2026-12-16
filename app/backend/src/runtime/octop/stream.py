@@ -57,6 +57,8 @@ class StreamProjector:
             if request.allow_shell and request.run_context:
                 configurable["host_shell"] = {
                     "run_id": str(request.run_context.get("run_id") or ""),
+                    "invocation_id": request.run_context.get("invocation_id"),
+                    "main_thread_id": conversation_id if not request.run_context.get("invocation_id") else None,
                     "attempt_id": str(request.event_attempt_id or ""),
                     "conversation_id": str(request.run_context.get("conversation_id") or ""),
                     "workspace_id": request.workspace_id,

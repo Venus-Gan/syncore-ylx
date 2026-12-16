@@ -40,6 +40,8 @@ class ExecutionLoopStore(Protocol):
 
     def current_attempt_id(self, run_id: str) -> str | None: ...
 
+    def has_unsettled_side_effects(self, run_id: str, attempt_id: str) -> bool: ...
+
     def get_runtime_identity(
         self,
         runtime_id: str,
@@ -776,7 +778,10 @@ class ExecutionLoop:
             if self.store.get_run(run.id).status in TERMINAL_STATUSES:
                 return False
             resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
-            if self._has_unknown_invocation(run.id, attempt_id):
+            # Host Shell 由 Journal 直接发布，不一定出现在 runtime 的 pending_tool_calls。
+            if self._has_unknown_invocation(run.id, attempt_id) or self.store.has_unsettled_side_effects(
+                run.id, attempt_id
+            ):
                 resolved = "interrupted"
             error = "工具已接受但结果未知，不能确认副作用是否完成" if resolved == "interrupted" else None
             payload = {"status": resolved, "reason": reason}

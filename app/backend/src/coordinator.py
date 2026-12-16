@@ -218,6 +218,14 @@ class RunCoordinator:
 
         await continue_after_settled_write(self.admission.retry_run(run_id), start)
 
+    async def settle_side_effect(
+        self, run_id: str, effect_id: str, *, actor: str, result: str, note: str | None
+    ) -> dict:
+        return await run_sqlite_write(
+            self.sqlite_write_worker,
+            lambda: self.store.settle_side_effect(effect_id, run_id=run_id, actor=actor, result=result, note=note),
+        )
+
     async def settle_unknown(
         self,
         run_id: str,

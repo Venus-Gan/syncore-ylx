@@ -20,7 +20,7 @@ from test_h3_host_shell import _grant
 from composition.host_shell import HostShellError
 from config import Settings
 from domain.policy import allowed_tools_for_run, security_snapshot
-from domain.shell import ShellApprovalError, ShellToolRequest
+from domain.shell import ShellToolRequest
 from runtime.octop.shell import build_shell_tool
 
 pytestmark = pytest.mark.skipif(
@@ -144,19 +144,26 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
     assert wrong.json()["error"]["code"] == "shell_approval_hash_mismatch"
     assert store.shell_approval(run_id, "call-mock")["status"] == "pending"
     assert not marker.exists()
+    [accepted] = store.side_effects_for_run(run_id)
+    assert accepted["status"] == "accepted"
+    assert accepted["action_hash"] == action_hash
+    assert accepted["invocation_id"] is not None
+    [invocation] = store.invocations_for_run(run_id)
+    assert invocation.id == accepted["invocation_id"]
+    assert invocation.attempt_id == accepted["attempt_id"]
+    assert invocation.invocation_thread_id == conversation.id
     states = []
-    consume = store.consume_shell_approval_for_spawn
+    from execution.bwrap import BwrapExecutionBackend
 
-    def observe(request, context, **kwargs):
-        states.append(store.shell_approval(run_id, context.tool_call_id)["status"])
-        result = consume(request, context, **kwargs)
-        states.append(store.shell_approval(run_id, context.tool_call_id)["status"])
-        with pytest.raises(ShellApprovalError) as exc:
-            consume(request, context, **kwargs)
-        states.append(exc.value.code)
-        return result
+    start = BwrapExecutionBackend.start
 
-    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", observe)
+    async def observe(backend, execution):
+        states.append(store.shell_approval(run_id, execution.tool_call_id)["status"])
+        [effect] = store.side_effects_for_run(run_id)
+        assert effect["id"] == accepted["id"] and effect["status"] == "started"
+        return await start(backend, execution)
+
+    monkeypatch.setattr(BwrapExecutionBackend, "start", observe)
     body = {"decision": decision, "expected_action_hash": action_hash}
     response = await client.post(approval_path, json=body)
     assert response.status_code == 200, response.text
@@ -178,7 +185,10 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
         "run.completed" if decision == "approve" else "run.failed"
     ]
     if decision == "approve":
-        assert states == ["claimed", "consumed", "shell_approval_consumed"]
+        assert states == ["consumed"]
+        [completed] = store.side_effects_for_run(run_id)
+        assert completed["id"] == accepted["id"] and completed["status"] == "completed"
+        assert store.invocations_for_run(run_id)[0].status == "succeeded"
         assert status == "consumed" and len(starts) == 1
         assert marker.read_text() == "approved"
         assert json.loads(result["content"])["exit_code"] == 0

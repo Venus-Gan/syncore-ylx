@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 Shell 逐项对账
+
+- [工作台](history/agent-workbench/2026-12.md)通过 [0034](runbooks/0034-shell-side-effects.md) 记录每次放行和结果。[HTTP 契约](history/contracts/2026-12.md)增加按 Run 查看和单项结算，旧客户端无法用汇总入口清除未对账明细。
+
 ## 2026-12-15 — H3 输出与编码证据修复
 
 - [工作台](history/agent-workbench/2026-12.md)统一限制双流预览，在 RunTrace 展示 patch 摘要，并排除帮助与版本查询产生的假测试证据。[RunEvent v1](contracts/README.md#工作台执行事件)为 Host Shell 持久事件增加可选脱敏摘录，兼容旧回放。

@@ -34,7 +34,7 @@
 | Agent Home | 某个 Expert 直属实例的 runtime 私有状态目录 | 目标路径为 `experts/<expert-id>/`；保存直属 checkpoint、专家记忆、session 与受管产物；不等于用户 Workspace，也不保存 Host 对话读模型的唯一事实源 |
 | WorkspaceExpert | 某个 Expert 在特定 Workspace 内的参与实例 | 固定 expert_revision 并允许受控覆盖；只使用 Workspace 共享长期记忆，独立 runtime/checkpoint 不构成私有长期记忆 |
 | ConversationParticipant | Workspace Conversation 与 WorkspaceExpert 的参与关系 | 支持 0..N 个参与者，不表示 Conversation 所有权；首版可不实现专家互调 |
-| AgentInvocation | Run 内一次主 Agent 或 subagent 调用及其父子关系 | 用于未来专家互调与调用树，不在侧栏生成新的 Conversation |
+| AgentInvocation | Run 内一次主 Agent 或 subagent 调用及其父子关系 | 主线程 Shell 可与同一 Attempt 的主调用关联，受控专家子调用保留独立线程。缺少证据时不得用 Run 或 Attempt ID 代替 |
 | RunComposition | 某次 Run 请求的主执行者、参与者或团队及其配置组合 | Conversation.next_composition 可编辑；只在无活动 Run 时切换，不改变 Conversation 所有权 |
 | ExecutionSnapshot | RunAttempt 唯一引用的不可变执行配置 | 固化 scope、模型、能力、权限、依赖代次和 config_hash，不与 RuntimeScope/Request 形成第二事实源 |
 | RunAttempt | Run 内一次具体执行 | 引用唯一 ExecutionSnapshot；普通 HITL 留在原 Attempt，设置、终态重试或换配置恢复产生新 Attempt |
@@ -44,6 +44,7 @@
 | Runtime Checkpoint | runtime 保存的可用于后续恢复的执行状态 | 是显式恢复所需的证据之一，不是 Host 控制事实源，也不能证明外部副作用已经完成或未曾发生 |
 | SideEffectRecord | Host 对一次可能产生外部副作用调用的持久事实记录 | 关联 Run、RunAttempt、AgentInvocation 与具体调用，记录执行进度、未知结果及对账结论；不得由 task.cancel 或模型自述推定副作用已经停止 |
 | RunBudget | 同一 Run 用户意图跨全部 RunAttempt 共享的资源与控制上限 | Run 保存总预算，ExecutionSnapshot 固化单次 Attempt 的执行限额；只承诺 Host 能观测和拦截的维度，不等于 LangGraph recursion_limit 或模型自述用量 |
+| 逐项对账 | 用户核实一条 `unknown` 副作用后提交人工结论 | `no_effect` 表示经核查无效果，`handled` 表示已处理，`abandoned` 表示接受剩余不确定性。保留原状态，不触发执行 |
 | RunTrace | 从 Host 权威运行事实投影出的诊断与展示读模型 | 复用执行、审批、Invocation、Artifact 和事件关联，不另建终态事实源，不重复保存原始输出或 reasoning；未覆盖信号必须明确标识 |
 | 排队输入 Queue | 持久保存并在当前 Run 正常结束后按序投递的后续用户输入 | 不形成第二个活动 Run；取消、中断或未知副作用未解决时不得自动提升 |
 | 安全点插话 Steer | 在主 Agent 可证明的安全边界投递补充指令的控制输入 | 必须具有明确的接收、领取和应用回执；不直接投向子 Agent，无安全点时不得静默降级为 Queue |

@@ -48,11 +48,15 @@ from domain.run_composition import (
     validate_composition_participants,
 )
 from domain.shell import (
+    SHELL_TOOL_NAME,
     ShellApprovalError,
     ShellApprovalRequest,
     ShellToolContext,
     ShellToolRequest,
+    shell_command_summary,
+    standing_action_hash,
 )
+from domain.side_effect import SideEffectError, side_effect_id, terminal_side_effect_outcome
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
@@ -67,6 +71,7 @@ from persistence.repositories.run import (
     project_conversation_run_status,
 )
 from persistence.repositories.shell_approval import ShellApprovalRepository
+from persistence.repositories.side_effect import SideEffectRepository
 from persistence.repositories.workspace import WorkspaceRepository
 from persistence.runtime_identity import (
     RuntimeIdentity,
@@ -130,6 +135,7 @@ class WorkbenchStore:
         self._events = EventRepository()
         self._approvals = ApprovalRepository()
         self._shell_approvals = ShellApprovalRepository()
+        self._side_effects = SideEffectRepository()
         self._artifacts = ArtifactRepository()
 
     def create_all(self) -> None:
@@ -656,7 +662,7 @@ class WorkbenchStore:
             previous = self._attempts.latest(session, run.id)
             if previous is None:
                 previous = self._attempts.ensure_for_run(session, run)
-            if previous.unknown_side_effects:
+            if previous.unknown_side_effects or self._side_effects.open_unknown(session, run.id, previous.id):
                 raise ConflictError(
                     "run_unknown_side_effects",
                     "上一次执行存在未知副作用，不能自动重放；请先人工结算",
@@ -925,6 +931,19 @@ class WorkbenchStore:
                 error,
                 expected_attempt_id=expected_attempt_id,
             )
+            if target in TERMINAL_STATUSES:
+                active = self._attempts.active(session, run.id)
+                if active is not None:
+                    self._finish_shell_main(session, run, active, target, error)
+                    self._side_effects.mark_open_unknown(
+                        session,
+                        run.id,
+                        active.id,
+                        reason="attempt_ended_without_result",
+                        evidence_ref=target,
+                    )
+                    if self._side_effects.open_unknown(session, run.id, active.id):
+                        unknown_side_effects = True
             self._attempts.sync_run_status(
                 session,
                 run,
@@ -954,8 +973,12 @@ class WorkbenchStore:
         attempt_id: str | None = None,
         *,
         allow_historical_attempt: bool = False,
+        extra_append=None,
     ) -> tuple[int, str, str]:
-        """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。"""
+        """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。
+
+        extra_append(session) 与事件写入共享同一事务；任何一方失败都整体回滚。
+        """
         with self.sessions.begin() as session:
             guarded = (
                 attempt_id is not None
@@ -980,7 +1003,10 @@ class WorkbenchStore:
             if resolved_id is None:
                 latest = self._attempts.latest(session, run_id)
                 resolved_id = latest.id if latest is not None else None
-            return self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
+            outcome = self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
+            if extra_append is not None:
+                extra_append(session)
+            return outcome
 
     def complete_message(self, run: RunRecord, content: str, *, attempt_id: str | None = None) -> MessageRecord:
         with self.sessions.begin() as session:
@@ -1308,13 +1334,264 @@ class WorkbenchStore:
         approval = ShellApprovalRequest.create(request, context, now=now)
         with self.sessions.begin() as session:
             run = self._validate_shell_context(session, context)
-            return self._shell_approvals.create(
+            created = self._shell_approvals.create(
                 session,
                 approval,
                 context,
                 conversation_id=run.conversation_id,
                 now=now,
             )
+            # 审批行与 accepted 账本行同事务：受理意图本身也是持久事实。
+            self._accept_shell_side_effect(
+                session,
+                request,
+                context,
+                run,
+                action_hash=approval.action_hash,
+                evidence_ref=f"shell_approval:{created['approval_id']}",
+            )
+            return created
+
+    def release_shell_side_effect(
+        self,
+        session,
+        request: ExecutionRequest,
+        shell_request: ShellToolRequest,
+        context: ShellToolContext,
+        *,
+        expected_action_hash: str | None = None,
+    ) -> None:
+        """在 Journal 的 tool.started 事务内复核、消费授权并登记唯一放行。"""
+        run = self._validate_shell_context(session, context)
+        if (
+            (request.run_id, request.attempt_id, request.tool_call_id)
+            != (context.run_id, context.attempt_id, context.tool_call_id)
+            or request.command != shell_request.command
+            or request.cwd != shell_request.workdir
+            or request.timeout_seconds != shell_request.timeout_ms / 1000
+            or request.policy != shell_request.effective_policy(context)
+        ):
+            raise SideEffectError("side_effect_context_changed", "Shell 放行请求与受理动作不一致")
+        if shell_request.requires_approval:
+            approval = self._shell_approvals.consume_for_spawn(
+                session,
+                shell_request,
+                context,
+                expected_action_hash=expected_action_hash,
+            )
+            if approval is None:
+                raise ShellApprovalError("shell_approval_expired", "审批已过期")
+            record = self._side_effects.get(session, side_effect_id(run.id, context.attempt_id, context.tool_call_id))
+            if (
+                record is None
+                or record.action_hash != approval["action_hash"]
+                or record.invocation_id != self._shell_invocation_id(session, context, run)
+            ):
+                raise SideEffectError("side_effect_not_accepted", "升级命令缺少匹配的受理记录")
+            effect_id = record.id
+        else:
+            effect_id = self._accept_shell_side_effect(session, shell_request, context, run)["id"]
+        self._execution_run(session, request, starting=True)
+        self._side_effects.start(session, effect_id, evidence_ref=f"execution:{request.execution_id}")
+
+    def side_effect_finisher(self, request: ExecutionRequest, summary: dict):
+        """工具终态与账本共享事务，只保留结果事实和引用，预览由原有事件持有。"""
+        effect_id = side_effect_id(request.run_id, request.attempt_id, request.tool_call_id)
+        status, reason = terminal_side_effect_outcome(summary)
+        evidence = {
+            key: summary[key]
+            for key in (
+                "exit_code",
+                "duration_ms",
+                "timed_out",
+                "cancelled",
+                "unknown_side_effects",
+                "output_limit_reached",
+                "output_truncated",
+                "artifact_ids",
+                "error",
+            )
+            if key in summary
+        }
+
+        def apply(session) -> None:
+            record = self._side_effects.get(session, effect_id)
+            if record is None or f"execution:{request.execution_id}" not in record.evidence_refs:
+                raise SideEffectError("side_effect_context_changed", "执行终态与放行记录不匹配")
+            if record.invocation_id:
+                invocation = self._attempts.invocation(session, record.invocation_id)
+                if (
+                    invocation is None
+                    or invocation.run_id != request.run_id
+                    or invocation.attempt_id != request.attempt_id
+                    or invocation.status != "running"
+                ):
+                    raise SideEffectError("side_effect_context_changed", "执行终态不属于活动调用")
+            self._side_effects.finish(
+                session,
+                effect_id,
+                status=status,
+                result_summary=evidence,
+                unknown_reason=reason,
+                evidence_ref=f"tool.result:{request.execution_id}",
+            )
+            self._recompute_attempt_unknown(session, record.run_id, record.attempt_id)
+
+        return apply
+
+    def record_shell_side_effect_accepted(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
+        """登记一次 Shell 调用意图（accepted）；升级命令只记录意图，不放行外部效果。"""
+        with self.sessions.begin() as session:
+            run = self._validate_shell_context(session, context)
+            return self._accept_shell_side_effect(session, request, context, run)
+
+    def _shell_invocation_id(self, session, context: ShellToolContext, run) -> str | None:
+        if context.main_thread_id is None:
+            return context.invocation_id
+        # 仅在实际运行的主线程首次受理 Shell 时登记调用；HITL 恢复复用同一身份。
+        main = self._side_effects.main_invocation(session, run.id, context.attempt_id, context.main_thread_id)
+        if main is None:
+            main = self._attempts.create_invocation(
+                session,
+                run_id=run.id,
+                attempt_id=context.attempt_id,
+                invocation_thread_id=context.main_thread_id,
+                status="running",
+            )
+            main.started_at = main.created_at
+        if main.status != "running":
+            raise ShellApprovalError("shell_context_invalid", "主调用已经结束")
+        return main.id
+
+    def _finish_shell_main(self, session, run, attempt, status: str, error: str | None) -> None:
+        main = self._side_effects.main_invocation(session, run.id, attempt.id, run.conversation_id)
+        if main is not None and main.status == "running":
+            main.status = status
+            main.error = error
+            main.updated_at = main.ended_at = iso_now()
+            session.flush()
+
+    def _accept_shell_side_effect(
+        self,
+        session,
+        request: ShellToolRequest,
+        context: ShellToolContext,
+        run,
+        *,
+        action_hash: str | None = None,
+        evidence_ref: str | None = None,
+    ) -> dict:
+        if action_hash is None:
+            if request.requires_approval:
+                approval = ShellApprovalRequest.create(request, context)
+                action_hash = approval.action_hash
+            else:
+                action_hash = standing_action_hash(request, context)
+        record = self._side_effects.accept(
+            session,
+            side_effect_id=side_effect_id(context.run_id, context.attempt_id, context.tool_call_id),
+            run_id=context.run_id,
+            attempt_id=context.attempt_id,
+            conversation_id=run.conversation_id,
+            tool_call_id=context.tool_call_id,
+            invocation_id=self._shell_invocation_id(session, context, run),
+            tool=SHELL_TOOL_NAME,
+            action_hash=action_hash,
+            action_summary=shell_command_summary(request.command, context.scope)[:300],
+            scope_kind=context.scope.kind,
+            scope_id=context.scope.id,
+            config_hash=context.snapshot.config_hash or "",
+            runtime_revision=context.snapshot.runtime_revision,
+            evidence_ref=evidence_ref,
+        )
+        return record
+
+    def start_shell_side_effect(self, side_effect_id: str, *, evidence_ref: str | None = None) -> dict:
+        """记录真实放行事实；只有 committed 之后才允许真正启动 handler。"""
+        with self.sessions.begin() as session:
+            return self._side_effects.start(session, side_effect_id, evidence_ref=evidence_ref)
+
+    def finish_shell_side_effect(
+        self,
+        side_effect_id: str,
+        *,
+        status: str,
+        result_summary: dict | None = None,
+        unknown_reason: str | None = None,
+        evidence_ref: str | None = None,
+    ) -> dict:
+        """按真实调用结果落定 completed/failed/unknown；取消不会被改写成成功。"""
+        with self.sessions.begin() as session:
+            record = self._side_effects.finish(
+                session,
+                side_effect_id,
+                status=status,
+                result_summary=result_summary,
+                unknown_reason=unknown_reason,
+                evidence_ref=evidence_ref,
+            )
+            self._recompute_attempt_unknown(session, record["run_id"], record["attempt_id"])
+            return record
+
+    def settle_side_effect(
+        self, side_effect_id: str, *, run_id: str, actor: str, result: str, note: str | None = None
+    ) -> dict:
+        """核对归属后逐项对账，不改写调用结果。"""
+        with self.sessions.begin() as session:
+            run = self._runs.get(session, run_id)
+            row = self._side_effects.get(session, side_effect_id)
+            if row is None or row.run_id != run.id:
+                raise NotFoundError("side_effect_not_found", "该 Run 下没有此调用")
+            if run.status not in TERMINAL_STATUSES:
+                raise ConflictError("run_not_settled", "Run 尚未结算，不能人工对账")
+            try:
+                record = self._side_effects.settle(session, side_effect_id, actor=actor, result=result, note=note)
+            except SideEffectError as exc:
+                error = ValidationError if exc.code == "side_effect_settlement_invalid" else ConflictError
+                raise error(exc.code, exc.message) from exc
+            self._recompute_attempt_unknown(session, run.id, row.attempt_id, settling=True)
+            return record
+
+    def side_effects_for_run(self, run_id: str) -> list[dict]:
+        with self.sessions() as session:
+            self._runs.get(session, run_id)
+            return self._side_effects.for_run(session, run_id)
+
+    def has_unsettled_side_effects(self, run_id: str, attempt_id: str) -> bool:
+        with self.sessions() as session:
+            return self._side_effects.open_unknown(session, run_id, attempt_id, include_started=True)
+
+    def attempt_unknown_side_effects(self, attempt_id: str) -> bool:
+        """待对账 unknown 的权威判定：有逐调用明细时按明细派生，旧数据沿用汇总位。"""
+        with self.sessions() as session:
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None:
+                raise ValueError("RunAttempt 不存在")
+            return bool(attempt.unknown_side_effects) or self._side_effects.open_unknown(
+                session, attempt.run_id, attempt.id
+            )
+
+    def _recompute_attempt_unknown(self, session, run_id: str, attempt_id: str, *, settling: bool = False) -> None:
+        """只有人工结算才能清除汇总位，保留未纳入 Shell 账本的其他工具及子调用。"""
+        attempt = session.get(RunAttemptRecord, attempt_id)
+        pending = self._side_effects.open_unknown(session, run_id, attempt_id)
+        if settling and not pending:
+            calls, flagged = self._events.unknown_side_effect_facts(
+                session,
+                run_id,
+                attempt_id,
+                exclude_calls=self._side_effects.call_ids(session, run_id, attempt_id),
+            )
+            conversation_id = self._runs.get(session, run_id).conversation_id
+            pending = bool(calls or flagged) or any(
+                row.attempt_id == attempt_id
+                and row.status == "interrupted"
+                and row.invocation_thread_id != conversation_id
+                for row in self._attempts.invocations_for_run(session, run_id)
+            )
+        if (pending or settling) and attempt.unknown_side_effects != pending:
+            attempt.unknown_side_effects = pending
+            attempt.updated_at = iso_now()
 
     def _validate_shell_context(self, session, context: ShellToolContext):
         """审批各阶段都从 Store 复核活动 Attempt、Run 状态与冻结 Snapshot。"""
@@ -1324,12 +1601,26 @@ class WorkbenchStore:
         active = self._attempts.active(session, run.id)
         if active is None or active.id != context.attempt_id:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于当前活动 Attempt")
+        if context.main_thread_id is not None and (
+            context.main_thread_id != run.conversation_id or context.invocation_id is not None
+        ):
+            raise ShellApprovalError("shell_context_invalid", "Shell 主线程与 Run 不匹配")
+        if context.invocation_id is not None:
+            invocation = self._attempts.invocation(session, context.invocation_id)
+            if (
+                invocation is None
+                or invocation.run_id != run.id
+                or invocation.attempt_id != active.id
+                or invocation.status != "running"
+            ):
+                raise ShellApprovalError("shell_context_invalid", "Shell 不属于活动 Invocation")
         snapshot = self._attempts.snapshot(session, active.execution_snapshot_id)
         if snapshot is None or snapshot.id != context.snapshot.execution_snapshot_id:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批 Snapshot 不属于当前 Attempt")
         if (
             snapshot.scope_kind != context.scope.kind
             or snapshot.scope_id != context.scope.id
+            or snapshot.runtime_revision != context.snapshot.runtime_revision
             or Path(snapshot.working_root) != context.scope.working_root
             or Path(snapshot.runtime_home) != context.scope.runtime_home
             or (snapshot.config_hash and snapshot.config_hash != context.snapshot.config_hash)
@@ -1602,18 +1893,36 @@ class WorkbenchStore:
                 attempt = self._attempts.active(session, run.id)
                 open_calls: list[str] = []
                 flagged = False
+                side_effects_unknown: list[str] = []
                 if attempt is not None:
+                    self._shell_approvals.cancel(session, run.id)
+                    self._finish_shell_main(session, run, attempt, "interrupted", "backend_restart")
                     open_calls, flagged = self._events.unknown_side_effect_facts(
                         session,
                         run.id,
                         attempt.id,
                     )
+                    # 已放行但缺少结果证据的调用转 unknown；已受理未放行的保持 accepted。
+                    side_effects_unknown = self._side_effects.mark_open_unknown(
+                        session,
+                        run.id,
+                        attempt.id,
+                        reason="host_restart_without_result",
+                        evidence_ref="backend_restart",
+                    )
+                    self._recompute_attempt_unknown(session, run.id, attempt.id)
                 active_invocations = self._attempts.interrupt_active_invocations(
                     session,
                     run.id,
                     "backend_restart: 后端重启，子调用已中断",
                 )
-                unknown = bool(open_calls or flagged or active_invocations)
+                unknown = bool(
+                    open_calls
+                    or flagged
+                    or active_invocations
+                    or side_effects_unknown
+                    or (attempt and attempt.unknown_side_effects)
+                )
                 if open_calls:
                     preview = ", ".join(open_calls[:8])
                     if len(open_calls) > 8:
@@ -1621,6 +1930,12 @@ class WorkbenchStore:
                     error = f"backend_restart: unsettled_tool_calls: {preview}"
                 elif flagged:
                     error = "backend_restart: runtime_reported_unknown_side_effects"
+                elif side_effects_unknown:
+                    error = (
+                        "backend_restart: unsettled_side_effects: "
+                        + ", ".join(side_effects_unknown[:8])
+                        + (" …" if len(side_effects_unknown) > 8 else "")
+                    )
                 elif active_invocations:
                     error = "backend_restart: active_invocations: 后端重启，子调用已中断"
                 else:
@@ -1654,6 +1969,12 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             run = self._runs.get(session, run_id)
             attempt = self._attempts.latest(session, run.id)
+            if attempt is not None and self._side_effects.open_unknown(session, run.id, attempt.id):
+                # 仍有未对账明细时，禁止通过旧接口清空汇总位。
+                raise ConflictError(
+                    "run_side_effect_settlement_required",
+                    "该 Attempt 存在逐调用副作用记录，必须逐项对账",
+                )
             if attempt is None or not attempt.unknown_side_effects:
                 raise ConflictError("run_no_unknown_side_effects", "该 Run 没有待结算的未知副作用")
             if run.status not in TERMINAL_STATUSES:

@@ -900,6 +900,40 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/runs/{run_id}/side-effects": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Side Effects */
+        readonly get: operations["list_side_effects_api_workbench_runs__run_id__side_effects_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/runs/{run_id}/side-effects/{effect_id}/settle": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Settle Side Effect */
+        readonly post: operations["settle_side_effect_api_workbench_runs__run_id__side_effects__effect_id__settle_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}/settle-unknown": {
         readonly parameters: {
             readonly query?: never;
@@ -2215,6 +2249,89 @@ export type components = {
             readonly fallback: boolean;
             /** Warning */
             readonly warning?: string | null;
+        };
+        /** SideEffectDTO */
+        readonly SideEffectDTO: {
+            /** Id */
+            readonly id: string;
+            /** Run Id */
+            readonly run_id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Invocation Id */
+            readonly invocation_id: string | null;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Tool */
+            readonly tool: string;
+            /** Action Hash */
+            readonly action_hash: string;
+            /** Action Summary */
+            readonly action_summary: string;
+            /** Scope Kind */
+            readonly scope_kind: string;
+            /** Scope Id */
+            readonly scope_id: string;
+            /** Config Hash */
+            readonly config_hash: string;
+            /** Runtime Revision */
+            readonly runtime_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "accepted" | "started" | "completed" | "failed" | "unknown";
+            /** Accepted At */
+            readonly accepted_at: string;
+            /** Started At */
+            readonly started_at: string | null;
+            /** Ended At */
+            readonly ended_at: string | null;
+            readonly result_summary: components["schemas"]["SideEffectResultDTO"];
+            /** Unknown Reason */
+            readonly unknown_reason: string | null;
+            /** Evidence Refs */
+            readonly evidence_refs: readonly string[];
+            readonly settlement: components["schemas"]["SideEffectSettlementDTO"] | null;
+        };
+        /** SideEffectResultDTO */
+        readonly SideEffectResultDTO: {
+            /** Exit Code */
+            readonly exit_code?: number | null;
+            /** Duration Ms */
+            readonly duration_ms?: number | null;
+            /** Timed Out */
+            readonly timed_out?: boolean | null;
+            /** Cancelled */
+            readonly cancelled?: boolean | null;
+            /** Unknown Side Effects */
+            readonly unknown_side_effects?: boolean | null;
+            /** Output Limit Reached */
+            readonly output_limit_reached?: boolean | null;
+            /** Output Truncated */
+            readonly output_truncated?: boolean | null;
+            /** Artifact Ids */
+            readonly artifact_ids?: readonly string[];
+            /** Error */
+            readonly error?: string | null;
+        };
+        /** SideEffectSettlementDTO */
+        readonly SideEffectSettlementDTO: {
+            /** Actor */
+            readonly actor: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            readonly result: "no_effect" | "handled" | "abandoned";
+            /** Note */
+            readonly note?: string | null;
+            /** Settled At */
+            readonly settled_at: string;
+            /** Unknown Reason */
+            readonly unknown_reason: string | null;
         };
         /** UnknownSideEffectSettlementRequest */
         readonly UnknownSideEffectSettlementRequest: {
@@ -4480,6 +4597,73 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["RunDTO"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_side_effects_api_workbench_runs__run_id__side_effects_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["SideEffectDTO"][];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly settle_side_effect_api_workbench_runs__run_id__side_effects__effect_id__settle_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+                readonly effect_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["UnknownSideEffectSettlementRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SideEffectDTO"];
                 };
             };
             /** @description Validation Error */

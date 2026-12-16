@@ -18,6 +18,14 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### Shell 逐项对账
+
+FastAPI [Run 路由](../../app/backend/src/api/routes/runs.py)与 [DTO](../../app/backend/src/schemas.py)生产 HTTP 响应。本地 HTTP 客户端可使用[生成的 TypeScript 类型](../../packages/typescript/types/workbench-api.ts)。沿用工作台授权与请求关联，RunEvent v1 无变化。
+
+- `GET /api/workbench/runs/{run_id}/side-effects` 按受理顺序列出各 Attempt 的调用。`action_summary` 已脱敏，`result_summary` 只含结果字段和产物引用。`invocation_id` 在缺少真实关联时为空。旧 Attempt 可返回空列表，未知状态仍以 Attempt 为准。
+- `POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` 接收 `actor`、`result` 和可选 `note`，返回该条记录。仅终态 Run 的未对账 `unknown` 可提交一次。跨 Run 或不存在返回 404，非终态、重复或非未知记录返回 409，空白对账人或非法结果返回 422。
+- 旧 `POST /api/workbench/runs/{run_id}/settle-unknown` 遇到未对账明细返回 409 `run_side_effect_settlement_required`。客户端应先逐项结算，再处理残余历史汇总。服务端先升级 [0034](../runbooks/0034-shell-side-effects.md)，旧客户端仍可读取 Run，不能用旧入口跳过明细。
+
 ### 工作台执行事件
 
 [RunEvent v1](../../packages/contracts/workbench/run-event.schema.json) 的执行事件由 Host EventJournal 生产，经 Run SSE 交给 Web API 消费。四类新事件都要求关联当前 Attempt、Execution 和工具调用，外层与载荷中的 Attempt 必须相同；Host 还会校验实际归属。启动与退出是持久事实；标准输出和错误输出是有界实时块，不能从历史事件还原文件。块内 sequence 是执行内顺序，重连仍使用外层 Run seq，缺口按 run.reset 处理。

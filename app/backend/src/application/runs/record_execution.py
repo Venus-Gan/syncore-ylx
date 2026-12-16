@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import asdict, replace
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from domain.execution import PREVIEW_TRUNCATION_MARKER, ExecutionRequest, ProcessResult
-from domain.shell import display_command
+from domain.shell import display_command, shell_command_summary
 
 _DURABLE_PREVIEW_BYTES = 512
 _SENSITIVE_OUTPUT = re.compile(
@@ -19,14 +20,19 @@ _SENSITIVE_OUTPUT = re.compile(
 )
 
 
-def _command_display(request: ExecutionRequest) -> str:
+def started_payload(request: ExecutionRequest) -> dict:
     command = request.command if isinstance(request.command, str) else " ".join(request.command)
-    # 先隐藏实际根路径，再做长度限制，避免截断时泄露路径前缀。
-    for root in (request.scope.working_root, request.scope.runtime_home):
-        command = command.replace(str(root), "[path]").replace(root.as_posix(), "[path]")
-    # 其他绝对路径也可能指向 Host 目录。保留常用空设备名和相对路径。
-    command = re.sub(r"""(?<![\w./])/(?!dev/(?:null|zero)\b)(?=[^/\s'";|&])[^\s'";|&]+""", "[path]", command)
-    return display_command(command)
+    return {
+        "execution_id": request.execution_id,
+        "tool_call_id": request.tool_call_id,
+        "name": "shell",
+        "sandbox": request.policy.mode,
+        "command_summary": "shell" if isinstance(request.command, str) else "argv",
+        "command_display": shell_command_summary(command, request.scope),
+        "cwd": "working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
+        "preview_bytes": {"stdout": 0, "stderr": 0},
+        "preview": _durable_preview(),
+    }
 
 
 def _durable_stream(text: str, omitted: int) -> tuple[str, bool]:
@@ -73,36 +79,52 @@ def _exit_summary(result: ProcessResult) -> dict:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class RecordedRelease:
+    """已在放行事务中提交的 Shell 事实：启动占位与账本行不再重复登记。"""
+
+    finish: Callable[[dict], Callable[[object], None]]
+
+
 async def execute_tool(
     request: ExecutionRequest,
     *,
     backend: ExecutionBackend,
     journal: EventJournal,
     include_preview: bool = False,
+    release: RecordedRelease | None = None,
 ) -> dict:
-    """仅供已准入的 Host 调用；不注册 Shell 工具，不向模型返回原始输出或路径。"""
-    run = journal.store.run_for_execution(request)
+    """仅供已准入的 Host 调用；不注册 Shell 工具，不向模型返回原始输出或路径。
+
+    release 存在时 tool.started 与副作用 started 已由同一放行事务提交，
+    本函数只负责真实进程、结果证据与终态落定。
+    """
+    run = journal.store.run_for_execution(request) if release is None else journal.store.get_run(request.run_id)
     correlation = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
 
-    async def emit(kind: str, **payload: Any) -> None:
+    async def emit(kind: str, *, extra=None, **payload: Any) -> None:
         if kind in {"tool.started", "tool.completed", "tool.failed"}:
             payload.setdefault("preview_bytes", {"stdout": 0, "stderr": 0})
             payload.setdefault("preview", _durable_preview())
-        await journal.emit(run, kind, {**correlation, **payload}, attempt_id=request.attempt_id)
+        await journal.emit(
+            run,
+            kind,
+            {**correlation, **payload},
+            attempt_id=request.attempt_id,
+            extra_append=extra,
+        )
 
-    await emit(
-        "tool.started",
-        name="shell",
-        sandbox=request.policy.mode,
-        command_summary="shell" if isinstance(request.command, str) else "argv",
-        command_display=_command_display(request),
-        cwd="working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
-    )
+    if release is None:
+        await emit("tool.started", **started_payload(request))
+
+    def _finish(summary: dict):
+        return release.finish(summary) if release else None
+
     try:
         handle = await backend.start(request)
     except (Exception, asyncio.CancelledError) as exc:
         failure = {"error": "execution_start_failed", "artifact_ids": [], "unknown_side_effects": True}
-        await emit("tool.failed", name="shell", **failure)
+        await emit("tool.failed", name="shell", extra=_finish(failure), **failure)
         if isinstance(exc, asyncio.CancelledError):
             raise
         return failure
@@ -149,7 +171,7 @@ async def execute_tool(
                 consumer.cancel()
                 await asyncio.gather(consumer, return_exceptions=True)
                 failure = {"error": "execution_unsettled", "artifact_ids": [], "unknown_side_effects": True}
-                await emit("tool.failed", name="shell", **failure)
+                await emit("tool.failed", name="shell", extra=_finish(failure), **failure)
                 return failure
             if failure_code == "execution_cancelled":
                 # 读取器自身退出后才可续读同一队列；正常取消保留原消费者和原序号。
@@ -207,7 +229,13 @@ async def execute_tool(
         preview = _durable_preview(
             result if failure_code in (None, "execution_cancelled", "execution_artifact_failed") else None
         )
-        await emit("tool.failed" if failed else "tool.completed", name="shell", preview=preview, **summary)
+        await emit(
+            "tool.failed" if failed else "tool.completed",
+            name="shell",
+            extra=_finish(summary),
+            preview=preview,
+            **summary,
+        )
         # 完整的模型预算预览仅投影给 Agent，持久事件只保留独立脱敏摘录。
         if include_preview:
             summary["stdout_preview"] = result.stdout_preview

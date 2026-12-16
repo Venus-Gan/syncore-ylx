@@ -19,6 +19,10 @@ class RunControl(Protocol):
 
     async def retry(self, run_id: str) -> None: ...
 
+    async def settle_side_effect(
+        self, run_id: str, effect_id: str, *, actor: str, result: str, note: str | None
+    ) -> dict: ...
+
     async def settle_unknown(
         self,
         run_id: str,
@@ -54,6 +58,8 @@ class ShellApprovalDecisions(Protocol):
 
 
 class RunReader(Protocol):
+    def side_effects(self, run_id: str) -> list[dict]: ...
+
     def get(self, run_id: str) -> RunView: ...
 
 

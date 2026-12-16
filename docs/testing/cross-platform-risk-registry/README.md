@@ -4,6 +4,7 @@
 
 | ID | 风险 | 状态 | 规格 |
 | --- | --- | --- | --- |
+| owner-backup-links | 文件和目录符号链接、文件硬链接的创建权限与文件系统差异 | 按参数探测 | [owner-backup-links](owner-backup-links.md) |
 | linux-execution-spool | Linux 目录句柄、权限、磁盘配额与原始字节 | 实机测试 | [linux-execution-spool](linux-execution-spool.md) |
 | linux-process-identity | Linux PID 复用、进程组与 PID namespace | 实机测试 | [linux-process-identity](linux-process-identity.md) |
 | git-private-change-set | 私有 Git object/tree、路径与 symlink 快照 | Linux 实机测试；Windows 未验证 | [git-private-change-set](git-private-change-set.md) |

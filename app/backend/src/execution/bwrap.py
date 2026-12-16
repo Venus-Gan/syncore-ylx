@@ -18,7 +18,7 @@ from typing import Literal
 
 from application.runs.execution import ExecutionHandle
 from domain.execution import ExecutionRequest, OutputPolicy, ProcessEvent, ProcessResult, SpoolMetadata
-from domain.policy import SandboxPolicy
+from domain.policy import SandboxPolicy, is_sensitive_name
 from domain.toolchain import COMMAND_MOUNT
 from execution.output import preview_pair
 from execution.process import ProcessRef
@@ -53,17 +53,6 @@ def _reject_symlink_components(path: Path) -> None:
 
 def _parent_chain(path: Path) -> tuple[Path, ...]:
     return tuple(path.parents[index] for index in range(len(path.parents) - 2, -1, -1))
-
-
-def _sensitive_name(name: str, *, directory: bool) -> bool:
-    if directory:
-        return name in {".octop", ".ssh", ".aws", "SecretStore"}
-    return (
-        name in {"credentials.json", "secrets.json", "secrets.json.bak", "providers.yaml", "providers.yml"}
-        or name == ".env"
-        or name.startswith((".env.", "id_rsa"))
-        or name.endswith((".pem", ".key"))
-    )
 
 
 def _reject_sensitive_env(name: str) -> None:
@@ -119,13 +108,13 @@ def _find_sensitive_paths(root: Path) -> list[Path]:
             path = current_path / name
             if path.is_symlink():
                 directories.remove(name)
-                if _sensitive_name(name, directory=True):
+                if is_sensitive_name(name, directory=True):
                     raise SandboxExecutionError("sandbox_unrepresentable", f"敏感 carveout 不能是 symlink: {path}")
                 continue
-            if _sensitive_name(name, directory=True):
+            if is_sensitive_name(name, directory=True):
                 found.append(path)
                 directories.remove(name)
-        found.extend(current_path / name for name in files if _sensitive_name(name, directory=False))
+        found.extend(current_path / name for name in files if is_sensitive_name(name, directory=False))
     return sorted(found)
 
 

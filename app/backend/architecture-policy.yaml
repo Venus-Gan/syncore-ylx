@@ -56,6 +56,7 @@ layers:
       - legacy_contract
       - contract_gate
       - backup
+      - owner_backup
     may_import: [shared, domain, persistence]
 
   runtime:

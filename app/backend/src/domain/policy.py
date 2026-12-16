@@ -91,6 +91,17 @@ SENSITIVE_PATH_PATTERNS: tuple[str, ...] = (
 )
 
 
+def is_sensitive_name(name: str, *, directory: bool) -> bool:
+    if directory:
+        return name.lower() in {".octop", ".ssh", ".aws", "secretstore"}
+    return (
+        name in {"credentials.json", "secrets.json", "secrets.json.bak", "providers.yaml", "providers.yml"}
+        or name == ".env"
+        or name.startswith((".env.", "id_rsa"))
+        or name.endswith((".pem", ".key"))
+    )
+
+
 class PolicyNarrowingError(ValueError):
     """请求的策略超出上层权限；只能收窄，不能扩大。"""
 

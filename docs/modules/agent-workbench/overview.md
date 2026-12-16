@@ -408,7 +408,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 一个 Conversation 同时最多一个活动 Run；不同 Conversation 可以并行。
 - 创建 Run 使用 `operation_id` 幂等，网络重试不得重复执行同一用户操作。
 - 浏览器断开不自动取消 Run；SSE 是订阅通道，不是执行本体。
-- Interrupt 与 Cancel 以 Run 和 Attempt 为条件进入 `cancelling`，同时撤销待决与已领取审批。重复停止等待同一结算。执行循环固定调度时的 Attempt，[调用上下文](../../../app/backend/src/application/runs/call_scope.py)由主子任务共享。HITL 退出后保留在途登记，继续时旧上下文仍禁止新增调用。停止超时不打断显式关流。Octop 在模型和工具入口校验停止信号，Shell 在进程启动前复核。
+- Interrupt 与 Cancel 以 Run 和 Attempt 为条件进入 `cancelling`，同时撤销待决与已领取审批。重复停止等待同一结算。执行循环固定调度时的 Attempt，[调用上下文](../../../app/backend/src/application/runs/call_scope.py)由主子任务共享。HITL 退出后保留在途登记，继续时旧上下文仍禁止新增调用。自然耗尽时生成器的 `finally` 可能在最后一次 `anext` 内执行。拉取与显式 `aclose` 共用在途登记。停止时等待流退出，宽限期到期后仍等待显式关流。强制中断未完成的拉取时保留未知结果。Octop 在模型和工具入口校验停止信号，Shell 在进程启动前复核。
 - 关流、在途调用与进程清理完成后，终态事务复核调用树、持久工具事件和副作用账本。Cancel 结果已知时进入 `cancelled`，Interrupt 进入带原因的 `interrupted`。缺少结果时两者均为 `interrupted` 并标记未知，禁止直接 Resume、Retry 或自动提升队列。
 - 已知中断仅允许审批水位后紧接当前 Attempt 的一条用户中断回执。符合显式恢复门禁时仍须重新申请审批。
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。

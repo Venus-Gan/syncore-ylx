@@ -357,6 +357,57 @@ async def test_cancel_at_hitl_waits_for_stream_finalizer(tmp_path, settings):
     assert store.get_run(run.id).status == "cancelled"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["cancel", "interrupt"])
+@pytest.mark.parametrize("outcome", ["closed", "timeout", "error"])
+async def test_stop_during_natural_text_finalizer(tmp_path, settings, control, outcome):
+    from domain.conversation_inputs import RunControlCommand
+    from errors import WorkbenchError
+
+    class Paused(TailRuntime):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            try:
+                yield {"type": "text", "content": "tail"}
+            finally:
+                self.entered.set()
+                await self.release.wait()
+                if outcome == "error":
+                    raise RuntimeError("stream cleanup failed")
+                self.closed = True
+
+    runtime = Paused(settings)
+    grace = 0.02 if outcome == "timeout" else 2
+    store, coordinator = make_coordinator(tmp_path, runtime, cancel_timeout_seconds=grace)
+    conversation, run = new_run(store)
+    attempt = store.current_attempt_id(run.id)
+    coordinator.start_run(run.id, "hello")
+    await asyncio.wait_for(runtime.entered.wait(), 2)
+    command = RunControlCommand("stop-at-tail", control, run.id, attempt, None, "web")
+    stop = asyncio.create_task(coordinator.apply_control(command))
+    try:
+        await asyncio.wait_for(runtime.stopping.wait(), 2)
+        assert store.get_run(run.id).status == "cancelling"
+        if outcome != "timeout":
+            runtime.release.set()
+        receipt = await asyncio.wait_for(stop, 2)
+    finally:
+        runtime.release.set()
+    unknown = outcome != "closed"
+    status = "interrupted" if unknown or control == "interrupt" else "cancelled"
+    assert runtime.closed == (not unknown)
+    assert receipt["error_code"] == ("run_unknown_side_effects" if unknown else None)
+    assert receipt["status"] == store.get_run(run.id).status == status
+    assert store.inputs_for_conversation(conversation.id) == [receipt]
+    assert store.attempt_unknown_side_effects(attempt) is unknown
+    terminal = store.durable_events(run.id, 0)[-1]
+    assert terminal.type == "run." + status
+    assert terminal.payload.get("unknown_side_effects", False) is unknown
+    if unknown:
+        with pytest.raises(WorkbenchError) as exc:
+            await coordinator.resume(run.id, attempt)
+        assert exc.value.code == "run_unknown_side_effects"
+
+
 def test_stop_rechecks_durable_evidence_in_terminal_transaction(tmp_path):
     store, _ = make_coordinator(tmp_path)
     _, run = new_run(store)

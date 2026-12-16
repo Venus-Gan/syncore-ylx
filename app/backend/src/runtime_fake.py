@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from a2ui_projector import table_message
-from application.runs.ports import AskExpertContext, file_release
+from application.runs.ports import AskExpertContext, file_release, stop_requested
 from approval_actions import resume_decision_value
 from config import Settings
 from domain.run_attempts import Checkpoint
@@ -187,6 +187,8 @@ class FakeRuntime:
         )
         for token in response:
             await asyncio.sleep(self.settings.stream_delay)
+            if stop_requested():
+                return
             yield {"type": "text", "content": token}
 
     def _write_fake_checkpoint(self, expert, conversation_id: str, run_id: str) -> None:

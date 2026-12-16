@@ -375,7 +375,7 @@ async def _async_client(settings: Settings, runtime):
             yield await authorize_async_client(client)
 
 
-async def test_expert_direct_run_can_be_cancelled(settings):
+async def test_expert_direct_run_forced_stop_requires_reconciliation(settings):
     runtime = BlockingRuntime(settings)
     async with _async_client(settings, runtime) as client:
         expert = await client.post(
@@ -401,4 +401,7 @@ async def test_expert_direct_run_can_be_cancelled(settings):
         assert cancelled.status_code == 200, cancelled.text
         await asyncio.wait_for(runtime.cancelled.wait(), timeout=2)
         final = await client.get(f"/api/workbench/runs/{run_id}")
-        assert final.json()["status"] == "cancelled"
+        # 运行时一直阻塞到 Host 强制取消，未确认生成器的自然清理。
+        assert final.json()["status"] == "interrupted"
+        assert final.json()["attempts"][0]["unknown_side_effects"]
+        assert cancelled.json()["control_receipt"]["error_code"] == "run_unknown_side_effects"

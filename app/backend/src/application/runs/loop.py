@@ -554,26 +554,14 @@ class ExecutionLoop:
                 if status not in {"waiting_for_approval", "cancelling"}:
                     self._approval_request_ids.pop(run.id, None)
 
-    @contextlib.asynccontextmanager
-    async def _closing_stream(self, stream):
-        scope = call_scope.get()
-        try:
-            yield
-        finally:
-            # aclose 运行生成器的 finally；宽限期只允许打断消费，不打断清理。
-            scope.closing_stream = True
-            try:
-                await stream.aclose()
-            except (Exception, asyncio.CancelledError):
-                scope.cleanup_failed = True
-                raise
-
     async def _consume_stream(self, run, runtime_request, message, resume_decision, attempt_id, started) -> bool:
         """在 executor 内关流，HITL 提前返回也须等待生成器 finally 和在途清理。"""
         first_delta_logged = False
         stream = self.runtime.stream(runtime_request, run.conversation_id, run.id, message, resume_decision)
-        async with self._closing_stream(stream):
-            async for event in stream:
+        scope = call_scope.get()
+        assert scope is not None
+        async with contextlib.aclosing(scope.events(stream)) as events:
+            async for event in events:
                 event_type = event.get("type")
                 if (run.id, attempt_id) in self._stops and event_type not in ("tool.completed", "tool.failed", "usage"):
                     continue
@@ -1080,6 +1068,9 @@ class ExecutionLoop:
                 await asyncio.wait_for(asyncio.shield(task), timeout=self.cancel_timeout_seconds)
             except TimeoutError:
                 if scope is None or not scope.closing_stream:
+                    if scope is not None and scope.reading_stream:
+                        # 拉取可能正在执行自然关流，强制打断后 aclose 成功也不能证明清理已完成。
+                        scope.cleanup_failed = True
                     logger.warning(
                         "runtime cancel exceeded grace; cancelling host task",
                         extra={"event": "run.cancel_timeout"},

@@ -59,6 +59,8 @@
 | `/cancel` | 可省略 | 200。资源结清后返回 `cancelled`。关流、调用或证据结算不完整时两种停止均返回 `interrupted`，回执含 `run_unknown_side_effects`，先[对账](#shell-逐项对账)。 |
 | `/retry` | 可省略 | 202。以最新终态 Attempt 为目标，复核会话占用和对账结果。回执 `accepted` 与新 Attempt 同时提交，`result_attempt_id` 标识新执行。 |
 
+纯文本已经显示完毕时，运行时可能仍在清理最后一段流。停止会等待清理。若宽限期结束后被迫打断流拉取，或清理抛出异常，即使随后关闭流未报错，也按 `interrupted` 和 `unknown_side_effects=true` 处理。此时不能直接 Resume。
+
 控制回执与[会话输入](#会话控制输入)共享顺序，可经 `GET inputs` 查询。受理后停止回执为 `cancelling`，最终回执随终态提交。先受理的停止决定结算方式，重复停止等待同一结果。已结束的目标保留原终态。同键同内容重放返回原回执和 `idempotent_replay=true`，不再执行操作。即使 Run 已有更新的 Attempt，回执仍指向原目标。
 
 - 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。

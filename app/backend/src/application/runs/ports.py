@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from application.runs.call_scope import stop_requested as stop_requested
 from application.runs.call_scope import track_call as track_call
 from domain.run_attempts import Checkpoint, ResumeDecision
 from domain.toolchain import ToolchainGrant

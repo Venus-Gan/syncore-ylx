@@ -2,9 +2,10 @@
 
 import asyncio
 import contextlib
+import threading
 
 import pytest
-from test_g3b_cancel_delete_recovery import make_coordinator, new_run
+from test_g3b_cancel_delete_recovery import make_coordinator, make_store, new_run
 from test_h4_r1_side_effect_api import _request_entry
 from test_h4_r2_persistent_queue import _active_run, _input
 from test_host_logging import _logs
@@ -357,6 +358,27 @@ async def test_cancel_at_hitl_waits_for_stream_finalizer(tmp_path, settings):
     assert store.get_run(run.id).status == "cancelled"
 
 
+class NaturalTailRuntime(TailRuntime):
+    def __init__(self, settings, outcome):
+        super().__init__(settings)
+        self.outcome = outcome
+        self.cancel_calls = 0
+
+    def cancel(self, expert, conversation_id):
+        self.cancel_calls += 1
+        super().cancel(expert, conversation_id)
+
+    async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+        try:
+            yield {"type": "text", "content": "tail"}
+        finally:
+            self.entered.set()
+            await self.release.wait()
+            if self.outcome == "error":
+                raise RuntimeError("stream cleanup failed")
+            self.closed = True
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("control", ["cancel", "interrupt"])
 @pytest.mark.parametrize("outcome", ["closed", "timeout", "error"])
@@ -364,18 +386,7 @@ async def test_stop_during_natural_text_finalizer(tmp_path, settings, control, o
     from domain.conversation_inputs import RunControlCommand
     from errors import WorkbenchError
 
-    class Paused(TailRuntime):
-        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
-            try:
-                yield {"type": "text", "content": "tail"}
-            finally:
-                self.entered.set()
-                await self.release.wait()
-                if outcome == "error":
-                    raise RuntimeError("stream cleanup failed")
-                self.closed = True
-
-    runtime = Paused(settings)
+    runtime = NaturalTailRuntime(settings, outcome)
     grace = 0.02 if outcome == "timeout" else 2
     store, coordinator = make_coordinator(tmp_path, runtime, cancel_timeout_seconds=grace)
     conversation, run = new_run(store)
@@ -406,6 +417,74 @@ async def test_stop_during_natural_text_finalizer(tmp_path, settings, control, o
         with pytest.raises(WorkbenchError) as exc:
             await coordinator.resume(run.id, attempt)
         assert exc.value.code == "run_unknown_side_effects"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["cancel", "interrupt"])
+@pytest.mark.parametrize("outcome", ["error", "closed"])
+async def test_stop_replay_after_busy_terminal_write(tmp_path, settings, control, outcome):
+    from application.sqlite_write_worker import SQLiteWriteWorker
+    from coordinator import RunCoordinator
+    from domain.conversation_inputs import RunControlCommand
+    from errors import WorkbenchError
+
+    runtime = NaturalTailRuntime(settings, outcome)
+    store = make_store(tmp_path)
+    worker = SQLiteWriteWorker(max_pending=1)
+    coordinator = RunCoordinator(store, runtime, sqlite_write_worker=worker, cancel_timeout_seconds=2)
+    conversation, run = new_run(store)
+    attempt = store.current_attempt_id(run.id)
+    command = RunControlCommand("stop-full-worker", control, run.id, attempt, None, "web")
+    occupied, release = threading.Event(), threading.Event()
+
+    def occupy_slot():
+        occupied.set()
+        assert release.wait(5)
+
+    try:
+        coordinator.start_run(run.id, "hello")
+        await asyncio.wait_for(runtime.entered.wait(), 2)
+        stop = asyncio.create_task(coordinator.apply_control(command))
+        await asyncio.wait_for(runtime.stopping.wait(), 2)
+        busy = worker.submit(occupy_slot)
+        try:
+            assert await asyncio.to_thread(occupied.wait, 2)
+            runtime.release.set()
+            with pytest.raises(WorkbenchError) as exc:
+                await asyncio.wait_for(stop, 2)
+            assert (exc.value.status_code, exc.value.code) == (503, "sqlite_write_worker_busy")
+            assert store.get_run(run.id).status == "cancelling"
+            assert store.inputs_for_conversation(conversation.id)[0]["status"] == "cancelling"
+        finally:
+            release.set()
+            await busy
+
+        unknown = outcome == "error"
+        status = "interrupted" if unknown or control == "interrupt" else "cancelled"
+        if not unknown:
+            # 另一种停止命令也只能接续首次停止，不能改写原意。
+            opposite = "interrupt" if control == "cancel" else "cancel"
+            other = RunControlCommand("another-stop", opposite, run.id, attempt, None, "web")
+            assert (await coordinator.apply_control(other))["status"] == status
+        replay = await coordinator.apply_control(command)
+        assert replay["idempotent_replay"] is True
+        assert replay["error_code"] == ("run_unknown_side_effects" if unknown else None)
+        assert replay["status"] == store.get_run(run.id).status == status
+        assert store.attempt_unknown_side_effects(attempt) is unknown
+        assert store.inputs_for_conversation(conversation.id)[0] == {**replay, "idempotent_replay": False}
+        assert await coordinator.apply_control(command) == replay
+        assert runtime.cancel_calls == 1
+        if unknown:
+            with pytest.raises(WorkbenchError) as exc:
+                await coordinator.resume(run.id, attempt)
+            assert exc.value.code == "run_unknown_side_effects"
+        [terminal] = [e for e in store.durable_events(run.id, 0) if e.type in {"run.interrupted", "run.cancelled"}]
+        assert terminal.type == "run." + status
+        assert terminal.payload["reason"] == control + "_requested"
+        assert terminal.payload.get("unknown_side_effects", False) is unknown
+    finally:
+        runtime.release.set()
+        await coordinator.close()
 
 
 def test_stop_rechecks_durable_evidence_in_terminal_transaction(tmp_path):
@@ -603,8 +682,6 @@ async def test_fake_and_octop_early_stream_close_releases_inner_stream(settings)
 
 @pytest.mark.parametrize("control", ["interrupt", "cancel", "retry"])
 def test_control_worker_full_returns_documented_503(client, control):
-    import threading
-
     _, run = _active_run(client)
     if control == "retry":
         client.app.state.store.transition(run["id"], "running", "failed")

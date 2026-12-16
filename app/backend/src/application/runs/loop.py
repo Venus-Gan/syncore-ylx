@@ -234,6 +234,16 @@ class _WorkerRunSnapshot:
         return cls(id=record.id, status=record.status, seq=record.seq)
 
 
+@dataclass(slots=True)
+class _StopState:
+    # 同一 Attempt 的停止可跨多次终态写入尝试，只有在途任务由并发请求共享。
+    reason: str
+    operation_id: str | None
+    task: asyncio.Task[None] | None = None
+    drained: bool = False
+    unknown: bool = False
+
+
 class ExecutionLoop:
     """一次 Run 的流消费、draft、取消和终态结算；不拥有事件缓冲或 HTTP。"""
 
@@ -262,7 +272,7 @@ class ExecutionLoop:
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
         self._terminal_locks: dict[str, asyncio.Lock] = {}
         self._scopes: dict[tuple[str, str], CallScope] = {}
-        self._stops: dict[tuple[str, str], asyncio.Task] = {}
+        self._stops: dict[tuple[str, str], _StopState] = {}
         self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
         self.admission = admission
@@ -731,7 +741,7 @@ class ExecutionLoop:
     async def wait_for_settlement(self, run_id: str) -> None:
         # 终态写入可见时，对账和事件发布仍持有此锁。等待时不能持会话锁。
         async with self._terminal_lock(run_id):
-            stops = [task for (owner, _), task in self._stops.items() if owner == run_id]
+            stops = [stop.task for (owner, _), stop in self._stops.items() if owner == run_id and stop.task is not None]
         for task in stops:
             await await_settled_task(task)
 
@@ -908,7 +918,8 @@ class ExecutionLoop:
                 or self.store.current_attempt_id(run.id) != attempt_id
             ):
                 return False
-            expected = "cancelling" if (run.id, attempt_id) in self._stops else ACTIVE_STATUSES
+            stop = self._stops.get((run.id, attempt_id))
+            expected = "cancelling" if stop else ACTIVE_STATUSES
             resolved = target or ("interrupted" if self.pending_tool_calls.get(run.id) else "cancelled")
             # Host Shell 由 Journal 直接发布，不一定出现在 runtime 的 pending_tool_calls。
             if self._has_unknown_invocation(run.id, attempt_id) or self.store.has_unsettled_side_effects(
@@ -927,6 +938,8 @@ class ExecutionLoop:
                 resolved = payload["status"] = "interrupted"
                 payload["unknown_side_effects"] = True
                 error = "变更证据结算未完成，请先对账"
+            if stop and payload.get("unknown_side_effects"):
+                stop.unknown = True
             if self.store.get_run(run.id).status in TERMINAL_STATUSES:
                 return False
             with self._pending_publication(run.id):
@@ -1013,8 +1026,8 @@ class ExecutionLoop:
                     return receipt
             elif attempt_id != self.store.current_attempt_id(run_id):
                 raise WorkbenchError("control_target_conflict", "停止目标已不是当前 Attempt")
-            task = self._stops.get(key)
-            if task is None:
+            stop = self._stops.get(key)
+            if stop is None:
                 if run.status in TERMINAL_STATUSES:
                     return
                 if command is None and run.status != "cancelling":
@@ -1031,14 +1044,16 @@ class ExecutionLoop:
                         cancellation = exc
                 if scope := self._scopes.get(key):
                     scope.stopping = True
-                # 先占有该 Attempt 的停止权，再释放短锁等待运行时及进程回收。
+                stop = self._stops[key] = _StopState(
+                    reason="interrupt_requested" if interrupt else "cancel_requested",
+                    operation_id=command.operation_id if command else run.operation_id,
+                )
+            if stop.task is None:
                 ids = _run_ids(run, attempt_id)
-                if command is not None:
-                    ids["operation_id"] = command.operation_id
+                ids["operation_id"] = stop.operation_id
                 with log_context(**ids):
-                    task = asyncio.create_task(self._cancel_runtime(run, attempt_id, interrupt, scope))
-                self._stops[key] = task
-                task.add_done_callback(lambda _: self._stops.pop(key, None))
+                    stop.task = asyncio.create_task(self._cancel_runtime(run, attempt_id, stop))
+            task = stop.task
         await await_settled_task(task)
         if cancellation is not None:
             raise cancellation
@@ -1047,20 +1062,38 @@ class ExecutionLoop:
             return {**final, "idempotent_replay": receipt["idempotent_replay"]}
         return None
 
-    async def _cancel_runtime(self, run, attempt_id: str, interrupt: bool, scope: CallScope | None) -> None:
-        run_id = run.id
-        task = self.tasks.get(run_id)
+    async def _cancel_runtime(self, run, attempt_id: str, stop: _StopState) -> None:
+        key = (run.id, attempt_id)
+        try:
+            if not stop.drained:
+                await self._drain_runtime(run, self._scopes.get(key), stop)
+                stop.drained = True
+            request_ids = self._approval_request_ids.get(run.id, (None, None))
+            with request_log_context(*request_ids), log_context(operation_id=run.operation_id):
+                await self._settle_cancel(
+                    run, stop.reason, "interrupted" if stop.unknown else None, attempt_id=attempt_id
+                )
+        finally:
+            # 终态事务未提交时只释放任务。重放沿用首次停止和清理证据，不重复调用 Runtime。
+            stop.task = None
+            current = self.store.current_attempt_id(run.id) == attempt_id
+            if not current or self.store.get_run(run.id).status in TERMINAL_STATUSES:
+                self._stops.pop(key, None)
+                self._scopes.pop(key, None)
+                if current:
+                    self._approval_request_ids.pop(run.id, None)
+                    self.pending_tool_calls.pop(run.id, None)
 
-        reason = "interrupt_requested" if interrupt else "cancel_requested"
-        logger.info("run stop requested", extra={"event": "run." + reason})
-        cancel_failed = False
+    async def _drain_runtime(self, run, scope: CallScope | None, stop: _StopState) -> None:
+        task = self.tasks.get(run.id)
+        logger.info("run stop requested", extra={"event": "run." + stop.reason})
         if task is not None or scope is not None:
             conversation = self.store.get_conversation(run.conversation_id)
             expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)
             try:
                 self.runtime.cancel(expert, run.conversation_id)
             except Exception:
-                cancel_failed = True
+                stop.unknown = True
                 logger.exception("runtime cancel failed", extra={"event": "run.cancel_runtime_failed"})
         if task and not task.done():
             # 先等 Runtime 协作停止；超过有界窗口才取消 Host task 兜底。
@@ -1078,19 +1111,9 @@ class ExecutionLoop:
                     task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-        current = self.store.get_run(run_id)
         if scope is not None:
             await scope.drain(self.cancel_timeout_seconds)
-            self._scopes.pop((run_id, attempt_id), None)
-        if self.store.current_attempt_id(run_id) != attempt_id:
-            return
-        request_ids = self._approval_request_ids.pop(run_id, (None, None))
-        if current.status in ACTIVE_STATUSES:
-            with request_log_context(*request_ids), log_context(operation_id=run.operation_id):
-                incomplete = cancel_failed or (scope and scope.cleanup_failed)
-                await self._settle_cancel(run, reason, "interrupted" if incomplete else None, attempt_id=attempt_id)
-        if self.store.current_attempt_id(run_id) == attempt_id:
-            self.pending_tool_calls.pop(run_id, None)
+            stop.unknown |= scope.cleanup_failed
 
     async def close(self) -> None:
         self.closing = True

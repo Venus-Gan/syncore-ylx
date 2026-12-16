@@ -63,7 +63,7 @@
 
 控制回执与[会话输入](#会话控制输入)共享顺序，可经 `GET inputs` 查询。受理后停止回执为 `cancelling`，最终回执随终态提交。先受理的停止决定结算方式，重复停止等待同一结果。已结束的目标保留原终态。同键同内容重放返回原回执和 `idempotent_replay=true`，不再执行操作。即使 Run 已有更新的 Attempt，回执仍指向原目标。
 
-- 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。
+- 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。若停止已受理且仍为 `cancelling`，重试会沿用首次停止意图和已有清理结果，继续结算。关流失败仍须按未知结果处理。若终态已提交，同键重放直接返回原回执。
 - 409 `operation_id_conflict` 表示同键改换操作、来源、目标或期望版本。`control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投。`run_unknown_side_effects` 要求先对账。
 - 旧客户端可省略操作 ID，由 Host 分配独立 ID。无体 Cancel、Retry 仅在唯一且编号为 1 的 Attempt 上兼容，缺少目标或已有后续 Attempt 时返回 409。旧客户端丢失响应后应先查询状态。先升级 Host，再启用新调用。回退前停用新请求并保留数据库副本，旧 Host 不识别控制回执。沿用 [0037](../runbooks/0037-persistent-queue.md) 和 RunEvent v1。
 

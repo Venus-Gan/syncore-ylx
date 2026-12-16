@@ -25,9 +25,11 @@ from application.sqlite_write_worker import (
     run_sqlite_write,
 )
 from approval_actions import normalize_hitl_event
+from domain.conversation_inputs import ConversationInputCommand
 from domain.execution import TERMINAL_STATUSES
 from domain.run_attempts import ResumeDecision
 from domain.side_effect import SideEffectSettlement
+from errors import WorkbenchError
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
 
@@ -91,6 +93,7 @@ class RunCoordinator:
             cancel_timeout_seconds=cancel_timeout_seconds,
             ask_expert=self.ask_expert,
             write_worker=sqlite_write_worker,
+            admission=self.admission,
         )
 
     def attach_change_sets(self, manager) -> None:
@@ -187,6 +190,45 @@ class RunCoordinator:
 
     async def cancel(self, run_id: str) -> None:
         await self.loop.cancel(run_id)
+
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
+        async with self.admission.locked_conversations({conversation_id}):
+            return await run_sqlite_write(
+                self.sqlite_write_worker,
+                lambda: self.store.submit_input(conversation_id, command),
+            )
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict:
+        def start(promoted):
+            if promoted is not None:
+                run, message = promoted
+                self.start_run(run.id, message)
+
+        try:
+            promoted = await continue_after_settled_write(
+                self.admission.confirm_input(conversation_id, input_id), start
+            )
+        except WorkbenchError:
+            raise
+        except Exception as exc:
+            # 数据库错误可能带有输入正文。保留回执，允许按同一 ID 重试。
+            logger.error(
+                "queued input confirmation failed",
+                extra={
+                    "event": "queue.promotion_failed",
+                    "conversation_id": conversation_id,
+                    "context": {"error_type": type(exc).__name__},
+                },
+            )
+            raise WorkbenchError("queue_promotion_failed", "队首投递失败，请稍后重试", 503) from None
+        receipt = self.store.input_receipt(conversation_id, input_id)
+        return {**receipt, "idempotent_replay": promoted is None}
+
+    def input_capabilities(self, conversation_id: str) -> dict:
+        return self.store.input_capabilities(conversation_id)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.store.inputs_for_conversation(conversation_id)
 
     async def resume(self, run_id: str, attempt_id: str | None = None) -> None:
         async with self.journal.serialize_publication(run_id):

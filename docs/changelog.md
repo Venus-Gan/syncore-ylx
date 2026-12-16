@@ -2,6 +2,11 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 持久 Queue
+
+- [工作台](history/agent-workbench/2026-12.md)新增[会话控制输入](contracts/README.md#会话控制输入)及生成类型。先升级 Host 至 [0037](runbooks/0037-persistent-queue.md)，再启用客户端排队。存在回执时禁止直接降级。
+- 新增 Steer 能力预读和逐条确认保留队首。修复终态广播后普通 Run 插队及跨 Run、Queue、Steer 的操作 ID 冲突，沿用 0037 表结构。
+
 ## 2026-12-16 — H4 显式恢复
 
 - [工作台](history/agent-workbench/2026-12.md)支持从已验证的审批断点显式恢复，保留旧 Attempt，重新请求授权。升级至 [0035](runbooks/0035-resume-checkpoint.md) 后可记录新证据。新增 [HTTP 接口](contracts/README.md#工作台显式恢复)与 TypeScript 类型，原 Retry 保持兼容。

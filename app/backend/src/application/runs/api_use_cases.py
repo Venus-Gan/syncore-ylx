@@ -13,6 +13,7 @@ from application.runs.api_ports import (
 )
 from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from domain.conversation_inputs import ConversationInputCommand
 from domain.side_effect import SideEffectSettlement
 from errors import ConflictError, ValidationError
 
@@ -24,6 +25,9 @@ class RunQueries:
         self.runs = runs
         self.event_source = events
         self.traces = traces
+
+    def input_log_ids(self, conversation_id: str, input_id: str) -> dict[str, str]:
+        return self.runs.input_log_ids(conversation_id, input_id)
 
     def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
         return self.runs.side_effect_log_ids(run_id, effect_id)
@@ -66,6 +70,18 @@ class RunCommands:
     async def action(self, conversation_id: str, operation_id: str, action: dict) -> RunAdmissionResult:
         message = "请处理这个 A2UI action：" + json.dumps(action, ensure_ascii=False)
         return await self.create(conversation_id, operation_id, message)
+
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
+        return await self.control.submit_input(conversation_id, command)
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict:
+        return await self.control.confirm_input(conversation_id, input_id)
+
+    def input_capabilities(self, conversation_id: str) -> dict:
+        return self.control.input_capabilities(conversation_id)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.control.inputs(conversation_id)
 
     async def cancel(self, run_id: str) -> None:
         await self.control.cancel(run_id)

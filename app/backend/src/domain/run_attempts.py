@@ -8,7 +8,56 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedRun:
+    """准入写事务返回的不可变 Run 快照，不携带 ORM 记录跨线程。"""
+
+    id: str
+    conversation_id: str
+    operation_id: str
+    status: str
+    seq: int
+    error: str | None
+    workspace_id: str | None
+    runtime_id: str | None
+    scope_kind: str | None
+    scope_id: str | None
+    provider_id: str | None
+    model: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    a2ui_enabled: bool
+    runtime_revision: int
+    config_hash: str
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_record(cls, record: Any) -> AdmittedRun:
+        return cls(
+            id=record.id,
+            conversation_id=record.conversation_id,
+            operation_id=record.operation_id,
+            status=record.status,
+            seq=record.seq,
+            error=record.error,
+            workspace_id=record.workspace_id,
+            runtime_id=record.runtime_id,
+            scope_kind=record.scope_kind,
+            scope_id=record.scope_id,
+            provider_id=record.provider_id,
+            model=record.model,
+            thinking=record.thinking,
+            reasoning_level=record.reasoning_level,
+            a2ui_enabled=record.a2ui_enabled,
+            runtime_revision=record.runtime_revision,
+            config_hash=record.config_hash,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
 
 
 @dataclass(frozen=True, slots=True)

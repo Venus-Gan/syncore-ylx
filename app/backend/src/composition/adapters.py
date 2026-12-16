@@ -54,6 +54,7 @@ from composition.records import (
     workspace_view,
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
+from domain.conversation_inputs import ConversationInputCommand
 from domain.shell import ShellApprovalError
 from domain.side_effect import SideEffectSettlement
 from errors import WorkbenchError
@@ -953,6 +954,18 @@ class RunControlAdapter:
     async def cancel(self, run_id: str) -> None:
         await self.coordinator.cancel(run_id)
 
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
+        return await self.coordinator.submit_input(conversation_id, command)
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict:
+        return await self.coordinator.confirm_input(conversation_id, input_id)
+
+    def input_capabilities(self, conversation_id: str) -> dict:
+        return self.coordinator.input_capabilities(conversation_id)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.coordinator.inputs(conversation_id)
+
     async def resume(self, run_id: str, attempt_id: str | None) -> None:
         await self.coordinator.resume(run_id, attempt_id)
 
@@ -993,6 +1006,15 @@ class RunControlAdapter:
 class RunReaderAdapter:
     def __init__(self, store: Any):
         self.store = store
+
+    def input_log_ids(self, conversation_id: str, input_id: str) -> dict[str, str]:
+        receipt = self.store.input_receipt(conversation_id, input_id)
+        return {
+            "conversation_id": conversation_id,
+            "operation_id": receipt["operation_id"],
+            "run_id": receipt["target_run_id"],
+            "attempt_id": receipt["target_attempt_id"],
+        }
 
     def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
         return self.store.side_effect_log_ids(run_id, effect_id)

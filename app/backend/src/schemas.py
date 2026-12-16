@@ -724,6 +724,48 @@ class RunCreateResult(BaseModel):
     idempotent_replay: bool = False
 
 
+class ConversationInputCapabilities(BaseModel):
+    target_run_id: str | None
+    target_attempt_id: str | None
+    expected_run_seq: int | None
+    queue_available: bool
+    steer_available: Literal[False]
+    steer_error_code: Literal["steer_unavailable"]
+
+
+class ConversationInputCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["queue", "steer"]
+    operation_id: str = Field(min_length=8, max_length=120)
+    message: str = Field(min_length=1, max_length=20000)
+    target_run_id: str = Field(min_length=1, max_length=32)
+    target_attempt_id: str = Field(min_length=1, max_length=32)
+    expected_run_seq: int = Field(ge=0)
+    source: Literal["web", "desktop", "headless", "automation"] = "web"
+
+
+class ConversationInputReceipt(BaseModel):
+    id: str
+    conversation_id: str
+    operation_id: str
+    kind: Literal["queue", "steer"]
+    message: str
+    sequence: int
+    target_run_id: str
+    target_attempt_id: str
+    ready_after_attempt_id: str
+    expected_run_seq: int
+    source: str
+    status: Literal["queued", "consumed", "unavailable"]
+    error_code: Literal["steer_unavailable"] | None = None
+    consumed_run_id: str | None = None
+    claimed_at: str | None = None
+    consumed_at: str | None = None
+    created_at: str
+    updated_at: str
+    idempotent_replay: bool = False
+
+
 class ResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     attempt_id: str = Field(min_length=1, max_length=32)

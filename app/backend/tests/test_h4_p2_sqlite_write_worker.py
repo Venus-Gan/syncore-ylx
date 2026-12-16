@@ -371,8 +371,10 @@ async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_a
 
 
 @pytest.mark.asyncio
-async def test_retry_queued_before_terminal_commit_waits_for_old_task(tmp_path, settings):
+@pytest.mark.parametrize("queued", [False, True])
+async def test_retry_queued_before_terminal_commit_waits_for_old_task(tmp_path, settings, queued):
     from coordinator import RunCoordinator
+    from domain.conversation_inputs import ConversationInputCommand
     from runtime_fake import FakeRuntime
 
     store = _store(tmp_path)
@@ -381,6 +383,19 @@ async def test_retry_queued_before_terminal_commit_waits_for_old_task(tmp_path, 
     coordinator = RunCoordinator(store, FakeRuntime(settings), sqlite_write_worker=worker)
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-retry-before-commit-12345678", "hello")
+    if queued:
+        await coordinator.submit_input(
+            conversation.id,
+            ConversationInputCommand(
+                operation_id="h4-p2-before-commit-queue",
+                kind="queue",
+                message="queued",
+                target_run_id=run.id,
+                target_attempt_id=store.current_attempt_id(run.id),
+                expected_run_seq=run.seq,
+                source="web",
+            ),
+        )
     original_transition = store.transition
     entered = threading.Event()
     release = threading.Event()
@@ -401,13 +416,23 @@ async def test_retry_queued_before_terminal_commit_waits_for_old_task(tmp_path, 
         execution = coordinator.tasks[run.id]
         assert await asyncio.to_thread(entered.wait, 1)
         retry = asyncio.create_task(coordinator.retry(run.id))
-        for _ in range(200):
-            if worker.pending_count >= 2:
-                break
-            await asyncio.sleep(0.005)
-        assert worker.pending_count == 2
+        # 成功提交与队首领取共用会话锁，Retry 在准入前等待，不占第二个写槽。
+        await asyncio.sleep(0)
         assert not retry.done()
+        assert worker.pending_count == 1
+        assert len(store.attempts_for_run(run.id)) == 1
         release.set()
+        if queued:
+            with pytest.raises(WorkbenchError) as conflict:
+                await asyncio.wait_for(retry, timeout=5)
+            assert conflict.value.code == "run_retry_active"
+            await asyncio.wait_for(execution, timeout=5)
+            assert len(store.attempts_for_run(run.id)) == 1
+            [receipt] = coordinator.inputs(conversation.id)
+            assert receipt["status"] == "consumed"
+            assert receipt["consumed_run_id"] != run.id
+            await asyncio.gather(*coordinator.tasks.values())
+            return
         await asyncio.wait_for(retry, timeout=5)
         await asyncio.wait_for(execution, timeout=5)
         next_task = coordinator.tasks.get(run.id)

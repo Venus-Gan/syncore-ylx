@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -10,59 +9,11 @@ from application.runs.expert import effective_expert
 from application.runs.locking import locked_many
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
+from domain.conversation_inputs import CompletedAttempt, ConfirmInput
 from domain.policy import workspace_sandbox_policy
-from domain.run_attempts import CommittedApproval, ModelSelection
+from domain.run_attempts import AdmittedRun, CommittedApproval, ModelSelection
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 from errors import ConflictError, WorkbenchError
-
-
-@dataclass(frozen=True, slots=True)
-class AdmittedRun:
-    """准入写事务返回的不可变 Run 快照，不携带 ORM 记录跨线程。"""
-
-    id: str
-    conversation_id: str
-    operation_id: str
-    status: str
-    seq: int
-    error: str | None
-    workspace_id: str | None
-    runtime_id: str | None
-    scope_kind: str | None
-    scope_id: str | None
-    provider_id: str | None
-    model: str | None
-    thinking: bool | None
-    reasoning_level: str | None
-    a2ui_enabled: bool
-    runtime_revision: int
-    config_hash: str
-    created_at: str
-    updated_at: str
-
-    @classmethod
-    def from_record(cls, record: Any) -> AdmittedRun:
-        return cls(
-            id=record.id,
-            conversation_id=record.conversation_id,
-            operation_id=record.operation_id,
-            status=record.status,
-            seq=record.seq,
-            error=record.error,
-            workspace_id=record.workspace_id,
-            runtime_id=record.runtime_id,
-            scope_kind=record.scope_kind,
-            scope_id=record.scope_id,
-            provider_id=record.provider_id,
-            model=record.model,
-            thinking=record.thinking,
-            reasoning_level=record.reasoning_level,
-            a2ui_enabled=record.a2ui_enabled,
-            runtime_revision=record.runtime_revision,
-            config_hash=record.config_hash,
-            created_at=record.created_at,
-            updated_at=record.updated_at,
-        )
 
 
 def _immutable_admission(result: tuple[Any, bool]) -> tuple[AdmittedRun, bool]:
@@ -104,6 +55,21 @@ class AdmissionStore(Protocol):
         *,
         toolchain: ToolchainGrant | None = None,
     ) -> tuple[Any, bool]: ...
+
+    def input_receipt(self, conversation_id: str, input_id: str) -> dict: ...
+
+    def queue_head_ready(self, conversation_id: str, attempt_id: str) -> bool: ...
+
+    def promote_queued_input(
+        self,
+        conversation_id: str,
+        trigger: CompletedAttempt | ConfirmInput,
+        *,
+        runtime_request,
+        composition,
+        identity,
+        toolchain,
+    ) -> tuple[AdmittedRun, str] | None: ...
 
     def resume_checkpoint(self, run_id: str) -> tuple: ...
 
@@ -150,6 +116,57 @@ class RunAdmission:
         """先持有会话锁，再在运行身份锁内冻结配置并持久化 Run。"""
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
+
+    async def promote_queued_input(self, completed_run_id: str, attempt_id: str) -> tuple[AdmittedRun, str] | None:
+        """只为当前待投递的队首准备执行环境，写事务内重新校验完成条件。"""
+        completed = self.store.get_run(completed_run_id)
+        async with self.locked_conversations({completed.conversation_id}):
+            return await self.promote_locked(completed, attempt_id)
+
+    async def promote_locked(self, completed, attempt_id: str) -> tuple[AdmittedRun, str] | None:
+        """调用方已持有会话锁，普通 Run 不得在成功提交与队首领取之间插入。"""
+        conversation_id = completed.conversation_id
+        if not self.store.queue_head_ready(conversation_id, attempt_id):
+            return None
+        return await self._deliver_locked(conversation_id, CompletedAttempt(completed.id, attempt_id))
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> tuple[AdmittedRun, str] | None:
+        async with self.locked_conversations({conversation_id}):
+            receipt = self.store.input_receipt(conversation_id, input_id)
+            if receipt["status"] == "consumed":
+                return None
+            if receipt["status"] != "queued" or self.store.active_run_for_conversation(conversation_id):
+                raise ConflictError("control_target_conflict", "仅空闲会话可确认待投递队首")
+            promoted = await self._deliver_locked(conversation_id, ConfirmInput(input_id))
+            if promoted is None:
+                raise ConflictError("control_target_conflict", "会话或队首已变化，无法确认")
+            return promoted
+
+    async def _deliver_locked(
+        self, conversation_id: str, trigger: CompletedAttempt | ConfirmInput
+    ) -> tuple[AdmittedRun, str] | None:
+        identity = self.store.runtime_identity_for_conversation(self.store.get_conversation(conversation_id))
+        lock_ids = self._lock_ids_for_identity(identity)
+        async with self.locked_runtimes(lock_ids):
+            current = self.store.get_conversation(conversation_id)
+            if current.archived_at is not None:
+                return None
+            resolved = self._resolve_locked(current, lock_ids)
+            if resolved is None:
+                return None
+            composition, identity = resolved
+            toolchain, runtime_request = await self._prepare_execution(identity, current)
+            return await run_sqlite_write(
+                self.write_worker,
+                lambda: self.store.promote_queued_input(
+                    conversation_id,
+                    trigger,
+                    runtime_request=runtime_request,
+                    composition=composition,
+                    identity=identity,
+                    toolchain=toolchain,
+                ),
+            )
 
     async def resume_run(self, run_id: str, attempt_id: str | None) -> CommittedApproval:
         run = self.store.get_run(run_id)
@@ -228,29 +245,8 @@ class RunAdmission:
         request = await self.runtime.prepare_request(effective_expert(identity, current), **options)
         return grant, request
 
-    async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
-        while True:
-            conversation = self.store.get_conversation(conversation_id)
-            initial_identity = self.store.runtime_identity_for_conversation(conversation)
-            lock_ids = self._lock_ids_for_identity(initial_identity)
-            async with self.locked_runtimes(lock_ids):
-                result = await self._admit_run_in_locked(conversation_id, operation_id, message, lock_ids)
-                if result is not None:
-                    return result
-
-    async def _admit_run_in_locked(
-        self, conversation_id: str, operation_id: str, message: str, lock_ids: set[str]
-    ) -> tuple | None:
-        """在已持有的锁内复核身份；锁集合变化返回 None 让外层全放后重取。"""
-        current = self.store.get_conversation(conversation_id)
-        if current.archived_at is not None:
-            raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
-        # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
-        if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
-            return await run_sqlite_write(
-                self.write_worker,
-                lambda: _immutable_admission(self.store.create_run(conversation_id, operation_id, message)),
-            )
+    def _resolve_locked(self, current, lock_ids):
+        conversation_id = current.id
         # 锁外到锁内的等待窗口里运行身份可能已更新；锁 ID 可以使用初始身份，
         # 但进入临界区后必须按当前所有权重新解析，不能复用旧快照。
         composition, identity = self.store.resolve_run_composition(current)
@@ -275,6 +271,35 @@ class RunAdmission:
             workspace = self.store.get_workspace(identity.workspace_id)
             if workspace.archived_at is not None:
                 raise ConflictError("workspace_archived", "所属工作区已归档，请先恢复")
+        return composition, identity
+
+    async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
+        while True:
+            conversation = self.store.get_conversation(conversation_id)
+            initial_identity = self.store.runtime_identity_for_conversation(conversation)
+            lock_ids = self._lock_ids_for_identity(initial_identity)
+            async with self.locked_runtimes(lock_ids):
+                result = await self._admit_run_in_locked(conversation_id, operation_id, message, lock_ids)
+                if result is not None:
+                    return result
+
+    async def _admit_run_in_locked(
+        self, conversation_id: str, operation_id: str, message: str, lock_ids: set[str]
+    ) -> tuple | None:
+        """在已持有的锁内复核身份；锁集合变化返回 None 让外层全放后重取。"""
+        current = self.store.get_conversation(conversation_id)
+        if current.archived_at is not None:
+            raise ConflictError("conversation_archived", "会话已归档，请先恢复后再运行")
+        # 幂等重放先于当前组合解析；已归档执行者不能污染已存在 Run 的结果。
+        if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
+            return await run_sqlite_write(
+                self.write_worker,
+                lambda: _immutable_admission(self.store.create_run(conversation_id, operation_id, message)),
+            )
+        resolved = self._resolve_locked(current, lock_ids)
+        if resolved is None:
+            return None
+        composition, identity = resolved
         if self.store.find_run_by_operation(conversation_id, operation_id) is not None:
             return await run_sqlite_write(
                 self.write_worker,

@@ -18,6 +18,31 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 会话控制输入
+
+本地授权后使用 `POST /api/workbench/conversations/{conversation_id}/inputs`。Host 以 [FastAPI](../../app/backend/src/api/routes/conversations.py) 为事实源，导出 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 与 [TypeScript](../../packages/typescript/types/workbench-api.ts)。客户端从 Run 读取 `id`、`active_attempt_id` 和 `seq`，分别提交为 `target_run_id`、`target_attempt_id` 和 `expected_run_seq`，另传独立 `operation_id`、`kind`、`message` 和 `source`。
+
+提交前可先 `GET /api/workbench/conversations/{conversation_id}/inputs/capabilities`。返回当前目标 Run、Attempt、期望版本及 `queue_available`。没有活动目标时三个目标字段为 `null`。`cancelling` 不接受新输入。当前主执行缺少可证明的安全点和交付回执，`steer_available` 为 `false`，`steer_error_code` 为 `steer_unavailable`。预读不落回执，提交时重新校验目标与版本。
+
+| 响应 | 客户端处理 |
+| --- | --- |
+| 202 `ConversationInputReceipt` | `queue` 可指向 pending、running、waiting_for_approval 的当前 Attempt。`queued` 等待领取，`consumed` 通过 `consumed_run_id` 查询新 Run 或订阅其 SSE，执行结果由该 Run 决定。 |
+| 202 `unavailable` | `steer` 仅接受 running 主执行。无交付证明时保存 `steer_unavailable`，用户明确选择排队后再以新操作 ID 和当前版本提交 `queue`。 |
+| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue 和 Steer 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
+| 422 / 503 | 修正请求格式，或写 worker 不可用时稍后以原操作 ID 和相同请求重试。 |
+
+`GET` 同一路径按 `sequence` 返回会话回执，包含输入正文。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
+
+#### 确认保留的队首
+
+取消、中断、失败、未对账 unknown 或投递回滚后，后续无关 Run 成功也不能代替确认。用户在空闲且未归档的会话中核对最早的 `queued` 回执，显式调用 `POST /api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm`，无需请求体。
+
+- 202 返回 `consumed` 与 `consumed_run_id`，仅启动指定输入。重复确认同一回执返回 `idempotent_replay=true`，不会领取下一条。其他保留项需逐条确认。
+- 404 表示回执不存在或不属于该会话。409 `control_target_conflict` 表示目标不可确认，例如非队首、Steer、会话有活动执行或已归档。409 `run_unknown_side_effects` 需要先按 `ready_after_attempt_id` 定位所属 Run 并完成对账。对账本身不会触发投递。
+- 503 `queue_promotion_failed` 或写 worker 不可用时重新读取回执，按同一 ID 重试。
+
+旧客户端可忽略新增回执字段。RunEvent 保持兼容。升级与回退见[0037 迁移](../runbooks/0037-persistent-queue.md)。
+
 ### 工作台显式恢复
 
 `POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。

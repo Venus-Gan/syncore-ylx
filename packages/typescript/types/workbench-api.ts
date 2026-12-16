@@ -832,6 +832,58 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Inputs */
+        readonly get: operations["conversation_inputs_api_workbench_conversations__conversation_id__inputs_get"];
+        readonly put?: never;
+        /** Create Conversation Input */
+        readonly post: operations["create_conversation_input_api_workbench_conversations__conversation_id__inputs_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/capabilities": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Input Capabilities */
+        readonly get: operations["conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Confirm Conversation Input */
+        readonly post: operations["confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}": {
         readonly parameters: {
             readonly query?: never;
@@ -1251,6 +1303,101 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** ConversationInputCapabilities */
+        readonly ConversationInputCapabilities: {
+            /** Target Run Id */
+            readonly target_run_id: string | null;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string | null;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number | null;
+            /** Queue Available */
+            readonly queue_available: boolean;
+            /**
+             * Steer Available
+             * @constant
+             */
+            readonly steer_available: false;
+            /**
+             * Steer Error Code
+             * @constant
+             */
+            readonly steer_error_code: "steer_unavailable";
+        };
+        /** ConversationInputCreate */
+        readonly ConversationInputCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "queue" | "steer";
+            /** Operation Id */
+            readonly operation_id: string;
+            /** Message */
+            readonly message: string;
+            /** Target Run Id */
+            readonly target_run_id: string;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number;
+            /**
+             * Source
+             * @default web
+             * @enum {string}
+             */
+            readonly source: "web" | "desktop" | "headless" | "automation";
+        };
+        /** ConversationInputReceipt */
+        readonly ConversationInputReceipt: {
+            /** Id */
+            readonly id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Operation Id */
+            readonly operation_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "queue" | "steer";
+            /** Message */
+            readonly message: string;
+            /** Sequence */
+            readonly sequence: number;
+            /** Target Run Id */
+            readonly target_run_id: string;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string;
+            /** Ready After Attempt Id */
+            readonly ready_after_attempt_id: string;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number;
+            /** Source */
+            readonly source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "queued" | "consumed" | "unavailable";
+            /** Error Code */
+            readonly error_code?: "steer_unavailable" | null;
+            /** Consumed Run Id */
+            readonly consumed_run_id?: string | null;
+            /** Claimed At */
+            readonly claimed_at?: string | null;
+            /** Consumed At */
+            readonly consumed_at?: string | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+            /**
+             * Idempotent Replay
+             * @default false
+             */
+            readonly idempotent_replay: boolean;
         };
         /** ConversationModelUpdate */
         readonly ConversationModelUpdate: {
@@ -4520,6 +4667,207 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly conversation_inputs_api_workbench_conversations__conversation_id__inputs_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["ConversationInputReceipt"][];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly create_conversation_input_api_workbench_conversations__conversation_id__inputs_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConversationInputCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputReceipt"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputCapabilities"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+                readonly input_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputReceipt"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
             };
         };

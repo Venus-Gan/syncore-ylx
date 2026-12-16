@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from migration_revisions import (
     REVISION_0034,
     REVISION_0035,
     REVISION_0036,
+    REVISION_0037,
     revision_includes_memory_commits,
     revision_includes_participants,
     revision_rank,
@@ -72,7 +74,8 @@ def _migration_script() -> ScriptDirectory:
 
 def test_migration_graph_has_single_0025_merge_head_and_no_0023():
     script = _migration_script()
-    assert script.get_heads() == [REVISION_0036]
+    assert script.get_heads() == [REVISION_0037]
+    assert script.get_revision(REVISION_0037).down_revision == REVISION_0036
     assert script.get_revision(REVISION_0036).down_revision == REVISION_0035
     assert script.get_revision(REVISION_0034).down_revision == REVISION_0033
     assert script.get_revision(REVISION_0033).down_revision == REVISION_0032
@@ -151,7 +154,7 @@ def test_0018_upgrades_to_0025_with_memory_commit_and_participant_constraints(tm
     database_url = f"sqlite:///{database.as_posix()}"
     initialize_empty_contract(database_url, data_dir)
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0036
+    assert current_migration_revision(database_url) == FUNCTIONAL_HEAD == REVISION_0037
 
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -230,13 +233,13 @@ def test_old_0024_schema_backfills_participants_and_next_composition_at_0025(tmp
     assert "next_composition" not in conversation_columns
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0036
+    assert current_migration_revision(database_url) == REVISION_0037
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         conversation_columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
     assert {"memory_commits", "conversation_participants"} <= tables
     assert "next_composition" in conversation_columns
-    assert _migration_script().get_heads() == [REVISION_0036]
+    assert _migration_script().get_heads() == [REVISION_0037]
 
 
 def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
@@ -249,11 +252,11 @@ def test_0021_to_0022_to_0025_then_head_contains_both_branches(tmp_path: Path):
     assert "memory_commits" not in tables
 
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0036
+    assert current_migration_revision(database_url) == REVISION_0037
     with sqlite3.connect(database) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"memory_commits", "conversation_participants"} <= tables
-    assert _migration_script().get_heads() == [REVISION_0036]
+    assert _migration_script().get_heads() == [REVISION_0037]
 
 
 def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: Path):
@@ -268,11 +271,11 @@ def test_0025_downgrade_to_0024_leaves_both_branch_heads_and_remerges(tmp_path: 
     assert versions == {REVISION_0022, REVISION_0024}
     assert {"memory_commits", "conversation_participants"} <= tables
     run_migrations(database_url, "head")
-    assert current_migration_revision(database_url) == REVISION_0036
+    assert current_migration_revision(database_url) == REVISION_0037
     with sqlite3.connect(database) as connection:
         versions = {row[0] for row in connection.execute("SELECT version_num FROM alembic_version")}
-    assert versions == {REVISION_0036}
-    assert _migration_script().get_heads() == [REVISION_0036]
+    assert versions == {REVISION_0037}
+    assert _migration_script().get_heads() == [REVISION_0037]
 
 
 def test_0031_backfills_old_snapshots_and_downgrade_requires_review(tmp_path: Path):
@@ -368,7 +371,7 @@ def test_0031_partial_ddl_recovery_backup_and_repeated_upgrade(tmp_path: Path):
         ).fetchone() == (legacy_config_hash,)
     for _ in range(2):
         run_migrations(copy_url, "head")
-        assert current_migration_revision(copy_url) == REVISION_0036
+        assert current_migration_revision(copy_url) == REVISION_0037
         with sqlite3.connect(recovered.database_path) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -420,7 +423,7 @@ def test_0033_nullable_metadata_repeat_upgrade_partial_ddl_restore_and_downgrade
     copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
     for _ in range(2):
         run_migrations(copy_url, "head")
-        assert current_migration_revision(copy_url) == REVISION_0036
+        assert current_migration_revision(copy_url) == REVISION_0037
         with sqlite3.connect(recovered.database_path) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert not connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -441,3 +444,35 @@ def test_0033_nullable_metadata_repeat_upgrade_partial_ddl_restore_and_downgrade
         connection.commit()
     with pytest.raises(RuntimeError, match="0033_downgrade_requires_review"):
         downgrade_migrations(copy_url, REVISION_0032)
+
+
+def test_0037_partial_ddl_recovery_preserves_existing_runs(tmp_path: Path):
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    url, database = _database(tmp_path, "queue-recovery")
+    run_migrations(url, REVISION_0036)
+    store = WorkbenchStore(url, tmp_path)
+    try:
+        _, conversation = store.ensure_default("model", tmp_path / "workspace")
+        run, _ = store.create_run(conversation.id, "before-queue", "original")
+    finally:
+        store.engine.dispose()
+    backup = backup_host_database(database, tmp_path / "backups")
+    verify_backup(backup.backup_dir)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("CREATE TABLE queued_inputs (id TEXT PRIMARY KEY)")
+    with pytest.raises(OperationalError, match="already exists"):
+        run_migrations(url, REVISION_0037)
+    assert current_migration_revision(url) == REVISION_0036
+    restored = restore_backup(backup.backup_dir, target_dir=tmp_path / "recovered")
+    assert restored.interrupted_runs == 1  # 恢复副本先结算活动 Run，0037 不得重启它。
+    copy_url = f"sqlite:///{restored.database_path.as_posix()}"
+    run_migrations(copy_url, REVISION_0037)
+    assert current_migration_revision(copy_url) == REVISION_0037
+    with closing(sqlite3.connect(restored.database_path)) as db:
+        assert db.execute("SELECT id, status FROM runs").fetchall() == [(run.id, "interrupted")]
+        assert db.execute("SELECT count(*) FROM queued_inputs").fetchone() == (0,)
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

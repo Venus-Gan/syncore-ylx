@@ -9,6 +9,7 @@ from a2ui_projector import A2UIStreamProjector
 from application.runs.ports import RuntimeAdapter
 from config import Settings
 from domain.policy import security_snapshot
+from domain.run_attempts import ResumeDecision
 from errors import WorkbenchError
 from providers import ProviderService
 from runtime.octop.agent_factory import AgentFactory, _RuntimeEntry
@@ -165,7 +166,7 @@ class OctopRuntime:
         conversation_id: str,
         run_id: str,
         message: str | None,
-        resume_decision: str | None,
+        resume_decision: ResumeDecision | None,
     ):
         manager = self._manager_instance()
         async with aclosing(

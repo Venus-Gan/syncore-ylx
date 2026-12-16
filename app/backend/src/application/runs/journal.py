@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
+from domain.side_effect import FileRelease, SideEffectResult
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning", *OUTPUT_EVENTS}
 TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
@@ -37,8 +38,8 @@ class JournalStore(Protocol):
         attempt_id: str | None = None,
         *,
         allow_historical_attempt: bool = False,
-        extra_append: Callable[[Any], Exception | None] | None = None,
-    ) -> tuple[int, str, str]: ...
+        extra_append: Callable[[Any], Exception | None] | FileRelease | SideEffectResult | None = None,
+    ) -> tuple[int, str, str] | None: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
 
@@ -82,17 +83,18 @@ class EventJournal:
         *,
         attempt_id: str | None = None,
         allow_historical_attempt: bool = False,
-        extra_append: Callable[[Any], Exception | None] | None = None,
+        extra_append: Callable[[Any], Exception | None] | FileRelease | SideEffectResult | None = None,
     ) -> dict:
         """提交 durable 事件并广播。
 
-        extra_append 在同一写事务内执行，供副作用账本把结果事实与对应 RunEvent
-        一起提交。抛异常时整笔回滚，返回拒绝原因时只提交拒绝状态，不发布事件。
+        extra_append 回调和 RunEvent 共享事务，异常整体回滚，拒绝时只提交拒绝状态。
+        SideEffectResult 首次结算与事件一起提交。历史补证或重复结果使 Store 返回 None，
+        此时返回 {}，不写入缓冲区也不广播。
         """
         run_id = run if isinstance(run, str) else run.id
         durable = event_type not in DURABLE_EXCLUSIONS
 
-        def append() -> tuple[str | None, int, str, str]:
+        def append() -> tuple[str | None, int, str, str] | None:
             current = self.store.current_attempt_id(run_id)
             payload_attempt_id = payload.get("attempt_id")
             resolved_attempt_id = payload_attempt_id if attempt_id is None else attempt_id
@@ -102,10 +104,15 @@ class EventJournal:
                 and payload_attempt_id != resolved_attempt_id
             ):
                 raise ValueError("执行事件 Attempt 与载荷不一致")
-            if resolved_attempt_id is not None and resolved_attempt_id != current and not allow_historical_attempt:
+            if (
+                resolved_attempt_id is not None
+                and resolved_attempt_id != current
+                and not allow_historical_attempt
+                and not isinstance(extra_append, SideEffectResult)
+            ):
                 raise ValueError("执行事件不属于当前 Attempt")
             resolved_attempt_id = resolved_attempt_id if resolved_attempt_id is not None else current
-            seq, conversation_id, operation_id = self.store.append_event(
+            saved = self.store.append_event(
                 run_id,
                 event_type,
                 payload,
@@ -114,9 +121,12 @@ class EventJournal:
                 allow_historical_attempt=allow_historical_attempt,
                 extra_append=extra_append,
             )
-            return resolved_attempt_id, seq, conversation_id, operation_id
+            return (resolved_attempt_id, *saved) if saved is not None else None
 
-        def publish(outcome: tuple[str | None, int, str, str]) -> dict:
+        def publish(outcome: tuple[str | None, int, str, str] | None) -> dict:
+            if outcome is None:
+                # 历史补证和重复结果都没有新事件或可广播的 seq。
+                return {}
             resolved_attempt_id, seq, conversation_id, operation_id = outcome
             event = {
                 "version": "1",

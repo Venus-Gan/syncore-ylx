@@ -657,7 +657,7 @@ async def test_human_shell_approval_route_requires_expected_hash_and_claims(tmp_
         )
         assert result == {"id": run.id}
         assert calls and calls[0][1] == "approve"
-        assert calls[0][2:] == (None, None, None)
+        assert calls[0][2:] == (None, None, created["approval_id"])
         assert store.shell_approval(run.id, "route-shell")["status"] == "claimed"
     finally:
         store.engine.dispose()

@@ -11,6 +11,7 @@ from db_models import AgentInvocationRecord, SideEffectRecord, iso_now
 from domain.side_effect import (
     TERMINAL_SIDE_EFFECT_STATUSES,
     SideEffectError,
+    SideEffectResult,
     SideEffectSettlement,
     assert_side_effect_transition,
     checked_settlement_result,
@@ -67,18 +68,15 @@ class SideEffectRepository:
         return session.get(SideEffectRecord, side_effect_id)
 
     def main_invocation(self, session: Session, run_id: str, attempt_id: str, thread_id: str):
-        # 只复用已有 Shell 记录关联的主调用，不按相似 ID 猜测子调用。
-        return session.scalar(
-            select(AgentInvocationRecord)
-            .join(SideEffectRecord, SideEffectRecord.invocation_id == AgentInvocationRecord.id)
-            .where(
+        # 主线程由实际 Attempt 和 Conversation 唯一定位，HITL 恢复沿用此身份。
+        return session.scalars(
+            select(AgentInvocationRecord).where(
                 AgentInvocationRecord.run_id == run_id,
                 AgentInvocationRecord.attempt_id == attempt_id,
                 AgentInvocationRecord.invocation_thread_id == thread_id,
                 AgentInvocationRecord.parent_invocation_id.is_(None),
             )
-            .limit(1)
-        )
+        ).one_or_none()
 
     def accept(
         self,
@@ -185,6 +183,23 @@ class SideEffectRepository:
         record.updated_at = current
         session.flush()
         return _public(record)
+
+    def supplement(self, record: SideEffectRecord, result: SideEffectResult) -> None:
+        """迟到的确定结果只能补原行。首次证据不可被重复或冲突回调覆盖。"""
+        late = next((ref for ref in record.evidence_refs if ref.startswith("late:")), None)
+        if record.status == "unknown" and late is None and result.status in ("completed", "failed"):
+            record.result_summary = {**(record.result_summary or {}), **result.summary}
+            refs = merge_evidence(record.evidence_refs, result.evidence_ref)
+            record.evidence_refs = merge_evidence(refs, f"late:{result.status}")
+            record.updated_at = iso_now()
+            return
+        expected = late.removeprefix("late:") if late else record.status
+        if (
+            result.status != expected
+            or result.evidence_ref not in record.evidence_refs
+            or any((record.result_summary or {}).get(key) != value for key, value in result.summary.items())
+        ):
+            raise SideEffectError("side_effect_result_conflict", "调用已有不同的结果证据")
 
     def settle(
         self,

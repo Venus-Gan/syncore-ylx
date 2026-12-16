@@ -10,6 +10,7 @@ from approval_actions import (
     public_tool_paths,
     public_tool_result_summary,
 )
+from domain.policy import HITL_TOOL_NAMES
 
 _USAGE_KEYS = (
     "input_tokens",
@@ -65,6 +66,20 @@ class UsageEventProjector:
         return normalized
 
 
+def tool_started_payload(tool: str, call_id: str, args: dict, index: int = 0) -> dict:
+    """普通工具投影与文件 handler 放行复用同一脱敏事件格式。"""
+    return {
+        "tool_call_id": call_id,
+        "name": tool,
+        "index": index,
+        "status": "started",
+        "arguments": public_tool_parameters(args),
+        "paths": public_tool_paths(args),
+        "content_summary": public_tool_content_summary(args),
+        "duration_ms": 0,
+    }
+
+
 class ToolEventProjector:
     """按 call id/index 聚合分片参数，并在真实 tool_result 后结算。"""
 
@@ -99,16 +114,8 @@ class ToolEventProjector:
         return self._pending[0] if fallback and self._pending else None
 
     def _started_event(self, item: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
-        payload = {
-            "tool_call_id": item["id"] or f"index:{item['index']}",
-            "name": item["name"] or "tool",
-            "index": item["index"],
-            "status": "started",
-            "arguments": public_tool_parameters(args),
-            "paths": public_tool_paths(args),
-            "content_summary": public_tool_content_summary(args),
-            "duration_ms": 0,
-        }
+        call_id = item["id"] or f"index:{item['index']}"
+        payload = tool_started_payload(item["name"] or "tool", call_id, args, item["index"])
         return {"type": "tool.started", "payload": payload}
 
     def _failed_event(
@@ -156,13 +163,24 @@ class ToolEventProjector:
             item["name"] = name
         item["args"] += str(chunk.get("args") or "")
         events: list[dict[str, Any]] = []
-        # Shell 只由 Host 在提交放行记录时发布启动事件。
-        if not item["started"] and item["name"] and item["name"] != "shell":
+        # Shell 和文件写只由 Host 在提交放行记录时发布启动事件。
+        if not item["started"] and item["name"] and item["name"] != "shell" and item["name"] not in HITL_TOOL_NAMES:
             args, valid = self._parse_arguments(item["args"])
             if valid:
                 item["started"] = True
                 events.append(self._started_event(item, args or {}))
         return events
+
+    def approval_call_id(self, request: dict) -> str | None:
+        """Octop 中断可能省略调用 ID。只关联参数完全一致的唯一待执行调用。"""
+        matches = [
+            item["id"]
+            for item in self._pending
+            if item["id"]
+            and item["name"] == request.get("name")
+            and self._parse_arguments(item["args"]) == (request.get("args"), True)
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def finish_result(self, messages: list[Any]) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
@@ -197,7 +215,7 @@ class ToolEventProjector:
                     self._settled.add(item["id"])
                 self._pending.remove(item)
                 continue
-            if not item["started"] and not shell:
+            if not item["started"] and not shell and item["name"] not in HITL_TOOL_NAMES:
                 item["started"] = True
                 events.append(self._started_event(item, args or {}))
             content = _message_value(message, "content", "")

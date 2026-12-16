@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from domain.run_attempts import ResumeDecision
 from domain.toolchain import ToolchainGrant
 from runtime_request import RuntimeRequest
+
+
+# 每次恢复单独绑定，缓存的 Agent 不能持有上一次执行的授权。
+class FileReleasePort(Protocol):
+    async def __call__(self, thread_id: str, payload: dict, arguments_hash: str) -> None: ...
+
+
+file_release: ContextVar[FileReleasePort | None] = ContextVar("file_release", default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +117,7 @@ class RuntimeAdapter(Protocol):
         conversation_id: str,
         run_id: str,
         message: str | None,
-        resume_decision: str | None,
+        resume_decision: ResumeDecision | None,
     ) -> AsyncIterator[dict[str, Any]]: ...
 
     def cancel(self, expert: RuntimeExpertView | RuntimeRequest, conversation_id: str) -> None: ...

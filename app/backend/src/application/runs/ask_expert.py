@@ -22,6 +22,7 @@ from application.sqlite_write_worker import (
 )
 from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
+from domain.side_effect import tool_result_unknown
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from logging_setup import log_context
 from runtime_request import RuntimeRequest
@@ -92,6 +93,11 @@ class _ChildState:
     usage: dict[str, int] = field(default_factory=dict)
     pending_tools: set[str] = field(default_factory=set)
     hitl_required: bool = False
+    unknown_result: bool = False
+
+    @property
+    def unsettled(self) -> bool:
+        return self.unknown_result or bool(self.pending_tools)
 
 
 def _safe_error(exc: Exception) -> str:
@@ -209,7 +215,8 @@ class AskExpertService:
             run_id=context.run_id,
             attempt_id=context.attempt_id,
             invocation_thread_id=thread_id,
-            parent_invocation_id=None,
+            # 在子调用创建事务中按主线程与当前 Attempt 解析父身份。
+            main_thread_id=context.conversation_id,
             workspace_expert_id=execution.workspace_expert_id,
             status="pending",
         )
@@ -279,7 +286,7 @@ class AskExpertService:
         """Invocation 已准入，重复取消也必须等终态写入和事件发布一起完成。"""
 
         async def settle() -> None:
-            unknown = state is not None and bool(state.pending_tools)
+            unknown = state is not None and state.unsettled
             error = "ask_expert_unknown_side_effects" if unknown else "ask_expert_cancelled"
             payload = {**start.payload, "error_code": error}
             if state is not None:
@@ -394,7 +401,7 @@ class AskExpertService:
                     ),
                     timeout=self.timeout_seconds,
                 )
-            if state.pending_tools:
+            if state.unsettled:
                 # 子流正常结束但仍有已接受工具没有结果：不能把缺失结果当成成功，
                 # 先停止子 runtime，再走现有未知副作用异常路径结算 Invocation 与父 Run。
                 self.runtime.cancel(child_request, thread_id)
@@ -410,8 +417,8 @@ class AskExpertService:
                 )
         except TimeoutError:
             self.runtime.cancel(child_request, thread_id)
-            error_code = "ask_expert_unknown_side_effects" if state.pending_tools else "ask_expert_timeout"
-            status = "interrupted" if state.pending_tools else "timed_out"
+            error_code = "ask_expert_unknown_side_effects" if state.unsettled else "ask_expert_timeout"
+            status = "interrupted" if state.unsettled else "timed_out"
             await self._finish(
                 invocation.id, status, usage=state.usage, error=error_code, attempt_id=context.attempt_id
             )
@@ -422,7 +429,7 @@ class AskExpertService:
                 {
                     **payload,
                     "error_code": error_code,
-                    "unknown_side_effects": bool(state.pending_tools),
+                    "unknown_side_effects": state.unsettled,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
                 },
                 attempt_id=context.attempt_id,
@@ -437,7 +444,7 @@ class AskExpertService:
                     "invocation_id": invocation.id,
                     "conversation_id": context.conversation_id,
                     "workspace_expert_id": execution.workspace_expert_id,
-                    "context": {**payload, "unknown_side_effects": bool(state.pending_tools)},
+                    "context": {**payload, "unknown_side_effects": state.unsettled},
                 },
             )
             raise WorkbenchError(error_code, "WorkspaceExpert 调用超时，结果不完整", 504) from None
@@ -446,7 +453,7 @@ class AskExpertService:
             await self._cancel_invocation(context, execution, start, state)
             raise
         except Exception as exc:
-            unknown = bool(state.pending_tools)
+            unknown = state.unsettled
             status = "interrupted" if unknown else "failed"
             if unknown:
                 error_code = "ask_expert_unknown_side_effects"
@@ -577,6 +584,7 @@ class AskExpertService:
             elif event_type in {"tool.started", "tool.completed", "tool.failed"}:
                 child_payload = event.get("payload") or {}
                 call_id = str(child_payload.get("tool_call_id") or "")
+                state.unknown_result |= tool_result_unknown(child_payload)
                 if event_type == "tool.started" and call_id:
                     state.pending_tools.add(call_id)
                 elif event_type in {"tool.completed", "tool.failed"} and call_id:

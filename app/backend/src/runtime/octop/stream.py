@@ -7,6 +7,7 @@ from a2ui_projector import A2UIStreamProjector, part_payload
 from approval_actions import build_resume_decisions, normalize_hitl_event
 from artifacts import build_artifact_events
 from domain.policy import allowed_tools_for_run
+from domain.run_attempts import ResumeDecision
 from reasoning import apply_reasoning_level
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_request import RuntimeRequest
@@ -29,7 +30,7 @@ class StreamProjector:
         conversation_id: str,
         run_id: str,
         message: str | None,
-        resume_decision: str | None,
+        resume_decision: ResumeDecision | None,
     ) -> AsyncIterator[dict[str, Any]]:
         from octop_harness import ChatRequest
 
@@ -167,7 +168,12 @@ class StreamProjector:
                                 messages = [messages]
                             for event in tool_events.finish_result(list(messages or [])):
                                 yield event
+                    actions = normalized["internal"]["request"].get("action_requests") or []
                     hitl_event = {
+                        "tool_call_ids": [
+                            tool_events.approval_call_id(action) if isinstance(action, dict) else None
+                            for action in actions
+                        ],
                         "type": "hitl_required",
                         **normalized["public"],
                         "risk": normalized["risk"],

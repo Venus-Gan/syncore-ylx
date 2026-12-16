@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 from pydantic import TypeAdapter
 
@@ -25,6 +26,7 @@ from application.sqlite_write_worker import (
 )
 from approval_actions import normalize_hitl_event
 from domain.execution import TERMINAL_STATUSES
+from domain.run_attempts import ResumeDecision
 from domain.side_effect import SideEffectSettlement
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
@@ -180,7 +182,7 @@ class RunCoordinator:
         """在同一运行身份锁内生成配置快照并持久化 Run。"""
         return await self.admission.admit_run(conversation_id, operation_id, message)
 
-    def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
+    def start_run(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None = None) -> None:
         self.loop.start_run(run_id, message, resume_decision)
 
     async def cancel(self, run_id: str) -> None:
@@ -280,12 +282,15 @@ class RunCoordinator:
     async def _complete_claimed_approval(
         self, run, run_id: str, approval_id: str, decision: str, answer: str | None
     ) -> None:
-        resume = await run_sqlite_write(self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id))
-        resume["answer"] = answer
+        resume = await run_sqlite_write(
+            self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id, approval_id)
+        )
+        resume = replace(resume, answer=answer)
         logger.info(
             "run approval decided",
             extra={
                 "event": "run.approval_decided",
+                "attempt_id": resume.attempt_id,
                 "run_id": run.id,
                 "conversation_id": run.conversation_id,
                 "operation_id": run.operation_id,

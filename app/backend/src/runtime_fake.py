@@ -8,10 +8,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from a2ui_projector import table_message
-from application.runs.ports import AskExpertContext
+from application.runs.ports import AskExpertContext, file_release
 from approval_actions import resume_decision_value
 from config import Settings
+from domain.side_effect import file_arguments_hash
 from errors import WorkbenchError
+from runtime_events import tool_started_payload
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
 
 
@@ -98,9 +100,21 @@ class FakeRuntime:
             if resume_decision_value(resume_decision)["decision"] == "approve":
                 workspace = Path(expert.workspace_dir if isinstance(expert, RuntimeRequest) else expert.workspace)
                 artifact = workspace / "artifacts" / f"run-{run_id[:8]}.md"
+                release = file_release.get()
+                if release is None:
+                    raise WorkbenchError("approval_target_mismatch", "缺少文件工具放行上下文")
+                await release(
+                    conversation_id,
+                    tool_started_payload("write_file", f"approval-{run_id}", {}),
+                    file_arguments_hash({}),
+                )
                 artifact.parent.mkdir(parents=True, exist_ok=True)
                 body = "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n"
                 artifact.write_text(body, encoding="utf-8")
+                yield {
+                    "type": "tool.completed",
+                    "payload": {"name": "write_file", "tool_call_id": f"approval-{run_id}"},
+                }
                 yield {"type": "text", "content": "审批已通过，文件已写入隔离工作区。"}
                 yield {
                     "type": "artifact",

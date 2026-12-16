@@ -9,10 +9,17 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+
+def tool_result_unknown(payload: Mapping[str, Any]) -> bool:
+    """显式未知或运行时合成的缺失结果都不能证明调用已结算。"""
+    return bool(payload.get("unknown_side_effects")) or payload.get("error_code") == "tool_incomplete"
+
 
 SIDE_EFFECT_STATUSES = ("accepted", "started", "completed", "failed", "unknown")
 TERMINAL_SIDE_EFFECT_STATUSES = frozenset({"completed", "failed", "unknown"})
@@ -36,6 +43,33 @@ _EVIDENCE_ERRORS = frozenset(
     }
 )
 _LINK_ID = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
+
+
+def file_arguments_hash(args: dict) -> str:
+    """绑定实际 handler 参数，审批快照仅保存摘要。"""
+    encoded = json.dumps(args, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class FileRelease:
+    interrupt_id: str
+    arguments_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class SideEffectResult:
+    """随结果事件提交的账本写入请求，固定原调用身份，不能借用当前 Attempt。"""
+
+    run_id: str
+    attempt_id: str
+    tool_call_id: str
+    tool: str
+    status: str
+    summary: dict
+    unknown_reason: str | None
+    evidence_ref: str
+    execution_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, inspect, select
 from sqlalchemy.orm import Session
 
 from db_models import ShellApprovalRecord
@@ -265,15 +265,21 @@ class ShellApprovalRepository:
         )
         return int(result.rowcount or 0)
 
+    def cancel_all_active(self, session: Session) -> None:
+        """启动回收也覆盖终态已提交但清理尚未执行的旧 Run。"""
+        if inspect(session.get_bind()).has_table("shell_approvals"):
+            self._cancel_active(session)
+
     def cancel(self, session: Session, run_id: str) -> int:
+        return self._cancel_active(session, ShellApprovalRecord.run_id == run_id)
+
+    def _cancel_active(self, session: Session, *conditions) -> int:
         current = datetime.now(UTC).isoformat()
+        statement = ShellApprovalRecord.__table__.update().where(
+            ShellApprovalRecord.status.in_(_ACTIVE_STATUSES), *conditions
+        )
         result = session.execute(
-            ShellApprovalRecord.__table__.update()
-            .where(
-                ShellApprovalRecord.run_id == run_id,
-                ShellApprovalRecord.status.in_(_ACTIVE_STATUSES),
-            )
-            .values(status="cancelled", resolved_at=current, updated_at=current, error_code="run_cancelled")
+            statement.values(status="cancelled", resolved_at=current, updated_at=current, error_code="run_cancelled")
         )
         return int(result.rowcount or 0)
 

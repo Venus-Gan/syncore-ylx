@@ -6,7 +6,8 @@ from sqlalchemy import desc, inspect, select, update
 from sqlalchemy.orm import Session, undefer
 
 from approval_actions import approval_expiry, hash_action, normalize_hitl_event, public_approval
-from db_models import ApprovalRecord, RunRecord, iso_now
+from db_models import ApprovalRecord, RunAttemptRecord, RunRecord, iso_now
+from domain.run_attempts import ClaimedResume
 from errors import ConflictError, WorkbenchError
 
 
@@ -109,7 +110,21 @@ class ApprovalRepository:
         )
         if run.status != "waiting_for_approval" or record is None:
             raise WorkbenchError("approval_not_pending", "Run 当前没有待处理审批")
-        if expected_interrupt_id and expected_interrupt_id != record.interrupt_id:
+        if expected_interrupt_id is None and expected_action_hash is None:
+            # 旧客户端只可省略首个 Attempt 的首次目标，后续响应无法证明对应哪一轮。
+            later_attempt = session.scalar(
+                select(RunAttemptRecord.id)
+                .where(RunAttemptRecord.run_id == run_id, RunAttemptRecord.attempt_no > 1)
+                .limit(1)
+            )
+            other = session.scalar(
+                select(ApprovalRecord.id)
+                .where(ApprovalRecord.run_id == run_id, ApprovalRecord.id != record.id)
+                .limit(1)
+            )
+            if later_attempt is not None or other is not None:
+                raise WorkbenchError("approval_target_mismatch", "请指定当前审批中断或动作摘要")
+        if expected_interrupt_id is not None and expected_interrupt_id != record.interrupt_id:
             raise WorkbenchError("approval_target_mismatch", "审批中断与当前请求不一致")
         if record.config_hash != run.config_hash:
             raise WorkbenchError("approval_config_changed", "Run 配置已变化，审批不能恢复")
@@ -124,7 +139,7 @@ class ApprovalRepository:
         )
         if stored_hash != record.action_hash:
             raise WorkbenchError("approval_hash_mismatch", "审批动作快照已被篡改")
-        if expected_action_hash and expected_action_hash != record.action_hash:
+        if expected_action_hash is not None and expected_action_hash != record.action_hash:
             raise WorkbenchError("approval_hash_mismatch", "审批动作摘要不匹配")
         if record.expires_at and datetime.fromisoformat(record.expires_at) <= now_dt:
             session.execute(
@@ -175,13 +190,12 @@ class ApprovalRepository:
             .limit(1)
         )
 
-    def claimed_resume(self, session: Session, run_id: str) -> dict:
-        """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
-        record = session.scalar(
-            select(ApprovalRecord)
-            .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status.in_(("responding", "resolved")))
-            .order_by(desc(ApprovalRecord.updated_at))
-        )
+    def claimed_resume(self, session: Session, run_id: str, interrupt_id: str | None = None) -> ClaimedResume:
+        """只恢复本次领取的审批，不能取到另一轮的响应。"""
+        query = select(ApprovalRecord).where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "responding")
+        if interrupt_id is not None:
+            query = query.where(ApprovalRecord.interrupt_id == interrupt_id)
+        record = session.scalar(query.order_by(desc(ApprovalRecord.updated_at)))
         if record is None or not isinstance(record.response, dict):
             raise WorkbenchError("approval_not_pending", "Run 当前没有已领取审批")
         payload = record.action_payload or {}
@@ -189,11 +203,14 @@ class ApprovalRepository:
         legacy = payload.get("action_requests")
         if not isinstance(count, int):
             count = len(legacy) if isinstance(legacy, list) else 1
-        return {
-            "decision": str(record.response.get("decision") or "reject"),
-            "answer": None,
-            "action_requests": max(1, count),
-        }
+        if not record.attempt_id:
+            raise ConflictError("execution_identity_stale", "审批缺少 Attempt 身份")
+        return ClaimedResume(
+            attempt_id=record.attempt_id,
+            interrupt_id=record.interrupt_id,
+            decision=str(record.response.get("decision") or "reject"),
+            action_requests=max(1, count),
+        )
 
     def resolve(self, session: Session, run_id: str, success: bool) -> None:
         now = iso_now()

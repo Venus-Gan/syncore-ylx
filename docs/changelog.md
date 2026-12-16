@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 工作台审批兼容范围
+
+- [工作台审批](contracts/README.md#工作台审批目标)在后续审批和 Retry 时需要明确目标，防止旧响应领取新动作。Web 已发送中断 ID 和动作摘要。文件写的 `tool.started` 改在实际放行时发布。详见[工作台历史](history/agent-workbench/2026-12.md)。
+
 ## 2026-12-16 — H4 Shell 逐项对账
 
 - [工作台](history/agent-workbench/2026-12.md)通过 [0034](runbooks/0034-shell-side-effects.md) 记录每次放行和结果。[HTTP 契约](history/contracts/2026-12.md)增加按 Run 查看和单项结算，旧客户端无法用汇总入口清除未对账明细。修复放行前误报和退出结果丢失，生成类型覆盖对账冲突与校验错误。

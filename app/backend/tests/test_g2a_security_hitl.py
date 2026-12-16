@@ -584,6 +584,19 @@ async def test_real_octop_manager_approve_executes_write_once(tmp_path, caplog):
         await coordinator.approve(run.id, "approve", expected_action_hash=dto["action_hash"])
         await asyncio.gather(*list(coordinator.tasks.values()))
         assert store.get_run(run.id).status == "succeeded"
+        [effect] = store.side_effects_for_run(run.id)
+        assert effect["status"] == "completed"
+        assert effect["tool_call_id"] == "call-mock"
+        events = store.durable_events(run.id, 0)
+        [start] = [e for e in events if e.type == "tool.started"]
+        [approved] = [e for e in events if e.type == "approval.required"]
+        [result] = [e for e in events if e.type == "tool.completed"]
+        assert approved.seq < start.seq < result.seq
+        assert start.attempt_id == effect["attempt_id"] and start.payload["tool_call_id"] == "call-mock"
+        assert start.payload["paths"] == ["/approved.txt"]
+        assert start.payload["content_summary"] == {"chars": 4000}
+        assert "sk-live-secret" not in str(start.payload)
+        assert "sk-live-secret" not in str(effect)
         assert target.read_text(encoding="utf-8") == secret_body
         assert "sk-live-secret" not in caplog.text
         assert (
@@ -611,6 +624,7 @@ async def test_real_octop_manager_reject_does_not_write(tmp_path):
         await coordinator.approve(run.id, "reject")
         await asyncio.gather(*list(coordinator.tasks.values()))
         assert store.get_run(run.id).status == "failed"
+        assert store.side_effects_for_run(run.id)[0]["status"] == "accepted"
         assert not target.exists()
     finally:
         await coordinator.close()
@@ -644,6 +658,28 @@ async def test_real_octop_manager_ask_user_respond_reaches_next_model_turn(tmp_p
         last = server.requests[-1]
         tool_messages = [message for message in last.get("messages") or [] if message.get("role") == "tool"]
         assert tool_messages and "A" in json.dumps(tool_messages[-1], ensure_ascii=False)
+    finally:
+        await coordinator.close()
+        server.close()
+
+
+async def test_real_file_release_rejected_by_event_store_never_calls_handler(tmp_path):
+    server, store, coordinator, run = await _run_to_approval(tmp_path)
+    try:
+        with store.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_start BEFORE INSERT ON run_events WHEN NEW.type = 'tool.started' "
+                "BEGIN SELECT RAISE(ABORT, 'reject_start'); END"
+            )
+        await coordinator.approve(run.id, "approve")
+        await asyncio.gather(*list(coordinator.tasks.values()))
+        assert not (tmp_path / "workspace" / "approved.txt").exists()
+        [effect] = store.side_effects_for_run(run.id)
+        assert effect["status"] == "accepted" and effect["started_at"] is None
+        assert store.get_run(run.id).status == "failed"
+        assert not store.attempt_unknown_side_effects(effect["attempt_id"])
+        assert all(e.type != "tool.started" for e in store.durable_events(run.id, 0))
+        assert all(e["type"] != "tool.started" for e in coordinator.journal.buffers[run.id])
     finally:
         await coordinator.close()
         server.close()

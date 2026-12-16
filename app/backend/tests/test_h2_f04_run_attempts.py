@@ -137,6 +137,7 @@ async def test_hitl_resume_keeps_the_same_attempt_and_every_fact_carries_attempt
     await asyncio.wait_for(asyncio.gather(*list(coordinator.tasks.values())), timeout=5)
     assert store.get_run(run.id).status == "succeeded"
     assert len(_attempts(store, run.id)) == 1
+    assert store.side_effects_for_run(run.id)[0]["status"] == "completed"
     with store.sessions() as session:
         artifact = session.scalar(select(ArtifactRecord).where(ArtifactRecord.run_id == run.id))
         assert artifact is not None

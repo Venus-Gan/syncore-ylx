@@ -183,6 +183,8 @@ H2 Expert 迁移前必须在停写窗口建立基线：备份 Host DB 和显式 
 
 ### Shell 副作用对账
 
+文件写也使用以下流程。对 `write_file`、`edit_file`、`delete` 核实目标文件与实际变更，同一审批中的多次调用要分别核对。迟到结果只补充历史证据，已有对账结论会保留。
+
 1. 从已授权的工作台客户端读取 `GET /api/workbench/runs/{run_id}/side-effects`。按 Attempt、tool call、动作摘要和执行引用核实工作区、进程与外部系统。`accepted` 只说明已受理，`started` 只证明已放行，失败也可能已写入文件。
 2. 对终态 Run 中每条 `status=unknown` 且 `settlement=null` 的调用，确认影响后向 `POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` 提交，例如 `{"actor":"本地用户","result":"handled","note":"已核对并恢复文件"}`。`no_effect` 表示确认无效果，`abandoned` 表示接受未消除的风险。未核实前保持待对账，备注中避免敏感信息。
 3. 重新查询明细和 Run。原状态与未知原因会保留，结论只记入该行。若没有待对账明细但 Attempt 仍有未知标志，单独核实历史或其他工具影响后使用旧 `settle-unknown`。对账不会启动进程，Retry 需要另行发起。参见[接口及错误处理](../contracts/README.md#shell-逐项对账)。

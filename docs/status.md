@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-16
- > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R1-S1（#20）已本地验证，待集成
+> 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R1-S2（#21）待集成
 > FUNCTIONAL_HEAD：`0034_h4_side_effect_ledger`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
- > 活动业务工作：H4 已开始实施，H4-P1（#18）统一实例准入与活动执行身份已有实现，H4-P2（#19）已集成到 H4 分支，H4-R1-S1（#20）Shell 逐调用对账是当前唯一 frontier，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+> 活动业务工作：H4-P1、H4-P2 和 H4-R1-S1（#18–#20）已集成到 H4 分支，H4-R1-S2（#21）覆盖文件写和主子调用，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -16,7 +16,7 @@
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 已完成（PR #16 已合并） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
- | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1（#18）与 H4-P2（#19）已集成到 H4 分支，H4-R1-S1（#20）已本地验证，待集成，其余票据按依赖等待 |
+ | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1、H4-P2 和 H4-R1-S1（#18–#20）已集成到 H4 分支，H4-R1-S2（#21）待集成，其余票据按依赖等待 |
  | H5–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -34,9 +34,13 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ## 3. 验证结果与适用范围
 
+### 2026-12-16 H4-R1-S2 文件写和主子调用
+
+[文件写与恢复](../app/backend/tests/test_h4_r1_s2_file_and_invocation_side_effects.py)、[真实 Octop 回环](../app/backend/tests/test_g2a_security_hitl.py)、[专家调用树](../app/backend/tests/test_h2_f05_ask_expert.py)和[审批日志](../app/backend/tests/test_host_logging.py)覆盖逐项 handler 放行、事件事务回滚、崩溃窗口、迟到证据及跨 Retry 审批身份。Linux 隔离库后端全量 1080 项通过，3 项 S8 示例测试因虚拟环境位于可写工作树而跳过，另用工作树外同锁环境运行这 3 项均通过。后端定向回归 256 项、Web 审批卡与事件消费 53 项、公共契约 32 项通过。OpenAPI 与 TypeScript 重新生成无差异。Ruff check、文档、架构和跨平台检查通过。格式检查仅报告既有 `test_h4_p1_instance_admission.py:641`。无新增迁移或公共字段。未执行生产迁移、部署、外部模型或 Windows/macOS 验证。显式 Resume 与 Replay 留给 #22。
+
 ### 2026-12-16 H4-R1-S1 Shell 逐项对账
 
-[账本与迁移](../app/backend/tests/test_h4_r1_side_effect_ledger.py)、[崩溃窗口](../app/backend/tests/test_h4_r1_shell_side_effect_windows.py)、[HTTP 对账](../app/backend/tests/test_h4_r1_side_effect_api.py)及真实回环审批覆盖放行和终态事务、取消、逐项重试门禁与历史兼容。验证使用 Linux 隔离库和本地模型夹具。后端全量 1047 项通过，3 项 S8 示例工具用例因本地虚拟环境位于工作区内而跳过。定向 322 项、公共契约 32 项通过，OpenAPI 与 TypeScript 重生成一致。Ruff check、文档、架构与跨平台检查通过。全量格式检查仍报告既有 `test_h4_p1_instance_admission.py:641`。生产 revision 保持不变，未升级 0034，未部署。文件写与完整调用树、显式 Resume 和 Replay 留给 #21、#22。
+[账本与迁移](../app/backend/tests/test_h4_r1_side_effect_ledger.py)、[崩溃窗口](../app/backend/tests/test_h4_r1_shell_side_effect_windows.py)、[HTTP 对账](../app/backend/tests/test_h4_r1_side_effect_api.py)及真实回环审批覆盖放行和终态事务、取消、逐项重试门禁与历史兼容。验证使用 Linux 隔离库和本地模型夹具。后端全量 1047 项通过，3 项 S8 示例工具用例因本地虚拟环境位于工作区内而跳过。定向 322 项、公共契约 32 项通过，OpenAPI 与 TypeScript 重生成一致。Ruff check、文档、架构与跨平台检查通过。全量格式检查仍报告既有 `test_h4_p1_instance_admission.py:641`。生产 revision 保持不变，未升级 0034，未部署。文件写与完整调用树见 #21。
 
 ### 2026-12-16 H4-P2 有界 SQLite 写 worker 与 SSE 等待语义
 
@@ -134,7 +138,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-当前进行中的功能实现为 H4-R1-S1（#20）Shell 逐调用账本与对账。H4-P1 与 H4-P2 已集成到 H4 分支，#20 为当前唯一 frontier，#28 可在 #22 完成后并行；详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
+当前待集成为 H4-R1-S2（#21）文件写与主子调用恢复。#18–#20 已集成到 H4 分支，#22 依赖 #21，#28 可在 #22 完成后并行；详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

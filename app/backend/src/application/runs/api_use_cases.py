@@ -14,7 +14,7 @@ from application.runs.api_ports import (
 from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
 from domain.side_effect import SideEffectSettlement
-from errors import ValidationError
+from errors import ConflictError, ValidationError
 
 
 class RunQueries:
@@ -101,6 +101,8 @@ class RunCommands:
                 raise ValidationError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
             if not expected_action_hash:
                 raise ValidationError("shell_approval_hash_required", "Shell 审批必须携带 expected_action_hash")
+            if expected_interrupt_id is not None and expected_interrupt_id != shell["approval_id"]:
+                raise ConflictError("approval_target_mismatch", "审批中断与当前请求不一致")
 
             async def resume_after_shell_decision(_: dict) -> None:
                 # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
@@ -109,7 +111,7 @@ class RunCommands:
                     decision,
                     answer=None,
                     expected_action_hash=None,
-                    expected_interrupt_id=None,
+                    expected_interrupt_id=shell["approval_id"],
                 )
 
             await continue_after_settled_write(

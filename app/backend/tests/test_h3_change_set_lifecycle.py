@@ -295,7 +295,7 @@ async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, 
 
     class Tool:
         @staticmethod
-        async def execute_tool(request, *, backend, journal, include_preview=False):
+        async def execute_tool(request, *, backend, journal, include_preview=False, release=None):
             manager.calls.append("execute")
             return {"exit_code": 0}
 
@@ -316,6 +316,9 @@ async def test_execution_loop_finalizes_change_set_before_terminal_event():
     from types import SimpleNamespace
 
     class Store:
+        def has_unsettled_side_effects(self, run_id, attempt_id):
+            return False
+
         def __init__(self):
             self.status = "running"
 
@@ -602,6 +605,9 @@ async def test_cancel_path_finalizes_before_terminal_transition():
     calls: list[str] = []
 
     class Store:
+        def has_unsettled_side_effects(self, run_id, attempt_id):
+            return False
+
         def __init__(self):
             self.status = "running"
 
@@ -709,7 +715,7 @@ async def test_consume_failure_discards_old_baseline_before_retry(tmp_path: Path
     def broken_consume(*args, **kwargs):
         raise ShellApprovalError("shell_approval_consumed", "already consumed")
 
-    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    monkeypatch.setattr(store, "release_shell_side_effect", broken_consume)
     with pytest.raises(HostShellError) as failed:
         await host.execute(request, context)
     assert failed.value.code == "shell_approval_consumed"
@@ -1119,7 +1125,7 @@ async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_
         async def close(self):
             return None
 
-    async def fake_execute_tool(request, *, backend, journal, include_preview=False):
+    async def fake_execute_tool(request, *, backend, journal, include_preview=False, release=None):
         return {"exit_code": 0}
 
     manager = HostChangeSetManager(store)
@@ -1136,7 +1142,7 @@ async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_
     def broken_consume(*args, **kwargs):
         raise ShellApprovalError("shell_approval_consumed", "already consumed")
 
-    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    monkeypatch.setattr(store, "release_shell_side_effect", broken_consume)
     with pytest.raises(HostShellError):
         await host.execute(second, second_context)
     state = manager._states[run.id]

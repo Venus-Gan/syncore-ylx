@@ -37,6 +37,7 @@ class JournalStore(Protocol):
         attempt_id: str | None = None,
         *,
         allow_historical_attempt: bool = False,
+        extra_append: Callable[[Any], Exception | None] | None = None,
     ) -> tuple[int, str, str]: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
@@ -81,11 +82,18 @@ class EventJournal:
         *,
         attempt_id: str | None = None,
         allow_historical_attempt: bool = False,
+        extra_append: Callable[[Any], Exception | None] | None = None,
     ) -> dict:
+        """提交 durable 事件并广播。
+
+        extra_append 在同一写事务内执行，供副作用账本把结果事实与对应 RunEvent
+        一起提交。抛异常时整笔回滚，返回拒绝原因时只提交拒绝状态，不发布事件。
+        """
+        run_id = run if isinstance(run, str) else run.id
         durable = event_type not in DURABLE_EXCLUSIONS
 
         def append() -> tuple[str | None, int, str, str]:
-            current = self.store.current_attempt_id(run.id)
+            current = self.store.current_attempt_id(run_id)
             payload_attempt_id = payload.get("attempt_id")
             resolved_attempt_id = payload_attempt_id if attempt_id is None else attempt_id
             if (
@@ -98,12 +106,13 @@ class EventJournal:
                 raise ValueError("执行事件不属于当前 Attempt")
             resolved_attempt_id = resolved_attempt_id if resolved_attempt_id is not None else current
             seq, conversation_id, operation_id = self.store.append_event(
-                run.id,
+                run_id,
                 event_type,
                 payload,
                 durable=durable,
                 attempt_id=resolved_attempt_id,
                 allow_historical_attempt=allow_historical_attempt,
+                extra_append=extra_append,
             )
             return resolved_attempt_id, seq, conversation_id, operation_id
 
@@ -111,7 +120,7 @@ class EventJournal:
             resolved_attempt_id, seq, conversation_id, operation_id = outcome
             event = {
                 "version": "1",
-                "run_id": run.id,
+                "run_id": run_id,
                 "conversation_id": conversation_id,
                 "operation_id": operation_id,
                 "attempt_id": resolved_attempt_id,
@@ -120,20 +129,20 @@ class EventJournal:
                 "payload": {**payload, **({"attempt_id": resolved_attempt_id} if resolved_attempt_id else {})},
             }
             # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
-            self.buffers[run.id].append(event)
-            for queue in list(self.subscribers[run.id]):
+            self.buffers[run_id].append(event)
+            for queue in list(self.subscribers[run_id]):
                 if not self._offer(queue, event):
-                    self._disconnect_subscriber(run.id, queue)
+                    self._disconnect_subscriber(run_id, queue)
             return event
 
         if self.write_worker is None:
-            async with self._emit_locks[run.id]:
+            async with self._emit_locks[run_id]:
                 return publish(append())
 
         # 先计入待发布，再等待同一 Run 的串行锁；等待期间 latest_seq 可能已经可见。
-        self._inflight[run.id] += 1
+        self._inflight[run_id] += 1
         try:
-            async with self._emit_locks[run.id]:
+            async with self._emit_locks[run_id]:
                 future = self.write_worker.submit(append)
                 try:
                     outcome = await asyncio.shield(future)
@@ -146,7 +155,7 @@ class EventJournal:
                     raise
                 return publish(outcome)
         finally:
-            self._inflight[run.id] -= 1
+            self._inflight[run_id] -= 1
 
     async def save_execution_spools(self, request: ExecutionRequest, result: ProcessResult) -> None:
         """Journal 封装执行 spool 的 worker 写入，调用方不越过 journal 访问 store。"""

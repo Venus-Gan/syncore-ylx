@@ -112,6 +112,15 @@ def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def shell_command_summary(command: str, scope: RuntimeScope) -> str:
+    # 先隐藏实际根路径，再做长度限制，避免截断时泄露路径前缀。
+    for root in (scope.working_root, scope.runtime_home):
+        command = command.replace(str(root), "[path]").replace(root.as_posix(), "[path]")
+    # 其他绝对路径也可能指向 Host 目录。保留常用空设备名和相对路径。
+    command = re.sub(r"""(?<![\w./])/(?!dev/(?:null|zero)\b)(?=[^/\s'";|&])[^\s'";|&]+""", "[path]", command)
+    return display_command(command)
+
+
 def display_command(value: str, *, truncate: bool = True) -> str:
     return _display(value, truncate=truncate)
 
@@ -146,6 +155,42 @@ def _parse_iso(value: Any) -> datetime:
         raise ShellApprovalError("shell_approval_payload_invalid", "审批 expires_at 无效") from exc
 
 
+def standing_action_payload(request: ShellToolRequest, context: ShellToolContext) -> dict[str, Any]:
+    """standing 命令的动作指纹载荷。
+
+    与升级审批载荷绑定同一批上下文事实（command/cwd/scope/snapshot/policy/
+    toolchain/run/attempt/tool_call），但不含审批 TTL 与升级理由，避免把
+    一次性审批的有效期语义混入常驻命令。
+    """
+    if request.requires_approval:
+        raise ShellApprovalError("shell_approval_not_required", "升级命令必须使用审批载荷")
+    return _action_fields(request, context, request.effective_policy(context))
+
+
+def _action_fields(request: ShellToolRequest, context: ShellToolContext, policy: SandboxPolicy) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "tool": SHELL_TOOL_NAME,
+        "command_sha256": _sha256(request.command),
+        "cwd": request.workdir,
+        "scope_kind": context.scope.kind,
+        "scope_id": context.scope.id,
+        "execution_snapshot_id": context.snapshot.execution_snapshot_id,
+        "standing_policy_hash": context.snapshot.policy_hash,
+        "policy_hash": policy_hash(policy),
+        "toolchain_grant_hash": context.snapshot.toolchain_manifest_hash,
+        "timeout_ms": request.timeout_ms,
+        "run_id": context.run_id,
+        "attempt_id": context.attempt_id,
+        "tool_call_id": context.tool_call_id,
+    }
+
+
+def standing_action_hash(request: ShellToolRequest, context: ShellToolContext) -> str:
+    """standing 命令的动作摘要；与审批 action_hash 使用同一规范化实现。"""
+    return shell_action_hash(standing_action_payload(request, context))
+
+
 def shell_action_hash(payload: Mapping[str, Any]) -> str:
     """审批载荷的唯一指纹；调用方不得自行拼接第二份规范化 JSON。"""
     return _sha256(_canonical_json(dict(payload)))
@@ -167,6 +212,8 @@ class ShellToolContext:
     tool_call_id: str
     scope: RuntimeScope
     snapshot: ExecutionSnapshot
+    invocation_id: str | None = None
+    main_thread_id: str | None = None
 
     def __post_init__(self) -> None:
         for field in ("run_id", "attempt_id", "tool_call_id"):
@@ -315,28 +362,15 @@ class ShellToolRequest:
             except ToolchainUnavailable as exc:
                 raise ShellApprovalError("shell_toolchain_changed", "ToolchainGrant 已变化") from exc
         return {
-            "version": 1,
-            "tool": SHELL_TOOL_NAME,
+            **_action_fields(self, context, policy),
             "command_display": _display(self.command, truncate=False),
-            "command_sha256": _sha256(self.command),
             "description": _display(self.description),
             "justification": _display(self.justification or ""),
-            "cwd": self.workdir,
-            "scope_kind": context.scope.kind,
-            "scope_id": context.scope.id,
-            "execution_snapshot_id": context.snapshot.execution_snapshot_id,
-            "standing_policy_hash": context.snapshot.policy_hash,
-            "policy_hash": policy_hash(policy),
             "network": policy.network,
             "env_names": sorted(policy.env_allowlist),
             "readable_roots": [root.as_posix() for root in policy.readable_roots],
             "writable_roots": [root.as_posix() for root in policy.writable_roots],
-            "toolchain_grant_hash": context.snapshot.toolchain_manifest_hash,
-            "timeout_ms": self.timeout_ms,
             "sandbox_permissions": self.escalation,
-            "run_id": context.run_id,
-            "attempt_id": context.attempt_id,
-            "tool_call_id": context.tool_call_id,
             "expires_at": _iso(expires_at),
         }
 

@@ -509,6 +509,8 @@ class EventRepository:
         session: Session,
         run_id: str,
         attempt_id: str | None = None,
+        *,
+        exclude_calls: frozenset[str] = frozenset(),
     ) -> tuple[list[str], bool]:
         """从持久事件判定未结算工具与运行时显式未知副作用。
 
@@ -546,6 +548,9 @@ class EventRepository:
             if event_type == "run.unknown_side_effects_settled":
                 open_calls.clear()
                 flagged = False
+                continue
+            if exclude_calls and (event_type == "run.interrupted" or data.get("tool_call_id") in exclude_calls):
+                # 逐项结算后仅复核其余调用，Run 自身的汇总事件不能反过来覆盖明细。
                 continue
             if data.get("unknown_side_effects") is True:
                 flagged = True

@@ -57,6 +57,7 @@ from composition.records import (
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
 from domain.shell import ShellApprovalError
+from domain.side_effect import SideEffectSettlement
 from errors import WorkbenchError
 from execution.change_set_store import ChangeSetPatchRangeError, ChangeSetPatchStore
 from execution.spool import ExecutionSpool
@@ -958,6 +959,9 @@ class RunControlAdapter:
     async def retry(self, run_id: str) -> None:
         await self.coordinator.retry(run_id)
 
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
+        return await self.coordinator.settle_side_effect(run_id, effect_id, settlement)
+
     async def settle_unknown(
         self,
         run_id: str,
@@ -989,6 +993,12 @@ class RunControlAdapter:
 class RunReaderAdapter:
     def __init__(self, store: Any):
         self.store = store
+
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
+        return self.store.side_effect_log_ids(run_id, effect_id)
+
+    def side_effects(self, run_id: str) -> list[dict]:
+        return self.store.side_effects_for_run(run_id)
 
     def get(self, run_id: str) -> RunView:
         return run_view(self.store.get_run_with_attempts(run_id))

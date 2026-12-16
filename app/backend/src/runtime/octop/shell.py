@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from typing import Any, Protocol
 
 from langchain.tools import ToolRuntime
@@ -157,6 +158,12 @@ def build_shell_tool(backend: ShellBackend | None):
         if not run_id or not tool_call_id:
             raise ToolException("shell_context_missing: Shell 工具上下文不完整")
         context = backend.context_for_run(run_id, tool_call_id)
+        if raw.get("attempt_id") != context.attempt_id:
+            raise ToolException("shell_context_invalid: Shell 已不属于当前 Attempt")
+        invocation_id = raw.get("invocation_id")
+        # 旧主图配置只提供会话身份。Host 会按 Run 校验，显式子调用不能继承主线程。
+        main_thread_id = raw.get("main_thread_id", None if invocation_id else raw.get("conversation_id"))
+        context = replace(context, invocation_id=invocation_id, main_thread_id=main_thread_id)
         args = ShellArgs(
             command=command,
             description=description,

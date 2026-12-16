@@ -156,7 +156,8 @@ class ToolEventProjector:
             item["name"] = name
         item["args"] += str(chunk.get("args") or "")
         events: list[dict[str, Any]] = []
-        if not item["started"] and item["name"]:
+        # Shell 只由 Host 在提交放行记录时发布启动事件。
+        if not item["started"] and item["name"] and item["name"] != "shell":
             args, valid = self._parse_arguments(item["args"])
             if valid:
                 item["started"] = True
@@ -181,6 +182,14 @@ class ToolEventProjector:
                     "started": False,
                 }
                 self._pending.append(item)
+            status = str(_message_value(message, "status", "success") or "success")
+            shell = (item["name"] or name) == "shell"
+            # 审批拒绝或参数失败仍须交给 RunLoop 结算，但不能补造放行事件。
+            if shell and status not in {"error", "failed"}:
+                self._pending.remove(item)
+                if call_id:
+                    self._settled.add(call_id)
+                continue
             args, valid = self._parse_arguments(item["args"])
             if not valid:
                 events.append(self._failed_event(item, "tool_arguments_invalid"))
@@ -188,10 +197,9 @@ class ToolEventProjector:
                     self._settled.add(item["id"])
                 self._pending.remove(item)
                 continue
-            if not item["started"]:
+            if not item["started"] and not shell:
                 item["started"] = True
                 events.append(self._started_event(item, args or {}))
-            status = str(_message_value(message, "status", "success") or "success")
             content = _message_value(message, "content", "")
             if status in {"error", "failed"}:
                 events.append(self._failed_event(item, "tool_error", result=content, args=args))
@@ -216,6 +224,7 @@ class ToolEventProjector:
     def close(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         for item in list(self._pending):
-            events.append(self._failed_event(item, "tool_incomplete"))
+            if item["name"] != "shell":
+                events.append(self._failed_event(item, "tool_incomplete"))
         self._pending.clear()
         return events

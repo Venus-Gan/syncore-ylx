@@ -678,6 +678,47 @@ class UnknownSideEffectSettlementRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class SideEffectSettlementDTO(UnknownSideEffectSettlementRequest):
+    settled_at: str
+    unknown_reason: str | None
+
+
+class SideEffectResultDTO(BaseModel):
+    exit_code: int | None = None
+    duration_ms: int | None = None
+    timed_out: bool | None = None
+    cancelled: bool | None = None
+    unknown_side_effects: bool | None = None
+    output_limit_reached: bool | None = None
+    output_truncated: bool | None = None
+    artifact_ids: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class SideEffectDTO(BaseModel):
+    id: str
+    run_id: str
+    conversation_id: str
+    attempt_id: str
+    invocation_id: str | None
+    tool_call_id: str
+    tool: str
+    action_hash: str
+    action_summary: str
+    scope_kind: str
+    scope_id: str
+    config_hash: str
+    runtime_revision: int
+    status: Literal["accepted", "started", "completed", "failed", "unknown"]
+    accepted_at: str
+    started_at: str | None
+    ended_at: str | None
+    result_summary: SideEffectResultDTO
+    unknown_reason: str | None
+    evidence_refs: list[str]
+    settlement: SideEffectSettlementDTO | None
+
+
 class RunCreateResult(BaseModel):
     run: RunDTO
     idempotent_replay: bool = False
@@ -748,6 +789,10 @@ class ErrorPayload(BaseModel):
     code: str
     message: str
     details: dict[str, Any] = {}
+
+
+class WorkbenchErrorResponse(BaseModel):
+    error: ErrorPayload
 
 
 class LocalTokenResponse(BaseModel):

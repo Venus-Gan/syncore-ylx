@@ -138,6 +138,8 @@ marketplace
 - 本地或嵌入式宿主默认使用 JSONL 文件 sink，字段、关联 ID、脱敏、轮转和权限遵循公共契约；只有显式配置的平台部署才增加 ELK 或其他 sink。
 - 新增功能或修改运行时，日志设计属于功能设计的一部分，必须与接口、数据模型和测试同一批完成，不能作为上线前补项。
 
+[Shell 逐项对账](../contracts/README.md#shell-逐项对账)沿用 Python Host 的请求日志。成功和失败均按账本归属关联 Run、会话、Attempt 和 Invocation，省略对账人及备注。
+
 ### 9.1 桌面开发与便携验收日志
 
 两个进程各自遵循[日志 Envelope](../../packages/contracts/logging/README.md)。下列路径均相对本次隔离数据根，Linux 的日志目录权限为 `0700`，文件权限为 `0600`。

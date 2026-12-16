@@ -697,6 +697,45 @@ class ShellApprovalRecord(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 
 
+class SideEffectRecord(Base):
+    """逐调用副作用账本；Host DB 是放行、结果与对账的唯一控制事实源。"""
+
+    __tablename__ = "side_effects"
+    __table_args__ = (
+        UniqueConstraint("run_id", "attempt_id", "tool_call_id", name="uq_side_effect_call"),
+        Index("ix_side_effects_open_run", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id", ondelete="CASCADE"), index=True)
+    invocation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_invocations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    tool_call_id: Mapped[str] = mapped_column(String(128))
+    tool: Mapped[str] = mapped_column(String(32), default="shell")
+    action_hash: Mapped[str] = mapped_column(String(64))
+    action_summary: Mapped[str] = mapped_column(Text, default="")
+    scope_kind: Mapped[str] = mapped_column(String(32))
+    scope_id: Mapped[str] = mapped_column(String(32))
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="accepted", index=True)
+    accepted_at: Mapped[str] = mapped_column(String(40))
+    started_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    result_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    config_hash: Mapped[str] = mapped_column(String(64), default="")
+    runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    unknown_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    evidence_refs: Mapped[list] = mapped_column(JSON, default=list)
+    settlement: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
 class RunEventRecord(Base):
     __tablename__ = "run_events"
 

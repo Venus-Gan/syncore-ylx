@@ -13,6 +13,7 @@ from application.runs.api_ports import (
 )
 from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from domain.side_effect import SideEffectSettlement
 from errors import ValidationError
 
 
@@ -23,6 +24,12 @@ class RunQueries:
         self.runs = runs
         self.event_source = events
         self.traces = traces
+
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
+        return self.runs.side_effect_log_ids(run_id, effect_id)
+
+    def side_effects(self, run_id: str) -> list[dict]:
+        return self.runs.side_effects(run_id)
 
     def get(self, run_id: str) -> RunView:
         return self.runs.get(run_id)
@@ -65,6 +72,9 @@ class RunCommands:
 
     async def retry(self, run_id: str) -> None:
         await self.control.retry(run_id)
+
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
+        return await self.control.settle_side_effect(run_id, effect_id, settlement)
 
     async def settle_unknown(
         self,

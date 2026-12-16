@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
-import re
 import shutil
 import sqlite3
 import tempfile
@@ -18,7 +16,7 @@ from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from artifacts import _is_sensitive
+from artifacts import _is_sensitive, change_set_patch_filename, spool_attempt_directory, spool_filename
 from backup import (
     BACKUP_FORMAT,
     HOST_DB_FILENAME,
@@ -39,6 +37,7 @@ from backup import (
     _write_manifest,
     verify_backup,
 )
+from domain.policy import is_sensitive_name
 from domain.run_attempts import TERMINAL_ATTEMPT_STATUSES, TERMINAL_INVOCATION_STATUSES
 from migration_revisions import CONTRACT_REVISION, FUNCTIONAL_HEAD, is_at_or_after
 from migrations_runner import run_migrations
@@ -120,15 +119,29 @@ def _copy_file(source: Path, target: Path) -> dict[str, Any]:
 
 
 def _excluded(name: str) -> bool:
-    return _is_secret_name(name) or _is_sensitive((name,)) or name.lower() in {"credentials", "secrets"}
+    lower = name.lower()
+    return (
+        _is_secret_name(name)
+        or _is_sensitive((name,))
+        or is_sensitive_name(lower, directory=True)
+        or is_sensitive_name(lower, directory=False)
+        or lower in {"credentials", "secrets"}
+    )
 
 
-def _copy_runtime_database(source: Path, target: Path) -> dict[str, Any]:
+def _check_runtime_pages(source: Path, db: sqlite3.Connection) -> None:
     if not source.is_file():
         raise BackupError("artifact_invalid", "运行文件必须是普通文件")
     with source.open("rb") as reader:
         if reader.read(16) != b"SQLite format 3\x00":
-            return _copy_file(source, target)
+            raise BackupError("database_invalid", "运行库缺少完整 SQLite 文件头")
+    # SQLite 读取不足一页时可能补零，完整性检查不能代替源文件页边界校验。
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    if source.stat().st_size % page_size:
+        raise BackupError("database_invalid", "运行库末页不完整")
+
+
+def _copy_runtime_database(source: Path, target: Path) -> dict[str, Any]:
     # SQLite 文件可能仍有已提交的 WAL 页，不能只复制主文件。
     for suffix in ("-wal", "-shm", "-journal"):
         sidecar = Path(f"{source}{suffix}")
@@ -142,12 +155,22 @@ def _copy_runtime_database(source: Path, target: Path) -> dict[str, Any]:
         uri += "&immutable=1"
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(uri, uri=True)) as original, closing(_connect(target)) as db:
+        _check_runtime_pages(source, original)
         original.backup(db, pages=256)
         db.execute("PRAGMA journal_mode=DELETE").fetchall()
-        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-            raise BackupError("database_invalid", "运行库完整性校验失败")
     target.chmod(0o600)
     return {"size": target.stat().st_size, "sha256": _file_sha256(target)}
+
+
+def _check_runtime_copy(path: Path) -> bool:
+    """校验已落盘的独立副本，并按 Octop 的表声明识别同库 checkpoint。"""
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+        _check_runtime_pages(path, db)
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise BackupError("database_invalid", "运行库完整性校验失败")
+        return (
+            db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoints'").fetchone() is not None
+        )
 
 
 def _runtime_files(
@@ -165,6 +188,10 @@ def _runtime_files(
                 if sources is not None and wal.exists():
                     sources[wal] = _identity(wal)
                 yield path, category
+
+    memory = home / "MEMORY.md"
+    if memory.exists(follow_symlinks=False):
+        yield memory, "memory"
 
     def artifacts(directory: Path) -> Iterator[tuple[Path, str]]:
         if sources is not None:
@@ -194,25 +221,31 @@ def _runtime_files(
 
 def _artifact_path(row: sqlite3.Row) -> Path | None:
     kind = row["root_kind"] or "agent_home"
-    if kind == "agent_home":
+    if kind in {"agent_home", "workspace"}:
         parts = tuple(_safe_component(part, "artifact") for part in row["relative_path"].split("/"))
         if any(_excluded(part) for part in parts):
             return None
-        if parts[0] in {"participants", "execution_spool", "change_set_patch"}:
+        if kind == "workspace":
+            if not row["workspace_root"] or not row["content_hash"]:
+                raise BackupError("artifact_invalid", "Workspace 产物缺少工作根或内容摘要")
+            return Path(*parts)
+        if parts[0] in {"participants", "execution_spool", "change_set_patch", "workspace_artifacts"}:
             raise BackupError("artifact_invalid", "普通产物不得跨入独立受管目录")
         return Path(*parts)
     if (
         kind not in {"execution_spool", "change_set_patch"}
         or row["relative_path"]
-        or not re.fullmatch(r"[0-9a-f]{32}", row["id"])
         or not row["attempt_id"]
         or not row["content_hash"]
         or row["snapshot_runtime"] != row["runtime_id"]
     ):
         raise BackupError("artifact_invalid", "受管产物的执行身份或文件信息无效")
-    if kind == "execution_spool":
-        attempt = hashlib.sha256(row["attempt_id"].encode()).hexdigest()
-        return Path(kind, attempt, row["id"])
+    try:
+        if kind == "execution_spool":
+            return Path(kind, spool_attempt_directory(row["attempt_id"]), spool_filename(row["id"]))
+        filename = change_set_patch_filename(row["id"])
+    except ValueError as exc:
+        raise BackupError("artifact_invalid", "受管产物 ID 无效") from exc
     try:
         metadata = json.loads(row["change_set_metadata"] or "null")
     except ValueError as exc:
@@ -225,30 +258,62 @@ def _artifact_path(row: sqlite3.Row) -> Path | None:
         raise BackupError("artifact_invalid", "patch 摘要不匹配")
     if not row["size"] and "finalize_failed" in metadata.get("limitations", []):
         return None
-    return Path(kind, f"{row['id']}.patch")
+    return Path(kind, filename)
 
 
 def _registered_files(db: sqlite3.Connection) -> dict[tuple[str, str], dict[Path, list[sqlite3.Row]]]:
     db.row_factory = sqlite3.Row
     rows = db.execute(
-        "SELECT a.*, r.scope_kind, r.runtime_id, s.runtime_id AS snapshot_runtime "
+        "SELECT a.*, r.scope_kind, r.scope_id, r.runtime_id, "
+        "s.runtime_id AS snapshot_runtime, s.runtime_home AS snapshot_home, "
+        "w.root_path AS workspace_root, we.id AS participant, c.runtime_home AS workspace_home "
         "FROM artifacts a JOIN runs r ON r.id = a.run_id "
         "LEFT JOIN run_attempts t ON t.id = a.attempt_id AND t.run_id = r.id "
         "LEFT JOIN execution_snapshots s ON s.id = t.execution_snapshot_id AND s.run_id = r.id "
-        "WHERE a.root_kind IS NOT 'workspace' ORDER BY a.id"
+        "LEFT JOIN workspaces w ON w.id = a.workspace_id AND w.id = r.workspace_id "
+        "LEFT JOIN workspace_runtime_configs c ON c.workspace_id = w.id "
+        "LEFT JOIN workspace_experts we ON we.id = r.runtime_id ORDER BY a.id"
     )
     registered = {}
     for row in rows:
         path = _artifact_path(row)
         if path is not None:
-            owner = (row["scope_kind"], row["runtime_id"])
+            if row["root_kind"] == "workspace":
+                owner = ("workspace_artifacts", row["workspace_id"])
+            elif row["scope_kind"] == "workspace_expert" and row["participant"] is None:
+                # 终态及每次 Attempt 的归属由 Host 快照的 _ownership_metadata 统一核验。
+                participant = Path("participants") / _safe_component(row["runtime_id"], "runtime_id")
+                if not row["workspace_home"] or row["snapshot_home"] != str(Path(row["workspace_home"]) / participant):
+                    raise BackupError("runtime_mapping_missing", "已删除实例的历史运行目录不匹配")
+                owner = ("participant_history", row["workspace_id"])
+                path = participant / path
+            else:
+                owner = (row["scope_kind"], row["scope_id"])
             registered.setdefault(owner, {}).setdefault(path, []).append(row)
     return registered
 
 
-def _copy_components(
+@dataclass(frozen=True)
+class _FilePlan:
+    source: Path
+    name: Path
+    category: str
+    records: list[sqlite3.Row]
+
+
+@dataclass(frozen=True)
+class _ComponentPlan:
+    kind: str
+    owner_id: str
+    runtime_id: str
+    relative: Path
+    files: list[_FilePlan]
+    exclusions: list[dict[str, str]]
+
+
+def _plan_components(
     database: Path, target: Path, *, backup: Path | None = None, sources: dict[Path, tuple[int, ...]] | None = None
-) -> list[dict[str, Any]]:
+) -> list[_ComponentPlan]:
     with closing(_connect(database)) as connection:
         owners = connection.execute(
             "SELECT 'workspace', workspace_id, runtime_id, runtime_home FROM workspace_runtime_configs "
@@ -266,51 +331,95 @@ def _copy_components(
         home = backup / relative if backup is not None else Path(original)
         if not home.is_absolute() or home.resolve() != home or not home.is_dir() or target.is_relative_to(home):
             raise BackupError("agent_home_invalid", "运行目录缺失、重叠或包含符号链接")
-        declared = registered.pop((kind, runtime_id), {})
+        declared = registered.pop((kind, owner_id), {})
         paths = dict(_runtime_files(home, sources, workspace=kind == "workspace"))
         for name in declared:
             paths.setdefault(home / name, "artifact_files")
-        for path in paths:
-            if path.resolve() != path or path.is_symlink() or path.lstat().st_nlink != 1:
+        files = [
+            _FilePlan(path, path.relative_to(home), category, declared.get(path.relative_to(home), []))
+            for path, category in paths.items()
+        ]
+        exclusions = []
+        if kind == "workspace":
+            # 已删除实例仅保留快照声明的历史文件，不枚举旧 Home 或再建实例。
+            for name, records in registered.pop(("participant_history", owner_id), {}).items():
+                path = home / name
+                if path.resolve() != path:
+                    raise BackupError("artifact_invalid", "历史产物路径不能包含符号链接")
+                if path.exists(follow_symlinks=False):
+                    files.append(_FilePlan(path, name, "artifact_files", records))
+                else:
+                    exclusions.extend({"reason": "participant_deleted", "artifact_id": row["id"]} for row in records)
+                    if sources is not None:
+                        parent = next(parent for parent in path.parents if parent.exists())
+                        sources.setdefault(parent, _identity(parent))
+            # 普通 Workspace 只读取逐项登记的路径，独立存放以免与同名运行文件冲突。
+            for name, records in registered.pop(("workspace_artifacts", owner_id), {}).items():
+                archived = Path("workspace_artifacts") / name
+                source = home / archived if backup is not None else Path(records[0]["workspace_root"]) / name
+                files.append(_FilePlan(source, archived, "artifact_files", records))
+        for item in files:
+            path = item.source
+            if path.resolve() != path or not path.is_file() or path.is_symlink() or path.lstat().st_nlink != 1:
                 raise BackupError("artifact_invalid", "受管文件路径不能包含符号链接")
             if sources is not None:
                 sources[path] = _identity(path)
                 sources.setdefault(path.parent, _identity(path.parent))
-        plans.append((kind, owner_id, runtime_id, home, relative, paths, declared))
+        plans.append(_ComponentPlan(kind, owner_id, runtime_id, relative, files, exclusions))
     if registered:
         raise BackupError("runtime_mapping_missing", "受管产物缺少运行目录映射")
 
+    return plans
+
+
+def _copy_components(plans: list[_ComponentPlan], target: Path, *, restoring: bool = False) -> list[dict[str, Any]]:
     components = []
-    for kind, owner_id, runtime_id, home, relative, paths, declared in plans:
-        output = target / relative
+    for plan in plans:
+        output = target / plan.relative
         output.mkdir(mode=0o700, parents=True)
         files = []
-        for path, category in paths.items():
-            name = path.relative_to(home)
-            if sources is not None and category in {"memory", "checkpoints"}:
-                metadata = _copy_runtime_database(path, output / name)
+        for item in plan.files:
+            destination = output / item.name
+            runtime_db = item.category == _RUNTIME_FILES.get(item.source.name)
+            if runtime_db and not restoring:
+                metadata = _copy_runtime_database(item.source, destination)
             else:
-                metadata = _copy_file(path, output / name)
-            for row in declared.get(name, []):
+                metadata = _copy_file(item.source, destination)
+            if runtime_db and _check_runtime_copy(destination) and item.category == "memory":
+                metadata["contains_checkpoints"] = True
+            for row in item.records:
                 if row["size"] != metadata["size"] or (
                     row["content_hash"] and row["content_hash"] != metadata["sha256"]
                 ):
                     raise BackupError("artifact_mismatch", "产物文件与 Host DB 登记的大小或摘要不匹配")
-            files.append({"path": name.as_posix(), "kind": category, **metadata})
+            files.append({"path": item.name.as_posix(), "kind": item.category, **metadata})
         components.append(
             {
-                "owner_kind": kind,
-                "owner_id": owner_id,
-                "runtime_id": runtime_id,
-                "path": relative.as_posix(),
+                "owner_kind": plan.kind,
+                "owner_id": plan.owner_id,
+                "runtime_id": plan.runtime_id,
+                "path": plan.relative.as_posix(),
                 "files": files,
             }
         )
     return components
 
 
+def _exclusions(plans: list[_ComponentPlan]) -> list[dict[str, str]]:
+    return [
+        {"reason": "credentials_excluded"},
+        {"reason": "ordinary_workspace_excluded"},
+        *(item for plan in plans for item in plan.exclusions),
+    ]
+
+
 def _coverage(components: list[dict[str, Any]]) -> dict[str, bool]:
-    included = {item["kind"] for component in components for item in component["files"]}
+    included = set()
+    for component in components:
+        for item in component["files"]:
+            included.add(item["kind"])
+            if item.get("contains_checkpoints"):
+                included.add("checkpoints")
     return {"host_database": True, **{kind: kind in included for kind in ("memory", "checkpoints", "artifact_files")}}
 
 
@@ -380,9 +489,10 @@ def _publish_backup(source: Path, target: Path, destination: Path) -> BackupResu
         sources = {source: _identity(source)}
         version = monitor.execute("PRAGMA data_version").fetchone()
         database = target / HOST_DB_FILENAME
+        plans = _plan_components(source, target, sources=sources)
         _copy_database(source, database)
         schema = _checked_schema(database)
-        components = _copy_components(database, target, sources=sources)
+        components = _copy_components(plans, target)
         manifest = {
             "format": _FORMAT,
             "format_version": 1,
@@ -391,7 +501,7 @@ def _publish_backup(source: Path, target: Path, destination: Path) -> BackupResu
             "consistency": {"mode": "maintenance"},
             "database": _artifact(database, HOST_DB_FILENAME, "host_db"),
             "coverage": _coverage(components),
-            "exclusions": [{"reason": "credentials_excluded"}, {"reason": "ordinary_workspace_excluded"}],
+            "exclusions": _exclusions(plans),
             "components": components,
         }
         manifest["manifest_sha256"] = _manifest_digest(manifest)
@@ -428,13 +538,18 @@ def _check_restore_target(backup: Path, target: Path) -> None:
                 homes.add(path)
                 if path.parts[-3:] == ("workspaces", workspace, "runtime"):
                     homes.add(path.parents[2])
-            for expert, home in db.execute("SELECT id, agent_home FROM experts"):
+            for expert, home, working_root in db.execute("SELECT id, agent_home, working_root FROM experts"):
+                if working_root:
+                    homes.add(Path(working_root))
                 path = Path(home)
                 homes.add(path)
                 if path.parts[-2:] == ("experts", expert):
                     homes.add(path.parents[1])
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_experts'").fetchone():
                 homes.update(Path(home) for (home,) in db.execute("SELECT runtime_home FROM workspace_experts"))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_snapshots'").fetchone():
+                for work, runtime in db.execute("SELECT working_root, runtime_home FROM execution_snapshots"):
+                    homes.update(Path(root) for root in (work, runtime) if root)
             if any(target.is_relative_to(home) for home in homes):
                 raise BackupError("target_invalid", "恢复目录不能位于原数据根、运行目录或 Workspace 中")
     except sqlite3.Error as exc:
@@ -485,10 +600,12 @@ def restore_owner_backup(backup_dir: str | Path, *, target_dir: str | Path) -> O
         if {"filename": HOST_DB_FILENAME, **metadata} != expected:
             raise BackupError("database_hash_mismatch", "Host DB 与清单不匹配")
         schema = _checked_schema(database)
-        components = [] if legacy else _copy_components(database, directory, backup=backup)
+        plans = [] if legacy else _plan_components(database, directory, backup=backup)
+        components = _copy_components(plans, directory, restoring=True)
         coverage = _coverage(components)
         if not legacy and (
             components != manifest.get("components")
+            or _exclusions(plans) != manifest.get("exclusions")
             or coverage != manifest.get("coverage")
             or schema["alembic_version"] != manifest.get("alembic_version")
         ):

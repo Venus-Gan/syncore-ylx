@@ -104,7 +104,7 @@ H2 停写、活动 Run 处理、失败停止和人工恢复步骤见[H2 Expert �
 需要受管运行文件时使用 [owner_backup.py](../../app/backend/src/owner_backup.py)。上节的 Online Backup 只保证各 SQLite 库各自一致。两种入口都没有在线多目录一致性保证。
 
 1. 关闭所有 Host，或在维护窗口停掉新准入和所有写入，等事务、checkpoint、产物发布和删除完成。保持停写直到备份函数返回。`maintenance_mode=True` 表示调用方已执行这些操作，函数不会替你停止进程。无法确认停写时中止。
-2. 选择原数据根、运行目录与 Workspace 外的独立备份位置，预留备份与恢复空间。恢复路径还须位于备份目录外，父目录已存在，目标尚不存在，路径不含符号链接或 `..`。
+2. 选择原数据根、运行目录与 Workspace 外的独立备份位置，预留备份与恢复空间。恢复路径还须避开备份目录、Expert 工作根和历史 Snapshot 的工作根与运行目录。父目录须已存在，目标须尚不存在，路径不能包含符号链接、`..` 或 `?`。
 3. 在后端 Python 环境中用下列函数演练。`host_db` 为源库路径，`backup_root` 为备份父目录，`new_root` 为待创建的隔离目录。
 
 ```python
@@ -120,12 +120,17 @@ def rehearse(host_db, backup_root, new_root):
     return backup.manifest_path, restored.coverage, restored.interrupted_runs
 ```
 
-4. 核对最终目录的 `manifest.json`。`syncore-owner-offline-backup` v1 记录批次、迁移版本、owner 与 runtime 映射、相对路径、大小、SHA-256、覆盖和排除原因。按组件核对实际文件，`coverage` 只说明该类别至少收录一项。Workspace runtime 的 shared、参与实例、Expert Home 分开归属。只取受管的 memory、checkpoint、产物目录和登记的普通产物、执行输出与 patch。普通 Workspace 文件树、SecretStore 和识别出的凭据文件排除。对话、数据库、输出与 patch 正文仍可能含敏感信息，限制整个目录访问。
+4. 核对最终目录的 `manifest.json`。`syncore-owner-offline-backup` v1 记录批次、迁移版本、owner 与 runtime 映射、相对路径、大小、SHA-256、覆盖和排除原因。以 `(owner_kind, owner_id)` 定位组件，同号的 Expert 和 WorkspaceExpert 分开核对。`coverage` 为真只说明该类别至少收录一项。
+
+   - 对照 Workspace runtime、shared、参与实例和 Expert Home 检查 `MEMORY.md`、运行库与产物目录。`memory.sqlite` 含 `checkpoints` 表时只复制一次，并以 `contains_checkpoints` 标记。
+   - 在 `workspace_artifacts/` 核对逐项登记且大小、摘要匹配的 Workspace 文件。按清单读取受管执行输出与 patch。已删除参与实例只收录快照可定位的登记文件，缺失时检查 `exclusions` 中的 `participant_deleted` 和 `artifact_id`，恢复不会重建该实例。
+   - 排除普通 Workspace 文件树、SecretStore 和识别出的凭据文件。对话、数据库、输出与 patch 正文仍可能含敏感信息，须限制整个目录访问。
+
 5. 只在副本上核对中断数量和历史终态。`restore_owner_backup` 校验清单、所有权与文件，调用 `WorkbenchStore.interrupt_active_runs()` 统一结算。原 Snapshot 路径只作历史事实，副本文件从 `components` 的映射读取。重读用 `open_database()`，不会重跑结算。不要切换正式 Host 到该根。副本带 SQLite 只读标识，应用拒绝 Store、迁移和新 Attempt。执行前须重新绑定 Workspace、策略和 ToolchainGrant，当前无解锁入口。应用门禁无法约束外部 SQLite 编辑器。
 
 旧的 v3 DB-only 目录可直接传给 `restore_owner_backup`。已过 0018 contract 的旧库按需在隔离副本内升级，返回 `degraded_reason="host_database_only"`，无运行文件。带独立 checkpoint 的 v3 继续用上节 `restore_backup`。0017 及更早版本按 [H2 迁移手册](h2-expert-migration.md)处理，不能借恢复跨过 contract。
 
-出现短读、源变化、空间不足、摘要或终态不符时停止操作，不使用隐藏临时目录或部分副本。保留原库和上次有效备份，排查写入者、磁盘与受管文件后，换全新目标重新演练。清单自摘要仅检查一致性，备份来源须可信。
+发现[符号链接或硬链接](../testing/cross-platform-risk-registry/owner-backup-links.md)、运行库缺页、短读、源变化、空间不足、摘要或终态不符时停止操作，不使用隐藏临时目录或部分副本。保留原库和上次有效备份，排查写入者、磁盘与受管文件后，换全新目标重新演练。清单自摘要仅检查一致性，备份来源须可信。
 
 在仓库根执行 `mise exec -- uv run --directory app/backend --no-sync --frozen pytest tests/test_h4_r3_owner_backup.py tests/test_backup.py` 复核隔离样本。生产与跨平台验证边界见[当前状态](../status.md)。
 

@@ -3,6 +3,13 @@
   "description": "跨平台兼容风险登记表：每类风险先登记，再实现自动检查或转为人工核对项。",
   "risks": [
     {
+      "id": "owner-backup-links",
+      "status": "implemented",
+      "spec": "owner-backup-links.md",
+      "check": "pytest test_restore_rejects_invalid_component_without_publishing by link capability",
+      "scope": "H4 owner backup and isolated restore"
+    },
+    {
       "id": "linux-execution-spool",
       "status": "manual",
       "spec": "linux-execution-spool.md",

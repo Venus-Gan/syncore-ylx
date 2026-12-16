@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from test_backup import _add_expert_history, _host_database, _make_running_run, _resign_manifest
+from test_h3_spool_deletion import _workspace_expert_target
 from test_host_logging import VALIDATOR
 
 from backup import BackupError, backup_host_database
@@ -20,6 +21,17 @@ from migration_revisions import FUNCTIONAL_HEAD, REVISION_0028
 from migrations_runner import downgrade_migrations, run_migrations
 from owner_backup import backup_owner_offline, restore_owner_backup
 from store import WorkbenchStore
+
+
+def _runtime_db(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE entries (body TEXT)")
+        db.execute("INSERT INTO entries VALUES ('saved')")
+
+
+def _assert_runtime_data(path: Path) -> None:
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT body FROM entries").fetchall() == [("saved",)]
 
 
 def _run_status(database: Path, run_id: str) -> str:
@@ -33,8 +45,8 @@ def _run_status(database: Path, run_id: str) -> str:
 def test_offline_owner_backup_contains_runtime_and_excludes_secrets(tmp_path):
     fixture = _host_database(tmp_path)
     run_id = _make_running_run(fixture.store, fixture.conversation.id, "owner-backup-red-001")
-    (fixture.runtime_home / "memory.sqlite").write_bytes(b"owner memory")
-    (fixture.runtime_home / "checkpoints.sqlite").write_bytes(b"owner checkpoint")
+    _runtime_db(fixture.runtime_home / "memory.sqlite")
+    _runtime_db(fixture.runtime_home / "checkpoints.sqlite")
     artifact = fixture.runtime_home / "artifacts" / "report.txt"
     artifact.parent.mkdir(parents=True)
     artifact.write_text("owner artifact", encoding="utf-8")
@@ -82,6 +94,128 @@ def test_offline_owner_backup_contains_runtime_and_excludes_secrets(tmp_path):
         fixture.store.engine.dispose()
 
 
+@pytest.mark.parametrize("origin", ["expert", "snapshot_work", "snapshot_runtime"])
+def test_restore_rejects_detached_working_roots(tmp_path, origin):
+    fixture = _host_database(tmp_path)
+    _add_expert_history(fixture)
+    fixture.store.engine.dispose()
+    old = tmp_path / "detached"
+    old.mkdir()
+    with closing(sqlite3.connect(fixture.database)) as db, db:
+        if origin == "expert":
+            db.execute("UPDATE experts SET source_workspace_id = NULL, working_root = ?", (str(old),))
+        elif origin == "snapshot_work":
+            db.execute("UPDATE execution_snapshots SET working_root = ?", (str(old),))
+        else:
+            db.execute("UPDATE execution_snapshots SET runtime_home = ?", (str(old),))
+    result = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
+    with pytest.raises(BackupError) as exc:
+        restore_owner_backup(result.backup_dir, target_dir=old / "copy")
+    assert exc.value.code == "target_invalid"
+    assert not list(old.iterdir())
+
+
+@pytest.mark.parametrize("change", ["rewrite", "add"])
+def test_runtime_change_during_host_snapshot_aborts_publication(tmp_path, monkeypatch, change):
+    fixture = _host_database(tmp_path)
+    fixture.store.engine.dispose()
+    artifacts = fixture.runtime_home / "artifacts"
+    artifacts.mkdir()
+    report = artifacts / "report.txt"
+    report.write_bytes(b"original")
+    connect = sqlite3.connect
+
+    class ChangingConnection(sqlite3.Connection):
+        def backup(self, target, **kwargs):
+            super().backup(target, **kwargs)
+            if change == "rewrite":
+                report.write_bytes(b"changed during snapshot")
+            else:
+                (artifacts / "extra.txt").write_bytes(b"new")
+
+    def intercept(database, *args, **kwargs):
+        if str(database) == str(fixture.database):
+            kwargs["factory"] = ChangingConnection
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", intercept)
+    root = tmp_path / "backups"
+    with pytest.raises(BackupError) as exc:
+        backup_owner_offline(fixture.database, root, maintenance_mode=True)
+    assert exc.value.code == "source_changed"
+    assert not list(root.iterdir())
+
+
+def test_home_memory_markdown_roundtrip(tmp_path):
+    fixture = _host_database(tmp_path)
+    expert = _add_expert_history(fixture)
+    fixture.store.engine.dispose()
+    home = fixture.store.data_dir / "experts" / expert.expert_id
+    (home / "MEMORY.md").write_text("持久记忆", encoding="utf-8")
+    (home / "private.md").write_bytes(b"unmanaged")
+    result = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
+    assert result.manifest["coverage"]["memory"]
+    assert not result.manifest["coverage"]["checkpoints"]
+    restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
+    copied = restored.restore_dir / "components" / "experts" / expert.expert_id
+    assert (copied / "MEMORY.md").read_text(encoding="utf-8") == "持久记忆"
+    assert not (copied / "private.md").exists()
+
+
+def test_checkpoint_in_memory_database_is_covered_once(tmp_path):
+    fixture = _host_database(tmp_path)
+    fixture.store.engine.dispose()
+    octop = fixture.runtime_home / ".octop"
+    octop.mkdir()
+    memory = octop / "memory.sqlite"
+    _runtime_db(memory)
+    with closing(sqlite3.connect(memory)) as db, db:
+        db.execute("CREATE TABLE checkpoints (body TEXT)")
+        db.execute("INSERT INTO checkpoints VALUES ('paused')")
+    result = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
+    assert result.manifest["coverage"]["checkpoints"]
+    component = result.manifest["components"][0]
+    assert [item["path"] for item in component["files"]] == [".octop/memory.sqlite"]
+    restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
+    assert restored.coverage["checkpoints"] and restored.coverage["memory"]
+    copied = restored.restore_dir / component["path"] / ".octop" / "memory.sqlite"
+    _assert_runtime_data(copied)
+    with closing(sqlite3.connect(f"{copied.as_uri()}?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT body FROM checkpoints").fetchall() == [("paused",)]
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_deleted_participant_keeps_historical_spool_mapping(client, tmp_path, retained):
+    store = client.app.state.store
+    workspace_id = store.list_conversations()[0].workspace_id
+    artifact_id = "b" * 32
+    _, orphan = _workspace_expert_target(client, workspace_id, artifact_id)
+    participant = orphan.parents[2]
+    if retained:
+        orphan.with_name(artifact_id).write_bytes(b"workspace-expert")
+    else:
+        shutil.rmtree(participant)
+    result = backup_owner_offline(store.data_dir / "workbench.db", tmp_path / "backups", maintenance_mode=True)
+    assert all(item["owner_kind"] != "workspace_expert" for item in result.manifest["components"])
+    assert not list(result.backup_dir.rglob(orphan.name))
+    if retained:
+        shutil.rmtree(participant)
+    restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
+    with restored.open_database() as db:
+        assert db.execute("SELECT COUNT(*) FROM workspace_experts").fetchone() == (0,)
+        assert db.execute(
+            "SELECT s.runtime_id FROM artifacts a JOIN run_attempts t ON t.id = a.attempt_id "
+            "JOIN execution_snapshots s ON s.id = t.execution_snapshot_id WHERE a.id = ?",
+            (artifact_id,),
+        ).fetchone() == (participant.name,)
+    files = list(restored.restore_dir.rglob(artifact_id))
+    if retained:
+        assert [path.read_bytes() for path in files] == [b"workspace-expert"]
+    else:
+        assert not files
+        assert {"reason": "participant_deleted", "artifact_id": artifact_id} in result.manifest["exclusions"]
+
+
 def test_owner_backup_requires_explicit_maintenance_mode(tmp_path):
     fixture = _host_database(tmp_path)
     try:
@@ -107,22 +241,24 @@ def test_owner_backup_requires_explicit_maintenance_mode(tmp_path):
 def test_failed_backup_never_publishes_a_directory(tmp_path, monkeypatch, fault, expected):
     fixture = _host_database(tmp_path)
     fixture.store.engine.dispose()
-    memory = fixture.runtime_home / "memory.sqlite"
-    memory.write_bytes(b"before")
-    checkpoint = fixture.runtime_home / "checkpoints.sqlite"
-    checkpoint.write_bytes(b"checkpoint")
+    artifacts = fixture.runtime_home / "artifacts"
+    artifacts.mkdir()
+    first = artifacts / "a.txt"
+    first.write_bytes(b"before")
+    second = artifacts / "b.txt"
+    second.write_bytes(b"second")
     root = tmp_path / "backups"
     empty = fixture.runtime_home / "artifacts" / "empty"
     empty.mkdir(parents=True)
     copy = shutil.copyfileobj
 
     def inject(reader, writer):
-        if fault == "early_change" and Path(reader.name) == memory:
-            checkpoint.write_bytes(b"changed")
-        if Path(reader.name) != checkpoint:
+        if fault == "early_change" and Path(reader.name) == first:
+            second.write_bytes(b"changed")
+        if Path(reader.name) != second:
             return copy(reader, writer)
         if fault == "late_change":
-            memory.write_bytes(b"after!")
+            first.write_bytes(b"after!")
         if fault == "new_artifact":
             (empty / "late.txt").write_bytes(b"late")
         if fault == "host_commit":
@@ -268,7 +404,7 @@ def test_restore_is_independent_and_settles_once(tmp_path, offline):
         main_thread_id=fixture.conversation.id,
         status="running",
     )
-    (fixture.runtime_home / "memory.sqlite").write_bytes(b"memory")
+    _runtime_db(fixture.runtime_home / "memory.sqlite")
     (original / "workspace" / "notes.txt").write_bytes(b"workspace")
     fixture.store.engine.dispose()
     backup = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
@@ -280,7 +416,7 @@ def test_restore_is_independent_and_settles_once(tmp_path, offline):
     assert restored.degraded_reason is None
     assert restored.coverage["memory"] and not restored.coverage["checkpoints"]
     memory = restored.restore_dir / "components" / "workspaces" / fixture.runtime_id / "memory.sqlite"
-    assert memory.read_bytes() == b"memory"
+    _assert_runtime_data(memory)
     with restored.open_database() as db:
         history = _history(db)
     assert history[0] == [(run_id, "interrupted", 2)]
@@ -305,6 +441,23 @@ def test_restore_is_independent_and_settles_once(tmp_path, offline):
         assert _run_status(fixture.database, run_id) == "running"
 
 
+def _create_link(link: Path, source: Path, *, hard: bool = False) -> None:
+    kind = "硬链接" if hard else "符号链接"
+    try:
+        if hard:
+            link.hardlink_to(source)
+        else:
+            link.symlink_to(source, target_is_directory=source.is_dir())
+    except NotImplementedError:
+        pytest.skip(f"当前平台未实现{kind}")
+    except OSError as exc:
+        unsupported = {errno.EPERM, errno.EACCES, errno.ENOSYS}
+        unsupported.update(getattr(errno, name) for name in ("ENOTSUP", "EOPNOTSUPP") if hasattr(errno, name))
+        if exc.errno not in unsupported and getattr(exc, "winerror", None) not in {1, 50, 1314}:
+            raise
+        pytest.skip(f"当前文件系统或权限不支持创建{kind}，错误码 {exc.errno}")
+
+
 @pytest.mark.parametrize(
     "fault",
     [
@@ -320,6 +473,7 @@ def test_restore_is_independent_and_settles_once(tmp_path, offline):
         "hash",
         "size",
         "coverage",
+        "short_runtime",
         "extra_link",
         "hardlink",
     ],
@@ -327,59 +481,70 @@ def test_restore_is_independent_and_settles_once(tmp_path, offline):
 def test_restore_rejects_invalid_component_without_publishing(tmp_path, fault):
     fixture = _host_database(tmp_path)
     fixture.store.engine.dispose()
-    source = fixture.runtime_home / "memory.sqlite"
-    source.write_bytes(b"valid")
+    source = fixture.runtime_home / ("checkpoints.sqlite" if fault == "short_runtime" else "memory.sqlite")
+    _runtime_db(source)
+    original = source.read_bytes()
     result = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
     backup = result.backup_dir
     target = tmp_path / "copy"
     home = backup / "components" / "workspaces" / fixture.runtime_id
-    memory = home / "memory.sqlite"
+    memory = home / source.name
     if fault in {"escape", "windows_escape"}:
         path = "../../outside" if fault == "escape" else r"C:\outside"
         _resign_manifest(backup, lambda data: data["components"][0]["files"][0].update(path=path))
     elif fault == "file_link":
         memory.unlink()
-        memory.symlink_to(source)
+        _create_link(memory, source)
     elif fault == "extra_link":
-        (home / "other").symlink_to(source)
+        _create_link(home / "other", source)
     elif fault == "hardlink":
         memory.unlink()
-        memory.hardlink_to(source)
+        _create_link(memory, source, hard=True)
     elif fault == "directory_link":
         memory.unlink()
         home.rmdir()
-        home.symlink_to(fixture.runtime_home, target_is_directory=True)
+        _create_link(home, fixture.runtime_home)
     elif fault == "target_link":
         link = tmp_path / "alias"
-        link.symlink_to(fixture.runtime_home, target_is_directory=True)
+        _create_link(link, fixture.runtime_home)
         target = link / "copy"
     elif fault == "backup_link":
         backup = tmp_path / "alias"
-        backup.symlink_to(result.backup_dir, target_is_directory=True)
+        _create_link(backup, result.backup_dir)
     elif fault == "runtime_target":
         target = fixture.runtime_home / "copy"
     elif fault == "data_root_target":
         target = fixture.store.data_dir / "copy"
     elif fault == "workspace_target":
         target = tmp_path / "workspace" / "copy"
+    elif fault == "short_runtime":
+        # 早期备份可将截断运行库当成普通文件发布，摘要自洽也不能恢复。
+        truncated = original[:12]
+        memory.write_bytes(truncated)
+        _resign_manifest(
+            backup,
+            lambda data: data["components"][0]["files"][0].update(
+                size=len(truncated), sha256=hashlib.sha256(truncated).hexdigest()
+            ),
+        )
     elif fault == "coverage":
         _resign_manifest(backup, lambda data: data["coverage"].update(checkpoints=True))
     else:
-        memory.write_bytes(b"wrong" if fault == "hash" else b"truncated")
+        memory.write_bytes(b"x" * memory.stat().st_size if fault == "hash" else b"truncated")
     with pytest.raises(BackupError):
         restore_owner_backup(backup, target_dir=target)
     assert not target.exists()
     assert not (tmp_path / "outside").exists()
-    assert source.read_bytes() == b"valid"
+    assert source.read_bytes() == original
 
 
 def test_shared_and_participant_files_have_distinct_owners(tmp_path):
     fixture = _host_database(tmp_path)
     expert = _add_expert_history(fixture)
-    participant_id = new_id()
+    participant_id = expert.expert_id  # 跨类型允许同一 ID，不能覆盖直属 Expert 的清单。
     participant = fixture.runtime_home / "participants" / participant_id
     participant.mkdir(parents=True)
-    (participant / "checkpoints.sqlite").write_bytes(b"participant checkpoint")
+    _runtime_db(participant / "checkpoints.sqlite")
     with fixture.store.sessions.begin() as session:
         session.add(
             WorkspaceExpertRecord(
@@ -392,33 +557,49 @@ def test_shared_and_participant_files_have_distinct_owners(tmp_path):
     fixture.store.engine.dispose()
     shared = fixture.runtime_home / "shared"
     (shared / ".octop").mkdir(parents=True)
-    (shared / ".octop" / "memory.sqlite").write_bytes(b"shared memory")
+    _runtime_db(shared / ".octop" / "memory.sqlite")
     (shared / "artifacts").mkdir()
     (shared / "artifacts" / "report.txt").write_bytes(b"shared report")
-    for name in (".env.prod", "credentials.json", "id_ed25519", ".aws/config", "secrets.json", "key.pem"):
+    for name in (
+        ".env.prod",
+        "credentials.json",
+        "id_ed25519",
+        ".aws/config",
+        "secrets.json",
+        "key.pem",
+        "nested/id_rsa.bak",
+        "nested/SecretStore/cache/report.txt",
+    ):
         for root in (shared, fixture.runtime_home):
             path = root / "artifacts" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"excluded")
     result = backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
-    components = {item["owner_id"]: item for item in result.manifest["components"]}
-    workspace = components[fixture.workspace_id]
+    components = {(item["owner_kind"], item["owner_id"]): item for item in result.manifest["components"]}
+    assert len(components) == len(result.manifest["components"]) == 3
+    workspace = components["workspace", fixture.workspace_id]
     assert {item["path"] for item in workspace["files"]} == {
         "shared/.octop/memory.sqlite",
         "shared/artifacts/report.txt",
     }
-    assert components[participant_id]["owner_kind"] == "workspace_expert"
-    assert [file["path"] for file in components[participant_id]["files"]] == ["checkpoints.sqlite"]
-    assert components[expert.expert_id]["owner_kind"] == "expert"
+    participant_files = components["workspace_expert", participant_id]["files"]
+    assert [file["path"] for file in participant_files] == ["checkpoints.sqlite"]
+    expert_files = components["expert", expert.expert_id]["files"]
+    assert [file["path"] for file in expert_files] == ["artifacts/expert-report.txt"]
     fixture.store.data_dir.rename(tmp_path / "detached")
     restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
     home = restored.restore_dir / workspace["path"]
-    assert (home / "shared/.octop/memory.sqlite").read_bytes() == b"shared memory"
+    _assert_runtime_data(home / "shared/.octop/memory.sqlite")
     assert (home / "shared/artifacts/report.txt").read_bytes() == b"shared report"
+    participant_home = restored.restore_dir / components["workspace_expert", participant_id]["path"]
+    expert_home = restored.restore_dir / components["expert", expert.expert_id]["path"]
+    assert participant_home != expert_home
+    _assert_runtime_data(participant_home / "checkpoints.sqlite")
+    assert (expert_home / "artifacts/expert-report.txt").read_bytes() == b"expert historical artifact"
     assert len(list(restored.restore_dir.rglob("checkpoints.sqlite"))) == 1
 
 
-@pytest.mark.parametrize("kind", ["execution_spool", "change_set_patch", "agent_home"])
+@pytest.mark.parametrize("kind", ["execution_spool", "change_set_patch", "agent_home", "workspace"])
 def test_registered_artifact_roundtrip_and_database_digest(tmp_path, kind):
     fixture = _host_database(tmp_path)
     run_id = _make_running_run(fixture.store, fixture.conversation.id, "registered")
@@ -430,6 +611,7 @@ def test_registered_artifact_roundtrip_and_database_digest(tmp_path, kind):
         "execution_spool": Path(kind) / hashlib.sha256(attempt.id.encode()).hexdigest() / artifact_id,
         "change_set_patch": Path(kind) / f"{artifact_id}.patch",
         "agent_home": Path("exports/report.txt"),
+        "workspace": Path("exports/report.txt"),
     }[kind]
     with fixture.store.sessions.begin() as session:
         session.add(
@@ -440,7 +622,7 @@ def test_registered_artifact_roundtrip_and_database_digest(tmp_path, kind):
                 attempt_id=attempt.id,
                 root_kind=kind,
                 name="output",
-                relative_path=relative.as_posix() if kind == "agent_home" else "",
+                relative_path=relative.as_posix() if kind in {"agent_home", "workspace"} else "",
                 content_type="application/octet-stream",
                 size=len(payload),
                 content_hash=digest,
@@ -448,21 +630,29 @@ def test_registered_artifact_roundtrip_and_database_digest(tmp_path, kind):
             )
         )
     fixture.store.engine.dispose()
-    source = fixture.runtime_home / relative
+    source = (tmp_path / "workspace" if kind == "workspace" else fixture.runtime_home) / relative
     source.parent.mkdir(parents=True)
     source.write_bytes(payload)
     (source.parent / new_id()).write_bytes(b"unregistered")
     root = tmp_path / "backups"
     result = backup_owner_offline(fixture.database, root, maintenance_mode=True)
     component = result.manifest["components"][0]
-    assert [item["path"] for item in component["files"]] == [relative.as_posix()]
+    archived = Path("workspace_artifacts") / relative if kind == "workspace" else relative
+    assert [item["path"] for item in component["files"]] == [archived.as_posix()]
+    assert not any(path.is_file() and path.read_bytes() == b"unregistered" for path in result.backup_dir.rglob("*"))
     source.write_bytes(b"x" * len(payload))
     with pytest.raises(BackupError) as exc:
         backup_owner_offline(fixture.database, root, maintenance_mode=True, target_name="changed")
     assert exc.value.code == "artifact_mismatch"
     assert not (root / "changed").exists()
+    source.write_bytes(b"short")
+    with pytest.raises(BackupError) as exc:
+        backup_owner_offline(fixture.database, root, maintenance_mode=True, target_name="short")
+    assert exc.value.code == "artifact_mismatch"
+    assert not (root / "short").exists()
+    source.unlink()
     restored = restore_owner_backup(result.backup_dir, target_dir=tmp_path / "copy")
-    assert (restored.restore_dir / component["path"] / relative).read_bytes() == payload
+    assert (restored.restore_dir / component["path"] / archived).read_bytes() == payload
 
 
 @pytest.mark.parametrize("open_writer", [True, False])
@@ -488,14 +678,15 @@ def test_runtime_database_includes_committed_wal_pages(tmp_path, open_writer):
         assert db.execute("SELECT body FROM memories").fetchall() == [("committed",)]
 
 
-def test_incomplete_runtime_database_never_publishes(tmp_path):
+@pytest.mark.parametrize("length", [0, 12, 16, 4096, -1])
+def test_incomplete_runtime_database_never_publishes(tmp_path, length):
     fixture = _host_database(tmp_path)
     fixture.store.engine.dispose()
     path = fixture.runtime_home / "checkpoints.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE checkpoints (body TEXT)")
         db.execute("INSERT INTO checkpoints VALUES ('data')")
-    path.write_bytes(path.read_bytes()[:4096])
+    path.write_bytes(path.read_bytes()[:length])
     with pytest.raises(BackupError):
         backup_owner_offline(fixture.database, tmp_path / "backups", maintenance_mode=True)
     assert not list((tmp_path / "backups").iterdir())

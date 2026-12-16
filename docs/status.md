@@ -36,7 +36,9 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-R3-B1 离线所有者备份与隔离恢复
 
-[所有者备份](../app/backend/tests/test_h4_r3_owner_backup.py)和[在线备份](../app/backend/tests/test_backup.py)在 Linux 临时数据根共通过 56 项。覆盖停写确认、WAL 已提交页、短读、源变化、模拟空间耗尽、清单与产物校验、原目录移走或保留、重复只读打开、重定位后拒绝新 Run、Retry 与迁移，以及合成 0028 DB-only 副本升级后统一结算。后端全量一次执行，1158 passed、3 skipped、23 条 Octop 弃用警告，`PYTEST_EXIT=0`。跳过项均为要求 Linux bwrap 与 S8 示例清单指定 GNU 工具的 `test_h3_real_agent.py` 用例。后端 Ruff、变更文件格式、文档、架构和跨平台静态检查通过。操作步骤见[备份手册](runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
+Linux 临时数据根上的 11 文件定向回归共 199 passed，其中[所有者备份](../app/backend/tests/test_h4_r3_owner_backup.py) 51 项、[在线备份](../app/backend/tests/test_backup.py) 20 项。覆盖停写、Host 快照期间源变化、短读与模拟空间耗尽、WAL 已提交页、同库 checkpoint、跨类型同 ID、已删除实例、受管产物及链接校验。原根移走或保留均可只读恢复，重复打开不重复结算，重定位后拒绝写入。合成 0028 DB-only 副本在隔离根升级并统一结算。公共契约 32 passed，OpenAPI 和 TypeScript 再生成无差异。操作步骤见[备份手册](runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
+
+本轮后端全量执行一次，1173 passed、3 skipped、23 条 Octop 弃用警告，`PYTEST_EXIT=0`。跳过项均为 `test_h3_real_agent.py` 对 Linux bwrap 和 S8 指定 GNU 工具的环境要求。[链接用例](testing/cross-platform-risk-registry/owner-backup-links.md)全部执行。全库 Ruff lint、本票文件格式、文档、架构和跨平台检查通过。全库格式检查在集成基线 `20cbe44` 的 0036 迁移、`journal.py`、`stream.py` 和 `test_h4_p1_instance_admission.py` 仍有差异。
 
 未接入自动停写或重新绑定流程，副本仅供查阅。未在生产数据根、真实满盘或断电、Windows/macOS 上演练，也未验证在线多目录一致性。未改动迁移链、HTTP、公共契约或生成物。
 
@@ -148,7 +150,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
-当前待集成为 H4-R1-S3（#22）显式恢复。#18–#21 已集成到 H4 分支，#28 可在 #22 完成后并行；详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
+H4-R1-S3（#22）已集成到 H4 分支，H4-R3-B1（#28）待集成，可与 #23–#27 并行。详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

@@ -327,7 +327,7 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 
 [在线备份](../../../app/backend/src/backup.py)按库使用 SQLite Online Backup，保留 manifest v3 和显式 checkpoint，拒绝 v2。基线核对各 revision 必需表、运行身份和记忆来源链，只统计运行目录。各库有独立快照点。
 
-[离线所有者备份](../../../app/backend/src/owner_backup.py)在调用方停写后按 Workspace、Expert 和 WorkspaceExpert 分别登记相对位置与文件摘要。恢复只写入全新隔离根，按清单映射取受管文件，保留历史 Snapshot 路径。副本经 Store 统一结算和终态核验后，用 SQLite `application_id` 标记只读。只读连接可查询历史，Store 和迁移连接拒绝打开，执行前须重新绑定 Workspace、策略和 ToolchainGrant。覆盖范围和 DB-only 降级见[备份手册](../../runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
+[离线所有者备份](../../../app/backend/src/owner_backup.py)在调用方停写后按 `(owner_kind, owner_id)` 区分 Workspace、Expert 和 WorkspaceExpert，单独登记 runtime 映射、受管相对位置与文件摘要。备份和执行层共用 [Artifact 路径规则](../../../app/backend/src/artifacts.py)。已删除参与实例只据历史快照查找登记文件，缺失文件记录排除原因。恢复只写入全新隔离根，按清单映射取受管文件，保留历史 Snapshot 路径。副本经 Store 统一结算和终态核验后，用 SQLite `application_id` 标记只读。只读连接可查询历史，Store 和迁移连接拒绝打开，执行前须重新绑定 Workspace、策略和 ToolchainGrant。覆盖范围和 DB-only 降级见[备份手册](../../runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
 
 迁移链与功能 head 以 `app/backend/src/migration_revisions.py` 为准。0017 及更早的普通启动停在 contract 闸门，空库走显式初始化命令；已处于 0018 的库由普通启动继续升级。0018 不可逆，恢复只能使用迁移前备份；逐 revision 背景与验证见[工作台历史](../../history/agent-workbench/README.md)，操作步骤见[H2 迁移手册](../../runbooks/h2-expert-migration.md)。
 

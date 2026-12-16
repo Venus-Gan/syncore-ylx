@@ -638,7 +638,9 @@ def test_ask_expert_serializes_same_instance_calls(settings):
         async def scenario():
             first = asyncio.create_task(service.invoke(context=context, workspace_expert_id=instance["id"], task="一"))
             await asyncio.wait_for(runtime.started.wait(), timeout=1)
-            second = asyncio.create_task(service.invoke(context=context, workspace_expert_id=instance["id"], task="二"))
+            second = asyncio.create_task(
+                service.invoke(context=context, workspace_expert_id=instance["id"], task="二")
+            )
             for _ in range(20):
                 await asyncio.sleep(0)
             assert not second.done(), "同实例的第二个子调用应串行等待，而不是立即冲突"

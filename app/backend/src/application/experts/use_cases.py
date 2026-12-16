@@ -3,7 +3,7 @@ from __future__ import annotations
 from application.experts.ports import ExpertReader, ExpertRuntime, ExpertWriter
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
-from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
+from application.sqlite_write_worker import SQLiteWriteWorker, continue_after_settled_write, run_sqlite_write
 from application.views import ExpertView
 from errors import WorkbenchError
 
@@ -109,7 +109,13 @@ class ExpertCommands:
             next_level = reasoning_level if reasoning_level_set else current.reasoning_level
             if next_provider is not None:
                 self.bindings.validate_reasoning_level(next_provider, effective_model, next_level)
-            expert = await run_sqlite_write(
+
+            async def reconfigure_if_needed(expert: ExpertView) -> None:
+                # 名称/提示词会进入 Runtime 装配；模型与推理档位按请求级快照解析。
+                if name is not None or prompt is not None or expert.runtime_revision != current.runtime_revision:
+                    await self.runtime.reconfigure(expert_id)
+
+            write = run_sqlite_write(
                 self.write_worker,
                 lambda: self.writer.update(
                     expert_id,
@@ -126,10 +132,7 @@ class ExpertCommands:
                     reasoning_level_set,
                 ),
             )
-            # 名称/提示词会进入 Runtime 装配；模型与推理档位按请求级快照解析。
-            if name is not None or prompt is not None or expert.runtime_revision != current.runtime_revision:
-                await self.runtime.reconfigure(expert_id)
-            return expert
+            return await continue_after_settled_write(write, reconfigure_if_needed)
 
     async def archive(self, expert_id: str) -> ExpertView:
         async with self.locks.locked_runtimes({expert_id}):

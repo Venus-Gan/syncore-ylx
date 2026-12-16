@@ -36,7 +36,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-P2 有界 SQLite 写 worker 与 SSE 等待语义
 
-[H4-P2 写 worker 回归](../app/backend/tests/test_h4_p2_sqlite_write_worker.py) 23 项与 [SSE 等待语义回归](../app/backend/tests/test_h4_p2_sse_wait_semantics.py) 6 项通过：覆盖 worker 成功、回滚、busy 超时、重复取消落定、提交后取消仍启动、等待审批取消仍清理、旧任务失败不覆盖取消、Provider 与 Workspace 提交后取消、真实准入落定后取消转换、终态提交前 Retry、ask_expert 准入取消不启动子模型、Shell 决策取消仍恢复审批、准入结果不可变，写锁等待期间心跳与已提交 backlog、提交后按 Run.seq 发布、提交到终态事件之间的 inflight 过渡以及慢消费者重连。后端全量 1009 passed、3 skipped（均为 [H3 真实 Agent 测试](../app/backend/tests/test_h3_real_agent.py) 的 Linux bwrap 与 S8 示例清单 GNU 工具条件跳过），Ruff 通过。
+[H4-P2 写 worker 回归](../app/backend/tests/test_h4_p2_sqlite_write_worker.py) 36 项与 [SSE 等待语义回归](../app/backend/tests/test_h4_p2_sse_wait_semantics.py) 6 项通过：覆盖 worker 成功、回滚、busy 超时、重复取消落定、提交后取消仍启动、等待审批取消仍清理、Retry 等待旧任务失败或取消时传播调用方取消、Provider 与 Workspace 提交后取消、Expert 重配与 WorkspaceExpert 按变更标志关闭旧 runtime、真实准入落定后取消转换、终态提交前 Retry、ask_expert 准入取消不启动子模型、准备请求和消费子流时重复取消仍发布一次终态事件、Shell 决策取消仍恢复审批、准入结果不可变，写锁等待期间心跳与已提交 backlog、提交后按 Run.seq 发布、提交到终态事件之间的 inflight 过渡以及慢消费者重连。后端全量 1022 passed、3 skipped（均为 [H3 真实 Agent 测试](../app/backend/tests/test_h3_real_agent.py) 的 Linux bwrap 与 S8 示例清单 GNU 工具条件跳过），公共契约 32 项通过。`ruff check` 通过，`ruff format --check` 仅报告目标分支已有的 [H4-P1 测试换行](../app/backend/tests/test_h4_p1_instance_admission.py#L641)，详见[模块历史](history/agent-workbench/2026-12.md)。
 
 ### 2026-12-15 H3 最终全量验证
 

@@ -4,7 +4,7 @@
 > 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-15
+> 最后核对：2026-12-16
  > 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)，H4 恢复与控制事实见[ADR-0033](../../adr/0033-h4-recovery-control-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
 > 当前实施状态：[项目当前状态](../../status.md)；H2 过程材料与证据：[H2 工作区](../../work/h2/index.md)。本总览只维护稳定设计与模块边界，不重复当前 head、生产 revision 或验证清单。
 
@@ -343,7 +343,9 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
 - H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
-- H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
+- H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。Expert 更新按名称、提示词和执行配置代次决定是否重配，WorkspaceExpert 更新、同步和归档按事务返回的变更标志决定是否关闭旧 runtime。即使调用方已取消，这些提交后动作也在锁内完成。
+- Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
+- EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
 - 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；旧 Run、Attempt、Invocation 或 execution 的迟到写入被条件更新拒绝，同 Attempt 已退出 execution 的执行事件同样拒绝。启动恢复同时将活动 Invocation 结算为 interrupted。
 - Agent 配置变更只在相关 Agent 空闲时重建。
 - 0021 起持久 Attempt 是执行关联事实源；SSE、Approval、Artifact 与 Invocation 必须带真实 `attempt_id`，不能用 `run_id` 冒充。

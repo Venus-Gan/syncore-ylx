@@ -193,7 +193,9 @@ class RunCoordinator:
             try:
                 await await_settled_task(previous)
             except asyncio.CancelledError:
-                if not previous.cancelled():
+                current_task = asyncio.current_task()
+                caller_cancelled = current_task is not None and current_task.cancelling() > 0
+                if not previous.cancelled() or caller_cancelled:
                     raise
             except Exception:
                 pass

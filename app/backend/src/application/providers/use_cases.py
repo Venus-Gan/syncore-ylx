@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderCatalog, ProviderReferences, ProviderRuntime, ProviderWriter
@@ -98,25 +99,9 @@ class ProviderCommands:
         models: list[ProviderModelInput] | None,
         models_set: bool,
     ) -> ProviderView:
-        runtime_ids = self.references.runtime_ids_for_provider(provider_id)
-        async with self.locks.locked_runtimes(runtime_ids):
-            if self.references.active_runtime_ids(runtime_ids):
-                raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
-
-            async def finish_update(_record: ProviderView) -> None:
-                if runtime_ids:
-                    await run_sqlite_write(
-                        self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids)
-                    )
-                    await self.runtime.invalidate_runtimes(runtime_ids)
-
-            return await continue_after_settled_write(
-                run_sqlite_write(
-                    self.write_worker,
-                    lambda: self.writer.update(provider_id, patch, models if models_set else None),
-                ),
-                finish_update,
-            )
+        return await self._change_with_runtime_invalidation(
+            provider_id, lambda: self.writer.update(provider_id, patch, models if models_set else None)
+        )
 
     async def delete(self, provider_id: str) -> None:
         async def invalidate_after_delete(runtime_ids: set[str]) -> None:
@@ -134,21 +119,24 @@ class ProviderCommands:
     async def delete_credential(self, provider_id: str) -> None:
         await self._change_credential(provider_id, lambda: self.writer.delete_credential(provider_id))
 
-    async def _change_credential(self, provider_id: str, action) -> None:
+    async def _change_credential(self, provider_id: str, action: Callable[[], None]) -> None:
         self.catalog.get(provider_id)
+        await self._change_with_runtime_invalidation(provider_id, action)
+
+    async def _change_with_runtime_invalidation[T](self, provider_id: str, action: Callable[[], T]) -> T:
         runtime_ids = self.references.runtime_ids_for_provider(provider_id)
         async with self.locks.locked_runtimes(runtime_ids):
             if self.references.active_runtime_ids(runtime_ids):
                 raise ConflictError("provider_busy", "Provider 仍被活动 Run 引用，不能变更")
 
-            async def finish_change(_result: None) -> None:
+            async def finish_change(_result: T) -> None:
                 if runtime_ids:
                     await run_sqlite_write(
                         self.write_worker, lambda: self.references.bump_runtime_revisions(runtime_ids)
                     )
                     await self.runtime.invalidate_runtimes(runtime_ids)
 
-            await continue_after_settled_write(run_sqlite_write(self.write_worker, action), finish_change)
+            return await continue_after_settled_write(run_sqlite_write(self.write_worker, action), finish_change)
 
     async def discover(
         self,

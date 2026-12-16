@@ -11,6 +11,7 @@ from application.runs.locking import locked_many
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
 from domain.policy import workspace_sandbox_policy
+from domain.run_attempts import CommittedApproval, ModelSelection
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 from errors import ConflictError, WorkbenchError
 
@@ -106,7 +107,7 @@ class AdmissionStore(Protocol):
 
     def resume_checkpoint(self, run_id: str) -> tuple: ...
 
-    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> dict: ...
+    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> CommittedApproval: ...
 
     def retry_run(self, run_id: str) -> tuple[Any, str]: ...
 
@@ -150,7 +151,7 @@ class RunAdmission:
         async with self.locked_conversations({conversation_id}):
             return await self._admit_run_locked(conversation_id, operation_id, message)
 
-    async def resume_run(self, run_id: str, attempt_id: str | None) -> dict:
+    async def resume_run(self, run_id: str, attempt_id: str | None) -> CommittedApproval:
         run = self.store.get_run(run_id)
         async with (
             self.locked_conversations({run.conversation_id}),
@@ -162,7 +163,7 @@ class RunAdmission:
             try:
                 current = self.store.get_conversation(run.conversation_id)
                 _, identity = self.store.resolve_run_composition(current)
-                overrides = (current.provider_id, current.model, current.thinking, current.reasoning_level)
+                overrides = ModelSelection.from_config(current)
                 if (
                     current.archived_at
                     or identity.runtime_id != run.runtime_id
@@ -175,14 +176,7 @@ class RunAdmission:
                     raise ConflictError("resume_config_changed", "当前作用域或版本已变化")
                 if identity.scope_kind == "workspace_expert":
                     self.store.require_workspace_expert_execution(identity.scope_id, workspace_id=identity.workspace_id)
-                policy = workspace_sandbox_policy(identity.workspace)
-                grant = self._resolve_toolchain(
-                    working_root=Path(identity.workspace),
-                    readable_roots=policy.readable_roots,
-                    writable_roots=policy.writable_roots,
-                )
-                options = {"toolchain_manifest_hash": grant.manifest_hash} if grant else {}
-                request = await self.runtime.prepare_request(effective_expert(identity, current), **options)
+                grant, request = await self._prepare_execution(identity, current)
             except (ValueError, OSError, RuntimeError) as exc:
                 raise ConflictError("resume_config_changed", "无法确认当前配置") from exc
             try:
@@ -221,6 +215,18 @@ class RunAdmission:
             )
         except ToolchainUnavailable as exc:
             raise WorkbenchError("toolchain_unavailable", "工具链不可用，拒绝创建 RunAttempt", 503) from exc
+
+    async def _prepare_execution(self, identity, current):
+        """主准入与 Resume 共用同一策略、工具链和 Provider 冻结准备。"""
+        policy = workspace_sandbox_policy(identity.workspace)
+        grant = self._resolve_toolchain(
+            working_root=Path(identity.workspace),
+            readable_roots=policy.readable_roots,
+            writable_roots=policy.writable_roots,
+        )
+        options = {"toolchain_manifest_hash": grant.manifest_hash} if grant else {}
+        request = await self.runtime.prepare_request(effective_expert(identity, current), **options)
+        return grant, request
 
     async def _admit_run_locked(self, conversation_id: str, operation_id: str, message: str) -> tuple:
         while True:
@@ -263,7 +269,6 @@ class RunAdmission:
                 conversation_id
             ) is None and self.store.has_active_execution_for_workspace_expert(identity.scope_id):
                 raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
-        expert = effective_expert(identity, current)
         # 独立 Expert 的来源 Workspace 可能已永久删除；此时 working_root 仍是
         # 受管执行根，不能再按空 workspace_id 查询 Workspace 触发 404。
         if identity.workspace_id:
@@ -275,19 +280,7 @@ class RunAdmission:
                 self.write_worker,
                 lambda: _immutable_admission(self.store.create_run(conversation_id, operation_id, message)),
             )
-        execution_policy = workspace_sandbox_policy(identity.workspace)
-        toolchain = self._resolve_toolchain(
-            working_root=Path(identity.workspace),
-            readable_roots=execution_policy.readable_roots,
-            writable_roots=execution_policy.writable_roots,
-        )
-        if toolchain is None:
-            runtime_request = await self.runtime.prepare_request(expert)
-        else:
-            runtime_request = await self.runtime.prepare_request(
-                expert,
-                toolchain_manifest_hash=toolchain.manifest_hash,
-            )
+        toolchain, runtime_request = await self._prepare_execution(identity, current)
         return await run_sqlite_write(
             self.write_worker,
             lambda: _immutable_admission(

@@ -45,7 +45,7 @@ async def cancel(run_id: str, request: Request):
     "/workbench/runs/{run_id}/resume",
     response_model=RunDTO,
     status_code=202,
-    responses={404: {"model": WorkbenchErrorResponse}, 409: {"model": WorkbenchErrorResponse}},
+    responses={status: {"model": WorkbenchErrorResponse} for status in (404, 409, 503)},
 )
 async def resume(run_id: str, request: Request, body: ResumeRequest | None = None):
     use_cases = services(request)

@@ -74,7 +74,7 @@ class HostShellExecutor:
     ) -> dict:
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
-        existing = self.store.shell_approval(context.run_id, context.tool_call_id)
+        existing = self.store.shell_approval(context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
         if existing is not None:
             stored_expiry = datetime.fromisoformat(existing["expires_at"])
             expected_hash = shell_action_hash(request.approval_payload(context, expires_at=stored_expiry))
@@ -166,7 +166,7 @@ class HostShellExecutor:
         """
         execution = self.build_execution_request(request, context)
         if request.requires_approval:
-            approval = self.store.shell_approval(context.run_id, context.tool_call_id)
+            approval = self.store.shell_approval(context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
             if approval is None or approval["status"] != "claimed":
                 raise HostShellError("shell_approval_not_claimed", "升级命令必须先由用户批准")
 

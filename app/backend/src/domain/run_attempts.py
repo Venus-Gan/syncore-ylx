@@ -29,6 +29,32 @@ class Checkpoint:
 
 
 @dataclass(frozen=True, slots=True)
+class CommittedApproval:
+    """随新 Attempt 原子提交的审批事件，只携带不可变值跨出写线程。"""
+
+    run_id: str
+    attempt_id: str
+    seq: int
+    conversation_id: str
+    operation_id: str
+    payload_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSelection:
+    """Resume 复核时不可变携带的模型选择，不散传四个配置字段。"""
+
+    provider_id: str | None
+    model: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+
+    @classmethod
+    def from_config(cls, record) -> ModelSelection:
+        return cls(record.provider_id, record.model, record.thinking, record.reasoning_level)
+
+
+@dataclass(frozen=True, slots=True)
 class ClaimedResume:
     """仅本次领取可用的恢复身份。旧字符串只兼容决策转换，不能授权文件写。"""
 

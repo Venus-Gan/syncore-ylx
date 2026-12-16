@@ -140,6 +140,8 @@ marketplace
 
 [Shell 逐项对账](../contracts/README.md#shell-逐项对账)沿用 Python Host 的请求日志。成功和失败均按账本归属关联 Run、会话、Attempt 和 Invocation，省略对账人及备注。
 
+断点证据读取由 Host 统一记录 `runtime.checkpoint_unavailable`，`context` 只包含 Conversation、Run、Attempt 和异常类型；读取异常与超时均不记录图内容、审批答案或异常正文。显式 Resume 后的普通 HITL 继续使用同一 Attempt 身份，但不沿用上一次命名 checkpoint，避免从旧文件审批重复执行。
+
 ### 9.1 桌面开发与便携验收日志
 
 两个进程各自遵循[日志 Envelope](../../packages/contracts/logging/README.md)。下列路径均相对本次隔离数据根，Linux 的日志目录权限为 `0700`，文件权限为 `0600`。

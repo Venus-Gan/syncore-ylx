@@ -307,7 +307,7 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 | ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；历史 Snapshot 不就地修改 |
 | Approval | 工作台 | 应用 SQLite `approvals` | [0035](../../runbooks/0035-resume-checkpoint.md) 增加可空 `checkpoint`，记录位置、版本、中断摘要、事件水位与重签来源 | 不对客户端输出图状态或断点位置 |
 | SideEffectRecord | 工作台 | 应用 SQLite `side_effects` | 0034 新增，Run、Attempt 和 tool call 联合唯一，保存动作摘要、冻结配置、scope、Invocation、执行证据引用与对账结论 | [迁移与回退](../../runbooks/0034-shell-side-effects.md)，不回填旧记录，不复制输出正文 |
-| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；按 run_id/tool_call_id 唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；不存在命令前缀或 session 授权 |
+| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；[0036](../../runbooks/0036-shell-approval-attempt.md) 改为 run_id/attempt_id/tool_call_id 联合唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；Retry 后同调用重新申请，旧 Attempt 授权不可领取 |
 | AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；主调用使用会话线程，`ask_expert` 按原 Attempt 关联父调用 | 主调用的父 ID 为空，子调用有独立线程，不生成侧栏 Conversation。历史缺失关系不回填 |
 | MemoryCommit | 工作台 | 应用 SQLite `memory_commits` | 0024 新增；owner 仅 Expert/Workspace；来源 Conversation/Run/Attempt、actor、SHA-256、owner 内 revision、review_status、supersedes/copied_from、撤销/软删除与幂等键 | 显式长期记忆审计；WorkspaceExpert 与 checkpoint 不能成为 owner，也不自动入库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
@@ -434,7 +434,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
-- 显式 Resume 复用 Host 请求日志关联 Run 与会话，成功后关联新 Attempt。运行时读取失败只记录会话和异常类型，不记录图内容、断点位置、命令或审批正文。
+- 显式 Resume 复用 Host 请求日志关联 Run 与会话，成功后关联新 Attempt。`runtime.checkpoint_unavailable` 只记录 Conversation、Run、Attempt 和异常类型，不记录图内容、断点位置、命令、审批正文或异常原文；普通 HITL 清除上一次命名 checkpoint，不重复执行旧文件动作。
 - Host 的 `run.approval_decided` 取已领取审批的 `attempt_id`，沿用审批请求的 `request_id` 和 `trace_id`，不记录回答或文件正文。
 - 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。
 - Linux bwrap 通过 `syncore.workbench.execution` 写入 Host JSONL：终态关联 operation/run/attempt，`context` 白名单保留 execution/tool call、策略摘要、退出码与未知副作用标志，不记录命令、环境值或输出。

@@ -672,7 +672,7 @@ class ShellApprovalRecord(Base):
 
     __tablename__ = "shell_approvals"
     __table_args__ = (
-        UniqueConstraint("run_id", "tool_call_id", name="uq_shell_approval_call"),
+        UniqueConstraint("run_id", "attempt_id", "tool_call_id", name="uq_shell_approval_attempt_call"),
         Index("ix_shell_approvals_pending_run", "run_id", "status"),
     )
 

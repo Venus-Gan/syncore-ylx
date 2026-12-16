@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Iterable
@@ -10,6 +11,7 @@ from typing import Any, Protocol
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
+from domain.run_attempts import CommittedApproval
 from domain.side_effect import FileRelease, SideEffectResult
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning", *OUTPUT_EVENTS}
@@ -128,22 +130,7 @@ class EventJournal:
                 # 历史补证和重复结果都没有新事件或可广播的 seq。
                 return {}
             resolved_attempt_id, seq, conversation_id, operation_id = outcome
-            event = {
-                "version": "1",
-                "run_id": run_id,
-                "conversation_id": conversation_id,
-                "operation_id": operation_id,
-                "attempt_id": resolved_attempt_id,
-                "seq": seq,
-                "type": event_type,
-                "payload": {**payload, **({"attempt_id": resolved_attempt_id} if resolved_attempt_id else {})},
-            }
-            # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
-            self.buffers[run_id].append(event)
-            for queue in list(self.subscribers[run_id]):
-                if not self._offer(queue, event):
-                    self._disconnect_subscriber(run_id, queue)
-            return event
+            return self._broadcast(run_id, event_type, payload, resolved_attempt_id, seq, conversation_id, operation_id)
 
         if self.write_worker is None:
             async with self._emit_locks[run_id]:
@@ -166,6 +153,37 @@ class EventJournal:
                 return publish(outcome)
         finally:
             self._inflight[run_id] -= 1
+
+    @contextlib.asynccontextmanager
+    async def serialize_publication(self, run_id: str):
+        """与 emit 共用同一 Run 的提交和广播顺序。"""
+        with self.pending_publication(run_id):
+            async with self._emit_locks[run_id]:
+                yield
+
+    def publish_approval(self, approval: CommittedApproval) -> None:
+        self._broadcast(
+            approval.run_id, "approval.required", json.loads(approval.payload_json), approval.attempt_id,
+            approval.seq, approval.conversation_id, approval.operation_id,
+        )
+
+    def _broadcast(self, run_id, event_type, payload, resolved_attempt_id, seq, conversation_id, operation_id) -> dict:
+        event = {
+            "version": "1",
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "operation_id": operation_id,
+            "attempt_id": resolved_attempt_id,
+            "seq": seq,
+            "type": event_type,
+            "payload": {**payload, **({"attempt_id": resolved_attempt_id} if resolved_attempt_id else {})},
+        }
+        # 只有序号与持久事件提交成功后，才进入 buffer 和广播。
+        self.buffers[run_id].append(event)
+        for queue in list(self.subscribers[run_id]):
+            if not self._offer(queue, event):
+                self._disconnect_subscriber(run_id, queue)
+        return event
 
     async def save_execution_spools(self, request: ExecutionRequest, result: ProcessResult) -> None:
         """Journal 封装执行 spool 的 worker 写入，调用方不越过 journal 访问 store。"""

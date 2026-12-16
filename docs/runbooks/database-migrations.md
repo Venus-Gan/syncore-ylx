@@ -4,7 +4,7 @@
 > 覆盖模块：`api`、`marketplace`、`desktop-local`  
 > 适用环境：local / test / prod  
 > 状态：verified
-> 最后验证：2026-12-16，隔离库 0033 → 0034 → 0035、重复升级和降级保护。2026-12-15，隔离 SQLite 库验证 0032 → 0033、重复升级、部分 DDL 失败、备份恢复与降级守卫；同轮包含 0029 → 0031 的重复升级、部分 DDL 失败与新目录恢复；2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过；H2 0016/0017、0018 contract、0019–0028 功能迁移、旧 0022/0024 补表、单 head、备份/恢复与正常 Host/API 冒烟已覆盖；真实外部 Provider、Windows/macOS 未验证。当前生产 revision 与验证边界见[项目当前状态](../status.md)。
+> 最后验证：2026-12-16，隔离库 0033 → 0034 → 0035 → 0036、重复升级、历史回填和降级保护。2026-12-15，隔离 SQLite 库验证 0032 → 0033、重复升级、部分 DDL 失败、备份恢复与降级守卫；同轮包含 0029 → 0031 的重复升级、部分 DDL 失败与新目录恢复；2026-12-10，受控 0015 数据集 + 真实 Provider E4 通过；H2 0016/0017、0018 contract、0019–0028 功能迁移、旧 0022/0024 补表、单 head、备份/恢复与正常 Host/API 冒烟已覆盖；真实外部 Provider、Windows/macOS 未验证。当前生产 revision 与验证边界见[项目当前状态](../status.md)。
 > 对应版本或提交：见 Git 历史
 
 ## 1. 当前可用范围
@@ -106,3 +106,4 @@ H2 停写、活动 Run 处理、失败停止和人工恢复步骤见[H2 Expert �
 - [迁移计划模板](../templates/migration-plan.md)
 - [测试策略](../testing/README.md)中的迁移和回归要求
 - [0035 审批断点迁移计划](0035-resume-checkpoint.md)
+- [0036 Shell 审批 Attempt 身份迁移计划](0036-shell-approval-attempt.md)

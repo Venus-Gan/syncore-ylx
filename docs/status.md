@@ -2,7 +2,7 @@
 
 > 更新日期：2026-12-16
 > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R1-S3（#22）待集成
-> FUNCTIONAL_HEAD：`0035_h4_resume_checkpoint`
+> FUNCTIONAL_HEAD：`0036_h4_shell_approval_attempt`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
 > 活动业务工作：H4-P1、H4-P2 和 H4-R1-S1/S2（#18–#21）已集成到 H4 分支，H4-R1-S3（#22）覆盖显式恢复和防止隐式重放，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
@@ -25,8 +25,8 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 功能迁移 head | `0035_h4_resume_checkpoint` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
-| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0035，#22 未执行生产迁移、未部署 |
+| 功能迁移 head | `0036_h4_shell_approval_attempt` | 与 `app/backend/src/migration_revisions.py` 的 `FUNCTIONAL_HEAD` 一致，由文档检查校验 |
+| 生产数据根 revision | `0028_h2_snapshot_prompt` | 2026-12-10 完成受控升级；未升级到 0029–0036，#22 未执行生产迁移、未部署 |
 | 0018 contract 闸门 | 保留 | 0017 及更早的普通启动停在闸门；0018 必须由显式受控命令校验证据后应用 |
 | 生产数据快照 | 3 Workspace / 4 Conversation / 1 Run / 1 Message；0 用户 Expert / 0 Artifact | 升级后正常 Host/API 冒烟；3 个 WorkspaceRuntimeConfig |
 
@@ -36,7 +36,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-R1-S3 显式恢复
 
-[恢复回归](../app/backend/tests/test_h4_r1_explicit_resume.py)在隔离 SQLite 和真实 Octop 回环模型上验证了最新根图 HITL 暂停、关闭运行时、重启结算、重新审批、单次文件写和问答恢复。覆盖 0034 → 0035 重复升级、降级保护和[接口冲突](contracts/README.md#工作台显式恢复)。默认 `exit` 不保证硬崩溃留有断点。Shell 和文件写未提供可信幂等键，独立 Replay 放行只在合成幂等执行器上验证。未执行生产迁移或跨平台运行时验证。
+[恢复回归](../app/backend/tests/test_h4_r1_explicit_resume.py)42 项在隔离 SQLite、真实 Octop 和 bwrap 上覆盖最新根图 HITL、重启结算、重新审批、问答、恢复后再次 Shell 审批及 file/Shell 各单次执行。Attempt、审批、事件和水位同事务提交，pre-commit busy 不建 Attempt，提交后无需第二次写入；普通 HITL 不沿用旧命名 checkpoint。0035 覆盖断点重复升级/恢复，[0036](runbooks/0036-shell-approval-attempt.md)覆盖历史回填、跨 Attempt 重新申请与降级守卫。另验证 checkpoint 保存后 Host 水位失败回滚、异常/超时日志关联与脱敏。后端全量 1122 passed、3 skipped，公共契约 32 passed，OpenAPI/TS 二次生成一致，Web typecheck、Ruff、文档和架构检查通过；全量 Ruff format 仅报告既有 `test_h4_p1_instance_admission.py:641`。Shell 和文件写未提供可信幂等键，独立 Replay 只在合成幂等执行器验证。未执行生产迁移或跨平台运行时验证。
 
 ### 2026-12-16 H4-R1-S2 文件写和主子调用
 

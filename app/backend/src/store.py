@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -41,7 +42,14 @@ from domain.execution import (
 from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import RuntimeScope, WorkspaceExpertExecution
 from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
-from domain.run_attempts import RUN_REOPEN_SOURCES, Checkpoint, ClaimedResume, aggregate_run_status
+from domain.run_attempts import (
+    RUN_REOPEN_SOURCES,
+    Checkpoint,
+    ClaimedResume,
+    CommittedApproval,
+    ModelSelection,
+    aggregate_run_status,
+)
 from domain.run_composition import (
     CompositionParticipant,
     RunComposition,
@@ -771,7 +779,7 @@ class WorkbenchStore:
             attempt, _, position = self._resume_source(session, self._runs.get(session, run_id))
             return attempt.id, position
 
-    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> dict:
+    def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> CommittedApproval:
         """在同一写锁下重读 Host 事实，创建新 Attempt 并签发全新的待决审批。"""
         with self.sessions.begin() as session:
             session.execute(text("BEGIN IMMEDIATE"))
@@ -790,7 +798,7 @@ class WorkbenchStore:
             original = run.composition_json
             if (
                 latest_identity != identity
-                or overrides != (current.provider_id, current.model, current.thinking, current.reasoning_level)
+                or overrides != ModelSelection.from_config(current)
                 or not snapshot
                 or not original
                 or current.archived_at
@@ -817,7 +825,11 @@ class WorkbenchStore:
             self._ensure_main_invocation(session, run, attempt.id)
             renewed = self._approvals.reissue(session, run, attempt.id, approval)
             self._bind_approval(session, run, attempt, renewed)
-            return self._approvals.public_payload(renewed)
+            payload = self._approvals.public_payload(renewed)
+            seq, conversation_id, operation_id = self._events.append(
+                session, run_id, "approval.required", payload, attempt_id=attempt.id
+            )
+            return CommittedApproval(run_id, attempt.id, seq, conversation_id, operation_id, json.dumps(payload))
 
     def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
         """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
@@ -2129,9 +2141,10 @@ class WorkbenchStore:
             raise ShellApprovalError("shell_approval_expired", "审批已过期")
         return consumed
 
-    def shell_approval(self, run_id: str, tool_call_id: str) -> dict | None:
+    def shell_approval(self, run_id: str, tool_call_id: str, *, attempt_id: str | None = None) -> dict | None:
+        """观测入口：给出 attempt_id 时按 Attempt 取，否则返回最近一条同名审批。"""
         with self.sessions() as session:
-            record = self._shell_approvals.get(session, run_id, tool_call_id)
+            record = self._shell_approvals.get(session, run_id, tool_call_id, attempt_id=attempt_id)
             if record is None:
                 return None
             return {
@@ -2148,9 +2161,9 @@ class WorkbenchStore:
                 "error_code": record.error_code,
             }
 
-    def cancel_shell_approval(self, run_id: str, tool_call_id: str) -> int:
+    def cancel_shell_approval(self, run_id: str, tool_call_id: str, *, attempt_id: str | None = None) -> int:
         with self.sessions.begin() as session:
-            return self._shell_approvals.cancel_one(session, run_id, tool_call_id)
+            return self._shell_approvals.cancel_one(session, run_id, tool_call_id, attempt_id=attempt_id)
 
     def cancel_shell_approvals(self, run_id: str) -> int:
         with self.sessions.begin() as session:

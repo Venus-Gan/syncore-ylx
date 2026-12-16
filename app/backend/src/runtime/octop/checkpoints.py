@@ -17,7 +17,14 @@ class CheckpointStore:
     """核验或删除 Octop/LangGraph checkpoint；不读取 Host records。"""
 
     @staticmethod
-    async def paused(agent, thread_id: str, event: dict | None = None) -> Checkpoint | None:
+    async def paused(
+        agent,
+        thread_id: str,
+        event: dict | None = None,
+        *,
+        run_id: str | None = None,
+        attempt_id: str | None = None,
+    ) -> Checkpoint | None:
         """只认最新根图唯一 HITL，拒绝并行任务、未提交结果和缺少调用身份的断点。"""
         config = {"configurable": {"thread_id": thread_id}}
         try:
@@ -78,7 +85,12 @@ class CheckpointStore:
                 "checkpoint unavailable",
                 extra={
                     "event": "runtime.checkpoint_unavailable",
-                    "context": {"conversation_id": thread_id, "error_type": type(exc).__name__},
+                    "context": {
+                        "conversation_id": thread_id,
+                        "run_id": run_id,
+                        "attempt_id": attempt_id,
+                        "error_type": type(exc).__name__,
+                    },
                 },
             )
             return None

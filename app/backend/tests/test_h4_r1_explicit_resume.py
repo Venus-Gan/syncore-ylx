@@ -1,21 +1,30 @@
 """显式恢复以 Host 的 Attempt、审批和持久水位为准。"""
 
 import asyncio
+import contextlib
+import json
+import shutil
+import subprocess
+import sys
 from dataclasses import replace
 
 import pytest
-from conftest import authorized_client, create_test_app, operation_id
-from test_g2a_security_hitl import _run_to_approval, approval_event
+from conftest import authorized_client, create_test_app, make_provider_service, operation_id
+from test_g2a_security_hitl import MockOpenAI, _run_to_approval, approval_event
 from test_h2_f04_run_api import _events
+from test_h3_host_shell import _grant
 from test_h3_shell_approval_persistence import _context, _request, _store_run
-from test_h3_toolchain_snapshot import _grant, _Resolver, _store
+from test_h3_toolchain_snapshot import _Resolver, _store
 from test_h4_r1_s2_file_and_invocation_side_effects import _release
 from test_h4_r1_shell_side_effect_windows import _host
 from test_h4_r1_side_effect_api import _request_entry
 from test_host_logging import OPERATION, _logs
 
-from composition.host_shell import HostShellError
+from composition.change_set import HostChangeSetManager
+from composition.host_shell import HostShellError, HostShellExecutor
+from config import Settings
 from coordinator import RunCoordinator
+from domain.shell import ShellApprovalError
 from domain.side_effect import (
     FileRelease,
     ReplayConfirmation,
@@ -25,10 +34,23 @@ from domain.side_effect import (
     side_effect_id,
 )
 from errors import WorkbenchError
-from migration_revisions import REVISION_0034, REVISION_0035
-from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
+from execution.bwrap import BwrapExecutionBackend
+from execution.toolchain import ToolchainDeclaration, ToolchainDoctor, ToolRequirement
+from logging_setup import configure_logging, shutdown_logging
+from migration_revisions import REVISION_0034, REVISION_0035, REVISION_0036
+from migrations_runner import (
+    current_migration_revision,
+    downgrade_migrations,
+    run_contract_migrations,
+    run_migrations,
+)
+from observability import DisabledObservability
 from persistence.repositories.side_effect import SideEffectRepository
+from providers import ProviderModel, ProviderRecord
+from runtime.octop.checkpoints import CheckpointStore
+from runtime_adapter import OctopRuntime
 from runtime_fake import FakeRuntime
+from store import WorkbenchStore as _RealStore
 
 
 def test_resume_requires_a_host_bound_checkpoint(client):
@@ -84,8 +106,9 @@ async def test_real_checkpoint_survives_runtime_restart_requires_new_grant_and_w
         fresh = store.pending_approval_payload(run.id)
         assert fresh["attempt_id"] != old["attempt_id"]
         assert not target.exists()
-        with pytest.raises(WorkbenchError, match="审批中断"):
+        with pytest.raises(WorkbenchError) as stale:
             await coordinator.approve(run.id, "approve", expected_interrupt_id=old["approval_id"])
+        assert stale.value.code == "approval_target_mismatch"
         await coordinator.approve(run.id, "approve", expected_action_hash=fresh["action_hash"])
         await asyncio.gather(*coordinator.tasks.values())
         assert store.get_run(run.id).status == "succeeded", store.get_run(run.id).error
@@ -100,6 +123,69 @@ async def test_real_checkpoint_survives_runtime_restart_requires_new_grant_and_w
         server.close()
 
 
+async def test_checkpoint_save_then_host_watermark_failure_rolls_back_new_attempt(tmp_path, monkeypatch):
+    """图断点已存在而 Host 水位写入失败时，不留下半提交的新 Attempt。"""
+    server, store, coordinator, run = await _run_to_approval(tmp_path)
+    try:
+        assert store.interrupt_active_runs() == 1
+
+        def fail_watermark(*args, **kwargs):
+            raise RuntimeError("host watermark write failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store._events, "append", fail_watermark)
+            with pytest.raises(RuntimeError, match="host watermark write failed"):
+                await coordinator.resume(run.id)
+        assert len(store.attempts_for_run(run.id)) == 1
+        assert store.get_run(run.id).status == "interrupted"
+
+        # 同一真实 checkpoint 可在故障消除后重试，不能伪造另一个位置。
+        await coordinator.resume(run.id)
+        assert len(store.attempts_for_run(run.id)) == 2
+    finally:
+        await coordinator.close()
+        server.close()
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, TimeoutError])
+async def test_checkpoint_read_failures_log_host_identity_without_graph_contents(settings, error_type):
+    """断点读取异常和超时只记录 Host 关联与错误类型，不带图内容或敏感值。"""
+
+    class FailingGraph:
+        async def aget_state(self, config):
+            raise error_type("sk-checkpoint-secret")
+
+    class Agent:
+        graph = FailingGraph()
+
+        @contextlib.asynccontextmanager
+        async def checkpoint_activity(self, thread_id):
+            yield
+
+    configure_logging(settings)
+    try:
+        assert (
+            await CheckpointStore.paused(
+                Agent(),
+                "conversation-1",
+                run_id="run-1",
+                attempt_id="attempt-1",
+            )
+            is None
+        )
+    finally:
+        shutdown_logging()
+    (record,) = [
+        item for item in _logs(settings, "sk-checkpoint-secret") if item["event"] == "runtime.checkpoint_unavailable"
+    ]
+    assert record["context"] == {
+        "conversation_id": "conversation-1",
+        "run_id": "run-1",
+        "attempt_id": "attempt-1",
+        "error_type": error_type.__name__,
+    }
+
+
 @pytest.mark.parametrize("claimed", [False, True])
 def test_retry_revokes_unfinished_shell_grants_without_startup(tmp_path, claimed):
     store, run, _ = _store_run(tmp_path)
@@ -110,7 +196,30 @@ def test_retry_revokes_unfinished_shell_grants_without_startup(tmp_path, claimed
         store.claim_shell_approval(request, context)
     store.transition(run.id, "pending", "failed")
     store.retry_run(run.id)
-    assert store.shell_approval(run.id, context.tool_call_id)["status"] == "cancelled"
+    assert store.shell_approval(run.id, context.tool_call_id, attempt_id=context.attempt_id)["status"] == "cancelled"
+
+
+def test_retry_same_tool_call_gets_fresh_attempt_scoped_shell_approval(tmp_path):
+    """Retry 后同 ID 的 Shell 升级必须重新申请，旧授权只作证据、不能再领取。"""
+    store, run, _ = _store_run(tmp_path)
+    old = _context(store, run)
+    store.create_shell_approval(_request(old), old)
+    store.transition(run.id, "pending", "failed")
+    store.retry_run(run.id)
+    fresh = _context(store, run)
+    assert fresh.attempt_id != old.attempt_id
+
+    created = store.create_shell_approval(_request(fresh), fresh)
+    assert created["status"] == "pending"
+    assert created["attempt_id"] == fresh.attempt_id
+    # 旧 Attempt 的证据仍可读，并保持被吊销状态。
+    assert store.shell_approval(run.id, old.tool_call_id, attempt_id=old.attempt_id)["status"] == "cancelled"
+    assert store.shell_approval(run.id, old.tool_call_id)["approval_id"] == created["approval_id"]
+    with pytest.raises(ShellApprovalError) as exc:
+        store.claim_shell_approval(_request(old), old)
+    assert exc.value.code == "shell_context_invalid"
+    claimed = store.claim_shell_approval(_request(fresh), fresh)
+    assert claimed["attempt_id"] == fresh.attempt_id
 
 
 async def test_retry_cannot_replay_standing_command_even_under_new_call_id(tmp_path):
@@ -136,7 +245,7 @@ def test_resume_contract_refuses_history_replay_and_logs_only_host_identity(clie
     ok = client.post(path + "/resume", json={"attempt_id": event["attempt_id"]})
     assert ok.status_code == 202
     responses = client.app.openapi()["paths"]["/api/workbench/runs/{run_id}/resume"]["post"]["responses"]
-    assert responses.keys() == {"202", "404", "409", "422"}
+    assert responses.keys() == {"202", "404", "409", "422", "503"}
     entry = _request_entry(_logs(settings, "请求写入审批", "checkpoint_id", "interrupt_hash"), ok)
     assert entry["operation_id"] == event["operation_id"]
     assert entry["run_id"] == event["run_id"]
@@ -217,10 +326,11 @@ def test_checkpoint_upgrade_is_repeatable_and_downgrade_protects_evidence(client
     downgrade_migrations(url, REVISION_0034)
     run_migrations(url, "head")
     run_migrations(url, "head")
-    assert current_migration_revision(url) == REVISION_0035
+    assert current_migration_revision(url) == REVISION_0036
     _interrupted(client)
     with pytest.raises(RuntimeError, match="0035_downgrade_requires_review"):
         downgrade_migrations(url, REVISION_0034)
+    # 0036 已先降级成功，0035 的证据保护才拦住后续降级。
     assert current_migration_revision(url) == REVISION_0035
 
 
@@ -476,3 +586,267 @@ def test_checkpoint_upgrade_failure_restores_legacy_approval_without_fabricating
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute("SELECT status, checkpoint FROM approvals").fetchall() == [("cancelled", None)]
+
+
+def test_shell_approval_attempt_migration_backfills_and_guards_cross_attempt_history(tmp_path):
+    from contract_gate import initialize_empty_contract
+
+    url = f"sqlite:///{(tmp_path / 'workbench.db').as_posix()}"
+    initialize_empty_contract(url, tmp_path)
+    run_migrations(url, REVISION_0035)
+    store = _RealStore(url, tmp_path)
+    try:
+        _, conversation = store.ensure_default("deepseek-chat", tmp_path / "workspace")
+        grant = _grant(tmp_path)
+        run, _ = store.create_run(conversation.id, "approval-attempt-0036", "hello", toolchain=grant)
+        old = _context(store, run, tool_call_id="shared-call")
+        store.create_shell_approval(_request(old), old)
+        store.transition(run.id, "pending", "failed")
+        store.retry_run(run.id)
+        fresh = _context(store, run, tool_call_id="shared-call")
+
+        run_migrations(url, "head")
+        assert current_migration_revision(url) == REVISION_0036
+        created = store.create_shell_approval(_request(fresh), fresh)
+        assert created["attempt_id"] == fresh.attempt_id != old.attempt_id
+        assert store.shell_approval(run.id, old.tool_call_id, attempt_id=old.attempt_id)["status"] == "cancelled"
+        with store.engine.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+
+        with pytest.raises(RuntimeError, match="0036_downgrade_requires_history_review"):
+            downgrade_migrations(url, REVISION_0035)
+        with store.engine.begin() as connection:
+            connection.exec_driver_sql("DELETE FROM shell_approvals WHERE id = ?", (created["approval_id"],))
+        downgrade_migrations(url, REVISION_0035)
+        assert current_migration_revision(url) == REVISION_0035
+    finally:
+        store.engine.dispose()
+
+
+def test_resume_precommit_busy_keeps_original_attempt(client, monkeypatch):
+    path, event = _interrupted(client)
+    worker = client.app.state.sqlite_write_worker
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "max_pending", 0)
+        busy = client.post(path + "/resume")
+        assert busy.status_code == 503
+        assert busy.json()["error"]["code"] == "sqlite_write_worker_busy"
+    assert len(client.get(path).json()["attempts"]) == 1
+
+
+def test_resume_needs_no_second_write_and_publishes_committed_attempt(client, monkeypatch):
+    path, event = _interrupted(client)
+    store = client.app.state.store
+    worker = client.app.state.sqlite_write_worker
+    original = worker.run
+
+    async def saturate_after_commit(operation):
+        result = await original(operation)
+        worker.max_pending = 0
+        assert isinstance(result.payload_json, str)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "run", saturate_after_commit)
+        response = client.post(path + "/resume")
+        assert response.status_code == 202, response.text
+        assert len(response.json()["attempts"]) == 2
+    worker.max_pending = 1
+    run_id = event["run_id"]
+    [renewed] = store.durable_events(run_id, event["seq"])
+    assert renewed.type == "approval.required"
+    assert renewed.attempt_id == response.json()["active_attempt_id"]
+    assert client.app.state.coordinator.buffers[run_id][-1]["seq"] == renewed.seq
+    assert store.interrupt_active_runs() == 1
+    assert client.post(path + "/resume").status_code == 202
+
+
+class _ShellProvider(MockOpenAI):
+    """先给可信文件审批断点，再在其结果后请求一次 Shell 升级。"""
+
+    def __init__(self):
+        super().__init__()
+        self._tool_results = 0
+
+    def _stream_tool(self, writer, name, args):
+        self._chunk(
+            writer,
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call-write-file",
+                        "type": "function",
+                        "function": {
+                            "name": "write_file",
+                            "arguments": json.dumps({"file_path": "/resume-check.txt", "content": "resume"}),
+                        },
+                    }
+                ],
+            },
+        )
+        self._chunk(writer, {}, "tool_calls")
+        writer.write(b"data: [DONE]\n\n")
+        writer.flush()
+
+    def _stream_text(self, writer, text):
+        self._tool_results += 1
+        if self._tool_results > 1:
+            super()._stream_text(writer, text)
+            return
+        # write_file 的真实结果返回后，下一轮模型请求 Shell 升级。
+        self._chunk(
+            writer,
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call-shell-resume",
+                        "type": "function",
+                        "function": {
+                            "name": "shell",
+                            "arguments": json.dumps(
+                                {
+                                    "command": "git --version",
+                                    "description": "验证恢复后重新审批",
+                                    "sandbox_permissions": "git_write",
+                                    "justification": "验证显式恢复不串 Attempt",
+                                    "timeout_ms": 10000,
+                                }
+                            ),
+                        },
+                    }
+                ],
+            },
+        )
+        self._chunk(writer, {}, "tool_calls")
+        writer.write(b"data: [DONE]\n\n")
+        writer.flush()
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("bwrap") or not shutil.which("git"),
+    reason="需要 Linux、bwrap 和 Git",
+)
+async def test_resume_then_second_approval_runs_shell_under_the_new_attempt(tmp_path):
+    """恢复后再次审批必须用新 Attempt 的会话配置执行 Shell，不能沿用旧授权上下文。"""
+    provider = _ShellProvider()
+    git = shutil.which("git")
+    assert git is not None
+    executable = tmp_path / "git-toolchain" / "bin" / "git"
+    executable.parent.mkdir(parents=True)
+    shutil.copy2(git, executable)
+    version_output = await asyncio.to_thread(subprocess.check_output, [str(executable), "--version"], text=True)
+    version = version_output.strip().removeprefix("git version ")
+    grant = ToolchainDoctor().doctor(
+        ToolchainDeclaration(
+            toolchain_version="h4-resume-git",
+            requirements=(
+                ToolRequirement(
+                    name="git",
+                    executable=executable,
+                    root=executable.parent.parent,
+                    declared_version=version,
+                ),
+            ),
+        )
+    )
+    try:
+        settings = Settings(
+            _env_file=None,
+            data_dir=tmp_path / "agent",
+            workspace_dir=tmp_path / "workspace",
+            runtime="octop",
+            stream_delay=0,
+        )
+        service = make_provider_service(tmp_path)
+        service.create(
+            ProviderRecord(
+                id="local",
+                name="Local Mock",
+                protocol="openai-chat",
+                base_url=provider.base_url,
+                models=[ProviderModel(id="mock-model", context_window=128000, max_output_tokens=8192)],
+            ),
+            "test-key",
+        )
+        store = _RealStore(f"sqlite:///{(tmp_path / 'loop.db').as_posix()}", settings.data_dir)
+        url = store.engine.url.render_as_string(hide_password=False)
+        run_contract_migrations(url)
+        run_migrations(url, "head")
+        runtime_config, conversation = store.ensure_default("mock-model", settings.workspace_dir)
+        store.update_workspace_runtime_config(
+            runtime_config.workspace_id,
+            prompt=None,
+            provider_id="local",
+            provider_id_set=True,
+            model="mock-model",
+            thinking=None,
+            thinking_set=False,
+            reasoning_level=None,
+            reasoning_level_set=False,
+            expected_revision=None,
+        )
+        runtime = OctopRuntime(settings, service, DisabledObservability())
+        coordinator = RunCoordinator(store, runtime, toolchain_resolver=_Resolver(grant))
+        # 测试直接构造 OctopRuntime，未经过 composition 装配；Shell 工具必须显式绑定
+        # 执行后端与账本，否则模型看不到 shell 工具，回环无法成立。
+        change_sets = HostChangeSetManager(store, write_worker=coordinator.sqlite_write_worker)
+        coordinator.attach_change_sets(change_sets)
+        runtime.bind_shell_backend(
+            HostShellExecutor(
+                store,
+                lambda selected: BwrapExecutionBackend(toolchain=selected, require_toolchain=True),
+                coordinator.journal,
+                change_sets=change_sets,
+                write_worker=coordinator.sqlite_write_worker,
+            )
+        )
+        try:
+            run, _ = await coordinator.admit_run(conversation.id, "loop-shell-resume-12345678", "执行检查")
+            coordinator.start_run(run.id, "执行检查")
+            await asyncio.gather(*list(coordinator.tasks.values()))
+            record = store.get_run(run.id)
+            assert record.status == "waiting_for_approval", record.error
+            first_approval = store.pending_approval_payload(run.id)
+            [attempt_one] = store.attempts_for_run(run.id)
+            assert first_approval["attempt_id"] == attempt_one.id
+            assert first_approval["tool_name"] == "write_file"
+
+            assert store.interrupt_active_runs() == 1
+            await coordinator.resume(run.id)
+            reissued = store.pending_approval_payload(run.id)
+            old, fresh = store.attempts_for_run(run.id)
+            assert fresh.id == reissued["attempt_id"] != old.id
+
+            await coordinator.approve(run.id, "approve", expected_action_hash=reissued["action_hash"])
+            await asyncio.gather(*list(coordinator.tasks.values()))
+            assert store.get_run(run.id).status == "waiting_for_approval", store.get_run(run.id).error
+            second_shell = store.pending_shell_approval_payload(run.id)
+            assert second_shell["attempt_id"] == fresh.id
+
+            store.decide_shell_approval_human(
+                run.id, second_shell["tool_call_id"], "approve", second_shell["action_hash"]
+            )
+            await coordinator.approve(run.id, "approve", expected_interrupt_id=second_shell["approval_id"])
+            await asyncio.gather(*list(coordinator.tasks.values()))
+            assert store.get_run(run.id).status == "succeeded", store.get_run(run.id).error
+            assert {
+                effect["attempt_id"]
+                for effect in store.side_effects_for_run(run.id)
+                if effect["started_at"] is not None
+            } == {fresh.id}
+            assert [
+                (event.payload["name"], event.attempt_id)
+                for event in store.durable_events(run.id, 0)
+                if event.type == "tool.started"
+            ] == [("write_file", fresh.id), ("shell", fresh.id)]
+        finally:
+            await coordinator.close()
+    finally:
+        provider.close()

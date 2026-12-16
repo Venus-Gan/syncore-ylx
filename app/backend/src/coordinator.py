@@ -189,10 +189,10 @@ class RunCoordinator:
         await self.loop.cancel(run_id)
 
     async def resume(self, run_id: str, attempt_id: str | None = None) -> None:
-        async def publish(approval: dict) -> None:
-            await self.journal.emit(run_id, "approval.required", approval, attempt_id=approval["attempt_id"])
-
-        await continue_after_settled_write(self.admission.resume_run(run_id, attempt_id), publish)
+        async with self.journal.serialize_publication(run_id):
+            await continue_after_settled_write(
+                self.admission.resume_run(run_id, attempt_id), self.journal.publish_approval
+            )
 
     async def retry(self, run_id: str) -> None:
         previous = self.loop.tasks.get(run_id)

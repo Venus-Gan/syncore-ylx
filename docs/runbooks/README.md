@@ -14,6 +14,7 @@ Runbook 保存可重复执行的操作步骤，服务于启动、构建、排障
 | [0032 Shell 一次性审批迁移计划](0032-shell-approval.md) | `agent-workbench` | local / test | verified | 2026-12-15，隔离库 0031 → 0032、空表降级与有行降级守卫；生产未执行 |
 | [0033 ChangeSet Patch Artifact 迁移计划](0033-change-set-patch.md) | `agent-workbench` | local / test | verified | 2026-12-15，隔离库 0032 → 0033、旧行 NULL、重复升级、部分 DDL 失败、备份恢复与降级守卫；生产未执行 |
 | [0035 审批断点迁移计划](0035-resume-checkpoint.md) | `agent-workbench` | local / test | verified | 2026-12-16，隔离库重复升级、故障恢复与降级保护 |
+| [0036 Shell 审批 Attempt 身份迁移计划](0036-shell-approval-attempt.md) | `agent-workbench` | local / test | verified | 2026-12-16，隔离库历史回填、跨 Attempt 重新申请与降级保护；生产未执行 |
 | [0034 Shell 逐调用账本迁移计划](0034-shell-side-effects.md) | `agent-workbench` | local / test | verified | 2026-12-16，隔离库保留旧 unknown、重复升级与降级保护 |
 | [0031 ToolchainGrant Snapshot 迁移计划](0031-toolchain-snapshot.md) | `agent-workbench` | local / test（已验证）；prod（未执行） | verified | 2026-12-15，隔离库升级、旧行空值与 config_hash 不变、重复执行、部分 DDL 失败与备份恢复、降级保护；生产未执行 |
 | [0030 执行输出 Artifact 迁移计划](0030-execution-spool.md) | `agent-workbench` | local / test | verified | 2026-12-15，隔离库升级、重复执行、降级保护与临时恢复 |

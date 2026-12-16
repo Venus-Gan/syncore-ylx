@@ -28,10 +28,10 @@
 | --- | --- |
 | 202 `ConversationInputReceipt` | `queue` 可指向 pending、running、waiting_for_approval 的当前 Attempt。`queued` 等待领取，`consumed` 通过 `consumed_run_id` 查询新 Run 或订阅其 SSE，执行结果由该 Run 决定。 |
 | 202 `unavailable` | `steer` 仅接受 running 主执行。无交付证明时保存 `steer_unavailable`，用户明确选择排队后再以新操作 ID 和当前版本提交 `queue`。 |
-| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue 和 Steer 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
+| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue、Steer、Interrupt、Cancel 和 Retry 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
 | 422 / 503 | 修正请求格式，或写 worker 不可用时稍后以原操作 ID 和相同请求重试。 |
 
-`GET` 同一路径按 `sequence` 返回会话回执，包含输入正文。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
+`GET` 同一路径按 `sequence` 返回会话回执。Queue 和 Steer 包含输入正文，[Run 控制](#工作台中断与取消)的 `message` 为空。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
 
 #### 确认保留的队首
 
@@ -45,17 +45,25 @@
 
 ### 工作台中断与取消
 
-[Run 路由](../../app/backend/src/api/routes/runs.py)使用工作台本地授权，路径前缀为 `POST /api/workbench/runs/{run_id}`。客户端根据[生成类型](../../packages/typescript/types/workbench-api.ts)发送 `RunControlRequest`，例如 `{"attempt_id":"当前 Attempt ID"}`。
+[Run 路由](../../app/backend/src/api/routes/runs.py)使用工作台本地授权，路径前缀为 `POST /api/workbench/runs/{run_id}`。新客户端用[生成类型](../../packages/typescript/types/workbench-api.ts)发送 `RunControlRequest`。每次用户操作生成独立的 `operation_id`，同一请求重试时保留原值。
+
+```json
+{"attempt_id":"用户操作时看到的 Attempt ID","operation_id":"op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","source":"web"}
+```
+
+`source` 支持 `web`、`desktop`、`headless` 和 `automation`，默认 `web`。可传 `expected_run_seq` 做额外版本校验，省略时记录受理事务所见的水位。`RunControlResult` 保留当前 Run 的 `RunDTO` 字段，并增加 `control_receipt`。顶层 `operation_id` 属于原 Run，回执的 `operation_id` 属于该次控制。
 
 | 操作 | 请求体 | 响应与处理 |
 | --- | --- | --- |
-| `/interrupt` | 必填 | 200 `RunDTO`。停止新增调用，等待在途工作退出，保留 `interrupted` 原因和队列。 |
-| `/cancel` | 可省略 | 200 `RunDTO`。只有资源结清才返回 `cancelled`。结果未知时返回 `interrupted`，按 Attempt 的 `unknown_side_effects` 及[逐项记录](#shell-逐项对账)处理。 |
-| `/retry` | 可省略 | 202 `RunDTO`。以指定的最新终态 Attempt 为前提，复核会话占用和对账结果后创建新 Attempt。 |
+| `/interrupt` | 必填 | 200。停止新增调用，等待在途工作退出，保留 `interrupted` 原因和队列。 |
+| `/cancel` | 可省略 | 200。资源结清后返回 `cancelled`。关流、调用或证据结算不完整时两种停止均返回 `interrupted`，回执含 `run_unknown_side_effects`，先[对账](#shell-逐项对账)。 |
+| `/retry` | 可省略 | 202。以最新终态 Attempt 为目标，复核会话占用和对账结果。回执 `accepted` 与新 Attempt 同时提交，`result_attempt_id` 标识新执行。 |
 
-同一 Attempt 并发停止时，先受理的操作决定结算方式，后续请求等待同一结果。对已结束的目标重复停止只读原终态。404 表示 Run 不存在，422 表示请求体不合法。409 `control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投新 Attempt。`run_unknown_side_effects` 要求先对账。
+控制回执与[会话输入](#会话控制输入)共享顺序，可经 `GET inputs` 查询。受理后停止回执为 `cancelling`，最终回执随终态提交。先受理的停止决定结算方式，重复停止等待同一结果。已结束的目标保留原终态。同键同内容重放返回原回执和 `idempotent_replay=true`，不再执行操作。即使 Run 已有更新的 Attempt，回执仍指向原目标。
 
-无请求体的旧客户端由 Host 在请求进入时固定最新 Attempt，无法识别请求抵达前已切换的目标。新客户端应传用户操作时看到的 ID。先升级 Host，再启用新调用。回退前停用新增接口和条件请求，旧 Host 不校验新增请求体。沿用 0037 和 RunEvent v1，无数据库迁移。
+- 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。
+- 409 `operation_id_conflict` 表示同键改换操作、来源、目标或期望版本。`control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投。`run_unknown_side_effects` 要求先对账。
+- 旧客户端可省略操作 ID，由 Host 分配独立 ID。无体 Cancel、Retry 仅在唯一且编号为 1 的 Attempt 上兼容，缺少目标或已有后续 Attempt 时返回 409。旧客户端丢失响应后应先查询状态。先升级 Host，再启用新调用。回退前停用新请求并保留数据库副本，旧 Host 不识别控制回执。沿用 [0037](../runbooks/0037-persistent-queue.md) 和 RunEvent v1。
 
 ### 工作台显式恢复
 

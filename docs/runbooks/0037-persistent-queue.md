@@ -11,6 +11,8 @@
 
 [0037 迁移](../../app/backend/migrations/versions/0037_h4_persistent_queue.py)接续 [0036](0036-shell-approval-attempt.md)，新增 `queued_inputs`。会话内分别按操作 ID 和顺序号唯一，按会话、状态、顺序号索引队首。原始 Run 与 Attempt 供回执重放，`ready_after_attempt_id` 约束自动领取，`consumed_run_id` 记录投递结果。永久清理先删除 Run 或 Attempt，回执随原始目标 Attempt 或会话级联删除。归档和取消保留回执。既有 Run 不回填输入。
 
+[中断、取消和重试](../contracts/README.md#工作台中断与取消)也使用此表的操作键与顺序。只有 `queued` 参与队首选择。Retry 行通过 `ready_after_attempt_id` 保存创建的 Attempt，对外投影为 `result_attempt_id`。停止中重启时，核对 `interrupted` 回执及未知标志。已写入控制回执的库不可直接交给只识别 Queue、Steer 的旧 Host。
+
 ## Expand / Contract 阶段
 
 1. 停止 Host 写入，按[数据库手册](database-migrations.md)备份并验证 SQLite。备份含输入正文，权限和保留策略与会话数据一致。

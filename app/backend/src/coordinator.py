@@ -25,7 +25,7 @@ from application.sqlite_write_worker import (
     run_sqlite_write,
 )
 from approval_actions import normalize_hitl_event
-from domain.conversation_inputs import ConversationInputCommand
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.execution import TERMINAL_STATUSES
 from domain.run_attempts import ResumeDecision
 from domain.side_effect import SideEffectSettlement
@@ -194,6 +194,11 @@ class RunCoordinator:
     async def cancel(self, run_id: str, attempt_id: str | None = None) -> None:
         await self.loop.cancel(run_id, attempt_id)
 
+    async def apply_control(self, command: RunControlCommand) -> dict:
+        if command.kind == "retry":
+            return await self.retry(command.target_run_id, command.target_attempt_id, command=command)
+        return await self.loop.stop_control(command)
+
     async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
         async with self.admission.locked_conversations({conversation_id}):
             return await run_sqlite_write(
@@ -234,12 +239,16 @@ class RunCoordinator:
         return self.store.inputs_for_conversation(conversation_id)
 
     async def resume(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.loop.wait_for_settlement(run_id)
         async with self.journal.serialize_publication(run_id):
             await continue_after_settled_write(
                 self.admission.resume_run(run_id, attempt_id), self.journal.publish_approval
             )
 
-    async def retry(self, run_id: str, attempt_id: str | None = None) -> None:
+    async def retry(
+        self, run_id: str, attempt_id: str | None = None, *, command: RunControlCommand | None = None
+    ) -> dict | None:
+        await self.loop.wait_for_settlement(run_id)
         previous = self.loop.tasks.get(run_id)
         if previous is not None and not previous.done() and self.store.get_run(run_id).status in TERMINAL_STATUSES:
             # 旧 Attempt 的终态提交已可见但清理可能还没退出；先等旧任务收尾，
@@ -255,7 +264,9 @@ class RunCoordinator:
                 pass
 
         async def start(result: tuple) -> None:
-            run, message = result
+            run, message = result[:2]
+            if message is None:
+                return
             # 初检时 Run 可能仍是活动态（终态提交尚未可见）；准入写事务会在
             # 前一 Attempt 提交后成功创建新 Attempt。旧 loop task 的清理尚未
             # 退出时不能直接 start_run，必须等它释放 tasks 占位。
@@ -270,8 +281,13 @@ class RunCoordinator:
                     pass
             self.loop.start_run(run.id, message)
 
+        if command is not None:
+            retry = self.admission.retry_run(run_id, attempt_id, command=command)
+            _, _, receipt = await continue_after_settled_write(retry, start)
+            return receipt
         retry = self.admission.retry_run(run_id, attempt_id) if attempt_id else self.admission.retry_run(run_id)
         await continue_after_settled_write(retry, start)
+        return None
 
     async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
         return await run_sqlite_write(

@@ -226,7 +226,7 @@ async def test_event_journal_repeated_cancellation_keeps_committed_event_publish
 
 
 @pytest.mark.asyncio
-async def test_terminal_event_survives_cancellation_during_post_commit_cleanup(tmp_path, settings):
+async def test_terminal_event_survives_cancellation_during_post_commit_cleanup(tmp_path, settings, block_terminal):
     from runtime_fake import FakeRuntime
 
     store = _store(tmp_path)
@@ -243,18 +243,7 @@ async def test_terminal_event_survives_cancellation_during_post_commit_cleanup(t
     )
     events = journal.events(run.id, 0)
     assert (await anext(events))["seq"] == 1
-    # 授权回收已合入状态事务。在同一提交后窗口阻塞终态事件写入。
-    original_append = store.append_event
-    entered = threading.Event()
-    release = threading.Event()
-
-    def blocked_terminal(run_id, event_type, *args, **kwargs):
-        if event_type == "run.completed":
-            entered.set()
-            assert release.wait(5)
-        return original_append(run_id, event_type, *args, **kwargs)
-
-    store.append_event = blocked_terminal
+    entered, release = block_terminal(store)
     loop.start_run(run.id, "hello")
     execution = loop.tasks[run.id]
     try:

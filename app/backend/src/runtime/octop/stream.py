@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from a2ui_projector import A2UIStreamProjector, part_payload
@@ -34,7 +34,7 @@ class StreamProjector:
         run_id: str,
         message: str | None,
         resume_decision: ResumeDecision | None,
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncGenerator[dict[str, Any]]:
         from octop_harness import ChatRequest
 
         if providers:
@@ -101,12 +101,15 @@ class StreamProjector:
                 chunks = manager.stream(entry.agent_id, chat_request)
             else:
                 agent = manager.get_agent(entry.agent_id).agent
-                if await CheckpointStore.paused(
-                    agent,
-                    conversation_id,
-                    run_id=run_id,
-                    attempt_id=request.event_attempt_id,
-                ) != position:
+                if (
+                    await CheckpointStore.paused(
+                        agent,
+                        conversation_id,
+                        run_id=run_id,
+                        attempt_id=request.event_attempt_id,
+                    )
+                    != position
+                ):
                     raise ConflictError("resume_checkpoint_changed", "审批后断点已变化")
                 # 进程内旧配置不能跨 Attempt 使用；以新身份构造配置并固定确切位置。
                 config = chat_request.to_runnable_config()
@@ -236,4 +239,8 @@ class StreamProjector:
                     discard_changes(conversation_id)
             # 成功、异常、取消与 HITL 暂停都在生成器关闭时结算本轮观测数据；
             # flush 失败由 observability 自行降级，不能改变 Run 终态。
-            await self.observability.flush(run_id)
+            try:
+                if close := getattr(chunks, "aclose", None):
+                    await close()
+            finally:
+                await self.observability.flush(run_id)

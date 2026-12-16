@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from application.views import RunAdmissionResult, RunTraceView, RunView
-from domain.conversation_inputs import ConversationInputCommand
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.side_effect import SideEffectSettlement
 
 
@@ -24,6 +24,8 @@ class RunControl(Protocol):
     def input_capabilities(self, conversation_id: str) -> dict: ...
 
     def inputs(self, conversation_id: str) -> list[dict]: ...
+
+    async def apply_control(self, command: RunControlCommand) -> dict: ...
 
     async def interrupt(self, run_id: str, attempt_id: str) -> None: ...
 

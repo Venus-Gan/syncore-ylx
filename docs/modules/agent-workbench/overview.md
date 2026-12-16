@@ -263,7 +263,7 @@ stateDiagram-v2
 
 成功终态写入和自动领取共用 RunAdmission 的会话锁，领取时按会话、执行身份的顺序加锁。Host 在同一领取事务内复核队首、创建 Run 和首个 Attempt、写入消息和初始事件、绑定回执，并将下一条的领取条件转给新 Attempt。写 worker 返回不可变快照。ExecutionLoop 释放会话锁后发布 `run.completed`，随后启动已绑定的 Run。领取失败保留父 Run 的成功终态。
 
-重启、Retry 和无关 Run 的成功均不触发保留输入。用户可显式确认指定队首，事务复核空闲会话、队首身份和前置 Attempt 的副作用对账状态。人工确认只授权该条，原始目标与消费结果用于幂等重放。Run、Queue 和 Steer 在同一会话内校验操作 ID 冲突。
+重启、Retry 和无关 Run 的成功均不触发保留输入。用户可显式确认指定队首，事务复核空闲会话、队首身份和前置 Attempt 的副作用对账状态。人工确认只授权该条，原始目标与消费结果用于幂等重放。Run、Queue、Steer、Interrupt、Cancel 和 Retry 在同一会话内校验操作 ID 冲突。控制回执按会话顺序持久化，停止回执随终态提交，重试回执与新 Attempt 同事务提交。
 
 ## 5. 对外接口
 
@@ -289,7 +289,7 @@ stateDiagram-v2
 | Run 事件 | `GET /api/workbench/runs/{run_id}/events?after=<seq>` | envelope v1 | backend / Web | SSE；[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json) |
 | Shell 和文件写副作用 | `GET /api/workbench/runs/{run_id}/side-effects`、`POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` | v1 | Host / 本地 HTTP 客户端 | [逐项对账契约](../../contracts/README.md#shell-逐项对账)，人工结论只作用于指定记录 |
 | 显式恢复 | `POST /api/workbench/runs/{run_id}/resume` | v1 | Host / 本地 HTTP 客户端 | [恢复条件及冲突码](../../contracts/README.md#工作台显式恢复) |
-| 中断或取消 Run | `POST /api/workbench/runs/{run_id}/interrupt`、`/cancel` | v1 | Host / 工作台 HTTP 客户端 | [控制目标与结算](../../contracts/README.md#工作台中断与取消) |
+| 中断、取消或重试 Run | `POST /api/workbench/runs/{run_id}/interrupt`、`/cancel`、`/retry` | v1 | Host / 工作台 HTTP 客户端 | [控制目标与结算](../../contracts/README.md#工作台中断与取消) |
 | HITL decision | `POST /api/workbench/runs/{run_id}/approval` | v1 | Web / backend | OpenAPI 快照 |
 | A2UI action | `POST /api/workbench/conversations/{conversation_id}/actions` | A2UI v1.0 | Web / backend | A2UI 消息 + 工作台信封 |
 | Artifact 读取 | `GET /api/workbench/artifacts/{artifact_id}` | v1 | backend / Web | DTO 以 `workspace_id|expert_owner_id` 表达归属，不返回 `profile_id`；普通下载按 Run 持久身份解析；受管输出须传所属会话，见[下载契约](../../contracts/README.md#受管输出下载) |
@@ -408,7 +408,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 一个 Conversation 同时最多一个活动 Run；不同 Conversation 可以并行。
 - 创建 Run 使用 `operation_id` 幂等，网络重试不得重复执行同一用户操作。
 - 浏览器断开不自动取消 Run；SSE 是订阅通道，不是执行本体。
-- Interrupt 与 Cancel 以 Run 和 Attempt 为条件进入 `cancelling`，同时撤销待决与已领取审批。重复停止等待同一结算。执行循环固定调度时的 Attempt，[调用上下文](../../../app/backend/src/application/runs/call_scope.py)由主子任务共享。Octop 在模型和工具入口校验停止信号，Shell 在进程启动前复核。
+- Interrupt 与 Cancel 以 Run 和 Attempt 为条件进入 `cancelling`，同时撤销待决与已领取审批。重复停止等待同一结算。执行循环固定调度时的 Attempt，[调用上下文](../../../app/backend/src/application/runs/call_scope.py)由主子任务共享。HITL 退出后保留在途登记，继续时旧上下文仍禁止新增调用。停止超时不打断显式关流。Octop 在模型和工具入口校验停止信号，Shell 在进程启动前复核。
 - 关流、在途调用与进程清理完成后，终态事务复核调用树、持久工具事件和副作用账本。Cancel 结果已知时进入 `cancelled`，Interrupt 进入带原因的 `interrupted`。缺少结果时两者均为 `interrupted` 并标记未知，禁止直接 Resume、Retry 或自动提升队列。
 - 已知中断仅允许审批水位后紧接当前 Attempt 的一条用户中断回执。符合显式恢复门禁时仍须重新申请审批。
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。
@@ -421,7 +421,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 文件动作优先使用原工具调用 ID。Octop 中断省略 ID 时按工具名和完整参数匹配唯一待执行调用。单项审批可沿用稳定中断 ID，批量审批缺少唯一身份时拒绝。账本只保存工具名、动作哈希和结果摘要。
 - 升级审批与 `accepted` 同事务。过期时仅提交 `expired`，不发布启动事件。standing 命令在放行事务内受理。启动恢复将已放行但无可靠结果的调用逐项标为 `unknown`，保留未放行意图和已提交结果。取消时仍有未决调用则中断 Run。对账保留原结果，所有明细和其他未知事实结清前禁止 Retry。
 - 首次 Shell 升级审批在共享 worker 内查询既有审批，复核 `action_hash` 或校验冻结上下文并创建审批。写单元成功返回审批 ID 后，Agent 才在事件循环触发中断。等待期间取消会等到事务落定再传播，取消或写入失败均不触发中断。
-- Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
+- Retry 和显式 Resume 在准入前等待独立停止任务、终态对账与事件发布。旧回调复核 Attempt 后才能清理草稿与工具状态。Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
 - EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
 - 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；迟到结果须匹配原调用身份，只能为 `unknown` 原行补充结果摘要与证据引用。重复证据不分配序号，冲突结果被拒绝，终态与人工结论不变。重启时开放主子调用进入 `interrupted`，未结束子调用的未知影响归原 Attempt。普通工具缺结果时沿用 Attempt 汇总对账。
 - Agent 配置变更只在相关 Agent 空闲时重建。
@@ -458,7 +458,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
-- 中断与取消复用 Host JSONL。`run.interrupt_requested` 和 `run.cancel_requested` 关联控制请求与原执行 ID，终态日志沿用执行请求上下文。审批回答与工具参数不进入停止日志。
+- 中断与取消复用 Host JSONL。`run.interrupt_requested` 和 `run.cancel_requested` 使用独立操作 ID 并关联原 Run 与 Attempt，终态日志沿用执行请求上下文。审批回答与工具参数不进入停止日志。
 - [会话控制输入](../../contracts/README.md#会话控制输入)复用 Host JSONL。POST 关联操作、请求、调用链、会话及目标 Run/Attempt。自动投递的 `queue.consumed` 在父执行上下文中记录新 Run ID，`queue.promotion_failed` 只附异常类型，省略输入正文和 SQL 参数。
 - 所有者备份和恢复复用 Host 日志，`owner_backup` 和 `owner_restore` 记录完成或失败，沿用调用方关联标识。失败只记录错误码或异常类型，不输出源路径、清单、凭据或正文。
 

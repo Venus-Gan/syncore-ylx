@@ -1,4 +1,4 @@
-import type {paths} from '@syncore-ylx/contracts';
+import type {components, paths} from '@syncore-ylx/contracts';
 import type {
   ConversationParticipant,
   ConversationNextCompositionUpdate,
@@ -230,7 +230,8 @@ export const workbenchApi = {
       method: 'POST',
       body: JSON.stringify({message, operation_id: operationId}),
     }),
-  cancel: (runId: string) => request<Run>('/runs/' + runId + '/cancel', {method: 'POST'}),
+  cancel: (runId: string, body: components['schemas']['RunControlRequest']) =>
+    request<Run>('/runs/' + runId + '/cancel', {method: 'POST', body: JSON.stringify(body)}),
   runTrace: (runId: string) => request<RunTrace>('/runs/' + runId + '/trace'),
   approve: (runId: string, body: ApprovalRequest) =>
     request<Run>('/runs/' + runId + '/approval', {

@@ -13,7 +13,7 @@ from application.runs.api_ports import (
 )
 from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
-from domain.conversation_inputs import ConversationInputCommand
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.side_effect import SideEffectSettlement
 from errors import ConflictError, ValidationError
 
@@ -34,6 +34,14 @@ class RunQueries:
 
     def side_effects(self, run_id: str) -> list[dict]:
         return self.runs.side_effects(run_id)
+
+    def control_target(self, run_id: str, attempt_id: str | None) -> tuple[RunView, str]:
+        run = self.get(run_id)
+        if attempt_id is None:
+            if len(run.attempts) != 1 or run.attempts[0].attempt_no != 1:
+                raise ConflictError("control_target_conflict", "请指定操作时看到的 Attempt")
+            attempt_id = run.attempts[0].id
+        return run, attempt_id
 
     def get(self, run_id: str) -> RunView:
         return self.runs.get(run_id)
@@ -82,6 +90,9 @@ class RunCommands:
 
     def inputs(self, conversation_id: str) -> list[dict]:
         return self.control.inputs(conversation_id)
+
+    async def apply_control(self, command: RunControlCommand) -> dict:
+        return await self.control.apply_control(command)
 
     async def interrupt(self, run_id: str, attempt_id: str) -> None:
         await self.control.interrupt(run_id, attempt_id)

@@ -29,3 +29,13 @@ class CompletedAttempt:
 @dataclass(frozen=True, slots=True)
 class ConfirmInput:
     input_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RunControlCommand:
+    operation_id: str
+    kind: Literal["interrupt", "cancel", "retry"]
+    target_run_id: str
+    target_attempt_id: str
+    expected_run_seq: int | None
+    source: str

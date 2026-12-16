@@ -1378,7 +1378,7 @@ export type components = {
              * Kind
              * @enum {string}
              */
-            readonly kind: "queue" | "steer";
+            readonly kind: "queue" | "steer" | "interrupt" | "cancel" | "retry";
             /** Message */
             readonly message: string;
             /** Sequence */
@@ -1397,9 +1397,11 @@ export type components = {
              * Status
              * @enum {string}
              */
-            readonly status: "queued" | "consumed" | "unavailable";
+            readonly status: "queued" | "consumed" | "unavailable" | "cancelling" | "cancelled" | "interrupted" | "succeeded" | "failed" | "accepted";
             /** Error Code */
-            readonly error_code?: "steer_unavailable" | null;
+            readonly error_code?: ("steer_unavailable" | "run_unknown_side_effects") | null;
+            /** Result Attempt Id */
+            readonly result_attempt_id?: string | null;
             /** Consumed Run Id */
             readonly consumed_run_id?: string | null;
             /** Claimed At */
@@ -2114,6 +2116,49 @@ export type components = {
         readonly RunControlRequest: {
             /** Attempt Id */
             readonly attempt_id: string;
+            /** Operation Id */
+            readonly operation_id?: string | null;
+            /** Expected Run Seq */
+            readonly expected_run_seq?: number | null;
+            /**
+             * Source
+             * @default web
+             * @enum {string}
+             */
+            readonly source: "web" | "desktop" | "headless" | "automation";
+        };
+        /** RunControlResult */
+        readonly RunControlResult: {
+            /** Id */
+            readonly id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Operation Id */
+            readonly operation_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Seq */
+            readonly seq: number;
+            /** Error */
+            readonly error: string | null;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+            readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
+            /** Active Attempt Id */
+            readonly active_attempt_id?: string | null;
+            /** Attempts */
+            readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
+            readonly control_receipt: components["schemas"]["ConversationInputReceipt"];
         };
         /** RunCreate */
         readonly RunCreate: {
@@ -4979,7 +5024,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunDTO"];
+                    readonly "application/json": components["schemas"]["RunControlResult"];
                 };
             };
             /** @description Not Found */
@@ -5007,6 +5052,15 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
             };
         };
@@ -5032,7 +5086,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunDTO"];
+                    readonly "application/json": components["schemas"]["RunControlResult"];
                 };
             };
             /** @description Not Found */
@@ -5060,6 +5114,15 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
             };
         };
@@ -5147,7 +5210,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunDTO"];
+                    readonly "application/json": components["schemas"]["RunControlResult"];
                 };
             };
             /** @description Not Found */
@@ -5175,6 +5238,15 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
             };
         };

@@ -242,3 +242,15 @@ describe('local token authorization', () => {
     expect(headerOf(fetchMock.mock.calls[1][1], 'X-Syncore-Token')).toBe('local-secret');
   });
 });
+
+
+it('sends the selected attempt and an independent operation for cancel', async () => {
+  const body = {attempt_id: 'attempt-A', operation_id: 'cancel-operation', source: 'web'} as const;
+  installFetch(async (url, init) => {
+    expect(url).toBe('/api/workbench/runs/run-1/cancel');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual(body);
+    return jsonResponse({});
+  });
+  await workbenchApi.cancel('run-1', body);
+});

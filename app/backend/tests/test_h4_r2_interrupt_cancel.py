@@ -172,6 +172,7 @@ def test_interrupt_exactly_at_hitl_can_resume_but_late_controls_cannot_target_ne
     assert resumed.status_code == 202, resumed.text
     new = resumed.json()["active_attempt_id"]
     assert new != old["attempt_id"]
+    assert client.post(path + "/cancel").status_code == 409
     for control in ("interrupt", "cancel", "retry"):
         assert client.post(f"{path}/{control}", json=target).status_code == 409
     stale = {"decision": "approve", "interrupt_id": old["payload"]["approval_id"]}
@@ -179,6 +180,7 @@ def test_interrupt_exactly_at_hitl_can_resume_but_late_controls_cannot_target_ne
     assert store.pending_approval_payload(run_id)["attempt_id"] == new
     assert client.post(path + "/cancel", json={"attempt_id": new}).json()["status"] == "cancelled"
     assert client.post(path + "/retry", json=target).status_code == 409
+    assert client.post(path + "/retry").status_code == 409
     assert len(store.attempts_for_run(run_id)) == 2
 
 
@@ -337,13 +339,15 @@ async def test_cancel_at_hitl_waits_for_stream_finalizer(tmp_path, settings):
                 self.closed = True
 
     runtime = Paused(settings)
-    store, coordinator = make_coordinator(tmp_path, runtime, cancel_timeout_seconds=2)
+    store, coordinator = make_coordinator(tmp_path, runtime, cancel_timeout_seconds=0.02)
     _, run = new_run(store)
     coordinator.start_run(run.id, "hello")
     await asyncio.wait_for(runtime.entered.wait(), 2)
     stop = asyncio.create_task(coordinator.cancel(run.id))
     try:
         await asyncio.wait_for(runtime.stopping.wait(), 2)
+        done, _ = await asyncio.wait({stop}, timeout=0.1)
+        assert not done
         assert run.id in coordinator.tasks
         assert store.get_run(run.id).status == "cancelling"
     finally:
@@ -367,3 +371,282 @@ def test_stop_rechecks_durable_evidence_in_terminal_transaction(tmp_path):
     assert settled.status == "interrupted"
     assert store.attempt_unknown_side_effects(attempt)
     assert {row.status for row in store.invocations_for_run(run.id)} == {"interrupted"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("forced", [False, True])
+async def test_stop_after_hitl_executor_return_drains_inflight_call(tmp_path, settings, forced):
+    from test_g2a_security_hitl import approval_event
+
+    from application.runs.call_scope import track_call
+
+    class Paused(TailRuntime):
+        async def call(self):
+            with track_call():
+                self.entered.set()
+                await self.release.wait()
+
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            self.inflight = asyncio.create_task(self.call())
+            await self.entered.wait()
+            yield approval_event("ask_user_question", {"question": "继续？"})
+
+    runtime = Paused(settings)
+    store, coordinator = make_coordinator(tmp_path, runtime, cancel_timeout_seconds=0.02 if forced else 2)
+    _, run = new_run(store)
+    coordinator.start_run(run.id, "hello")
+    await asyncio.wait_for(coordinator.tasks[run.id], 2)
+    assert store.get_run(run.id).status == "waiting_for_approval"
+    if forced:
+        await asyncio.wait_for(coordinator.cancel(run.id), 2)
+        assert runtime.inflight.cancelled()
+        assert store.get_run(run.id).status == "interrupted"
+        assert store.attempt_unknown_side_effects(store.current_attempt_id(run.id))
+        return
+    stop = asyncio.create_task(coordinator.cancel(run.id))
+    try:
+        await asyncio.wait_for(runtime.stopping.wait(), 2)
+        done, _ = await asyncio.wait({stop}, timeout=0.1)
+        assert not done and store.get_run(run.id).status == "cancelling"
+    finally:
+        runtime.release.set()
+        await asyncio.gather(stop, runtime.inflight)
+    assert store.get_run(run.id).status == "cancelled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["interrupt", "cancel"])
+async def test_failed_stream_finalizer_blocks_resume(tmp_path, settings, control):
+    from test_g2a_security_hitl import approval_event
+
+    from errors import WorkbenchError
+
+    class Broken(TailRuntime):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            try:
+                yield approval_event("ask_user_question", {"question": "继续？"})
+            finally:
+                self.entered.set()
+                await self.stopping.wait()
+                raise RuntimeError("close failed")
+
+    runtime = Broken(settings)
+    store, coordinator = make_coordinator(tmp_path, runtime)
+    _, run = new_run(store)
+    coordinator.start_run(run.id, "hello")
+    await asyncio.wait_for(runtime.entered.wait(), 2)
+    attempt = store.current_attempt_id(run.id)
+    await getattr(coordinator, control)(run.id, attempt)
+    assert store.get_run(run.id).status == "interrupted"
+    assert store.attempt_unknown_side_effects(attempt)
+    assert store.durable_events(run.id, 0)[-1].payload["unknown_side_effects"]
+    with pytest.raises(WorkbenchError) as exc:
+        await coordinator.resume(run.id, attempt)
+    assert exc.value.code == "run_unknown_side_effects"
+
+
+@pytest.mark.asyncio
+async def test_stop_with_failed_change_set_evidence_requires_reconciliation(tmp_path):
+    class BrokenEvidence:
+        async def finalize_run(self, run, attempt_id, outcome):
+            raise RuntimeError("missing evidence")
+
+    store, coordinator = make_coordinator(tmp_path)
+    coordinator.attach_change_sets(BrokenEvidence())
+    _, run = new_run(store)
+    await coordinator.cancel(run.id)
+    assert store.get_run(run.id).status == "interrupted"
+    assert store.attempt_unknown_side_effects(store.current_attempt_id(run.id))
+
+
+@pytest.fixture
+async def paused_stop(tmp_path, settings):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class Evidence:
+        async def finalize_run(self, run, attempt_id, outcome):
+            pass
+
+        async def reconcile_outcome(self, run, attempt_id, outcome):
+            entered.set()
+            await release.wait()
+
+    class Replacement(TailRuntime):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            yield {"type": "text", "content": "partial"}
+            self.entered.set()
+            await self.release.wait()
+            yield {"type": "text", "content": "late"}
+
+    runtime = Replacement(settings)
+    store, coordinator = make_coordinator(tmp_path, runtime)
+    coordinator.attach_change_sets(Evidence())
+    _, run = new_run(store)
+    old = store.current_attempt_id(run.id)
+    stop = asyncio.create_task(coordinator.cancel(run.id, old))
+    await asyncio.wait_for(entered.wait(), 2)
+    try:
+        yield store, coordinator, runtime, run, old, stop, release
+    finally:
+        release.set()
+        runtime.release.set()
+        await asyncio.wait_for(stop, 2)
+
+
+@pytest.mark.asyncio
+async def test_retry_waits_for_independent_stop_publication(paused_stop):
+    store, coordinator, runtime, run, old, stop, release = paused_stop
+    retry = asyncio.create_task(coordinator.retry(run.id, old))
+    try:
+        done, _ = await asyncio.wait({retry}, timeout=0.1)
+        assert not done
+        assert store.current_attempt_id(run.id) == old
+    finally:
+        release.set()
+        await asyncio.gather(stop, retry)
+        await asyncio.wait_for(runtime.entered.wait(), 2)
+        runtime.release.set()
+        await asyncio.wait_for(coordinator.tasks[run.id], 2)
+    events = store.durable_events(run.id, 0)
+    assert [e.type for e in events if e.type in {"run.cancelled", "run.started"}] == ["run.cancelled", "run.started"]
+    assert next(e for e in events if e.type == "message.completed").payload["content"] == "partiallate"
+
+
+@pytest.mark.asyncio
+async def test_late_stop_callback_cannot_clear_replacement_draft_or_publish(paused_stop):
+    store, coordinator, runtime, run, old, stop, release = paused_stop
+    store.retry_run(run.id, expected_attempt_id=old)
+    coordinator.start_run(run.id, "hello")
+    await asyncio.wait_for(runtime.entered.wait(), 2)
+    release.set()
+    await stop
+    runtime.release.set()
+    await asyncio.wait_for(coordinator.tasks[run.id], 2)
+    events = store.durable_events(run.id, 0)
+    assert not any(e.type == "run.cancelled" for e in events)
+    assert next(e for e in events if e.type == "message.completed").payload["content"] == "partiallate"
+
+
+@pytest.mark.asyncio
+async def test_fake_and_octop_early_stream_close_releases_inner_stream(settings):
+    from test_langfuse_observability import FakeManager, RecordingObservability, make_request, make_runtime
+
+    class Manager(FakeManager):
+        async def stream(self, agent_id, request):
+            try:
+                yield {"type": "token", "content": "ok"}
+            finally:
+                self.closed = True
+
+    manager = Manager()
+    runtime = make_runtime(RecordingObservability())
+    runtime._manager_instance = lambda: manager
+    for adapter in (FakeRuntime(settings), runtime):
+        stream = adapter.stream(make_request(), "conversation-a", "run-a", "hi", None)
+        assert (await anext(stream))["type"] == "text"
+        await stream.aclose()
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)
+    assert manager.closed
+
+
+@pytest.mark.parametrize("control", ["interrupt", "cancel", "retry"])
+def test_control_worker_full_returns_documented_503(client, control):
+    import threading
+
+    _, run = _active_run(client)
+    if control == "retry":
+        client.app.state.store.transition(run["id"], "running", "failed")
+    worker = client.app.state.coordinator.sqlite_write_worker
+    release = threading.Event()
+
+    async def saturate():
+        return [worker.submit(lambda: release.wait(5)) for _ in range(worker.max_pending)]
+
+    tasks = client.portal.call(saturate)
+    try:
+        response = client.post(
+            f"/api/workbench/runs/{run['id']}/{control}", json={"attempt_id": run["active_attempt_id"]}
+        )
+    finally:
+        release.set()
+        client.portal.call(asyncio.gather, *tasks)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "sqlite_write_worker_busy"
+    path = "/api/workbench/runs/{run_id}/" + control
+    responses = client.app.openapi()["paths"][path]["post"]["responses"]
+    assert responses["503"]["content"]["application/json"]["schema"]["$ref"].endswith("/WorkbenchErrorResponse")
+
+
+@pytest.mark.parametrize("control", ["interrupt", "cancel"])
+def test_stop_receipt_survives_new_attempt_and_rejects_changed_target(client, settings, control):
+    from test_host_logging import OPERATION
+
+    conversation, run = _active_run(client)
+    path = f"/api/workbench/runs/{run['id']}"
+    inputs = f"/api/workbench/conversations/{conversation['id']}/inputs"
+    body = {"operation_id": OPERATION, "attempt_id": run["active_attempt_id"], "source": "web"}
+    response = client.post(f"{path}/{control}", json=body)
+    assert response.status_code == 200, response.text
+    receipt = response.json()["control_receipt"]
+    assert receipt["status"] == response.json()["status"]
+    assert receipt["operation_id"] == OPERATION != run["operation_id"]
+    assert receipt["expected_run_seq"] == run["seq"]
+    assert receipt["target_attempt_id"] == run["active_attempt_id"]
+    assert receipt["sequence"] == 1 and not receipt["idempotent_replay"]
+    assert client.get(inputs).json() == [receipt]
+    assert _request_entry(_logs(settings, "unused"), response)["operation_id"] == OPERATION
+    store = client.app.state.store
+    store.retry_run(run["id"])
+    new = store.current_attempt_id(run["id"])
+    replay = client.post(f"{path}/{control}", json=body)
+    assert replay.json()["control_receipt"] == {**receipt, "idempotent_replay": True}
+    for changed in ({"attempt_id": new}, {"source": "desktop"}, {"expected_run_seq": 999}):
+        conflict = client.post(f"{path}/{control}", json={**body, **changed})
+        assert conflict.json()["error"]["code"] == "operation_id_conflict"
+    assert client.post(inputs, json=_input(run, OPERATION)).json()["error"]["code"] == "operation_id_conflict"
+    assert store.get_run(run["id"]).status == "pending"
+
+
+def test_retry_receipt_replays_original_attempt_after_restart(settings):
+    from conftest import authorized_client, create_test_app
+    from test_h2_ticket04_runtime_data import _wait_terminal
+
+    with authorized_client(create_test_app(settings)) as client:
+        conversation, run = _active_run(client)
+        path = f"/api/workbench/runs/{run['id']}"
+        inputs = f"/api/workbench/conversations/{conversation['id']}/inputs"
+        stopped = client.post(path + "/cancel").json()
+        body = {
+            "attempt_id": run["active_attempt_id"],
+            "operation_id": "retry-independent",
+            "expected_run_seq": stopped["seq"],
+        }
+        response = client.post(path + "/retry", json=body)
+        assert response.status_code == 202, response.text
+        receipt = response.json()["control_receipt"]
+        assert receipt["result_attempt_id"] == response.json()["active_attempt_id"]
+        assert receipt["sequence"] == 2 and receipt["status"] == "accepted"
+        _wait_terminal(client, run["id"])
+    with authorized_client(create_test_app(settings)) as client:
+        replay = client.post(path + "/retry", json=body)
+        assert replay.status_code == 202
+        assert replay.json()["control_receipt"] == {**receipt, "idempotent_replay": True}
+        assert len(replay.json()["attempts"]) == 2
+        assert client.get(inputs).json()[-1] == receipt
+        assert client.post(path + "/cancel", json=body).json()["error"]["code"] == "operation_id_conflict"
+
+
+def test_restart_during_stop_finalizes_receipt_as_unknown(tmp_path):
+    from domain.conversation_inputs import RunControlCommand
+
+    store, _ = make_coordinator(tmp_path)
+    conversation, run = new_run(store)
+    attempt = store.current_attempt_id(run.id)
+    command = RunControlCommand("cancel-on-crash", "cancel", run.id, attempt, None, "web")
+    assert store.begin_stop(command)["status"] == "cancelling"
+    assert store.interrupt_active_runs() == 1
+    [receipt] = store.inputs_for_conversation(conversation.id)
+    assert receipt["status"] == "interrupted"
+    assert receipt["error_code"] == "run_unknown_side_effects"
+    assert store.attempt_unknown_side_effects(attempt)

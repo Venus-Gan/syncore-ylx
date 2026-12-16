@@ -36,6 +36,7 @@ from domain.conversation_inputs import (
     CompletedAttempt,
     ConfirmInput,
     ConversationInputCommand,
+    RunControlCommand,
 )
 from domain.execution import (
     ACTIVE_STATUSES,
@@ -866,11 +867,23 @@ class WorkbenchStore:
             return CommittedApproval(run_id, attempt.id, seq, conversation_id, operation_id, json.dumps(payload))
 
     def retry_run(self, run_id: str, *, expected_attempt_id: str | None = None) -> tuple[RunRecord, str]:
+        run, message, _ = self._retry_run(run_id, expected_attempt_id, None)
+        return run, message
+
+    def retry_control(self, command: RunControlCommand) -> tuple[RunRecord, str | None, dict]:
+        return self._retry_run(command.target_run_id, command.target_attempt_id, command)
+
+    def _retry_run(self, run_id: str, expected_attempt_id: str | None, command: RunControlCommand | None):
         """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
         with self.sessions.begin() as session:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
             run = self._runs.get(session, run_id)
+            receipt = None
+            if command is not None:
+                receipt, replay = self._claim_control(session, run, command)
+                if replay:
+                    return run, None, self._input_receipt(receipt, replay=True)
             if run.status not in RUN_REOPEN_SOURCES or self._runs.active_for_conversation(session, run.conversation_id):
                 raise ConflictError("run_retry_active", "Run 尚未结算，不能重试")
             previous = self._attempts.latest(session, run.id)
@@ -894,12 +907,16 @@ class WorkbenchStore:
                 raise WorkbenchError("run_message_missing", "Run 缺少原始用户消息，不能重试", 500)
             self._approvals.cancel_pending(session, run_id)
             self._shell_approvals.cancel(session, run_id)
-            self._attempts.create_retry(session, run)
+            replacement = self._attempts.create_retry(session, run)
+            if receipt is not None:
+                receipt.status = "accepted"
+                receipt.ready_after_attempt_id = replacement.id
+                receipt.consumed_at = iso_now()
             run.status = aggregate_run_status(attempt.status for attempt in self._attempts.for_run(session, run.id))
             run.error = None
             run.updated_at = iso_now()
             session.flush()
-            return run, original.content
+            return run, original.content, self._input_receipt(receipt) if receipt is not None else None
 
     @staticmethod
     def _check_run_operation(session, conversation_id: str, operation_id: str) -> None:
@@ -1136,6 +1153,7 @@ class WorkbenchStore:
             "target_run_id": record.target_run_id,
             "target_attempt_id": record.target_attempt_id,
             "ready_after_attempt_id": record.ready_after_attempt_id,
+            "result_attempt_id": record.ready_after_attempt_id if record.kind == "retry" else None,
             "expected_run_seq": record.expected_run_seq,
             "source": record.source,
             "status": record.status,
@@ -1170,6 +1188,99 @@ class WorkbenchStore:
                 "steer_available": False,
                 "steer_error_code": STEER_UNAVAILABLE,
             }
+
+    @staticmethod
+    def _next_input_sequence(session, conversation_id: str) -> int:
+        return (
+            session.scalar(
+                select(QueuedInputRecord.sequence)
+                .where(QueuedInputRecord.conversation_id == conversation_id)
+                .order_by(QueuedInputRecord.sequence.desc())
+                .limit(1)
+            )
+            or 0
+        ) + 1
+
+    def _claim_control(self, session, run, command: RunControlCommand) -> tuple[QueuedInputRecord, bool]:
+        conversation_id = run.conversation_id
+        if self._runs.find_by_operation(session, conversation_id, command.operation_id) is not None:
+            raise ConflictError("operation_id_conflict", "该 operation_id 已用于 Run")
+        record = session.scalar(
+            select(QueuedInputRecord).where(
+                QueuedInputRecord.conversation_id == conversation_id,
+                QueuedInputRecord.operation_id == command.operation_id,
+            )
+        )
+        if record is not None:
+            if (
+                record.kind != command.kind
+                or record.target_run_id != run.id
+                or record.target_attempt_id != command.target_attempt_id
+                or record.source != command.source
+                or (command.expected_run_seq is not None and record.expected_run_seq != command.expected_run_seq)
+            ):
+                raise ConflictError("operation_id_conflict", "同一 operation_id 不能用于不同控制输入")
+            return record, True
+        latest = self._attempts.latest(session, run.id)
+        if (
+            latest is None
+            or latest.id != command.target_attempt_id
+            or (command.expected_run_seq is not None and run.seq != command.expected_run_seq)
+        ):
+            raise ConflictError("control_target_conflict", "控制目标或期望版本已变化")
+        record = QueuedInputRecord(
+            conversation_id=conversation_id,
+            operation_id=command.operation_id,
+            kind=command.kind,
+            message="",
+            sequence=self._next_input_sequence(session, conversation_id),
+            target_run_id=run.id,
+            target_attempt_id=latest.id,
+            ready_after_attempt_id=latest.id,
+            expected_run_seq=run.seq,
+            source=command.source,
+            status="cancelling",
+            claimed_at=iso_now(),
+        )
+        session.add(record)
+        return record, False
+
+    @staticmethod
+    def _finish_stop(record, status: str, unknown: bool) -> None:
+        record.status = status
+        record.error_code = "run_unknown_side_effects" if unknown else None
+        record.consumed_at = iso_now()
+
+    def _finish_stops(self, session, attempt, status: str) -> None:
+        if not inspect(session.connection()).has_table(QueuedInputRecord.__tablename__):
+            return
+        for record in session.scalars(
+            select(QueuedInputRecord).where(
+                QueuedInputRecord.target_attempt_id == attempt.id,
+                QueuedInputRecord.status == "cancelling",
+            )
+        ):
+            self._finish_stop(record, status, attempt.unknown_side_effects)
+
+    def begin_stop(self, command: RunControlCommand) -> dict:
+        """操作占位、停止准入和审批回收共享事务，最终回执随终态提交。"""
+        with self.sessions.begin() as session:
+            if self.engine.dialect.name == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
+            run = self._runs.get(session, command.target_run_id)
+            record, replay = self._claim_control(session, run, command)
+            if not replay:
+                if run.status in TERMINAL_STATUSES:
+                    attempt = self._attempts.latest(session, run.id)
+                    self._finish_stop(record, run.status, attempt.unknown_side_effects)
+                elif run.status != "cancelling":
+                    self._runs.transition(
+                        session, run.id, ACTIVE_STATUSES, "cancelling", expected_attempt_id=command.target_attempt_id
+                    )
+                    self._approvals.cancel_pending(session, run.id)
+                    self._shell_approvals.cancel(session, run.id)
+                session.flush()
+            return self._input_receipt(record, replay=replay)
 
     def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
         """持久化独立控制 operation；Steer 无安全点时只返回不可用回执。"""
@@ -1208,15 +1319,7 @@ class WorkbenchStore:
                 raise ConflictError("control_target_conflict", "目标 Run/Attempt 或期望版本已变化")
             if command.kind == "steer" and (run.status != "running" or attempt.status != "running"):
                 raise ConflictError("control_target_conflict", "Steer 目标不是当前 running 主 Attempt")
-            sequence = (
-                session.scalar(
-                    select(QueuedInputRecord.sequence)
-                    .where(QueuedInputRecord.conversation_id == conversation_id)
-                    .order_by(QueuedInputRecord.sequence.desc())
-                    .limit(1)
-                )
-                or 0
-            ) + 1
+            sequence = self._next_input_sequence(session, conversation_id)
             kind = command.kind
             record = QueuedInputRecord(
                 conversation_id=conversation_id,
@@ -1459,6 +1562,8 @@ class WorkbenchStore:
                 error,
                 unknown_side_effects=unknown_side_effects,
             )
+            if target in TERMINAL_STATUSES and attempt is not None and expected == "cancelling":
+                self._finish_stops(session, attempt, target)
             if target == "running":
                 self._ensure_main_invocation(session, run, attempt.id)
             # cancelling 是 Run 的资源结算宽限期，没有对应 Attempt 状态；
@@ -1517,6 +1622,11 @@ class WorkbenchStore:
                     attempt = session.get(RunAttemptRecord, attempt_id) if attempt_id is not None else None
                     if attempt is None or attempt.run_id != run_id:
                         raise ValueError("事件不属于当前 Attempt")
+                    if (
+                        event_type in {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
+                        and self._attempts.latest(session, run_id).id != attempt_id
+                    ):
+                        return None
                     if event_type.startswith("execution."):
                         check_execution_event(event_type, payload, attempt.id, durable=durable)
                 else:
@@ -2562,6 +2672,7 @@ class WorkbenchStore:
 
     def interrupt_active_runs(self) -> int:
         with self.sessions.begin() as session:
+            stopping = set(session.scalars(select(RunRecord.id).where(RunRecord.status == "cancelling")))
             runs = self._runs.interrupt_active(session)
             attempt_schema = self._attempts.schema_available(session)
             interrupted_children = self._attempts.interrupt_active_invocations(session) if attempt_schema else set()
@@ -2592,13 +2703,16 @@ class WorkbenchStore:
                     attempt.id in interrupted_children or self._has_interrupted_child(session, run, attempt.id)
                 )
                 unknown = bool(
-                    open_calls
+                    run.id in stopping
+                    or open_calls
                     or flagged
                     or active_invocations
                     or side_effects_unknown
                     or (attempt and attempt.unknown_side_effects)
                 )
-                if open_calls:
+                if run.id in stopping:
+                    error = "backend_restart: 停止资源结算未完成，请先对账"
+                elif open_calls:
                     preview = ", ".join(open_calls[:8])
                     if len(open_calls) > 8:
                         preview += ", …"
@@ -2623,6 +2737,8 @@ class WorkbenchStore:
                     error,
                     unknown_side_effects=unknown,
                 )
+                if attempt is not None:
+                    self._finish_stops(session, attempt, "interrupted")
                 run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
             self._shell_approvals.cancel_all_active(session)
             self._approvals.cancel_all_active(session)

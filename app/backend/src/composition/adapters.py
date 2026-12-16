@@ -54,7 +54,7 @@ from composition.records import (
     workspace_view,
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
-from domain.conversation_inputs import ConversationInputCommand
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.shell import ShellApprovalError
 from domain.side_effect import SideEffectSettlement
 from errors import WorkbenchError
@@ -950,6 +950,9 @@ class RunAdmissionAdapter:
 class RunControlAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
+
+    async def apply_control(self, command: RunControlCommand) -> dict:
+        return await self.coordinator.apply_control(command)
 
     async def interrupt(self, run_id: str, attempt_id: str) -> None:
         await self.coordinator.interrupt(run_id, attempt_id)

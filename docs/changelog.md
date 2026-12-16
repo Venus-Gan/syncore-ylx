@@ -4,7 +4,7 @@
 
 ## 2026-12-16 — H4 中断与取消
 
-- [工作台](history/agent-workbench/2026-12.md)增加按 Attempt 停止和等待资源结算的 [HTTP 接口与生成类型](contracts/README.md#工作台中断与取消)。Cancel 和 Retry 可携带目标，兼容旧请求。升级 Host 后再使用新增能力，无数据库迁移。
+- [工作台](history/agent-workbench/2026-12.md)增加按 Attempt 停止和等待资源结算的 [HTTP 接口与生成类型](contracts/README.md#工作台中断与取消)。Web 取消绑定所见 Attempt。无体 Cancel 和 Retry 仅兼容首次执行，其余返回 409。控制操作独立判重，回执可跨重启重放，写入不可用时返回 503。先升级 Host，沿用 0037。
 
 ## 2026-12-16 — H4 持久 Queue
 

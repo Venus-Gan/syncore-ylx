@@ -36,7 +36,9 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-R2-C2 中断与取消
 
-[停止控制回归](../app/backend/tests/test_h4_r2_interrupt_cancel.py)与直接调用方共 374 项通过，覆盖真实 Octop 审批、Linux 进程树、模拟工具批次、SQLite 写入与 SSE、迟到控制、显式恢复、队列保留及日志关联与脱敏。公共契约 32 项和 Web 类型检查通过，OpenAPI 与 TypeScript 复生成一致。后端全量一次，`PYTEST_EXIT=0`，1211 passed、3 skipped、23 warnings，耗时 231.62 秒。`test_h3_real_agent.py` 的 3 项因 Linux bwrap 与 S8 指定 GNU 工具环境要求跳过，警告来自 Octop 模型路由弃用提示。全量启动后将 Octop 调用检查改经既有应用端口导入，另跑停止控制、真实 Octop 审批和 Shell 图 30 项通过。Ruff、文档及内外依赖边界检查通过。未新增 Web 控件，未调用外部模型，未执行生产迁移或部署。
+复审修复后，停止控制、H4-P2、Queue、显式恢复及日志等定向组合 193 项通过，另选直接调用方两组 26 项和 18 项通过。组合中的 8 条警告来自 Octop 模型路由弃用提示。Web 客户端和 App 48 项、工作台契约 13 项、Web 类型检查、OpenAPI 与 TypeScript 二次生成一致性、修改文件 Ruff、文档及内部依赖方向检查通过。收尾仅跑一次后端全量，`PYTEST_EXIT=0`，1226 passed、3 skipped、23 warnings，耗时 228.47 秒。`test_h3_real_agent.py` 的 3 项因 Linux bwrap 和 S8 示例清单锁定的 GNU 工具环境条件跳过，警告来自 Octop 模型路由弃用提示。本轮未运行浏览器 E2E。
+
+复审前的[停止控制回归](../app/backend/tests/test_h4_r2_interrupt_cancel.py)与直接调用方共 374 项通过，覆盖真实 Octop 审批、Linux 进程树、模拟工具批次、SQLite 写入与 SSE、迟到控制、显式恢复、队列保留及日志关联与脱敏。公共契约 32 项和 Web 类型检查通过，OpenAPI 与 TypeScript 复生成一致。后端全量一次，`PYTEST_EXIT=0`，1211 passed、3 skipped、23 warnings，耗时 231.62 秒。`test_h3_real_agent.py` 的 3 项因 Linux bwrap 与 S8 指定 GNU 工具环境要求跳过，警告来自 Octop 模型路由弃用提示。全量启动后将 Octop 调用检查改经既有应用端口导入，另跑停止控制、真实 Octop 审批和 Shell 图 30 项通过。Ruff、文档及内外依赖边界检查通过。未新增 Web 控件，未调用外部模型，未执行生产迁移或部署。
 
 ### 2026-12-16 H4-R2-C1 持久 Queue
 

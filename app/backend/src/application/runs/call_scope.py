@@ -6,11 +6,15 @@ from contextvars import ContextVar
 
 
 class CallScope:
-    def __init__(self):
+    def __init__(self, previous: "CallScope | None" = None):
+        # HITL 继续时旧上下文仍禁止新调用，同一 Attempt 共用在途登记。
         self.stopping = False
-        self._active = {}
-        self._idle = asyncio.Event()
-        self._idle.set()
+        self.closing_stream = False
+        self.cleanup_failed = False
+        self._active = previous._active if previous else {}
+        self._idle = previous._idle if previous else asyncio.Event()
+        if not self._active:
+            self._idle.set()
 
     @contextmanager
     def track(self):
@@ -34,6 +38,8 @@ class CallScope:
         try:
             await asyncio.wait_for(self._idle.wait(), grace)
         except TimeoutError:
+            # 强行取消在途调用只能证明任务退出，不能证明调用结果。
+            self.cleanup_failed = True
             for task in set(self._active.values()):
                 task.cancel()
             await self._idle.wait()

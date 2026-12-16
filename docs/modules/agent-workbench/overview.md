@@ -344,6 +344,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
 - H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
 - H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。Expert 更新按名称、提示词和执行配置代次决定是否重配，WorkspaceExpert 更新、同步和归档按事务返回的变更标志决定是否关闭旧 runtime。即使调用方已取消，这些提交后动作也在锁内完成。
+- 首次 Shell 升级审批在共享 worker 内查询既有审批，复核 `action_hash` 或校验冻结上下文并创建审批。写单元成功返回审批 ID 后，Agent 才在事件循环触发中断。等待期间取消会等到事务落定再传播，取消或写入失败均不触发中断。
 - Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
 - EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
 - 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；旧 Run、Attempt、Invocation 或 execution 的迟到写入被条件更新拒绝，同 Attempt 已退出 execution 的执行事件同样拒绝。启动恢复同时将活动 Invocation 结算为 interrupted。

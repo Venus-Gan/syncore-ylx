@@ -55,6 +55,10 @@ class HostShellExecutor:
     def context_for_run(self, run_id: str, tool_call_id: str) -> ShellToolContext:
         return self.store.shell_context_for_approval(run_id, tool_call_id)
 
+    async def request_approval_for_agent(self, request: ShellToolRequest, context: ShellToolContext) -> str:
+        """在同一写单元内复核或创建审批，提交后只向 Agent 返回中断所需的 ID。"""
+        return await run_sqlite_write(self.write_worker, lambda: self.request_approval(request, context)["approval_id"])
+
     def request_approval(
         self,
         request: ShellToolRequest,

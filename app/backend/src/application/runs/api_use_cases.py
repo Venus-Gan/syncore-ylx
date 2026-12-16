@@ -11,6 +11,7 @@ from application.runs.api_ports import (
     RunTraceReader,
     ShellApprovalDecisions,
 )
+from application.sqlite_write_worker import continue_after_settled_write
 from application.views import RunAdmissionResult, RunTraceView, RunView
 from errors import ValidationError
 
@@ -47,10 +48,13 @@ class RunCommands:
         self.shell_decisions = shell_decisions
 
     async def create(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
-        result = await self.admission.admit(conversation_id, operation_id, message)
-        if not result.idempotent_replay:
-            self.admission.start(result.run.id, message)
-        return result
+        def start(result: RunAdmissionResult) -> None:
+            if not result.idempotent_replay:
+                self.admission.start(result.run.id, message)
+
+        # 不再遮蔽整段准入：等锁/等模型请求时取消应直接退出；只有写事务
+        # 已经落定成功时，worker 的落定信号才驱动补 start 并继续传播取消。
+        return await continue_after_settled_write(self.admission.admit(conversation_id, operation_id, message), start)
 
     async def action(self, conversation_id: str, operation_id: str, action: dict) -> RunAdmissionResult:
         message = "请处理这个 A2UI action：" + json.dumps(action, ensure_ascii=False)
@@ -87,14 +91,20 @@ class RunCommands:
                 raise ValidationError("shell_approval_decision_invalid", "Shell 审批只支持 approve/reject")
             if not expected_action_hash:
                 raise ValidationError("shell_approval_hash_required", "Shell 审批必须携带 expected_action_hash")
-            self.shell_decisions.decide(run_id, shell["tool_call_id"], decision, expected_action_hash)
-            # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
-            await self.control.approve(
-                run_id,
-                decision,
-                answer=None,
-                expected_action_hash=None,
-                expected_interrupt_id=None,
+
+            async def resume_after_shell_decision(_: dict) -> None:
+                # Shell 决策已绑定并 claim/cancel；通用 Approval 只负责恢复运行。
+                await self.control.approve(
+                    run_id,
+                    decision,
+                    answer=None,
+                    expected_action_hash=None,
+                    expected_interrupt_id=None,
+                )
+
+            await continue_after_settled_write(
+                self.shell_decisions.decide(run_id, shell["tool_call_id"], decision, expected_action_hash),
+                resume_after_shell_decision,
             )
             return
         await self.control.approve(

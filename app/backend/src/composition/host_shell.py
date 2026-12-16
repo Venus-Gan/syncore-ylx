@@ -11,6 +11,7 @@ from application.runs.change_set import ChangeSetLifecycle
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from application.runs.record_execution import execute_tool
+from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
 from domain.execution import ExecutionRequest
 from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest, shell_action_hash
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
@@ -37,11 +38,13 @@ class HostShellExecutor:
         backend_factory: BackendFactory,
         journal: EventJournal,
         change_sets: ChangeSetLifecycle | None = None,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.backend_factory = backend_factory
         self.journal = journal
         self.change_sets = change_sets
+        self.write_worker = write_worker
 
     def _validate_context(self, context: ShellToolContext) -> None:
         try:
@@ -51,6 +54,10 @@ class HostShellExecutor:
 
     def context_for_run(self, run_id: str, tool_call_id: str) -> ShellToolContext:
         return self.store.shell_context_for_approval(run_id, tool_call_id)
+
+    async def request_approval_for_agent(self, request: ShellToolRequest, context: ShellToolContext) -> str:
+        """在同一写单元内复核或创建审批，提交后只向 Agent 返回中断所需的 ID。"""
+        return await run_sqlite_write(self.write_worker, lambda: self.request_approval(request, context)["approval_id"])
 
     def request_approval(
         self,
@@ -176,10 +183,13 @@ class HostShellExecutor:
             if request.requires_approval:
                 try:
                     # spawn 前最后一跳；失败时不启动 bwrap。
-                    self.store.consume_shell_approval_for_spawn(
-                        request,
-                        context,
-                        expected_action_hash=expected_action_hash,
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda: self.store.consume_shell_approval_for_spawn(
+                            request,
+                            context,
+                            expected_action_hash=expected_action_hash,
+                        ),
                     )
                 except ShellApprovalError as exc:
                     if self.change_sets is not None:

@@ -6,6 +6,7 @@ import logging
 import shutil
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -190,7 +191,12 @@ def test_cancel_timeout_correlates_cancel_and_executor_requests(settings):
 def test_cancel_waiting_for_approval_retains_original_execution_request(client, settings):
     response, run = _start(client, message="private-input 请求审批")
     path = f"/api/workbench/runs/{run['id']}"
-    assert client.get(path).json()["status"] == "waiting_for_approval"
+    deadline = time.monotonic() + 3
+    status = client.get(path).json()["status"]
+    while status in {"pending", "running"} and time.monotonic() < deadline:
+        time.sleep(0.01)
+        status = client.get(path).json()["status"]
+    assert status == "waiting_for_approval"
     cancelled = client.post(f"{path}/cancel")
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"

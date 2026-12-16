@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from application.ports import RuntimeLocks
+from application.sqlite_write_worker import SQLiteWriteWorker, continue_after_settled_write, run_sqlite_write
 from application.views import WorkspaceExpertView
 from application.workspace_experts.ports import WorkspaceExpertReader, WorkspaceExpertRuntime, WorkspaceExpertWriter
 from errors import ValidationError
@@ -61,10 +63,17 @@ class WorkspaceExpertQueries:
 class WorkspaceExpertCommands:
     """实例加入、配置覆盖、显式同步、归档与删除；活动 Run 由持久化边界阻止。"""
 
-    def __init__(self, store: WorkspaceExpertWriter, runtime: WorkspaceExpertRuntime, locks: RuntimeLocks):
+    def __init__(
+        self,
+        store: WorkspaceExpertWriter,
+        runtime: WorkspaceExpertRuntime,
+        locks: RuntimeLocks,
+        write_worker: SQLiteWriteWorker | None = None,
+    ):
         self.store = store
         self.runtime = runtime
         self.locks = locks
+        self.write_worker = write_worker
 
     async def create(
         self,
@@ -74,10 +83,13 @@ class WorkspaceExpertCommands:
         config_overrides: dict[str, Any] | None = None,
     ) -> WorkspaceExpertView:
         async with self.locks.locked_runtimes({expert_id}):
-            return self.store.create(
-                workspace_id=workspace_id,
-                expert_id=expert_id,
-                config_overrides=validate_config_overrides({} if config_overrides is None else config_overrides),
+            return await run_sqlite_write(
+                self.write_worker,
+                lambda: self.store.create(
+                    workspace_id=workspace_id,
+                    expert_id=expert_id,
+                    config_overrides=validate_config_overrides({} if config_overrides is None else config_overrides),
+                ),
             )
 
     @staticmethod
@@ -90,30 +102,32 @@ class WorkspaceExpertCommands:
         workspace_expert_id: str,
         config_overrides: dict[str, Any],
     ) -> WorkspaceExpertView:
-        initial = self.store.get(workspace_expert_id)
-        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
-            instance, changed = self.store.update_config(
-                workspace_expert_id,
-                validate_config_overrides(config_overrides),
-            )
-            if changed:
-                await self.runtime.close_runtime(workspace_expert_id)
-            return instance
+        return await self._change_instance(
+            workspace_expert_id,
+            lambda: self.store.update_config(workspace_expert_id, validate_config_overrides(config_overrides)),
+        )
 
     async def sync(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        initial = self.store.get(workspace_expert_id)
-        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
-            instance, changed = self.store.sync(workspace_expert_id)
-            if changed:
-                await self.runtime.close_runtime(workspace_expert_id)
-            return instance
+        return await self._change_instance(workspace_expert_id, lambda: self.store.sync(workspace_expert_id))
 
     async def archive(self, workspace_expert_id: str) -> WorkspaceExpertView:
-        initial = self.store.get(workspace_expert_id)
-        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
-            instance, changed = self.store.archive(workspace_expert_id)
+        return await self._change_instance(workspace_expert_id, lambda: self.store.archive(workspace_expert_id))
+
+    async def _change_instance(
+        self,
+        workspace_expert_id: str,
+        change: Callable[[], tuple[WorkspaceExpertView, bool]],
+    ) -> WorkspaceExpertView:
+        async def close_if_changed(result: tuple[WorkspaceExpertView, bool]) -> None:
+            _, changed = result
             if changed:
                 await self.runtime.close_runtime(workspace_expert_id)
+
+        initial = self.store.get(workspace_expert_id)
+        async with self.locks.locked_runtimes(self._instance_lock_ids(initial)):
+            instance, _ = await continue_after_settled_write(
+                run_sqlite_write(self.write_worker, change), close_if_changed
+            )
             return instance
 
     async def delete(self, workspace_expert_id: str) -> None:
@@ -122,4 +136,4 @@ class WorkspaceExpertCommands:
             instance = self.store.get(workspace_expert_id)
             if instance.archived_at is not None:
                 await self.runtime.close_runtime(workspace_expert_id)
-            self.store.delete(workspace_expert_id)
+            await run_sqlite_write(self.write_worker, lambda: self.store.delete(workspace_expert_id))

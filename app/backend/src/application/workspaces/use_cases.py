@@ -6,6 +6,7 @@ from pathlib import Path
 from application.artifacts.ports import ArtifactSpoolCleanup
 from application.ports import RuntimeLocks
 from application.providers.ports import ProviderBindings
+from application.sqlite_write_worker import SQLiteWriteWorker, continue_after_settled_write, run_sqlite_write
 from application.views import WorkspaceRuntimeConfigView, WorkspaceView
 from application.workspaces.ports import (
     WorkspaceDeletionStore,
@@ -50,6 +51,7 @@ class WorkspaceCommands:
         locks: RuntimeLocks,
         bindings: ProviderBindings,
         default_model: str,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.reader = reader
         self.writer = writer
@@ -59,6 +61,7 @@ class WorkspaceCommands:
         self.locks = locks
         self.bindings = bindings
         self.default_model = default_model
+        self.write_worker = write_worker
 
     def create(self, root_path: str, name: str | None) -> WorkspaceView:
         return self.writer.create(root_path, name)
@@ -126,23 +129,26 @@ class WorkspaceCommands:
             if next_provider is not None and (provider_or_model_changed or reasoning_changed):
                 self.bindings.validate_reasoning_level(next_provider, next_model, next_reasoning)
 
-            return self.writer.update_runtime_config(
-                workspace_id,
-                prompt=prompt,
-                provider_id=provider_id,
-                provider_id_set=provider_set,
-                model=next_model,
-                thinking=next_thinking,
-                thinking_set=thinking_set,
-                reasoning_level=next_reasoning,
-                reasoning_level_set=reasoning_level_set,
-                expected_revision=expected_revision,
+            return await run_sqlite_write(
+                self.write_worker,
+                lambda: self.writer.update_runtime_config(
+                    workspace_id,
+                    prompt=prompt,
+                    provider_id=provider_id,
+                    provider_id_set=provider_set,
+                    model=next_model,
+                    thinking=next_thinking,
+                    thinking_set=thinking_set,
+                    reasoning_level=next_reasoning,
+                    reasoning_level_set=reasoning_level_set,
+                    expected_revision=expected_revision,
+                ),
             )
 
     async def archive(self, workspace_id: str) -> WorkspaceView:
         runtime_homes = self.deletion.runtime_homes_for_workspace(workspace_id)
         async with self.locks.locked_runtimes({home.runtime_id for home in runtime_homes}):
-            return self.writer.archive(workspace_id)
+            return await run_sqlite_write(self.write_worker, lambda: self.writer.archive(workspace_id))
 
     def unarchive(self, workspace_id: str) -> WorkspaceView:
         return self.writer.unarchive(workspace_id)
@@ -168,30 +174,42 @@ class WorkspaceCommands:
                     raise ConflictError("workspace_busy", "该工作区仍有未结算 Run，删除已中止")
             # 先按 Run/Attempt 清理受管 spool；失败时保留 DB 与 Home，允许幂等重试。
             self.spools.delete_workspace(workspace_id)
+
             # 工作区永久删除会移除整个 Agent Home，checkpoint 无需逐个加载 runtime；
             # 这也避免在 Provider 凭据缺失时把删除错误地依赖为模型可用。
-            homes = store.delete_host(
-                workspace_id,
-                retain_agent_homes=False,
-                reason="workspace_permanent_delete",
-            )
-            failed = store.delete_agent_homes(homes)
-            for failure in failed:
-                store.record_retention(
-                    workspace,
-                    failure.runtime_id,
-                    failure.path,
-                    "agent_home_delete_failed",
-                    failure.detail,
-                )
-                logger.warning(
-                    "agent home deletion failed and was retained",
-                    extra={
-                        "event": "workspace.agent_home_retain",
-                        "context": {
-                            "workspace_id": workspace_id,
-                            "runtime_id": failure.runtime_id,
-                            "path": str(failure.path),
+            async def finish_host_delete(homes) -> None:
+                failed = store.delete_agent_homes(homes)
+                for failure in failed:
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda failure=failure: store.record_retention(
+                            workspace,
+                            failure.runtime_id,
+                            failure.path,
+                            "agent_home_delete_failed",
+                            failure.detail,
+                        ),
+                    )
+                    logger.warning(
+                        "agent home deletion failed and was retained",
+                        extra={
+                            "event": "workspace.agent_home_retain",
+                            "context": {
+                                "workspace_id": workspace_id,
+                                "runtime_id": failure.runtime_id,
+                                "path": str(failure.path),
+                            },
                         },
-                    },
-                )
+                    )
+
+            await continue_after_settled_write(
+                run_sqlite_write(
+                    self.write_worker,
+                    lambda: store.delete_host(
+                        workspace_id,
+                        retain_agent_homes=False,
+                        reason="workspace_permanent_delete",
+                    ),
+                ),
+                finish_host_delete,
+            )

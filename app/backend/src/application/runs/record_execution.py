@@ -175,7 +175,7 @@ async def execute_tool(
         registered = False
         if failure_code in (None, "execution_cancelled"):
             try:
-                journal.store.save_execution_spools(request, result)
+                await journal.save_execution_spools(request, result)
                 registered = True
             except Exception:
                 failure_code = "execution_artifact_failed"

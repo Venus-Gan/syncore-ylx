@@ -17,6 +17,7 @@ from sqlalchemy import select
 from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
+from application.sqlite_write_worker import SQLiteWriteSettledCancelled, run_sqlite_write
 from application.views import (
     ConversationParticipantView,
     ConversationView,
@@ -898,38 +899,50 @@ class ProviderRuntimeAdapter:
 class ShellApprovalAdapter:
     """把 WorkbenchStore 的 Shell 审批决策暴露为 application port。"""
 
-    def __init__(self, store: Any):
+    def __init__(self, store: Any, write_worker: Any | None = None):
         self.store = store
+        self.write_worker = write_worker
 
     def pending(self, run_id: str) -> dict | None:
         return self.store.pending_shell_approval(run_id)
 
-    def decide(
+    async def decide(
         self,
         run_id: str,
         tool_call_id: str,
         decision: str,
         expected_action_hash: str,
     ) -> dict:
-        try:
-            return self.store.decide_shell_approval_human(
-                run_id,
-                tool_call_id,
-                decision,
-                expected_action_hash,
-            )
-        except ShellApprovalError as exc:
-            raise WorkbenchError(exc.code, str(exc), 409) from exc
+        def decide() -> dict:
+            try:
+                return self.store.decide_shell_approval_human(
+                    run_id,
+                    tool_call_id,
+                    decision,
+                    expected_action_hash,
+                )
+            except ShellApprovalError as exc:
+                raise WorkbenchError(exc.code, str(exc), 409) from exc
+
+        return await run_sqlite_write(self.write_worker, decide)
 
 
 class RunAdmissionAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
-        run, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
-        detailed = self.coordinator.store.get_run_with_attempts(run.id)
+    def _result(self, admitted: Any, replay: bool) -> RunAdmissionResult:
+        detailed = self.coordinator.store.get_run_with_attempts(admitted.id)
         return RunAdmissionResult(run=run_view(detailed), idempotent_replay=replay)
+
+    async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
+        try:
+            admitted, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
+        except SQLiteWriteSettledCancelled as exc:
+            admitted, replay = exc.result
+            exc.result = self._result(admitted, replay)
+            raise
+        return self._result(admitted, replay)
 
     def start(self, run_id: str, message: str) -> None:
         self.coordinator.start_run(run_id, message)

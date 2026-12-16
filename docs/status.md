@@ -1,10 +1,10 @@
 # 项目当前状态
 
-> 更新日期：2026-12-15
- > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-P1（#18）正在开发
+> 更新日期：2026-12-16
+ > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-P2（#19）正在开发
 > FUNCTIONAL_HEAD：`0033_h3_change_set_patch`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
- > 活动业务工作：H4 已开始实施，H4-P1（#18）统一实例准入与活动执行身份是当前唯一 frontier，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+ > 活动业务工作：H4 已开始实施，H4-P1（#18）统一实例准入与活动执行身份已有实现，H4-P2（#19）有界 SQLite 写 worker 与 SSE 等待语义是当前唯一 frontier，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -16,7 +16,7 @@
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 已完成（PR #16 已合并） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
- | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1（#18）正在实施，其余票据按依赖等待 |
+ | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1（#18）已有实现、待合并，H4-P2（#19）正在实施，其余票据按依赖等待 |
  | H5–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -33,6 +33,12 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-16 H4-P2 有界 SQLite 写 worker 与 SSE 等待语义
+
+[H4-P2 写 worker 回归](../app/backend/tests/test_h4_p2_sqlite_write_worker.py) 36 项与 [SSE 等待语义回归](../app/backend/tests/test_h4_p2_sse_wait_semantics.py) 6 项通过：覆盖 worker 成功、回滚、busy 超时、重复取消落定、提交后取消仍启动、等待审批取消仍清理、Retry 等待旧任务失败或取消时传播调用方取消、Provider 与 Workspace 提交后取消、Expert 重配与 WorkspaceExpert 按变更标志关闭旧 runtime、真实准入落定后取消转换、终态提交前 Retry、ask_expert 准入取消不启动子模型、准备请求和消费子流时重复取消仍发布一次终态事件、Shell 决策取消仍恢复审批、准入结果不可变，写锁等待期间心跳与已提交 backlog、提交后按 Run.seq 发布、提交到终态事件之间的 inflight 过渡以及慢消费者重连。
+
+[首次 Shell 升级审批回归](../app/backend/tests/test_h4_p2_shell_approval.py) 3 项通过，覆盖外部写锁期间另一 Run 的心跳和已提交 backlog、提交后中断与展示参数一致性、重复取消与准入占用、写入失败回滚及重试。后端全量 1025 passed、3 skipped（均为 [H3 真实 Agent 测试](../app/backend/tests/test_h3_real_agent.py) 的 Linux bwrap 与 S8 示例清单 GNU 工具条件跳过），公共契约 32 项通过。`ruff check` 通过，`ruff format --check` 仅报告目标分支已有的 [H4-P1 测试换行](../app/backend/tests/test_h4_p1_instance_admission.py#L641)，详见[模块历史](history/agent-workbench/2026-12.md)。
 
 ### 2026-12-15 H3 最终全量验证
 
@@ -124,7 +130,7 @@ PR #6 合并为 `239b862` 后，Windows E2E 暴露会话切换竞态。PR #7（`
 
 ## 5. 活动工作
 
- 当前进行中的功能实现为 H4-P1（#18）统一实例准入与活动执行身份。H4 的一手调研、设计闭环与 13 张实施票 #18–#30 已完成，#18 为当前唯一 frontier，#28 可在 #22 完成后并行；详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
+ 当前进行中的功能实现为 H4-P2（#19）有界 SQLite 写 worker 与 SSE 等待语义；H4-P1（#18）统一实例准入与活动执行身份已有实现。H4 的一手调研、设计闭环与 13 张实施票 #18–#30 已完成，#19 为当前唯一 frontier，#28 可在 #22 完成后并行；详见[H4 工作区](work/h4/index.md)。H2 与云灵汐 UI/UX redesign 已随 PR #6 合并（`239b862`），合并后 Windows E2E 竞态由 PR #7（`cc5925e`）修复并合入 `c655be1`，主干 7/7 CI 通过。H3 的 8 张实施票为 GitHub Issues #8–#15，均已在 H3 分支集成验收并关闭，S8 frontier 已清空，并随 PR #16 合并 main。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，`bash`/`execute` 仍禁用；已合并 main（PR #16），尚未部署，也未执行生产迁移。最终结论见[H3 收尾](work/h3/closeout.md)，依赖与验收见[H3 工作区](work/h3/index.md)。
 
 ## 6. 维护规则
 

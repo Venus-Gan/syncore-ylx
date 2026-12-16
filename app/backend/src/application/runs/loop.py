@@ -16,6 +16,12 @@ from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
 from application.runs.ports import RuntimeAdapter
+from application.sqlite_write_worker import (
+    SQLiteWriteSettledCancelled,
+    SQLiteWriteWorker,
+    await_settled_task,
+    run_sqlite_write,
+)
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
 from domain.toolchain import SYSTEM_BIN_DIRS, ToolchainGrant
 from errors import WorkbenchError
@@ -164,6 +170,61 @@ class _ToolOutcome:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class _SavedA2UI:
+    id: str
+
+    @classmethod
+    def from_record(cls, record: Any) -> _SavedA2UI:
+        return cls(id=record.id)
+
+
+@dataclass(frozen=True, slots=True)
+class _SavedArtifact:
+    id: str
+    name: str
+    root_kind: str
+    relative_path: str
+    content_type: str
+    size: int
+    content_hash: str | None
+
+    @classmethod
+    def from_record(cls, record: Any) -> _SavedArtifact:
+        return cls(
+            id=record.id,
+            name=record.name,
+            root_kind=record.root_kind,
+            relative_path=record.relative_path,
+            content_type=record.content_type,
+            size=record.size,
+            content_hash=record.content_hash,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _SavedMessage:
+    id: str
+    content: str
+
+    @classmethod
+    def from_record(cls, record: Any) -> _SavedMessage:
+        return cls(id=record.id, content=record.content)
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkerRunSnapshot:
+    id: str
+    status: str
+    seq: int
+
+    @classmethod
+    def from_record(cls, record: Any) -> _WorkerRunSnapshot | None:
+        if record is None:
+            return None
+        return cls(id=record.id, status=record.status, seq=record.seq)
+
+
 class ExecutionLoop:
     """一次 Run 的流消费、draft、取消和终态结算；不拥有事件缓冲或 HTTP。"""
 
@@ -176,6 +237,7 @@ class ExecutionLoop:
         cancel_timeout_seconds: float = 1.0,
         ask_expert: Any | None = None,
         change_sets: ChangeSetLifecycle | None = None,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.runtime = runtime
@@ -184,6 +246,7 @@ class ExecutionLoop:
         self.cancel_timeout_seconds = cancel_timeout_seconds
         self.ask_expert = ask_expert
         self.change_sets = change_sets
+        self.write_worker = write_worker
         self.tasks: dict[str, asyncio.Task] = {}
         self.drafts: dict[str, str] = defaultdict(str)
         self.pending_tool_calls: dict[str, set[str]] = defaultdict(set)
@@ -309,11 +372,16 @@ class ExecutionLoop:
         )
         try:
             try:
-                self.store.transition(
-                    run.id,
-                    ("pending", "waiting_for_approval"),
-                    "running",
-                    expected_attempt_id=attempt_id,
+                await run_sqlite_write(
+                    self.write_worker,
+                    lambda: _WorkerRunSnapshot.from_record(
+                        self.store.transition(
+                            run.id,
+                            ("pending", "waiting_for_approval"),
+                            "running",
+                            expected_attempt_id=attempt_id,
+                        )
+                    ),
                 )
             except WorkbenchError as exc:
                 if exc.code != "run_status_conflict":
@@ -362,7 +430,12 @@ class ExecutionLoop:
                 elif event_type == "a2ui":
                     for payload in event.get("messages", []):
                         surface = payload.get("createSurface", {}).get("surfaceId", run.id)
-                        saved = self.store.save_a2ui(run, surface, payload, attempt_id=attempt_id)
+                        saved = await run_sqlite_write(
+                            self.write_worker,
+                            lambda surface=surface, payload=payload: _SavedA2UI.from_record(
+                                self.store.save_a2ui(run, surface, payload, attempt_id=attempt_id)
+                            ),
+                        )
                         await self.journal.emit(
                             run,
                             "a2ui.message",
@@ -378,7 +451,10 @@ class ExecutionLoop:
                     )
                 elif event_type == "hitl_required":
                     try:
-                        approval = self.store.create_pending_approval(run, event, attempt_id=attempt_id)
+                        approval = await run_sqlite_write(
+                            self.write_worker,
+                            lambda event=event: self.store.create_pending_approval(run, event, attempt_id=attempt_id),
+                        )
                     except WorkbenchError as exc:
                         if exc.code != "approval_already_exists":
                             raise
@@ -419,16 +495,21 @@ class ExecutionLoop:
                         self._approval_request_ids[run.id] = current_request_ids()
                     return
                 elif event_type == "artifact":
-                    saved = self.store.save_artifact(
-                        run,
-                        runtime_request.runtime_id,
-                        event["name"],
-                        event["relative_path"],
-                        event["content_type"],
-                        event["size"],
-                        root_kind=str(event.get("root_kind") or "workspace"),
-                        content_hash=event.get("content_hash"),
-                        attempt_id=attempt_id,
+                    saved = await run_sqlite_write(
+                        self.write_worker,
+                        lambda event=event: _SavedArtifact.from_record(
+                            self.store.save_artifact(
+                                run,
+                                runtime_request.runtime_id,
+                                event["name"],
+                                event["relative_path"],
+                                event["content_type"],
+                                event["size"],
+                                root_kind=str(event.get("root_kind") or "workspace"),
+                                content_hash=event.get("content_hash"),
+                                attempt_id=attempt_id,
+                            )
+                        ),
                     )
                     await self.journal.emit(
                         run,
@@ -446,11 +527,16 @@ class ExecutionLoop:
                     )
                 elif event_type == "usage":
                     payload = event.get("payload") or {}
-                    self.store.record_usage(
-                        run.id,
-                        payload,
-                        call_id=payload.get("call_id"),
-                        attempt_id=attempt_id,
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda payload=payload: _WorkerRunSnapshot.from_record(
+                            self.store.record_usage(
+                                run.id,
+                                payload,
+                                call_id=payload.get("call_id"),
+                                attempt_id=attempt_id,
+                            )
+                        ),
                     )
                 elif event_type and event_type.startswith("tool."):
                     payload = event.get("payload", {})
@@ -511,15 +597,17 @@ class ExecutionLoop:
                 )
                 return
             if self.drafts.get(run.id):
-                saved = self.store.complete_message(run, self.drafts[run.id], attempt_id=attempt_id)
+                saved = await run_sqlite_write(
+                    self.write_worker,
+                    lambda: _SavedMessage.from_record(
+                        self.store.complete_message(run, self.drafts[run.id], attempt_id=attempt_id)
+                    ),
+                )
                 await self.journal.emit(
                     run, "message.completed", {"id": saved.id, "content": saved.content}, attempt_id=attempt_id
                 )
             self.drafts.pop(run.id, None)
             await self._settle_terminal(run, "succeeded", None, {"status": "succeeded"}, attempt_id=attempt_id)
-            if self.store.get_run(run.id).status == "succeeded":
-                self.store.resolve_approval(run.id, success=True)
-                logger.info("run completed", extra={"event": "run.completed"})
         except asyncio.CancelledError:
             target = "interrupted" if self.closing or self.pending_tool_calls.get(run.id) else "cancelled"
             await self._settle_cancel(
@@ -554,15 +642,14 @@ class ExecutionLoop:
     def _terminal_lock(self, run_id: str) -> asyncio.Lock:
         return self._terminal_locks.setdefault(run_id, asyncio.Lock())
 
+    def _pending_publication(self, run_id: str):
+        pending = getattr(self.journal, "pending_publication", None)
+        return pending(run_id) if callable(pending) else contextlib.nullcontext()
+
     async def _await_shielded_finalize(self, run, outcome: str, attempt_id: str | None) -> None:
         """终态结算任务不可被再次取消；取消只打断等待，不打断证据写入。"""
         task = asyncio.create_task(self._finalize_change_set(run, outcome, attempt_id))
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            with contextlib.suppress(Exception):
-                await asyncio.shield(task)
-            raise
+        await await_settled_task(task)
 
     async def _settle_terminal(
         self, run, target: str, error: str | None, payload: dict, *, attempt_id: str | None = None
@@ -578,39 +665,55 @@ class ExecutionLoop:
             await self._await_shielded_finalize(run, target, attempt_id)
             if self.store.get_run(run.id).status == "cancelling":
                 return False
-            try:
-                self.store.transition(
-                    run.id,
-                    ACTIVE_STATUSES,
-                    target,
-                    error,
-                    unknown_side_effects=bool(payload.get("unknown_side_effects")),
-                    expected_attempt_id=attempt_id,
-                )
-            except WorkbenchError as exc:
-                if exc.code != "run_status_conflict":
-                    raise
-                logger.warning(
-                    "terminal transition rejected",
-                    extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
-                )
-                return False
-            await self._reconcile_change_set_outcome(run, attempt_id, target)
-            if target != "succeeded":
-                self.store.cancel_pending_approvals(run.id)
-                self.store.resolve_approval(run.id, success=False)
-            # 所有终态都不能保留可消费的 Shell 升级审批。
-            self.store.cancel_shell_approvals(run.id)
-            if target == "failed":
-                logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
-            await self.journal.emit(
-                run,
-                "run." + ("completed" if target == "succeeded" else target),
-                payload,
-                attempt_id=attempt_id,
-                allow_historical_attempt=True,
-            )
-            return True
+            with self._pending_publication(run.id):
+                try:
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run.id,
+                                ACTIVE_STATUSES,
+                                target,
+                                error,
+                                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                                expected_attempt_id=attempt_id,
+                            )
+                        ),
+                    )
+                except SQLiteWriteSettledCancelled:
+                    # transition 已经提交；取消不能跳过后续清理与终态事件。
+                    pass
+                except WorkbenchError as exc:
+                    if exc.code != "run_status_conflict":
+                        raise
+                    logger.warning(
+                        "terminal transition rejected",
+                        extra={"event": "run.transition_rejected", "context": {"run_id": run.id, "target": target}},
+                    )
+                    return False
+                completion = asyncio.create_task(self._finish_terminal_after_commit(run, target, payload, attempt_id))
+                return await await_settled_task(completion)
+
+    async def _finish_terminal_after_commit(self, run, target: str, payload: dict, attempt_id: str) -> bool:
+        await self._reconcile_change_set_outcome(run, attempt_id, target)
+        if target != "succeeded":
+            await run_sqlite_write(self.write_worker, lambda: self.store.cancel_pending_approvals(run.id))
+            await run_sqlite_write(self.write_worker, lambda: self.store.resolve_approval(run.id, success=False))
+        else:
+            await run_sqlite_write(self.write_worker, lambda: self.store.resolve_approval(run.id, success=True))
+            logger.info("run completed", extra={"event": "run.completed"})
+        # 所有终态都不能保留可消费的 Shell 升级审批。
+        await run_sqlite_write(self.write_worker, lambda: self.store.cancel_shell_approvals(run.id))
+        if target == "failed":
+            logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
+        await self.journal.emit(
+            run,
+            "run." + ("completed" if target == "succeeded" else target),
+            payload,
+            attempt_id=attempt_id,
+            allow_historical_attempt=True,
+        )
+        return True
 
     async def _reconcile_change_set_outcome(self, run, attempt_id: str | None, outcome: str) -> None:
         if self.change_sets is None or not attempt_id:
@@ -683,38 +786,55 @@ class ExecutionLoop:
             await self._await_shielded_finalize(run, resolved, attempt_id)
             if self.store.get_run(run.id).status in TERMINAL_STATUSES:
                 return False
-            try:
-                self.store.transition(
-                    run.id,
-                    ACTIVE_STATUSES,
-                    resolved,
-                    error,
-                    unknown_side_effects=bool(payload.get("unknown_side_effects")),
-                    expected_attempt_id=attempt_id,
-                )
-            except WorkbenchError as exc:
-                if exc.code != "run_status_conflict":
+            with self._pending_publication(run.id):
+                try:
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run.id,
+                                ACTIVE_STATUSES,
+                                resolved,
+                                error,
+                                unknown_side_effects=bool(payload.get("unknown_side_effects")),
+                                expected_attempt_id=attempt_id,
+                            )
+                        ),
+                    )
+                except SQLiteWriteSettledCancelled:
+                    pass
+                except WorkbenchError as exc:
+                    if exc.code != "run_status_conflict":
+                        raise
+                    current = self.store.get_run(run.id)
+                    if current.status in TERMINAL_STATUSES:
+                        return False
                     raise
-                current = self.store.get_run(run.id)
-                if current.status in TERMINAL_STATUSES:
-                    return False
-                raise
-            await self._reconcile_change_set_outcome(run, attempt_id, resolved)
-            self.store.cancel_pending_approvals(run.id)
-            self.store.cancel_shell_approvals(run.id)
-            self.store.resolve_approval(run.id, success=False)
-            self.drafts.pop(run.id, None)
-            logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
-            await self.journal.emit(
-                run,
-                "run." + resolved,
-                payload,
-                attempt_id=attempt_id,
-                allow_historical_attempt=True,
-            )
-            return True
+                completion = asyncio.create_task(
+                    self._finish_cancel_after_commit(run, resolved, reason, payload, attempt_id)
+                )
+                return await await_settled_task(completion)
+
+    async def _finish_cancel_after_commit(
+        self, run, resolved: str, reason: str, payload: dict, attempt_id: str
+    ) -> bool:
+        await self._reconcile_change_set_outcome(run, attempt_id, resolved)
+        await run_sqlite_write(self.write_worker, lambda: self.store.cancel_pending_approvals(run.id))
+        await run_sqlite_write(self.write_worker, lambda: self.store.cancel_shell_approvals(run.id))
+        await run_sqlite_write(self.write_worker, lambda: self.store.resolve_approval(run.id, success=False))
+        self.drafts.pop(run.id, None)
+        logger.info("run %s", resolved, extra={"event": "run." + resolved, "context": {"reason": reason}})
+        await self.journal.emit(
+            run,
+            "run." + resolved,
+            payload,
+            attempt_id=attempt_id,
+            allow_historical_attempt=True,
+        )
+        return True
 
     async def cancel(self, run_id: str) -> None:
+        cancellation: asyncio.CancelledError | None = None
         async with self._terminal_lock(run_id):
             run = self.store.get_run(run_id)
             attempt_id = self.store.current_attempt_id(run_id)
@@ -722,12 +842,20 @@ class ExecutionLoop:
                 return
             if run.status != "cancelling":
                 try:
-                    self.store.transition(
-                        run_id,
-                        ACTIVE_STATUSES,
-                        "cancelling",
-                        expected_attempt_id=attempt_id,
+                    await run_sqlite_write(
+                        self.write_worker,
+                        lambda: _WorkerRunSnapshot.from_record(
+                            self.store.transition(
+                                run_id,
+                                ACTIVE_STATUSES,
+                                "cancelling",
+                                expected_attempt_id=attempt_id,
+                            )
+                        ),
                     )
+                except SQLiteWriteSettledCancelled as exc:
+                    # cancelling 已提交；取消不能跳过审批清理与 runtime 取消。
+                    cancellation = exc
                 except WorkbenchError as exc:
                     if exc.code != "run_status_conflict":
                         raise
@@ -737,14 +865,16 @@ class ExecutionLoop:
             self._cancel_inflight.add(run_id)
         try:
             with log_context(**_run_ids(run, attempt_id)):
-                await self._cancel_runtime(run, attempt_id)
+                await await_settled_task(asyncio.create_task(self._cancel_runtime(run, attempt_id)))
         finally:
             self._cancel_inflight.discard(run_id)
+        if cancellation is not None:
+            raise cancellation
 
     async def _cancel_runtime(self, run, attempt_id: str) -> None:
         run_id = run.id
-        self.store.cancel_pending_approvals(run_id)
-        self.store.cancel_shell_approvals(run_id)
+        await run_sqlite_write(self.write_worker, lambda: self.store.cancel_pending_approvals(run_id))
+        await run_sqlite_write(self.write_worker, lambda: self.store.cancel_shell_approvals(run_id))
         logger.info("run cancellation requested", extra={"event": "run.cancel_requested"})
         conversation = self.store.get_conversation(run.conversation_id)
         expert = effective_expert(self.store.runtime_identity_for_conversation(conversation), conversation)

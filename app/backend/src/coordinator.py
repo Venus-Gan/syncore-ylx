@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 
@@ -15,7 +16,15 @@ from application.runs.journal import (
 )
 from application.runs.loop import ExecutionLoop, safe_error
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
+from application.sqlite_write_worker import (
+    SQLiteWriteSettledCancelled,
+    SQLiteWriteWorker,
+    await_settled_task,
+    continue_after_settled_write,
+    run_sqlite_write,
+)
 from approval_actions import normalize_hitl_event
+from domain.execution import TERMINAL_STATUSES
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
 
@@ -46,16 +55,19 @@ class RunCoordinator:
         cancel_timeout_seconds: float = 1.0,
         ask_expert_timeout_seconds: float = 300.0,
         toolchain_resolver: ToolchainGrantResolver | None = None,
+        sqlite_write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.runtime = runtime
+        self.sqlite_write_worker = sqlite_write_worker
         self.change_sets = None
-        self.admission = RunAdmission(store, runtime, toolchain_resolver)
+        self.admission = RunAdmission(store, runtime, toolchain_resolver, write_worker=sqlite_write_worker)
         self.journal = EventJournal(
             store,
             buffer_size=buffer_size,
             heartbeat_seconds=heartbeat_seconds,
             snapshot_provider=self.public_snapshot,
+            write_worker=sqlite_write_worker,
         )
         self.ask_expert = AskExpertService(
             store,
@@ -63,6 +75,7 @@ class RunCoordinator:
             self.journal.emit,
             timeout_seconds=ask_expert_timeout_seconds,
             locks=self.admission,
+            write_worker=sqlite_write_worker,
         )
         binder = getattr(runtime, "bind_ask_expert_backend", None)
         if callable(binder):
@@ -74,6 +87,7 @@ class RunCoordinator:
             normalize_hitl_event=normalize_hitl_event,
             cancel_timeout_seconds=cancel_timeout_seconds,
             ask_expert=self.ask_expert,
+            write_worker=sqlite_write_worker,
         )
 
     def attach_change_sets(self, manager) -> None:
@@ -172,8 +186,37 @@ class RunCoordinator:
         await self.loop.cancel(run_id)
 
     async def retry(self, run_id: str) -> None:
-        run, message = await self.admission.retry_run(run_id)
-        self.loop.start_run(run.id, message)
+        previous = self.loop.tasks.get(run_id)
+        if previous is not None and not previous.done() and self.store.get_run(run_id).status in TERMINAL_STATUSES:
+            # 旧 Attempt 的终态提交已可见但清理可能还没退出；先等旧任务收尾，
+            # 否则新 Attempt 已落库，start_run 会因旧任务仍在 tasks 中拒绝启动。
+            try:
+                await await_settled_task(previous)
+            except asyncio.CancelledError:
+                current_task = asyncio.current_task()
+                caller_cancelled = current_task is not None and current_task.cancelling() > 0
+                if not previous.cancelled() or caller_cancelled:
+                    raise
+            except Exception:
+                pass
+
+        async def start(result: tuple) -> None:
+            run, message = result
+            # 初检时 Run 可能仍是活动态（终态提交尚未可见）；准入写事务会在
+            # 前一 Attempt 提交后成功创建新 Attempt。旧 loop task 的清理尚未
+            # 退出时不能直接 start_run，必须等它释放 tasks 占位。
+            previous_task = self.loop.tasks.get(run.id)
+            if previous_task is not None and not previous_task.done():
+                try:
+                    await await_settled_task(previous_task)
+                except asyncio.CancelledError:
+                    self.loop.start_run(run.id, message)
+                    raise
+                except Exception:
+                    pass
+            self.loop.start_run(run.id, message)
+
+        await continue_after_settled_write(self.admission.retry_run(run_id), start)
 
     async def settle_unknown(
         self,
@@ -183,11 +226,14 @@ class RunCoordinator:
         result: str,
         note: str | None,
     ) -> None:
-        self.store.settle_unknown_side_effects(
-            run_id,
-            actor=actor,
-            result=result,
-            note=note,
+        await run_sqlite_write(
+            self.sqlite_write_worker,
+            lambda: self.store.settle_unknown_side_effects(
+                run_id,
+                actor=actor,
+                result=result,
+                note=note,
+            ),
         )
 
     async def approve(
@@ -200,14 +246,34 @@ class RunCoordinator:
         expected_interrupt_id: str | None = None,
     ) -> None:
         run = self.store.get_run(run_id)
-        approval_id = self.store.claim_approval(
-            run_id,
-            decision,
-            answer=answer,
-            expected_action_hash=expected_action_hash,
-            expected_interrupt_id=expected_interrupt_id,
-        )
-        resume = self.store.claimed_resume(run_id)
+        try:
+            approval_id = await run_sqlite_write(
+                self.sqlite_write_worker,
+                lambda: self.store.claim_approval(
+                    run_id,
+                    decision,
+                    answer=answer,
+                    expected_action_hash=expected_action_hash,
+                    expected_interrupt_id=expected_interrupt_id,
+                ),
+            )
+        except SQLiteWriteSettledCancelled as exc:
+            approval_id = exc.result
+            await self._finish_claimed_approval(run, run_id, approval_id, decision, answer)
+            raise
+        await self._finish_claimed_approval(run, run_id, approval_id, decision, answer)
+
+    async def _finish_claimed_approval(
+        self, run, run_id: str, approval_id: str, decision: str, answer: str | None
+    ) -> None:
+        """审批领取一经提交必须完成恢复；调用方再次取消也不能跳过。"""
+        task = asyncio.create_task(self._complete_claimed_approval(run, run_id, approval_id, decision, answer))
+        await await_settled_task(task)
+
+    async def _complete_claimed_approval(
+        self, run, run_id: str, approval_id: str, decision: str, answer: str | None
+    ) -> None:
+        resume = await run_sqlite_write(self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id))
         resume["answer"] = answer
         logger.info(
             "run approval decided",
@@ -251,3 +317,5 @@ class RunCoordinator:
         finally:
             if self.change_sets is not None:
                 await self.change_sets.close()
+            if getattr(self, "sqlite_write_worker", None) is not None:
+                await self.sqlite_write_worker.close()

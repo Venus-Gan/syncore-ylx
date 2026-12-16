@@ -39,6 +39,21 @@ _LINK_ID = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
 
 
 @dataclass(frozen=True, slots=True)
+class SideEffectResult:
+    """随结果事件提交的账本写入请求，固定原调用身份，不能借用当前 Attempt。"""
+
+    run_id: str
+    attempt_id: str
+    tool_call_id: str
+    tool: str
+    status: str
+    summary: dict
+    unknown_reason: str | None
+    evidence_ref: str
+    execution_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SideEffectSettlement:
     """用户对单条未知调用提交的结论，时间与原始证据由 Host 补齐。"""
 

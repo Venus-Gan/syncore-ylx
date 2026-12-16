@@ -40,7 +40,7 @@ from domain.execution import (
 )
 from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import RuntimeScope, WorkspaceExpertExecution
-from domain.policy import ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
+from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
 from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
 from domain.run_composition import (
     CompositionParticipant,
@@ -56,7 +56,13 @@ from domain.shell import (
     shell_command_summary,
     standing_action_hash,
 )
-from domain.side_effect import SideEffectError, SideEffectSettlement, side_effect_id, terminal_side_effect_outcome
+from domain.side_effect import (
+    SideEffectError,
+    SideEffectResult,
+    SideEffectSettlement,
+    side_effect_id,
+    terminal_side_effect_outcome,
+)
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
@@ -550,12 +556,28 @@ class WorkbenchStore:
         attempt_id: str,
         invocation_thread_id: str,
         parent_invocation_id: str | None = None,
+        main_thread_id: str | None = None,
         workspace_expert_id: str | None = None,
         status: str = "pending",
         usage: dict | None = None,
         error: str | None = None,
     ):
         with self.sessions.begin() as session:
+            if self.engine.dialect.name == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
+            self._require_active_attempt(session, run_id, attempt_id)
+            if main_thread_id is not None:
+                run = self._runs.get(session, run_id)
+                if run.conversation_id != main_thread_id or run.status not in ("pending", "running"):
+                    raise ConflictError("execution_identity_stale", "子调用不属于当前主线程")
+                main = self._ensure_main_invocation(session, run, attempt_id)
+                if parent_invocation_id is not None and parent_invocation_id != main.id:
+                    raise ConflictError("execution_identity_stale", "父调用与当前主线程不一致")
+                parent_invocation_id = main.id
+            elif parent_invocation_id is not None:
+                parent = self._attempts.invocation(session, parent_invocation_id)
+                if parent is None or parent.run_id != run_id or parent.attempt_id != attempt_id:
+                    raise ConflictError("execution_identity_stale", "父调用不属于当前 Attempt")
             return self._attempts.create_invocation(
                 session,
                 run_id=run_id,
@@ -934,7 +956,7 @@ class WorkbenchStore:
             if target in TERMINAL_STATUSES:
                 active = self._attempts.active(session, run.id)
                 if active is not None:
-                    self._finish_shell_main(session, run, active, target, error)
+                    self._finish_main_invocation(session, run, active, target, error)
                     self._side_effects.mark_open_unknown(
                         session,
                         run.id,
@@ -944,13 +966,15 @@ class WorkbenchStore:
                     )
                     if self._side_effects.open_unknown(session, run.id, active.id):
                         unknown_side_effects = True
-            self._attempts.sync_run_status(
+            attempt = self._attempts.sync_run_status(
                 session,
                 run,
                 target,
                 error,
                 unknown_side_effects=unknown_side_effects,
             )
+            if target == "running":
+                self._ensure_main_invocation(session, run, attempt.id)
             # cancelling 是 Run 的资源结算宽限期，没有对应 Attempt 状态；
             # 其余 Run 事实必须能从 Attempt 完整汇总。
             if target != "cancelling":
@@ -974,7 +998,7 @@ class WorkbenchStore:
         *,
         allow_historical_attempt: bool = False,
         extra_append=None,
-    ) -> tuple[int, str, str]:
+    ) -> tuple[int, str, str] | None:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。
 
         extra_append(session) 与事件写入共享事务。异常整体回滚，返回拒绝原因时只提交拒绝状态。
@@ -983,6 +1007,10 @@ class WorkbenchStore:
             if extra_append is not None and self.engine.dialect.name == "sqlite":
                 # 账本复核前取得写锁，避免等待其他写入时审批过期或 Attempt 被切换。
                 session.execute(text("BEGIN IMMEDIATE"))
+            if isinstance(extra_append, SideEffectResult):
+                if not self._append_side_effect_result(session, run_id, attempt_id, event_type, payload, extra_append):
+                    return None
+                extra_append = None
             guarded = (
                 attempt_id is not None
                 or event_type.startswith("execution.")
@@ -1282,6 +1310,32 @@ class WorkbenchStore:
             else:
                 attempt = self._attempts.active(session, run.id) or self._attempts.ensure_for_run(session, run)
             result = self._approvals.create_pending(session, run, event, attempt_id=attempt.id)
+            approval = self._approvals.for_interrupt(session, run.id, result["approval_id"])
+            calls = approval.action_payload.get("file_calls", [])
+            if calls:
+                ids = {call["tool_call_id"] for call in calls}
+                if "" in ids or len(ids) != len(calls):
+                    raise ConflictError("approval_target_mismatch", "文件审批缺少唯一工具调用身份")
+                _, snapshot = self._attempts.snapshot_for_attempt(session, attempt.id)
+                main = self._ensure_main_invocation(session, run, attempt.id)
+                for call in calls:
+                    self._side_effects.accept(
+                        session,
+                        side_effect_id=side_effect_id(run.id, attempt.id, call["tool_call_id"]),
+                        run_id=run.id,
+                        attempt_id=attempt.id,
+                        conversation_id=run.conversation_id,
+                        invocation_id=main.id,
+                        tool_call_id=call["tool_call_id"],
+                        tool=call["tool"],
+                        action_hash=approval.action_hash,
+                        action_summary=call["tool"],
+                        scope_kind=snapshot.scope_kind,
+                        scope_id=snapshot.scope_id,
+                        config_hash=snapshot.config_hash or "",
+                        runtime_revision=snapshot.runtime_revision,
+                        evidence_ref=f"approval:{approval.id}",
+                    )
             self._attempts.sync_run_status(session, run, "waiting_for_approval")
             return result
 
@@ -1316,14 +1370,26 @@ class WorkbenchStore:
                 expected_action_hash=expected_action_hash,
                 expected_interrupt_id=expected_interrupt_id,
             )
+            if interrupt_id is not None:
+                approval = self._approvals.for_interrupt(session, run_id, interrupt_id)
+                self._require_active_attempt(session, run_id, approval.attempt_id)
+                if decision == "approve":
+                    for call in approval.action_payload.get("file_calls", []):
+                        effect_id = side_effect_id(run_id, approval.attempt_id, call["tool_call_id"])
+                        effect = self._side_effects.get(session, effect_id)
+                        if effect is None or effect.action_hash != approval.action_hash or effect.tool != call["tool"]:
+                            raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
+                        self._side_effects.start(session, effect_id, evidence_ref=f"approval.claimed:{approval.id}")
         if interrupt_id is None:
             raise WorkbenchError("approval_expired", "审批已过期，不能恢复")
         return interrupt_id
 
-    def claimed_resume(self, run_id: str) -> dict:
+    def claimed_resume(self, run_id: str, interrupt_id: str | None = None) -> dict:
         """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
         with self.sessions() as session:
-            return self._approvals.claimed_resume(session, run_id)
+            result = self._approvals.claimed_resume(session, run_id, interrupt_id)
+            self._require_active_attempt(session, run_id, result["attempt_id"])
+            return result
 
     def create_shell_approval(
         self,
@@ -1398,9 +1464,32 @@ class WorkbenchStore:
         self._execution_run(session, request, starting=True)
         self._side_effects.start(session, effect_id, evidence_ref=f"execution:{request.execution_id}")
 
+    def file_side_effect_finisher(self, run_id: str, attempt_id: str, event_type: str, payload: dict):
+        tool = payload.get("name")
+        if tool not in HITL_TOOL_NAMES or event_type not in ("tool.completed", "tool.failed"):
+            return None
+        call_id = str(payload.get("tool_call_id") or "")
+        if not call_id or call_id.startswith("index:"):
+            return None
+        unknown = payload.get("unknown_side_effects") or payload.get("error_code") == "tool_incomplete"
+        summary = {"unknown_side_effects": bool(unknown)}
+        if type(payload.get("duration_ms")) is int:
+            summary["duration_ms"] = payload["duration_ms"]
+        if event_type == "tool.failed":
+            summary["error"] = "file_tool_failed"
+        return SideEffectResult(
+            run_id,
+            attempt_id,
+            call_id,
+            tool,
+            "unknown" if unknown else event_type.removeprefix("tool."),
+            summary,
+            "file_result_missing" if unknown else None,
+            f"{event_type}:{call_id}",
+        )
+
     def side_effect_finisher(self, request: ExecutionRequest, summary: dict):
         """工具终态与账本共享事务，只保留结果事实和引用，预览由原有事件持有。"""
-        effect_id = side_effect_id(request.run_id, request.attempt_id, request.tool_call_id)
         status, reason = terminal_side_effect_outcome(summary)
         evidence = {
             key: summary[key]
@@ -1418,51 +1507,93 @@ class WorkbenchStore:
             if key in summary
         }
 
-        def apply(session) -> None:
-            record = self._side_effects.get(session, effect_id)
-            if record is None or f"execution:{request.execution_id}" not in record.evidence_refs:
-                raise SideEffectError("side_effect_context_changed", "执行终态与放行记录不匹配")
-            if record.invocation_id:
-                invocation = self._attempts.invocation(session, record.invocation_id)
-                if (
-                    invocation is None
-                    or invocation.run_id != request.run_id
-                    or invocation.attempt_id != request.attempt_id
-                    or invocation.status != "running"
-                ):
-                    raise SideEffectError("side_effect_context_changed", "执行终态不属于活动调用")
-            self._side_effects.finish(
-                session,
-                effect_id,
-                status=status,
-                result_summary=evidence,
-                unknown_reason=reason,
-                evidence_ref=f"tool.result:{request.execution_id}",
-            )
-            self._recompute_attempt_unknown(session, record.run_id, record.attempt_id)
+        return SideEffectResult(
+            request.run_id,
+            request.attempt_id,
+            request.tool_call_id,
+            SHELL_TOOL_NAME,
+            status,
+            evidence,
+            reason,
+            f"tool.result:{request.execution_id}",
+            request.execution_id,
+        )
 
-        return apply
+    def _append_side_effect_result(
+        self, session, run_id, attempt_id, event_type, payload, result: SideEffectResult
+    ) -> bool:
+        """同事务写入首次结果。历史或重复结果只核对证据，不追加事件。"""
+        if (
+            result.run_id != run_id
+            or result.attempt_id != attempt_id
+            or payload.get("attempt_id", attempt_id) != attempt_id
+            or payload.get("tool_call_id") != result.tool_call_id
+            or payload.get("execution_id") != result.execution_id
+            or payload.get("name", result.tool) != result.tool
+            or event_type not in ("tool.completed", "tool.failed", "execution.exited")
+            or (result.execution_id is None and result.evidence_ref != f"{event_type}:{result.tool_call_id}")
+            or (event_type == "execution.exited" and result.summary.get("exit_code") != payload.get("exit_code"))
+        ):
+            raise SideEffectError("side_effect_context_changed", "事件与调用身份不匹配")
+        if event_type == "execution.exited":
+            check_execution_event(event_type, payload, attempt_id, durable=True)
+        effect_id = side_effect_id(run_id, attempt_id, result.tool_call_id)
+        record = self._side_effects.get(session, effect_id)
+        if result.execution_id is None and (record is None or record.status == "accepted"):
+            # 参数失败或审批拒绝没有放行事实，仅保留普通工具事件。
+            return True
+        if (
+            record is None
+            or record.tool != result.tool
+            or (result.execution_id and f"execution:{result.execution_id}" not in record.evidence_refs)
+        ):
+            raise SideEffectError("side_effect_context_changed", "执行终态与放行记录不匹配")
+        invocation = self._attempts.invocation(session, record.invocation_id)
+        if (
+            invocation is None
+            or invocation.run_id != run_id
+            or invocation.attempt_id != attempt_id
+            or payload.get("invocation_id", invocation.id) != invocation.id
+        ):
+            raise SideEffectError("side_effect_context_changed", "执行终态与调用身份不匹配")
+        if record.status != "started":
+            self._side_effects.supplement(record, result)
+            return False
+        if invocation.status != "running":
+            raise SideEffectError("side_effect_context_changed", "执行终态不属于活动调用")
+        self._side_effects.finish(
+            session,
+            effect_id,
+            status=result.status,
+            result_summary=result.summary,
+            unknown_reason=result.unknown_reason,
+            evidence_ref=result.evidence_ref,
+        )
+        self._recompute_attempt_unknown(session, run_id, attempt_id)
+        return True
 
     def _shell_invocation_id(self, session, context: ShellToolContext, run) -> str:
         if context.invocation_id is not None:
             return context.invocation_id
         assert context.main_thread_id is not None
-        # 仅在实际运行的主线程首次受理 Shell 时登记调用；HITL 恢复复用同一身份。
-        main = self._side_effects.main_invocation(session, run.id, context.attempt_id, context.main_thread_id)
+        return self._ensure_main_invocation(session, run, context.attempt_id).id
+
+    def _ensure_main_invocation(self, session, run, attempt_id: str):
+        main = self._side_effects.main_invocation(session, run.id, attempt_id, run.conversation_id)
         if main is None:
             main = self._attempts.create_invocation(
                 session,
                 run_id=run.id,
-                attempt_id=context.attempt_id,
-                invocation_thread_id=context.main_thread_id,
+                attempt_id=attempt_id,
+                invocation_thread_id=run.conversation_id,
                 status="running",
             )
             main.started_at = main.created_at
         if main.status != "running":
-            raise ShellApprovalError("shell_context_invalid", "主调用已经结束")
-        return main.id
+            raise ConflictError("execution_identity_stale", "主调用已经结束")
+        return main
 
-    def _finish_shell_main(self, session, run, attempt, status: str, error: str | None) -> None:
+    def _finish_main_invocation(self, session, run, attempt, status: str, error: str | None) -> None:
         main = self._side_effects.main_invocation(session, run.id, attempt.id, run.conversation_id)
         if main is not None and main.status == "running":
             main.status = status
@@ -1557,7 +1688,7 @@ class WorkbenchStore:
             )
 
     def _recompute_attempt_unknown(self, session, run_id: str, attempt_id: str, *, settling: bool = False) -> None:
-        """只有人工结算才能清除汇总位，保留未纳入 Shell 账本的其他工具及子调用。"""
+        """只有人工结算才能清除汇总位，保留未纳入逐项账本的其他工具及子调用。"""
         attempt = session.get(RunAttemptRecord, attempt_id)
         pending = self._side_effects.open_unknown(session, run_id, attempt_id)
         if settling and not pending:
@@ -1875,6 +2006,7 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             runs = self._runs.interrupt_active(session)
             attempt_schema = self._attempts.schema_available(session)
+            interrupted_children = self._attempts.interrupt_active_invocations(session) if attempt_schema else set()
             for run in runs:
                 if not attempt_schema:
                     continue
@@ -1884,7 +2016,6 @@ class WorkbenchStore:
                 side_effects_unknown: list[str] = []
                 if attempt is not None:
                     self._shell_approvals.cancel(session, run.id)
-                    self._finish_shell_main(session, run, attempt, "interrupted", "backend_restart")
                     open_calls, flagged = self._events.unknown_side_effect_facts(
                         session,
                         run.id,
@@ -1900,11 +2031,7 @@ class WorkbenchStore:
                         evidence_ref="backend_restart",
                     )
                     self._recompute_attempt_unknown(session, run.id, attempt.id)
-                active_invocations = self._attempts.interrupt_active_invocations(
-                    session,
-                    run.id,
-                    "backend_restart: 后端重启，子调用已中断",
-                )
+                active_invocations = attempt is not None and attempt.id in interrupted_children
                 unknown = bool(
                     open_calls
                     or flagged

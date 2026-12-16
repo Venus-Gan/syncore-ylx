@@ -552,7 +552,7 @@ class EventRepository:
             if exclude_calls and (event_type == "run.interrupted" or data.get("tool_call_id") in exclude_calls):
                 # 逐项结算后仅复核其余调用，Run 自身的汇总事件不能反过来覆盖明细。
                 continue
-            if data.get("unknown_side_effects") is True:
+            if data.get("unknown_side_effects") is True or data.get("error_code") == "tool_incomplete":
                 flagged = True
             call_id = str(data.get("tool_call_id") or data.get("call_id") or f"seq:{seq}")
             if event_type == "tool.started":

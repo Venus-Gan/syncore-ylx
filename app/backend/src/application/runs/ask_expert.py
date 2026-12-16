@@ -209,7 +209,8 @@ class AskExpertService:
             run_id=context.run_id,
             attempt_id=context.attempt_id,
             invocation_thread_id=thread_id,
-            parent_invocation_id=None,
+            # 在子调用创建事务中按主线程与当前 Attempt 解析父身份。
+            main_thread_id=context.conversation_id,
             workspace_expert_id=execution.workspace_expert_id,
             status="pending",
         )

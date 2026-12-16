@@ -154,7 +154,7 @@ def _events(client, run_id: str, stop: str = "run.completed"):
     return events
 
 
-def test_workspace_main_agent_ask_expert_creates_one_invocation_and_returns_result(settings):
+def test_workspace_main_agent_ask_expert_links_child_to_main_and_returns_result(settings):
     runtime = AskExpertRuntime(settings)
     app = create_test_app(settings, runtime=runtime)
     with authorized_client(app) as client:
@@ -191,13 +191,16 @@ def test_workspace_main_agent_ask_expert_creates_one_invocation_and_returns_resu
                 session.scalars(select(AgentInvocationRecord).where(AgentInvocationRecord.run_id == run["id"]))
             )
             conversations = list(session.scalars(select(ConversationRecord)))
-        assert len(invocations) == 1
-        invocation = invocations[0]
+        [main] = [row for row in invocations if row.parent_invocation_id is None]
+        [invocation] = [row for row in invocations if row.parent_invocation_id == main.id]
+        assert main.invocation_thread_id == conversation["id"]
+        assert main.attempt_id == invocation.attempt_id
+        assert main.status == "succeeded" and main.ended_at
         attempt_id = run["active_attempt_id"]
         assert invocation.run_id == run["id"]
         assert invocation.attempt_id == attempt_id
         assert invocation.workspace_expert_id == instance["id"]
-        assert invocation.parent_invocation_id is None
+        assert invocation.parent_invocation_id == main.id
         assert invocation.status == "succeeded"
         assert invocation.invocation_thread_id != conversation["id"]
         assert len(runtime.child_requests) == 1
@@ -215,13 +218,14 @@ def test_workspace_main_agent_ask_expert_creates_one_invocation_and_returns_resu
             assert event["run_id"] == run["id"]
             assert event["attempt_id"] == attempt_id
             assert event["payload"]["invocation_id"] == invocation.id
-            assert event["payload"]["parent_invocation_id"] is None
+            assert event["payload"]["parent_invocation_id"] == main.id
             assert event["payload"]["workspace_expert_id"] == instance["id"]
 
         trace = client.get(f"/api/workbench/runs/{run['id']}/trace").json()
-        assert [item["id"] for item in trace["invocations"]] == [invocation.id]
+        assert [item["id"] for item in trace["invocations"]] == [main.id, invocation.id]
+        assert trace["invocations"][1]["parent_invocation_id"] == main.id
         assert trace["invocations"][0]["parent_invocation_id"] is None
-        assert trace["invocations"][0]["workspace_expert_id"] == instance["id"]
+        assert trace["invocations"][1]["workspace_expert_id"] == instance["id"]
 
         log_lines = (settings.data_dir / "logs" / "workbench.jsonl").read_text(encoding="utf-8").splitlines()
         completed_logs = [json.loads(line) for line in log_lines if '"event":"ask_expert.completed"' in line]
@@ -555,7 +559,8 @@ def test_cancelling_parent_run_settles_the_invocation_tree(settings):
             "invocation.started",
             "invocation.cancelled",
         ]
-        invocation = app.state.store.invocations_for_run(run["id"])[0]
+        main, invocation = app.state.store.invocations_for_run(run["id"])
+        assert invocation.parent_invocation_id == main.id
         assert invocation.workspace_expert_id == instance["id"]
         assert invocation.status == "cancelled"
         assert invocation.ended_at is not None
@@ -577,7 +582,8 @@ def test_ask_expert_timeout_is_explicit_and_does_not_mask_parent_result(settings
         events = _events(client, run["id"])
         assert any(event["type"] == "invocation.timed_out" for event in events)
         assert any(event["type"] == "tool.failed" and event["payload"].get("name") == "ask_expert" for event in events)
-        invocation = app.state.store.invocations_for_run(run["id"])[0]
+        main, invocation = app.state.store.invocations_for_run(run["id"])
+        assert invocation.parent_invocation_id == main.id
         assert invocation.status == "timed_out"
         assert invocation.error == "ask_expert_timeout"
         assert invocation.ended_at is not None
@@ -601,7 +607,8 @@ def test_ask_expert_unknown_child_side_effect_interrupts_parent_run(settings):
         assert failed
         assert failed[-1]["payload"]["error_code"] == "ask_expert_unknown_side_effects"
         assert failed[-1]["payload"]["unknown_side_effects"] is True
-        invocation = app.state.store.invocations_for_run(run["id"])[0]
+        main, invocation = app.state.store.invocations_for_run(run["id"])
+        assert invocation.parent_invocation_id == main.id
         assert invocation.status == "interrupted"
         assert invocation.error == "ask_expert_unknown_side_effects"
         final_run = client.get(f"/api/workbench/runs/{run['id']}").json()
@@ -692,7 +699,8 @@ def test_ask_expert_child_tool_started_without_result_interrupts_invocation_and_
         assert failed[-1]["payload"]["error_code"] == "ask_expert_unknown_side_effects"
         assert failed[-1]["payload"]["unknown_side_effects"] is True
 
-        invocation = app.state.store.invocations_for_run(run["id"])[0]
+        main, invocation = app.state.store.invocations_for_run(run["id"])
+        assert invocation.parent_invocation_id == main.id
         assert invocation.status == "interrupted"
         assert invocation.error == "ask_expert_unknown_side_effects"
         final_run = client.get(f"/api/workbench/runs/{run['id']}").json()

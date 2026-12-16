@@ -34,7 +34,7 @@
 | Agent Home | 某个 Expert 直属实例的 runtime 私有状态目录 | 目标路径为 `experts/<expert-id>/`；保存直属 checkpoint、专家记忆、session 与受管产物；不等于用户 Workspace，也不保存 Host 对话读模型的唯一事实源 |
 | WorkspaceExpert | 某个 Expert 在特定 Workspace 内的参与实例 | 固定 expert_revision 并允许受控覆盖；只使用 Workspace 共享长期记忆，独立 runtime/checkpoint 不构成私有长期记忆 |
 | ConversationParticipant | Workspace Conversation 与 WorkspaceExpert 的参与关系 | 支持 0..N 个参与者，不表示 Conversation 所有权；首版可不实现专家互调 |
-| AgentInvocation | Run 内一次主 Agent 或 subagent 调用及其父子关系 | 主线程 Shell 可与同一 Attempt 的主调用关联，受控专家子调用保留独立线程。缺少证据时不得用 Run 或 Attempt ID 代替 |
+| AgentInvocation | Run 内一次主 Agent 或 subagent 调用及其父子关系 | 主调用按 Run、Attempt 和会话线程确定，Shell 和文件操作关联真实调用。受控专家子调用保留独立线程并关联同一 Attempt 的主调用。缺少证据时不得用 Run 或 Attempt ID 代替 |
 | RunComposition | 某次 Run 请求的主执行者、参与者或团队及其配置组合 | Conversation.next_composition 可编辑；只在无活动 Run 时切换，不改变 Conversation 所有权 |
 | ExecutionSnapshot | RunAttempt 唯一引用的不可变执行配置 | 固化 scope、模型、能力、权限、依赖代次和 config_hash，不与 RuntimeScope/Request 形成第二事实源 |
 | RunAttempt | Run 内一次具体执行 | 引用唯一 ExecutionSnapshot；普通 HITL 留在原 Attempt，设置、终态重试或换配置恢复产生新 Attempt |

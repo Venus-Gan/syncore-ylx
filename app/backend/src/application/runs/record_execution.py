@@ -12,6 +12,7 @@ from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from domain.execution import PREVIEW_TRUNCATION_MARKER, ExecutionRequest, ProcessResult
 from domain.shell import display_command, shell_command_summary
+from domain.side_effect import SideEffectResult
 
 _DURABLE_PREVIEW_BYTES = 512
 _SENSITIVE_OUTPUT = re.compile(
@@ -83,7 +84,7 @@ def _exit_summary(result: ProcessResult) -> dict:
 class RecordedRelease:
     """已在放行事务中提交的 Shell 事实：启动占位与账本行不再重复登记。"""
 
-    finish: Callable[[dict], Callable[[object], None]]
+    finish: Callable[[dict], SideEffectResult]
 
 
 async def execute_tool(

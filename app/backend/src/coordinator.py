@@ -280,7 +280,9 @@ class RunCoordinator:
     async def _complete_claimed_approval(
         self, run, run_id: str, approval_id: str, decision: str, answer: str | None
     ) -> None:
-        resume = await run_sqlite_write(self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id))
+        resume = await run_sqlite_write(
+            self.sqlite_write_worker, lambda: self.store.claimed_resume(run_id, approval_id)
+        )
         resume["answer"] = answer
         logger.info(
             "run approval decided",

@@ -166,7 +166,6 @@ def test_active_invocation_blocks_workspace_expert_mutations(settings, mutation)
         store = app.state.store
         run, _ = store.create_run(conversation["id"], operation_id("h4-p1-invocation"), "short")
         attempt = store.attempts_for_run(run.id)[0]
-        store.transition(run.id, "pending", "cancelled")
         store.create_invocation(
             run_id=run.id,
             attempt_id=attempt.id,
@@ -174,6 +173,7 @@ def test_active_invocation_blocks_workspace_expert_mutations(settings, mutation)
             workspace_expert_id=instance["id"],
             status="running",
         )
+        store.transition(run.id, "pending", "cancelled")
         path = f"/api/workbench/workspace-experts/{instance['id']}"
         if mutation == "update_config":
             response = client.patch(path, json={"config_overrides": {"thinking": False}})
@@ -191,10 +191,9 @@ def test_active_invocation_blocks_workspace_expert_delete(settings):
         instance = _add_instance(client, workspace_id, _create_expert(client)["id"])
         conversation = _create_conversation(client, workspace_id)
         store = app.state.store
+        assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
         run, _ = store.create_run(conversation["id"], operation_id("h4-p1-delete"), "short")
         attempt = store.attempts_for_run(run.id)[0]
-        store.transition(run.id, "pending", "cancelled")
-        assert client.post(f"/api/workbench/workspace-experts/{instance['id']}/archive").status_code == 200
         store.create_invocation(
             run_id=run.id,
             attempt_id=attempt.id,
@@ -202,6 +201,7 @@ def test_active_invocation_blocks_workspace_expert_delete(settings):
             workspace_expert_id=instance["id"],
             status="running",
         )
+        store.transition(run.id, "pending", "cancelled")
         response = client.delete(f"/api/workbench/workspace-experts/{instance['id']}")
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == "workspace_expert_busy"
@@ -218,7 +218,6 @@ def test_active_invocation_blocks_owner_expert_changes(settings):
         store = app.state.store
         run, _ = store.create_run(conversation["id"], operation_id("h4-p1-expert-busy"), "short")
         attempt = store.attempts_for_run(run.id)[0]
-        store.transition(run.id, "pending", "cancelled")
         store.create_invocation(
             run_id=run.id,
             attempt_id=attempt.id,
@@ -226,6 +225,7 @@ def test_active_invocation_blocks_owner_expert_changes(settings):
             workspace_expert_id=instance["id"],
             status="running",
         )
+        store.transition(run.id, "pending", "cancelled")
         response = client.patch(f"/api/workbench/experts/{expert['id']}", json={"prompt": "不允许"})
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == "expert_busy"
@@ -378,7 +378,6 @@ def test_child_invocation_blocks_other_conversation_main_admission_and_retry(set
         store = app.state.store
         run, _ = store.create_run(first["id"], operation_id("h4-p1-child-owner"), "short")
         attempt = store.attempts_for_run(run.id)[0]
-        store.transition(run.id, "pending", "cancelled")
         store.create_invocation(
             run_id=run.id,
             attempt_id=attempt.id,
@@ -386,6 +385,7 @@ def test_child_invocation_blocks_other_conversation_main_admission_and_retry(set
             workspace_expert_id=instance["id"],
             status="running",
         )
+        store.transition(run.id, "pending", "cancelled")
 
         with pytest.raises(WorkbenchError) as admitted:
             asyncio.run(
@@ -583,7 +583,7 @@ def test_startup_interrupt_settles_active_invocations(settings):
         )
 
         assert store.interrupt_active_runs() == 1
-        settled = store.invocations_for_run(run.id)[0]
+        settled = next(row for row in store.invocations_for_run(run.id) if row.id == invocation.id)
         assert settled.id == invocation.id
         assert settled.status == "interrupted"
         assert settled.ended_at is not None

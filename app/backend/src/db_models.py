@@ -439,7 +439,7 @@ class RunAttemptRecord(Base):
 
 
 class AgentInvocationRecord(Base):
-    """Run 内的 Agent 子调用事实；首版不创建侧栏 Conversation。"""
+    """Run 内的 Agent 主子调用事实；首版不创建侧栏 Conversation。"""
 
     __tablename__ = "agent_invocations"
     __table_args__ = (

@@ -342,25 +342,31 @@ class AttemptRepository:
             unknown_side_effects=unknown_side_effects,
         )
 
-    def interrupt_active_invocations(self, session: Session, run_id: str, error: str) -> int:
-        """启动恢复只结算 interrupted：活动 Invocation 不得继续充当永久占用。"""
-        records = list(
-            session.scalars(
-                select(AgentInvocationRecord).where(
-                    AgentInvocationRecord.run_id == run_id,
-                    AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES),
-                )
-            )
+    def interrupt_active_invocations(self, session: Session) -> set[str]:
+        """清理所有残留占用。只有开放子调用才给所属 Attempt 增加未知事实。"""
+        rows = session.execute(
+            select(AgentInvocationRecord, RunRecord.conversation_id)
+            .join(RunRecord, RunRecord.id == AgentInvocationRecord.run_id)
+            .where(AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES))
         )
+        children = set()
         now = iso_now()
-        for record in records:
+        for record, thread in rows:
+            child = record.parent_invocation_id is not None or record.invocation_thread_id != thread
+            if child:
+                children.add(record.attempt_id)
             record.status = "interrupted"
-            record.error = error
-            if record.ended_at is None:
-                record.ended_at = now
+            record.error = "backend_restart: 后端重启，子调用已中断" if child else "backend_restart"
+            record.ended_at = record.ended_at or now
             record.updated_at = now
+        if children:
+            session.execute(
+                update(RunAttemptRecord)
+                .where(RunAttemptRecord.id.in_(children))
+                .values(unknown_side_effects=True, updated_at=now)
+            )
         session.flush()
-        return len(records)
+        return children
 
     @staticmethod
     def schema_available(session: Session) -> bool:

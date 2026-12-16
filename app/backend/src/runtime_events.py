@@ -164,6 +164,17 @@ class ToolEventProjector:
                 events.append(self._started_event(item, args or {}))
         return events
 
+    def approval_call_id(self, request: dict) -> str | None:
+        """Octop 中断可能省略调用 ID。只关联参数完全一致的唯一待执行调用。"""
+        matches = [
+            item["id"]
+            for item in self._pending
+            if item["id"]
+            and item["name"] == request.get("name")
+            and self._parse_arguments(item["args"]) == (request.get("args"), True)
+        ]
+        return matches[0] if len(matches) == 1 else None
+
     def finish_result(self, messages: list[Any]) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         for message in messages:

@@ -175,13 +175,12 @@ class ApprovalRepository:
             .limit(1)
         )
 
-    def claimed_resume(self, session: Session, run_id: str) -> dict:
-        """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
-        record = session.scalar(
-            select(ApprovalRecord)
-            .where(ApprovalRecord.run_id == run_id, ApprovalRecord.status.in_(("responding", "resolved")))
-            .order_by(desc(ApprovalRecord.updated_at))
-        )
+    def claimed_resume(self, session: Session, run_id: str, interrupt_id: str | None = None) -> dict:
+        """只恢复本次领取的审批，不能取到另一轮的响应。"""
+        query = select(ApprovalRecord).where(ApprovalRecord.run_id == run_id, ApprovalRecord.status == "responding")
+        if interrupt_id is not None:
+            query = query.where(ApprovalRecord.interrupt_id == interrupt_id)
+        record = session.scalar(query.order_by(desc(ApprovalRecord.updated_at)))
         if record is None or not isinstance(record.response, dict):
             raise WorkbenchError("approval_not_pending", "Run 当前没有已领取审批")
         payload = record.action_payload or {}
@@ -190,6 +189,7 @@ class ApprovalRepository:
         if not isinstance(count, int):
             count = len(legacy) if isinstance(legacy, list) else 1
         return {
+            "attempt_id": record.attempt_id,
             "decision": str(record.response.get("decision") or "reject"),
             "answer": None,
             "action_requests": max(1, count),

@@ -101,6 +101,10 @@ class FakeRuntime:
                 artifact.parent.mkdir(parents=True, exist_ok=True)
                 body = "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n"
                 artifact.write_text(body, encoding="utf-8")
+                yield {
+                    "type": "tool.completed",
+                    "payload": {"name": "write_file", "tool_call_id": f"approval-{run_id}"},
+                }
                 yield {"type": "text", "content": "审批已通过，文件已写入隔离工作区。"}
                 yield {
                     "type": "artifact",

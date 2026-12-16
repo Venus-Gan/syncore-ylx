@@ -68,6 +68,8 @@ class ExecutionLoopStore(Protocol):
 
     def create_pending_approval(self, run: Any, event: dict, *, attempt_id: str | None = None) -> dict: ...
 
+    def file_side_effect_finisher(self, run_id: str, attempt_id: str, event_type: str, payload: dict): ...
+
     def approval_for_interrupt(self, run_id: str, interrupt_id: str) -> Any | None: ...
 
     def approval_action_hash(
@@ -151,7 +153,7 @@ class _ToolOutcome:
         self.pending.discard(key)
         if payload.get("name") == "ask_expert":
             return
-        self.unknown |= bool(payload.get("unknown_side_effects"))
+        self.unknown |= bool(payload.get("unknown_side_effects")) or payload.get("error_code") == "tool_incomplete"
         # 审批恢复流可能附带无实际调用 ID 的 index 占位投影，不能用它证明自修。
         attributed = bool(call_id) and not call_id.startswith("index:")
         if kind == "tool.completed" and not attributed:
@@ -282,6 +284,10 @@ class ExecutionLoop:
         context = self.store.execution_context_for_run(run_id)
         run = context["run"]
         attempt = context["attempt"]
+        if isinstance(resume_decision, dict) and resume_decision.get("attempt_id", attempt.id) != attempt.id:
+            # 领取后可能已经中断并重试，旧授权不能启动新的 Attempt。
+            self.tasks.pop(run_id, None)
+            return
         # 本任务固定执行身份只经显式参数传递，不能写到 ORM Record 的动态属性。
         with log_context(**_run_ids(run, attempt.id)):
             await self._execute_snapshot(
@@ -461,7 +467,11 @@ class ExecutionLoop:
                         if exc.code != "approval_already_exists":
                             raise
                         existing = self.store.approval_for_interrupt(run.id, str(event.get("approval_id") or ""))
-                        if existing is None or existing.status not in ("responding", "resolved"):
+                        if (
+                            existing is None
+                            or existing.attempt_id != attempt_id
+                            or existing.status not in ("responding", "resolved")
+                        ):
                             raise
                         replayed = self.normalize_hitl_event(event)["action_payload"]
                         replayed_hash = self.store.approval_action_hash(
@@ -548,7 +558,13 @@ class ExecutionLoop:
                             self.pending_tool_calls[run.id].add(call_id)
                         elif event_type in ("tool.completed", "tool.failed"):
                             self.pending_tool_calls[run.id].discard(call_id)
-                    await self.journal.emit(run, event_type, payload, attempt_id=attempt_id)
+                    await self.journal.emit(
+                        run,
+                        event_type,
+                        payload,
+                        attempt_id=attempt_id,
+                        extra_append=self.store.file_side_effect_finisher(run.id, attempt_id, event_type, payload),
+                    )
             current = self.store.get_run(run.id)
             if current.status == "cancelling":
                 await self._settle_cancel(run, "cancel_race", attempt_id=attempt_id)
@@ -570,18 +586,22 @@ class ExecutionLoop:
                         "reason": "tool_failed",
                         "error_code": "tool_execution_failed",
                         "tool_call_ids": sorted(outcome.failed_calls),
-                        "unknown_side_effects": outcome.unknown,
+                        "unknown_side_effects": outcome.unknown or bool(outcome.pending),
                     },
                     attempt_id=attempt_id,
                 )
                 return
-            if outcome.pending or self.pending_tool_calls.get(run.id):
+            if (
+                outcome.pending
+                or self.pending_tool_calls.get(run.id)
+                or self.store.has_unsettled_side_effects(run.id, attempt_id)
+            ):
                 # 工具已接受但没有结果：不能伪装为成功，也不得自动重放非幂等副作用。
                 await self._settle_terminal(
                     run,
                     "interrupted",
                     "工具已接受但结果未知，运行标为 interrupted",
-                    {"status": "interrupted", "reason": "unknown_tool_result"},
+                    {"status": "interrupted", "reason": "unknown_tool_result", "unknown_side_effects": True},
                     attempt_id=attempt_id,
                 )
                 return

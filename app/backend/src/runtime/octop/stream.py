@@ -167,7 +167,12 @@ class StreamProjector:
                                 messages = [messages]
                             for event in tool_events.finish_result(list(messages or [])):
                                 yield event
+                    actions = normalized["internal"]["request"].get("action_requests") or []
                     hitl_event = {
+                        "tool_call_ids": [
+                            tool_events.approval_call_id(action) if isinstance(action, dict) else None
+                            for action in actions
+                        ],
                         "type": "hitl_required",
                         **normalized["public"],
                         "risk": normalized["risk"],

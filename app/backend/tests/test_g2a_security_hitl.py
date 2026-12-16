@@ -584,6 +584,10 @@ async def test_real_octop_manager_approve_executes_write_once(tmp_path, caplog):
         await coordinator.approve(run.id, "approve", expected_action_hash=dto["action_hash"])
         await asyncio.gather(*list(coordinator.tasks.values()))
         assert store.get_run(run.id).status == "succeeded"
+        [effect] = store.side_effects_for_run(run.id)
+        assert effect["status"] == "completed"
+        assert effect["tool_call_id"] == "call-mock"
+        assert "sk-live-secret" not in str(effect)
         assert target.read_text(encoding="utf-8") == secret_body
         assert "sk-live-secret" not in caplog.text
         assert (
@@ -611,6 +615,7 @@ async def test_real_octop_manager_reject_does_not_write(tmp_path):
         await coordinator.approve(run.id, "reject")
         await asyncio.gather(*list(coordinator.tasks.values()))
         assert store.get_run(run.id).status == "failed"
+        assert store.side_effects_for_run(run.id)[0]["status"] == "accepted"
         assert not target.exists()
     finally:
         await coordinator.close()

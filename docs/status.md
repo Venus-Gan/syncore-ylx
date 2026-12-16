@@ -1,10 +1,10 @@
 # 项目当前状态
 
 > 更新日期：2026-12-16
-> 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R1-S3（#22）待集成
+> 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R3-B1（#28）待集成
 > FUNCTIONAL_HEAD：`0036_h4_shell_approval_attempt`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H4-P1、H4-P2 和 H4-R1-S1/S2（#18–#21）已集成到 H4 分支，H4-R1-S3（#22）覆盖显式恢复和防止隐式重放，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+> 活动业务工作：H4-P1、H4-P2 和 H4-R1-S1–S3（#18–#22）已集成到 H4 分支，H4-R3-B1（#28）提供离线所有者备份与隔离只读恢复。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -16,7 +16,7 @@
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 已完成（PR #16 已合并） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
- | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1、H4-P2 和 H4-R1-S1/S2（#18–#21）已集成到 H4 分支，H4-R1-S3（#22）待集成，其余票据按依赖等待 |
+ | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1、H4-P2 和 H4-R1-S1–S3（#18–#22）已集成到 H4 分支，H4-R3-B1（#28）待集成 |
  | H5–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -33,6 +33,12 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-16 H4-R3-B1 离线所有者备份与隔离恢复
+
+[所有者备份](../app/backend/tests/test_h4_r3_owner_backup.py)和[在线备份](../app/backend/tests/test_backup.py)在 Linux 临时数据根共通过 56 项。覆盖停写确认、WAL 已提交页、短读、源变化、模拟空间耗尽、清单与产物校验、原目录移走或保留、重复只读打开、重定位后拒绝新 Run、Retry 与迁移，以及合成 0028 DB-only 副本升级后统一结算。后端全量一次执行，1158 passed、3 skipped、23 条 Octop 弃用警告，`PYTEST_EXIT=0`。跳过项均为要求 Linux bwrap 与 S8 示例清单指定 GNU 工具的 `test_h3_real_agent.py` 用例。后端 Ruff、变更文件格式、文档、架构和跨平台静态检查通过。操作步骤见[备份手册](runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
+
+未接入自动停写或重新绑定流程，副本仅供查阅。未在生产数据根、真实满盘或断电、Windows/macOS 上演练，也未验证在线多目录一致性。未改动迁移链、HTTP、公共契约或生成物。
 
 ### 2026-12-16 H4-R1-S3 显式恢复
 

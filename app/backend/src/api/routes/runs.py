@@ -8,6 +8,7 @@ from domain.side_effect import SideEffectSettlement
 from schemas import (
     ApprovalRequest,
     ResumeRequest,
+    RunControlRequest,
     RunDTO,
     RunTraceDTO,
     SideEffectDTO,
@@ -34,10 +35,26 @@ async def events(run_id: str, request: Request, after: int = Query(default=0, ge
     return event_stream(request, services(request).runs.events(run_id, after))
 
 
-@router.post("/workbench/runs/{run_id}/cancel", response_model=RunDTO)
-async def cancel(run_id: str, request: Request):
+@router.post(
+    "/workbench/runs/{run_id}/interrupt",
+    response_model=RunDTO,
+    responses={status: {"model": WorkbenchErrorResponse} for status in (404, 409)},
+)
+async def interrupt(run_id: str, request: Request, body: RunControlRequest):
     use_cases = services(request)
-    await use_cases.run_commands.cancel(run_id)
+    await use_cases.run_commands.interrupt(run_id, _control_target(request, run_id, body))
+    return use_cases.runs.get(run_id)
+
+
+@router.post(
+    "/workbench/runs/{run_id}/cancel",
+    response_model=RunDTO,
+    responses={status: {"model": WorkbenchErrorResponse} for status in (404, 409)},
+)
+async def cancel(run_id: str, request: Request, body: RunControlRequest | None = None):
+    use_cases = services(request)
+    target = _control_target(request, run_id, body)
+    await use_cases.run_commands.cancel(run_id, target)
     return use_cases.runs.get(run_id)
 
 
@@ -56,11 +73,30 @@ async def resume(run_id: str, request: Request, body: ResumeRequest | None = Non
     return run
 
 
-@router.post("/workbench/runs/{run_id}/retry", response_model=RunDTO, status_code=202)
-async def retry(run_id: str, request: Request):
+@router.post(
+    "/workbench/runs/{run_id}/retry",
+    response_model=RunDTO,
+    status_code=202,
+    responses={status: {"model": WorkbenchErrorResponse} for status in (404, 409)},
+)
+async def retry(run_id: str, request: Request, body: RunControlRequest | None = None):
     use_cases = services(request)
-    await use_cases.run_commands.retry(run_id)
+    target = _control_target(request, run_id, body)
+    await use_cases.run_commands.retry(run_id, target)
     return use_cases.runs.get(run_id)
+
+
+def _control_target(request: Request, run_id: str, body: RunControlRequest | None) -> str:
+    # 旧客户端无请求体时也在第一次等待前固定目标，日志只使用 Host 身份。
+    run = services(request).runs.get(run_id)
+    latest = run.attempts[-1].id
+    request.state.log_ids = {
+        "run_id": run.id,
+        "attempt_id": latest,
+        "operation_id": run.operation_id,
+        "conversation_id": run.conversation_id,
+    }
+    return body.attempt_id if body else latest
 
 
 def _bind_side_effect_log_ids(request: Request, run_id: str) -> None:

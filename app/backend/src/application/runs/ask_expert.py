@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any, Protocol
 
 from application.ports import RuntimeLocks
+from application.runs.call_scope import check_call_allowed
 from application.runs.ports import AskExpertContext, RuntimeAdapter
 from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
@@ -20,7 +21,6 @@ from application.sqlite_write_worker import (
     await_settled_task,
     run_sqlite_write,
 )
-from domain.execution import ACTIVE_STATUSES
 from domain.ownership import WorkspaceExpertExecution
 from domain.side_effect import tool_result_unknown
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -201,7 +201,7 @@ class AskExpertService:
 
     def _begin_invocation(self, context: AskExpertContext, execution: WorkspaceExpertExecution) -> _InvocationStart:
         run = self.store.get_run(context.run_id)
-        if run.status not in ACTIVE_STATUSES:
+        if run.status not in ("pending", "running"):
             raise ConflictError("ask_expert_run_inactive", "父 Run 已结算，不能发起 ask_expert")
         if run.conversation_id != context.conversation_id:
             raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与父 Run 不一致")
@@ -347,7 +347,9 @@ class AskExpertService:
                 },
             )
 
+            check_call_allowed()
             child_request = await self._child_request(context, execution, invocation.id)
+            check_call_allowed()
         except asyncio.CancelledError:
             await self._cancel_invocation(context, execution, start)
             raise
@@ -573,6 +575,7 @@ class AskExpertService:
         payload: dict,
         attempt_id: str,
     ) -> None:
+        check_call_allowed()
         async for event in self.runtime.stream(request, thread_id, run.id, task, None):
             event_type = str(event.get("type") or "")
             if event_type == "text":

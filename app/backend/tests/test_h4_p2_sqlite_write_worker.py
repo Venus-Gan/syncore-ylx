@@ -340,16 +340,18 @@ async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_a
     coordinator = RunCoordinator(store, FakeRuntime(settings), sqlite_write_worker=worker)
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-retry-cleanup-12345678", "hello")
-    original_cancel_shell = store.cancel_shell_approvals
+    # 授权回收已合入状态事务。在同一提交后窗口阻塞终态事件写入。
+    original_append = store.append_event
     entered = threading.Event()
     release = threading.Event()
 
-    def blocked_cancel_shell(run_id):
-        entered.set()
-        assert release.wait(5)
-        return original_cancel_shell(run_id)
+    def blocked_terminal(run_id, event_type, *args, **kwargs):
+        if event_type == "run.completed":
+            entered.set()
+            assert release.wait(5)
+        return original_append(run_id, event_type, *args, **kwargs)
 
-    store.cancel_shell_approvals = blocked_cancel_shell
+    store.append_event = blocked_terminal
     coordinator.start_run(run.id, "hello")
     execution = coordinator.tasks[run.id]
     try:

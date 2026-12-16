@@ -83,14 +83,17 @@ class RunCommands:
     def inputs(self, conversation_id: str) -> list[dict]:
         return self.control.inputs(conversation_id)
 
-    async def cancel(self, run_id: str) -> None:
-        await self.control.cancel(run_id)
+    async def interrupt(self, run_id: str, attempt_id: str) -> None:
+        await self.control.interrupt(run_id, attempt_id)
+
+    async def cancel(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.control.cancel(run_id, attempt_id)
 
     async def resume(self, run_id: str, attempt_id: str | None) -> None:
         await self.control.resume(run_id, attempt_id)
 
-    async def retry(self, run_id: str) -> None:
-        await self.control.retry(run_id)
+    async def retry(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.control.retry(run_id, attempt_id)
 
     async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
         return await self.control.settle_side_effect(run_id, effect_id, settlement)

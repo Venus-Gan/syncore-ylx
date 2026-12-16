@@ -43,6 +43,20 @@
 
 旧客户端可忽略新增回执字段。RunEvent 保持兼容。升级与回退见[0037 迁移](../runbooks/0037-persistent-queue.md)。
 
+### 工作台中断与取消
+
+[Run 路由](../../app/backend/src/api/routes/runs.py)使用工作台本地授权，路径前缀为 `POST /api/workbench/runs/{run_id}`。客户端根据[生成类型](../../packages/typescript/types/workbench-api.ts)发送 `RunControlRequest`，例如 `{"attempt_id":"当前 Attempt ID"}`。
+
+| 操作 | 请求体 | 响应与处理 |
+| --- | --- | --- |
+| `/interrupt` | 必填 | 200 `RunDTO`。停止新增调用，等待在途工作退出，保留 `interrupted` 原因和队列。 |
+| `/cancel` | 可省略 | 200 `RunDTO`。只有资源结清才返回 `cancelled`。结果未知时返回 `interrupted`，按 Attempt 的 `unknown_side_effects` 及[逐项记录](#shell-逐项对账)处理。 |
+| `/retry` | 可省略 | 202 `RunDTO`。以指定的最新终态 Attempt 为前提，复核会话占用和对账结果后创建新 Attempt。 |
+
+同一 Attempt 并发停止时，先受理的操作决定结算方式，后续请求等待同一结果。对已结束的目标重复停止只读原终态。404 表示 Run 不存在，422 表示请求体不合法。409 `control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投新 Attempt。`run_unknown_side_effects` 要求先对账。
+
+无请求体的旧客户端由 Host 在请求进入时固定最新 Attempt，无法识别请求抵达前已切换的目标。新客户端应传用户操作时看到的 ID。先升级 Host，再启用新调用。回退前停用新增接口和条件请求，旧 Host 不校验新增请求体。沿用 0037 和 RunEvent v1，无数据库迁移。
+
 ### 工作台显式恢复
 
 `POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。
@@ -53,6 +67,8 @@
 | 404 `WorkbenchErrorResponse` | `run_not_found`，重新读取会话。 |
 | 409 `WorkbenchErrorResponse` | `resume_checkpoint_missing`、`resume_checkpoint_changed`、`resume_watermark_changed`、`resume_config_changed` 表示证据不匹配。`resume_status_conflict`、`resume_later_intent`、`workspace_expert_busy`、`resume_invocation_conflict` 表示执行冲突。`run_unknown_side_effects` 需要逐项对账，`resume_result_unverified` 表示无法安全返回原结果。不要自动重试。 |
 | 422 `HTTPValidationError` | 检查请求体类型、目标 ID 与多余字段。 |
+
+审批水位后仅允许紧邻同一 Attempt 的一条已知 `run.interrupted` 回执，原因必须为 `interrupt_requested`。其余断点、授权、调用树和逐项对账校验仍全部生效。
 
 原 `retry` 接口仍接受已成功的 Run，按原消息创建新 Attempt。两条路径均注销遗留授权。Replay 需逐项对账、受信执行器提供一致的幂等键并由用户单独确认原调用与本次目标。当前 Shell 和文件写无法保证幂等，因此没有公开重放入口。SSE 和旧客户端兼容，旧审批没有断点证据时显式恢复返回 409。
 

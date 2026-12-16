@@ -52,6 +52,7 @@ from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import RuntimeScope, WorkspaceExpertExecution
 from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
 from domain.run_attempts import (
+    ACTIVE_INVOCATION_STATUSES,
     RUN_REOPEN_SOURCES,
     AdmittedRun,
     Checkpoint,
@@ -529,6 +530,12 @@ class WorkbenchStore:
             raise ConflictError("execution_identity_stale", "写入不属于当前活动 Attempt")
         return attempt
 
+    def _require_accepting_calls(self, session, run_id: str) -> RunRecord:
+        run = self._runs.get(session, run_id)
+        if run.status not in ("pending", "running"):
+            raise ConflictError("execution_identity_stale", "当前 Run 已停止接收新调用")
+        return run
+
     def has_active_execution_for_workspace_expert(self, workspace_expert_id: str) -> bool:
         """持久活动 Attempt/Invocation 是否占用该实例；配置变更不靠进程内锁判定。"""
         with self.sessions() as session:
@@ -590,9 +597,9 @@ class WorkbenchStore:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
             self._require_active_attempt(session, run_id, attempt_id)
+            run = self._require_accepting_calls(session, run_id)
             if main_thread_id is not None:
-                run = self._runs.get(session, run_id)
-                if run.conversation_id != main_thread_id or run.status not in ("pending", "running"):
+                if run.conversation_id != main_thread_id:
                     raise ConflictError("execution_identity_stale", "子调用不属于当前主线程")
                 main = self._ensure_main_invocation(session, run, attempt_id)
                 if parent_invocation_id is not None and parent_invocation_id != main.id:
@@ -746,9 +753,22 @@ class WorkbenchStore:
         last = session.scalar(
             select(RunEventRecord).where(RunEventRecord.run_id == run.id).order_by(RunEventRecord.seq.desc()).limit(1)
         )
+        # 用户中断仅允许审批水位后紧邻同一 Attempt 的一条已知中断回执。
+        # 任意其他事件、序号缺口和未知结果仍按断点漂移拒绝。
+        if (
+            last
+            and last.seq == run.seq
+            and last.type == "run.interrupted"
+            and last.attempt_id == attempt.id
+            and last.payload == {"status": "interrupted", "reason": "interrupt_requested", "attempt_id": attempt.id}
+        ):
+            last = session.scalar(
+                select(RunEventRecord).where(RunEventRecord.run_id == run.id, RunEventRecord.seq == run.seq - 1)
+            )
+        elif last and last.seq != run.seq:
+            raise ConflictError("resume_watermark_changed", "断点与已提交事件水位不符")
         if (
             not last
-            or last.seq != run.seq
             or last.seq != approval.checkpoint.get("seq")
             or last.type != "approval.required"
             or last.attempt_id != attempt.id
@@ -845,15 +865,19 @@ class WorkbenchStore:
             )
             return CommittedApproval(run_id, attempt.id, seq, conversation_id, operation_id, json.dumps(payload))
 
-    def retry_run(self, run_id: str) -> tuple[RunRecord, str]:
+    def retry_run(self, run_id: str, *, expected_attempt_id: str | None = None) -> tuple[RunRecord, str]:
         """显式重试：旧 Attempt 必须已结算且无未知副作用；新 Attempt 使用新 Snapshot。"""
         with self.sessions.begin() as session:
+            if self.engine.dialect.name == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
             run = self._runs.get(session, run_id)
             if run.status not in RUN_REOPEN_SOURCES or self._runs.active_for_conversation(session, run.conversation_id):
                 raise ConflictError("run_retry_active", "Run 尚未结算，不能重试")
             previous = self._attempts.latest(session, run.id)
             if previous is None:
                 previous = self._attempts.ensure_for_run(session, run)
+            if expected_attempt_id is not None and previous.id != expected_attempt_id:
+                raise ConflictError("control_target_conflict", "重试目标已不是最新 Attempt")
             if previous.unknown_side_effects or self._side_effects.open_unknown(
                 session, run.id, previous.id, include_started=True
             ):
@@ -1381,10 +1405,29 @@ class WorkbenchStore:
                 error,
                 expected_attempt_id=expected_attempt_id,
             )
+            # 回收授权与状态迁移同一事务提交，旧 executor 收尾不能撤销新 Attempt 的审批。
+            if target == "cancelling" or target in TERMINAL_STATUSES:
+                if target == "succeeded":
+                    self._approvals.resolve(session, run.id, True)
+                else:
+                    self._approvals.cancel_pending(session, run.id)
+                self._shell_approvals.cancel(session, run.id)
             if target in TERMINAL_STATUSES:
                 active = self._attempts.active(session, run.id)
                 if active is not None:
-                    self._finish_main_invocation(session, run, active, target, error)
+                    # 仅经过 cancelling 并等到运行时退出的停止流程可释放子占用。
+                    # 普通状态投影漂移时仍由持久 Invocation 阻止实例变更。
+                    children = self._open_children(session, run, active.id) if expected == "cancelling" else ()
+                    for child in children:
+                        self._attempts.update_invocation(
+                            session,
+                            child.id,
+                            expected_attempt_id=active.id,
+                            status="interrupted",
+                            error="父执行结束时子调用缺少结果",
+                            ended=True,
+                        )
+                        unknown_side_effects = True
                     self._side_effects.mark_open_unknown(
                         session,
                         run.id,
@@ -1401,6 +1444,14 @@ class WorkbenchStore:
                     )
                     if calls or flagged or self._side_effects.open_unknown(session, run.id, active.id):
                         unknown_side_effects = True
+                    if expected == "cancelling" and (
+                        unknown_side_effects or self._has_interrupted_child(session, run, active.id)
+                    ):
+                        # 最后一条结果可能在 ChangeSet 收尾期间提交。以写事务内的事实为准。
+                        unknown_side_effects = True
+                        target = run.status = "interrupted"
+                        error = run.error = "工具或子调用的结果未知，请先对账"
+                    self._finish_main_invocation(session, run, active, target, error)
             attempt = self._attempts.sync_run_status(
                 session,
                 run,
@@ -1445,6 +1496,8 @@ class WorkbenchStore:
             if extra_append is not None and self.engine.dialect.name == "sqlite":
                 # 账本复核前取得写锁，避免等待其他写入时审批过期或 Attempt 被切换。
                 session.execute(text("BEGIN IMMEDIATE"))
+            if event_type in ("tool.started", "invocation.tool.started") and not allow_historical_attempt:
+                self._require_accepting_calls(session, run_id)
             if isinstance(extra_append, FileRelease):
                 if event_type != "tool.started" or not durable or not attempt_id or allow_historical_attempt:
                     raise ConflictError("approval_target_mismatch", "文件放行必须提交当前 Attempt 的启动事件")
@@ -1487,6 +1540,7 @@ class WorkbenchStore:
         with self.sessions.begin() as session:
             if attempt_id is not None:
                 self._require_active_attempt(session, run.id, attempt_id)
+                self._require_accepting_calls(session, run.id)
             return self._conversations.add_message(session, run.conversation_id, run.id, "assistant", content)
 
     def save_a2ui(
@@ -2155,9 +2209,26 @@ class WorkbenchStore:
             self._runs.get(session, run_id)
             return self._side_effects.for_run(session, run_id)
 
+    def _open_children(self, session, run, attempt_id: str):
+        return [
+            row
+            for row in self._attempts.invocations_for_run(session, run.id)
+            if row.attempt_id == attempt_id
+            and row.status in ACTIVE_INVOCATION_STATUSES
+            and (row.parent_invocation_id is not None or row.invocation_thread_id != run.conversation_id)
+        ]
+
     def has_unsettled_side_effects(self, run_id: str, attempt_id: str) -> bool:
         with self.sessions() as session:
-            return self._side_effects.open_unknown(session, run_id, attempt_id, include_started=True)
+            run = self._runs.get(session, run_id)
+            if self._open_children(session, run, attempt_id):
+                return True
+            calls, flagged = self._events.unknown_side_effect_facts(
+                session, run_id, attempt_id, exclude_calls=self._side_effects.call_ids(session, run_id, attempt_id)
+            )
+            return bool(calls or flagged) or self._side_effects.open_unknown(
+                session, run_id, attempt_id, include_started=True
+            )
 
     def attempt_unknown_side_effects(self, attempt_id: str) -> bool:
         """待对账 unknown 的权威判定：有逐调用明细时按明细派生，旧数据沿用汇总位。"""

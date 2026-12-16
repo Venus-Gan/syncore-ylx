@@ -243,16 +243,18 @@ async def test_terminal_event_survives_cancellation_during_post_commit_cleanup(t
     )
     events = journal.events(run.id, 0)
     assert (await anext(events))["seq"] == 1
-    original_cancel_shell = store.cancel_shell_approvals
+    # 授权回收已合入状态事务。在同一提交后窗口阻塞终态事件写入。
+    original_append = store.append_event
     entered = threading.Event()
     release = threading.Event()
 
-    def blocked_cancel_shell(run_id):
-        entered.set()
-        assert release.wait(5)
-        return original_cancel_shell(run_id)
+    def blocked_terminal(run_id, event_type, *args, **kwargs):
+        if event_type == "run.completed":
+            entered.set()
+            assert release.wait(5)
+        return original_append(run_id, event_type, *args, **kwargs)
 
-    store.cancel_shell_approvals = blocked_cancel_shell
+    store.append_event = blocked_terminal
     loop.start_run(run.id, "hello")
     execution = loop.tasks[run.id]
     try:

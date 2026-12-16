@@ -188,8 +188,11 @@ class RunCoordinator:
     def start_run(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None = None) -> None:
         self.loop.start_run(run_id, message, resume_decision)
 
-    async def cancel(self, run_id: str) -> None:
-        await self.loop.cancel(run_id)
+    async def interrupt(self, run_id: str, attempt_id: str) -> None:
+        await self.loop.interrupt(run_id, attempt_id)
+
+    async def cancel(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.loop.cancel(run_id, attempt_id)
 
     async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
         async with self.admission.locked_conversations({conversation_id}):
@@ -236,7 +239,7 @@ class RunCoordinator:
                 self.admission.resume_run(run_id, attempt_id), self.journal.publish_approval
             )
 
-    async def retry(self, run_id: str) -> None:
+    async def retry(self, run_id: str, attempt_id: str | None = None) -> None:
         previous = self.loop.tasks.get(run_id)
         if previous is not None and not previous.done() and self.store.get_run(run_id).status in TERMINAL_STATUSES:
             # 旧 Attempt 的终态提交已可见但清理可能还没退出；先等旧任务收尾，
@@ -267,7 +270,8 @@ class RunCoordinator:
                     pass
             self.loop.start_run(run.id, message)
 
-        await continue_after_settled_write(self.admission.retry_run(run_id), start)
+        retry = self.admission.retry_run(run_id, attempt_id) if attempt_id else self.admission.retry_run(run_id)
+        await continue_after_settled_write(retry, start)
 
     async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
         return await run_sqlite_write(
@@ -348,6 +352,11 @@ class RunCoordinator:
         previous = self.loop.tasks.get(run_id)
         if previous and not previous.done():
             await previous
+        if (
+            self.store.get_run(run_id).status != "waiting_for_approval"
+            or self.store.current_attempt_id(run_id) != resume.attempt_id
+        ):
+            raise WorkbenchError("approval_not_pending", "审批已停止或目标 Attempt 已变化")
         self.loop.start_run(run_id, None, resume)
 
     def apply_snapshot(self, snapshot: dict) -> dict:

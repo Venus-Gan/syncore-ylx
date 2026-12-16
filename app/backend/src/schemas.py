@@ -766,9 +766,13 @@ class ConversationInputReceipt(BaseModel):
     idempotent_replay: bool = False
 
 
-class ResumeRequest(BaseModel):
+class RunControlRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     attempt_id: str = Field(min_length=1, max_length=32)
+
+
+class ResumeRequest(RunControlRequest):
+    pass
 
 
 class ApprovalRequest(BaseModel):

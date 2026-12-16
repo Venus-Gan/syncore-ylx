@@ -11,13 +11,13 @@
 | 模块 ID | 模块 | 代码路径 | 当前状态 | 总览 | 历史 |
 | --- | --- | --- | --- | --- | --- |
 | `cli` | ylx 项目 CLI | `apps/cli` | 开发中；版本、帮助、环境诊断与测试门禁已实现 | [总览](cli/overview.md) | [历史](../history/cli/README.md) |
-| `agent-workbench` | 本地 Agent 工作台 | `app/frontend` + `app/backend` + `app/scripts` | 可用；支持离线所有者备份与隔离只读恢复、持久 Queue 与队首确认、Steer 能力预读及不可用回执、中断后的显式 Resume、主子调用恢复、Shell 和文件写逐项放行与对账、WorkspaceExpert 版本固定与实例覆盖、统一实例准入与活动执行身份、有界 SQLite 写 worker、提交后取消结算与 SSE 等待语义，以及 Linux 受管输出的会话授权读取、脱敏摘录与 patch 摘要。M1 核心与浏览器验收已完成（Windows 2026-12-06，Linux 2026-12-07）；真实外部行为和平台能力见路线图与工作台历史 | [总览](agent-workbench/overview.md) | [历史](../history/agent-workbench/README.md) |
+| `agent-workbench` | 本地 Agent 工作台 | `app/frontend` + `app/backend` + `app/scripts` | 可用；支持离线所有者备份与隔离只读恢复、按 Attempt 中断与取消、持久 Queue 与队首确认、Steer 能力预读及不可用回执、中断后的显式 Resume、主子调用恢复、Shell 和文件写逐项放行与对账、WorkspaceExpert 版本固定与实例覆盖、统一实例准入与活动执行身份、有界 SQLite 写 worker、提交后取消结算与 SSE 等待语义，以及 Linux 受管输出的会话授权读取、脱敏摘录与 patch 摘要。M1 核心与浏览器验收已完成（Windows 2026-12-06，Linux 2026-12-07）；真实外部行为和平台能力见路线图与工作台历史 | [总览](agent-workbench/overview.md) | [历史](../history/agent-workbench/README.md) |
 | `web` | 浏览器端 | `app/frontend` | 开发中；React、双主题、SSE 与 A2UI 已实现 | 待创建 | 待创建 |
 | `desktop-local` | 桌面本地壳 | `apps/desktop` | 开发中，Linux X11 D0 与 x86_64 便携 staging 分别验收 | [总览](desktop-local/overview.md) | [历史](../history/desktop-local/README.md) |
 | `api` | FastAPI 主服务 | `services/api` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
 | `marketplace` | 市场/资产中心 | `services/marketplace` | 骨架；服务未初始化 | 待创建 | 待创建 |
 | `worker` | 异步任务与消费者 | `services/worker` | 骨架；Python 工程未初始化 | 待创建 | 待创建 |
-| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope、会话控制输入及能力预读与队首确认、显式 Resume、Shell 副作用 HTTP 接口与错误类型、工作台 RunEvent 脱敏摘录及受管输出二进制下载契约已有校验测试 | [总览](contracts/overview.md) | [历史](../history/contracts/README.md) |
+| `contracts` | 公共契约 | `packages/contracts` | 开发中；技术 Envelope、Run 中断与取消、会话控制输入及能力预读与队首确认、显式 Resume、Shell 副作用 HTTP 接口与错误类型、工作台 RunEvent 脱敏摘录及受管输出二进制下载契约已有校验测试 | [总览](contracts/overview.md) | [历史](../history/contracts/README.md) |
 | `typescript-shared` | TypeScript 共享包 | `packages/typescript` | 开发中；P0 契约生成链已建立，共享构建配置待配置 | 待创建 | 待创建 |
 | `python-shared` | Python 共享包 | `packages/python` | 骨架；公共包未初始化 | 待创建 | 待创建 |
 | `infra` | 基础设施 | `infra` | 骨架；运行配置未编写 | 待创建 | 待创建 |

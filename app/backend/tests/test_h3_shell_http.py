@@ -146,6 +146,7 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
     assert not marker.exists()
     [accepted] = store.side_effects_for_run(run_id)
     assert accepted["status"] == "accepted"
+    assert not any(e.type == "tool.started" for e in store.durable_events(run_id, 0))
     assert accepted["action_hash"] == action_hash
     assert accepted["invocation_id"] is not None
     [invocation] = store.invocations_for_run(run_id)
@@ -181,6 +182,7 @@ async def _exercise(client, app, provider, marker, monkeypatch, decision):
     status = store.shell_approval(run_id, "call-mock")["status"]
     events = store.durable_events(run_id, 0)
     starts = [e for e in events if e.type == "execution.started"]
+    assert sum(e.type == "tool.started" for e in events) == (1 if decision == "approve" else 0)
     assert [e.type for e in events if e.type in {"run.completed", "run.failed"}] == [
         "run.completed" if decision == "approve" else "run.failed"
     ]

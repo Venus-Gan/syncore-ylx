@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from api.dependencies import services
 from api.sse import event_stream
-from schemas import ApprovalRequest, RunDTO, RunTraceDTO, SideEffectDTO, UnknownSideEffectSettlementRequest
+from domain.side_effect import SideEffectSettlement
+from schemas import (
+    ApprovalRequest,
+    RunDTO,
+    RunTraceDTO,
+    SideEffectDTO,
+    UnknownSideEffectSettlementRequest,
+    WorkbenchErrorResponse,
+)
 
 trace_router = APIRouter()
 router = APIRouter()
@@ -39,23 +47,54 @@ async def retry(run_id: str, request: Request):
     return use_cases.runs.get(run_id)
 
 
-@router.get("/workbench/runs/{run_id}/side-effects", response_model=list[SideEffectDTO])
+def _bind_side_effect_log_ids(request: Request, run_id: str) -> None:
+    request.state.log_ids = services(request).runs.side_effect_log_ids(run_id, request.path_params.get("effect_id"))
+
+
+_SETTLEMENT_ERRORS = {
+    404: {"model": WorkbenchErrorResponse, "description": "Run 或所属调用不存在"},
+    409: {"model": WorkbenchErrorResponse, "description": "Run 或调用当前不可对账"},
+    422: {
+        "description": "业务校验失败或请求体格式错误",
+        "content": {
+            "application/json": {
+                "schema": {
+                    "anyOf": [
+                        {"$ref": "#/components/schemas/WorkbenchErrorResponse"},
+                        {"$ref": "#/components/schemas/HTTPValidationError"},
+                    ]
+                }
+            }
+        },
+    },
+}
+
+
+@router.get(
+    "/workbench/runs/{run_id}/side-effects",
+    response_model=list[SideEffectDTO],
+    dependencies=[Depends(_bind_side_effect_log_ids)],
+    responses={404: _SETTLEMENT_ERRORS[404]},
+)
 def list_side_effects(run_id: str, request: Request):
     return services(request).runs.side_effects(run_id)
 
 
-@router.post("/workbench/runs/{run_id}/side-effects/{effect_id}/settle", response_model=SideEffectDTO)
+@router.post(
+    "/workbench/runs/{run_id}/side-effects/{effect_id}/settle",
+    response_model=SideEffectDTO,
+    dependencies=[Depends(_bind_side_effect_log_ids)],
+    responses=_SETTLEMENT_ERRORS,
+)
 async def settle_side_effect(run_id: str, effect_id: str, body: UnknownSideEffectSettlementRequest, request: Request):
     return await services(request).run_commands.settle_side_effect(
         run_id,
         effect_id,
-        actor=body.actor,
-        result=body.result,
-        note=body.note,
+        SideEffectSettlement(body.actor, body.result, body.note),
     )
 
 
-@router.post("/workbench/runs/{run_id}/settle-unknown", response_model=RunDTO)
+@router.post("/workbench/runs/{run_id}/settle-unknown", response_model=RunDTO, responses=_SETTLEMENT_ERRORS)
 async def settle_unknown(run_id: str, body: UnknownSideEffectSettlementRequest, request: Request):
     use_cases = services(request)
     await use_cases.run_commands.settle_unknown(

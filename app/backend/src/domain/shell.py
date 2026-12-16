@@ -164,7 +164,10 @@ def standing_action_payload(request: ShellToolRequest, context: ShellToolContext
     """
     if request.requires_approval:
         raise ShellApprovalError("shell_approval_not_required", "升级命令必须使用审批载荷")
-    policy = request.effective_policy(context)
+    return _action_fields(request, context, request.effective_policy(context))
+
+
+def _action_fields(request: ShellToolRequest, context: ShellToolContext, policy: SandboxPolicy) -> dict[str, Any]:
     return {
         "version": 1,
         "tool": SHELL_TOOL_NAME,
@@ -359,28 +362,15 @@ class ShellToolRequest:
             except ToolchainUnavailable as exc:
                 raise ShellApprovalError("shell_toolchain_changed", "ToolchainGrant 已变化") from exc
         return {
-            "version": 1,
-            "tool": SHELL_TOOL_NAME,
+            **_action_fields(self, context, policy),
             "command_display": _display(self.command, truncate=False),
-            "command_sha256": _sha256(self.command),
             "description": _display(self.description),
             "justification": _display(self.justification or ""),
-            "cwd": self.workdir,
-            "scope_kind": context.scope.kind,
-            "scope_id": context.scope.id,
-            "execution_snapshot_id": context.snapshot.execution_snapshot_id,
-            "standing_policy_hash": context.snapshot.policy_hash,
-            "policy_hash": policy_hash(policy),
             "network": policy.network,
             "env_names": sorted(policy.env_allowlist),
             "readable_roots": [root.as_posix() for root in policy.readable_roots],
             "writable_roots": [root.as_posix() for root in policy.writable_roots],
-            "toolchain_grant_hash": context.snapshot.toolchain_manifest_hash,
-            "timeout_ms": self.timeout_ms,
             "sandbox_permissions": self.escalation,
-            "run_id": context.run_id,
-            "attempt_id": context.attempt_id,
-            "tool_call_id": context.tool_call_id,
             "expires_at": _iso(expires_at),
         }
 

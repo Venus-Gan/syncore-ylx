@@ -61,7 +61,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
 | Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。受管 Artifact 分两类：execution_spool 按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用，并核对已发布流摘要；change_set_patch 关联 Run/Attempt/历史 Snapshot/Execution/tool_call，核对 change_set_metadata、runtime_home 精确映射、patch hash/size。两类均要求 conversation_id，支持完整或 1–65536 字节 offset/limit 分页；change_set_patch 返回 text/x-diff，文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600 与单链接校验。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner 清理受管文件，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) 与 [H3-S7](../../work/h3/s7-changeset.md) |
-| 本地恢复 | 基础已实现 | 刷新恢复读模型；后端重启后标记未完成 Run。门禁式显式 Resume、逐项副作用对账与恢复能力分级属于未实施的 [H4 目标](../../specs/local-harness/h4-run-reliability.md) |
+| 本地恢复 | 基础已实现 | 刷新恢复读模型；后端重启后标记未完成 Run。Shell 支持逐项副作用对账。门禁式显式 Resume 与恢复能力分级属于未实施的 [H4 目标](../../specs/local-harness/h4-run-reliability.md) |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
 | Desktop Shell 与发布 | D0 Linux 开发态已验证 | 复用工作台前端与 Host；打包、Windows/macOS 和生产发布见 `desktop-local`，不在本模块验收范围 |
@@ -192,6 +192,8 @@ stateDiagram-v2
     end note
 ```
 
+从 `accepted` 开始读，当前 Shell 在 `started` 提交后才可执行，等待审批时中断的意图仍为 `accepted`。只有 `unknown` 可按[逐项对账契约](../../contracts/README.md#shell-逐项对账)追加人工结论。
+
 ```mermaid
 sequenceDiagram
     participant Host as HostShellExecutor
@@ -204,9 +206,12 @@ sequenceDiagram
     Journal-->>Host: 发布启动事件后返回
     Host->>Backend: start
     Backend-->>Host: 进程事件与结果
-    Host->>Journal: 提交核验后的工具结果
-    Journal->>DB: 同一事务写入工具终态事件和账本结果
+    Host->>Journal: 提交核验后的退出证据
+    Journal->>DB: 同一事务写入 execution.exited 和账本结果
+    Host->>Journal: 发布工具终态与脱敏摘录
 ```
+
+从 Host 请求放行开始读，当前 Shell 在放行事务提交后调用后端，已保存的退出结果不依赖后续工具事件。未取得进程启动证据时，失败事件与账本结果共同提交，字段见[工作台执行事件](../../contracts/README.md#工作台执行事件)。
 
 ## 4. 上下文与依赖
 
@@ -377,8 +382,8 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
 - H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
 - H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。Expert 更新按名称、提示词和执行配置代次决定是否重配，WorkspaceExpert 更新、同步和归档按事务返回的变更标志决定是否关闭旧 runtime。即使调用方已取消，这些提交后动作也在锁内完成。
-- Shell 在首次受理时按运行时提供的主线程和活动 Attempt 建立主 Invocation，HITL 复用身份，终态跟随 Run。显式子调用身份须属于相同 Run 和活动 Attempt。独立 Host 调用缺少调用树证据时保留空值。
-- 升级审批与 `accepted` 同事务。standing 命令在放行事务内受理。启动恢复将已放行但无可靠结果的调用逐项标为 `unknown`，保留未放行意图和已提交结果。取消时仍有未决调用则中断 Run。对账保留原结果，所有明细和其他未知事实结清前禁止 Retry。
+- Shell 在首次受理时按经 Run 会话核验的主线程和活动 Attempt 建立主 Invocation，HITL 复用身份，终态跟随 Run。显式子调用身份须属于相同 Run 和活动 Attempt。Host 直调从 Run 取主线程。缺少主线程与显式 Invocation 时拒绝受理。
+- 升级审批与 `accepted` 同事务。过期时仅提交 `expired`，不发布启动事件。standing 命令在放行事务内受理。启动恢复将已放行但无可靠结果的调用逐项标为 `unknown`，保留未放行意图和已提交结果。取消时仍有未决调用则中断 Run。对账保留原结果，所有明细和其他未知事实结清前禁止 Retry。
 - 首次 Shell 升级审批在共享 worker 内查询既有审批，复核 `action_hash` 或校验冻结上下文并创建审批。写单元成功返回审批 ID 后，Agent 才在事件循环触发中断。等待期间取消会等到事务落定再传播，取消或写入失败均不触发中断。
 - Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
 - EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
@@ -416,7 +421,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
-- 对账接口复用 Host 请求日志与关联 ID。人工备注只进 Host 账本，日志不记录请求正文。进程输出仍由受管 Artifact 和既有事件持有。
+- 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。
 - Linux bwrap 通过 `syncore.workbench.execution` 写入 Host JSONL：终态关联 operation/run/attempt，`context` 白名单保留 execution/tool call、策略摘要、退出码与未知副作用标志，不记录命令、环境值或输出。
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。

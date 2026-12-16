@@ -89,6 +89,7 @@ def _context(store: WorkbenchStore, run, *, tool_call_id: str, grant=None) -> Sh
     )
     return ShellToolContext(
         run_id=run.id,
+        main_thread_id=run.conversation_id,
         attempt_id=record["attempt"].id,
         tool_call_id=tool_call_id,
         scope=scope,

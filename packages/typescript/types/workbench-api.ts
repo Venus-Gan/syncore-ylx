@@ -1383,6 +1383,20 @@ export type components = {
             /** Warning */
             readonly warning?: string | null;
         };
+        /** ErrorPayload */
+        readonly ErrorPayload: {
+            /** Code */
+            readonly code: string;
+            /** Message */
+            readonly message: string;
+            /**
+             * Details
+             * @default {}
+             */
+            readonly details: {
+                readonly [key: string]: unknown;
+            };
+        };
         /** ExecutionSnapshotDTO */
         readonly ExecutionSnapshotDTO: {
             /** Id */
@@ -2379,6 +2393,10 @@ export type components = {
             readonly input?: unknown;
             /** Context */
             readonly ctx?: Record<string, never>;
+        };
+        /** WorkbenchErrorResponse */
+        readonly WorkbenchErrorResponse: {
+            readonly error: components["schemas"]["ErrorPayload"];
         };
         /** WorkspaceCreate */
         readonly WorkspaceCreate: {
@@ -4630,6 +4648,15 @@ export interface operations {
                     readonly "application/json": readonly components["schemas"]["SideEffectDTO"][];
                 };
             };
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             readonly 422: {
                 headers: {
@@ -4666,13 +4693,31 @@ export interface operations {
                     readonly "application/json": components["schemas"]["SideEffectDTO"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Run 或调用当前不可对账 */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description 业务校验失败或请求体格式错误 */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"] | components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4701,13 +4746,31 @@ export interface operations {
                     readonly "application/json": components["schemas"]["RunDTO"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Run 或调用当前不可对账 */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description 业务校验失败或请求体格式错误 */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"] | components["schemas"]["HTTPValidationError"];
                 };
             };
         };

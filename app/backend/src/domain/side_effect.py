@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 SIDE_EFFECT_STATUSES = ("accepted", "started", "completed", "failed", "unknown")
@@ -27,7 +28,6 @@ SIDE_EFFECT_TRANSITIONS: dict[str, frozenset[str]] = {
 _EVIDENCE_ERRORS = frozenset(
     {
         "execution_start_failed",
-        "execution_cancelled",
         "execution_drain_timeout",
         "execution_stream_failed",
         "execution_terminal_missing",
@@ -36,6 +36,15 @@ _EVIDENCE_ERRORS = frozenset(
     }
 )
 _LINK_ID = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
+
+
+@dataclass(frozen=True, slots=True)
+class SideEffectSettlement:
+    """用户对单条未知调用提交的结论，时间与原始证据由 Host 补齐。"""
+
+    actor: str
+    result: str
+    note: str | None = None
 
 
 class SideEffectError(ValueError):
@@ -83,11 +92,15 @@ def side_effect_id(run_id: str, attempt_id: str, tool_call_id: str) -> str:
 def terminal_side_effect_outcome(summary: Mapping[str, Any]) -> tuple[str, str | None]:
     """把一次调用的真实结果摘要折算为 (status, unknown_reason)。
 
-    只有存在确定退出码时才能声称 completed/failed；取消、超时、证据缺失与
-    运行时自报未知一律保留 unknown，不把取消当成副作用已停止。
+    只有存在确定退出码时才能声称 completed/failed。调用方取消等待不否定
+    已核实的退出码，证据缺失或运行时自报未知时保留 unknown。
     """
     error = summary.get("error")
     if isinstance(error, str) and error in _EVIDENCE_ERRORS:
+        return "unknown", error
+    if error == "execution_cancelled" and (
+        summary.get("exit_code") is None or summary.get("cancelled") or summary.get("timed_out")
+    ):
         return "unknown", error
     if summary.get("unknown_side_effects") is True:
         return "unknown", "runtime_reported_unknown_side_effects"

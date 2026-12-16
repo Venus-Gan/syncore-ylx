@@ -25,6 +25,7 @@ from application.sqlite_write_worker import (
 )
 from approval_actions import normalize_hitl_event
 from domain.execution import TERMINAL_STATUSES
+from domain.side_effect import SideEffectSettlement
 from schemas import ConversationSnapshot
 from store import WorkbenchStore
 
@@ -218,12 +219,10 @@ class RunCoordinator:
 
         await continue_after_settled_write(self.admission.retry_run(run_id), start)
 
-    async def settle_side_effect(
-        self, run_id: str, effect_id: str, *, actor: str, result: str, note: str | None
-    ) -> dict:
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
         return await run_sqlite_write(
             self.sqlite_write_worker,
-            lambda: self.store.settle_side_effect(effect_id, run_id=run_id, actor=actor, result=result, note=note),
+            lambda: self.store.settle_side_effect(effect_id, run_id=run_id, settlement=settlement),
         )
 
     async def settle_unknown(

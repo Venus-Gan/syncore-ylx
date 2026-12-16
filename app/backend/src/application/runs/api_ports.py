@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from domain.side_effect import SideEffectSettlement
 
 
 class RunAdmission(Protocol):
@@ -19,9 +20,7 @@ class RunControl(Protocol):
 
     async def retry(self, run_id: str) -> None: ...
 
-    async def settle_side_effect(
-        self, run_id: str, effect_id: str, *, actor: str, result: str, note: str | None
-    ) -> dict: ...
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict: ...
 
     async def settle_unknown(
         self,
@@ -58,6 +57,8 @@ class ShellApprovalDecisions(Protocol):
 
 
 class RunReader(Protocol):
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]: ...
+
     def side_effects(self, run_id: str) -> list[dict]: ...
 
     def get(self, run_id: str) -> RunView: ...

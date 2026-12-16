@@ -791,5 +791,9 @@ class ErrorPayload(BaseModel):
     details: dict[str, Any] = {}
 
 
+class WorkbenchErrorResponse(BaseModel):
+    error: ErrorPayload
+
+
 class LocalTokenResponse(BaseModel):
     token: str

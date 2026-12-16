@@ -5,23 +5,22 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import inspect
 from test_h3_shell_approval_persistence import _context, _request, _store_run
+from test_h4_r1_shell_side_effect_windows import _host, _release_before_spawn
 
+from composition.host_shell import HostShellError
 from contract_gate import initialize_empty_contract
 from domain.side_effect import (
     SideEffectError,
+    SideEffectSettlement,
     assert_side_effect_transition,
     side_effect_id,
     terminal_side_effect_outcome,
 )
 from errors import ConflictError
+from execution.fake import FakeExecutionScenario
 from migration_revisions import FUNCTIONAL_HEAD, REVISION_0033
 from migrations_runner import current_migration_revision, downgrade_migrations, run_migrations
 from store import WorkbenchStore
-
-
-def _accepted(store, run, context, *, request=None):
-    request = request or _request(context)
-    return store.record_shell_side_effect_accepted(request, context)
 
 
 def test_side_effect_status_machine_is_closed():
@@ -37,6 +36,8 @@ def test_side_effect_status_machine_is_closed():
         ("accepted", "failed"),
         ("accepted", "unknown"),
         ("started", "accepted"),
+        ("started", "started"),
+        ("failed", "completed"),
         ("completed", "started"),
         ("failed", "unknown"),
         ("unknown", "completed"),
@@ -49,6 +50,11 @@ def test_side_effect_status_machine_is_closed():
 def test_terminal_outcome_never_treats_cancel_as_stopped_side_effect():
     assert terminal_side_effect_outcome({"exit_code": 0}) == ("completed", None)
     assert terminal_side_effect_outcome({"exit_code": 2}) == ("failed", None)
+    # 调用方收到取消时，后端可能已确认进程正常退出。
+    for code, status in ((0, "completed"), (7, "failed")):
+        assert terminal_side_effect_outcome(
+            {"exit_code": code, "cancelled": False, "error": "execution_cancelled"}
+        ) == (status, None)
     # 取消或超时缺少退出码时不能声称副作用已停止，也不能声称已成功。
     assert terminal_side_effect_outcome({"exit_code": None, "cancelled": True}) == (
         "unknown",
@@ -76,10 +82,13 @@ def test_side_effect_id_is_deterministic_per_call():
     assert first.startswith("se-") and len(first) <= 32
 
 
-def test_accept_start_finish_records_real_evidence(tmp_path):
-    store, run, _grant = _store_run(tmp_path)
-    context = _context(store, run)
-    accepted = _accepted(store, run, context)
+@pytest.mark.asyncio
+async def test_accept_start_finish_records_real_evidence(tmp_path):
+    store, run, _, host, _ = _host(tmp_path, FakeExecutionScenario(exit_code=2))
+    context = host.context_for_run(run.id, "evidence")
+    request = _request(context)
+    host.request_approval(request, context)
+    [accepted] = store.side_effects_for_run(run.id)
     assert accepted["status"] == "accepted"
     assert accepted["run_id"] == run.id
     assert accepted["attempt_id"] == context.attempt_id
@@ -91,58 +100,27 @@ def test_accept_start_finish_records_real_evidence(tmp_path):
     assert accepted["action_summary"]
     assert accepted["accepted_at"] and accepted["started_at"] is None
 
-    started = store.start_shell_side_effect(accepted["id"], evidence_ref="tool.started:1")
-    assert started["status"] == "started"
-    assert started["started_at"]
-    assert "tool.started:1" in started["evidence_refs"]
-    with pytest.raises(SideEffectError) as caught:
-        store.start_shell_side_effect(accepted["id"], evidence_ref="tool.started:2")
-    assert caught.value.code == "side_effect_transition_invalid"
-
-    finished = store.finish_shell_side_effect(
-        accepted["id"],
-        status="failed",
-        result_summary={"exit_code": 2},
-        unknown_reason=None,
-        evidence_ref="tool.failed:3",
-    )
+    host.approve(request, context)
+    await host.execute(request, context)
+    [finished] = store.side_effects_for_run(run.id)
+    assert finished["started_at"] and finished["ended_at"]
     assert finished["status"] == "failed"
-    assert finished["ended_at"]
-    assert finished["result_summary"] == {"exit_code": 2}
-    assert "tool.failed:3" in finished["evidence_refs"]
-    with pytest.raises(SideEffectError) as caught:
-        store.finish_shell_side_effect(
-            accepted["id"],
-            status="completed",
-            result_summary={"exit_code": 0},
-            unknown_reason=None,
-            evidence_ref="tool.completed:4",
-        )
-    assert caught.value.code == "side_effect_transition_invalid"
+    assert finished["result_summary"]["exit_code"] == 2
+    [start] = [event for event in store.durable_events(run.id, 0) if event.type == "tool.started"]
+    execution_id = start.payload["execution_id"]
+    assert f"execution:{execution_id}" in finished["evidence_refs"]
+    assert f"tool.result:{execution_id}" in finished["evidence_refs"]
+    with pytest.raises(HostShellError):
+        await host.execute(request, context)
+    assert store.side_effects_for_run(run.id) == [finished]
 
 
 def test_each_shell_call_keeps_its_own_unknown_until_reconciled(tmp_path):
     store, run, _grant = _store_run(tmp_path)
     first = _context(store, run, tool_call_id="tool-a")
     second = _context(store, run, tool_call_id="tool-b")
-    _accepted(store, run, first)
-    _accepted(store, run, second)
-    store.start_shell_side_effect(side_effect_id(run.id, first.attempt_id, "tool-a"), evidence_ref="e1")
-    store.start_shell_side_effect(side_effect_id(run.id, second.attempt_id, "tool-b"), evidence_ref="e2")
-    store.finish_shell_side_effect(
-        side_effect_id(run.id, first.attempt_id, "tool-a"),
-        status="unknown",
-        result_summary={"exit_code": None},
-        unknown_reason="cancelled_without_exit_code",
-        evidence_ref="e3",
-    )
-    store.finish_shell_side_effect(
-        side_effect_id(run.id, second.attempt_id, "tool-b"),
-        status="unknown",
-        result_summary={"exit_code": None},
-        unknown_reason="cancelled_without_exit_code",
-        evidence_ref="e4",
-    )
+    _release_before_spawn(store, first)
+    _release_before_spawn(store, second)
     store.transition(run.id, "pending", "cancelled")
 
     rows = store.side_effects_for_run(run.id)
@@ -152,9 +130,7 @@ def test_each_shell_call_keeps_its_own_unknown_until_reconciled(tmp_path):
     settled = store.settle_side_effect(
         rows[0]["id"],
         run_id=run.id,
-        actor="reviewer",
-        result="no_effect",
-        note="仅查看目录",
+        settlement=SideEffectSettlement("reviewer", "no_effect", "仅查看目录"),
     )
     assert settled["settlement"]["actor"] == "reviewer"
     assert settled["settlement"]["result"] == "no_effect"
@@ -162,10 +138,14 @@ def test_each_shell_call_keeps_its_own_unknown_until_reconciled(tmp_path):
     # 逐项结算：另一条 unknown 仍然阻塞重试，不再一次清空整个 Attempt。
     assert store.attempt_unknown_side_effects(first.attempt_id) is True
     with pytest.raises(ConflictError) as caught:
-        store.settle_side_effect(rows[0]["id"], run_id=run.id, actor="reviewer", result="handled", note=None)
+        store.settle_side_effect(
+            rows[0]["id"], run_id=run.id, settlement=SideEffectSettlement("reviewer", "handled", None)
+        )
     assert caught.value.code == "side_effect_already_settled"
 
-    store.settle_side_effect(rows[1]["id"], run_id=run.id, actor="reviewer", result="handled", note="已手工回滚")
+    store.settle_side_effect(
+        rows[1]["id"], run_id=run.id, settlement=SideEffectSettlement("reviewer", "handled", "已手工回滚")
+    )
     assert store.attempt_unknown_side_effects(first.attempt_id) is False
 
 
@@ -240,7 +220,7 @@ def test_0034_side_effect_migration_is_additive_and_downgrade_guarded(tmp_path):
         conversation = store.list_conversations()[0]
         run, _ = store.create_run(conversation.id, "side-effect-downgrade-12345678", "hello")
         context = store.shell_context_for_approval(run.id, "tool-guard")
-        store.record_shell_side_effect_accepted(_request(context), context)
+        store.create_shell_approval(_request(context), context)
         with pytest.raises(RuntimeError, match="0034_downgrade_requires_review"):
             downgrade_migrations(url, REVISION_0033)
         with store.engine.begin() as connection:
@@ -249,3 +229,49 @@ def test_0034_side_effect_migration_is_additive_and_downgrade_guarded(tmp_path):
         assert "side_effects" not in inspect(store.engine).get_table_names()
     finally:
         store.engine.dispose()
+
+
+def test_0034_partial_ddl_restores_0033_backup_then_upgrades(tmp_path):
+    import sqlite3
+
+    from sqlalchemy.exc import OperationalError
+
+    from backup import backup_host_database, restore_backup, verify_backup
+
+    database = tmp_path / "workbench.db"
+    url = f"sqlite:///{database.as_posix()}"
+    initialize_empty_contract(url, tmp_path)
+    run_migrations(url, REVISION_0033)
+    store = WorkbenchStore(url, tmp_path)
+    try:
+        store.ensure_default("model", tmp_path / "workspace")
+        run, _ = store.create_run(store.list_conversations()[0].id, "before-0034-12345678", "legacy")
+    finally:
+        store.engine.dispose()
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE runs SET status='interrupted' WHERE id=?", (run.id,))
+        db.execute("UPDATE run_attempts SET status='interrupted', unknown_side_effects=1 WHERE run_id=?", (run.id,))
+    backup = backup_host_database(database, tmp_path / "backups")
+    verify_backup(backup.backup_dir)
+    # 在备份后制造同名索引冲突，0034 建表和首个索引后再失败。
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE INDEX ix_side_effects_attempt_id ON runs(id)")
+    with pytest.raises(OperationalError, match="ix_side_effects_attempt_id already exists"):
+        run_migrations(url, FUNCTIONAL_HEAD)
+    assert current_migration_revision(url) == REVISION_0033
+    with sqlite3.connect(database) as db:
+        assert "ix_side_effects_run_id" in {i[1] for i in db.execute("PRAGMA index_list(side_effects)")}
+    recovered = restore_backup(backup.backup_dir, target_dir=tmp_path / "restored")
+    copy_url = f"sqlite:///{recovered.database_path.as_posix()}"
+    assert current_migration_revision(copy_url) == REVISION_0033
+    for _ in range(2):
+        run_migrations(copy_url, FUNCTIONAL_HEAD)
+        assert current_migration_revision(copy_url) == FUNCTIONAL_HEAD
+        with sqlite3.connect(recovered.database_path) as db:
+            assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert not db.execute("PRAGMA foreign_key_check").fetchall()
+            assert db.execute("SELECT count(*) FROM side_effects").fetchone() == (0,)
+            assert db.execute("SELECT unknown_side_effects FROM run_attempts WHERE run_id=?", (run.id,)).fetchone() == (
+                1,
+            )
+            assert "ix_side_effects_open_run" in {i[1] for i in db.execute("PRAGMA index_list(side_effects)")}

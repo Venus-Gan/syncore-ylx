@@ -11,6 +11,7 @@ from db_models import AgentInvocationRecord, SideEffectRecord, iso_now
 from domain.side_effect import (
     TERMINAL_SIDE_EFFECT_STATUSES,
     SideEffectError,
+    SideEffectSettlement,
     assert_side_effect_transition,
     checked_settlement_result,
     checked_side_effect_status,
@@ -95,7 +96,7 @@ class SideEffectRepository:
         scope_id: str,
         config_hash: str,
         runtime_revision: int,
-        invocation_id: str | None = None,
+        invocation_id: str,
         idempotency_key: str | None = None,
         evidence_ref: str | None = None,
         now: datetime | None = None,
@@ -141,7 +142,7 @@ class SideEffectRepository:
         session: Session,
         side_effect_id: str,
         *,
-        evidence_ref: str | None = None,
+        evidence_ref: str,
         now: datetime | None = None,
     ) -> dict:
         current = _now(now).isoformat()
@@ -163,9 +164,9 @@ class SideEffectRepository:
         side_effect_id: str,
         *,
         status: str,
-        result_summary: dict | None = None,
-        unknown_reason: str | None = None,
-        evidence_ref: str | None = None,
+        result_summary: dict,
+        unknown_reason: str | None,
+        evidence_ref: str,
         now: datetime | None = None,
     ) -> dict:
         checked = checked_side_effect_status(status)
@@ -178,7 +179,7 @@ class SideEffectRepository:
         assert_side_effect_transition(record.status, checked)
         record.status = checked
         record.ended_at = current
-        record.result_summary = dict(result_summary) if result_summary is not None else None
+        record.result_summary = dict(result_summary)
         record.unknown_reason = unknown_reason if checked == "unknown" else None
         record.evidence_refs = merge_evidence(record.evidence_refs, evidence_ref)
         record.updated_at = current
@@ -189,16 +190,14 @@ class SideEffectRepository:
         self,
         session: Session,
         side_effect_id: str,
+        decision: SideEffectSettlement,
         *,
-        actor: str,
-        result: str,
-        note: str | None = None,
         now: datetime | None = None,
     ) -> dict:
-        clean_actor = (actor or "").strip()
+        clean_actor = decision.actor.strip()
         if not clean_actor:
             raise SideEffectError("side_effect_settlement_invalid", "对账人不能为空")
-        checked_result = checked_settlement_result(result)
+        checked_result = checked_settlement_result(decision.result)
         current = _now(now).isoformat()
         record = self.get(session, side_effect_id)
         if record is None:
@@ -210,7 +209,7 @@ class SideEffectRepository:
         settlement = {
             "actor": clean_actor,
             "result": checked_result,
-            "note": note,
+            "note": decision.note,
             "settled_at": current,
             "unknown_reason": record.unknown_reason,
         }

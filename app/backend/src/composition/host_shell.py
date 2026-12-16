@@ -52,9 +52,9 @@ class HostShellExecutor:
         self.change_sets = change_sets
         self.write_worker = write_worker
 
-    def _validate_context(self, context: ShellToolContext) -> None:
+    def _validate_context(self, context: ShellToolContext) -> str:
         try:
-            self.store.validate_shell_context(context)
+            return self.store.validate_shell_context(context)
         except ShellApprovalError as exc:
             raise HostShellError(exc.code, str(exc)) from exc
 
@@ -134,8 +134,7 @@ class HostShellExecutor:
         *,
         execution_id: str | None = None,
     ) -> ExecutionRequest:
-        self._validate_context(context)
-        run = self.store.get_run(context.run_id)
+        operation_id = self._validate_context(context)
         policy = request.effective_policy(context)
         scope = replace(context.scope, policy=policy)
         return ExecutionRequest(
@@ -145,7 +144,7 @@ class HostShellExecutor:
             command=request.command,
             cwd=request.workdir,
             env={},
-            operation_id=run.operation_id,
+            operation_id=operation_id,
             run_id=context.run_id,
             attempt_id=context.attempt_id,
             tool_call_id=context.tool_call_id,
@@ -165,7 +164,6 @@ class HostShellExecutor:
         授权消费、放行账本与 tool.started 占位在同一短事务提交；提交成功后才
         允许真实 spawn，任一步失败都不启动 bwrap。
         """
-        self._validate_context(context)
         execution = self.build_execution_request(request, context)
         if request.requires_approval:
             approval = self.store.shell_approval(context.run_id, context.tool_call_id)
@@ -192,7 +190,7 @@ class HostShellExecutor:
                     raise HostShellError("change_set_start_failed", "无法建立 ChangeSet 基线") from exc
             try:
                 await self.journal.emit(
-                    self.store.get_run(context.run_id),
+                    context.run_id,
                     "tool.started",
                     started_payload(execution),
                     attempt_id=context.attempt_id,

@@ -5,7 +5,7 @@ import os
 from collections.abc import Iterable
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker, undefer
 
@@ -56,7 +56,7 @@ from domain.shell import (
     shell_command_summary,
     standing_action_hash,
 )
-from domain.side_effect import SideEffectError, side_effect_id, terminal_side_effect_outcome
+from domain.side_effect import SideEffectError, SideEffectSettlement, side_effect_id, terminal_side_effect_outcome
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from persistence.repositories.approval import ApprovalRepository
@@ -977,9 +977,12 @@ class WorkbenchStore:
     ) -> tuple[int, str, str]:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。
 
-        extra_append(session) 与事件写入共享同一事务；任何一方失败都整体回滚。
+        extra_append(session) 与事件写入共享事务。异常整体回滚，返回拒绝原因时只提交拒绝状态。
         """
         with self.sessions.begin() as session:
+            if extra_append is not None and self.engine.dialect.name == "sqlite":
+                # 账本复核前取得写锁，避免等待其他写入时审批过期或 Attempt 被切换。
+                session.execute(text("BEGIN IMMEDIATE"))
             guarded = (
                 attempt_id is not None
                 or event_type.startswith("execution.")
@@ -1003,10 +1006,11 @@ class WorkbenchStore:
             if resolved_id is None:
                 latest = self._attempts.latest(session, run_id)
                 resolved_id = latest.id if latest is not None else None
-            outcome = self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
-            if extra_append is not None:
-                extra_append(session)
-            return outcome
+            # 过期拒绝只提交审批状态，不分配事件序号。其他异常仍回滚整个写单元。
+            rejection = extra_append(session) if extra_append is not None else None
+            if rejection is None:
+                return self._events.append(session, run_id, event_type, payload, durable, attempt_id=resolved_id)
+        raise rejection
 
     def complete_message(self, run: RunRecord, content: str, *, attempt_id: str | None = None) -> MessageRecord:
         with self.sessions.begin() as session:
@@ -1360,7 +1364,7 @@ class WorkbenchStore:
         context: ShellToolContext,
         *,
         expected_action_hash: str | None = None,
-    ) -> None:
+    ) -> ShellApprovalError | None:
         """在 Journal 的 tool.started 事务内复核、消费授权并登记唯一放行。"""
         run = self._validate_shell_context(session, context)
         if (
@@ -1380,7 +1384,7 @@ class WorkbenchStore:
                 expected_action_hash=expected_action_hash,
             )
             if approval is None:
-                raise ShellApprovalError("shell_approval_expired", "审批已过期")
+                return ShellApprovalError("shell_approval_expired", "审批已过期")
             record = self._side_effects.get(session, side_effect_id(run.id, context.attempt_id, context.tool_call_id))
             if (
                 record is None
@@ -1439,15 +1443,10 @@ class WorkbenchStore:
 
         return apply
 
-    def record_shell_side_effect_accepted(self, request: ShellToolRequest, context: ShellToolContext) -> dict:
-        """登记一次 Shell 调用意图（accepted）；升级命令只记录意图，不放行外部效果。"""
-        with self.sessions.begin() as session:
-            run = self._validate_shell_context(session, context)
-            return self._accept_shell_side_effect(session, request, context, run)
-
-    def _shell_invocation_id(self, session, context: ShellToolContext, run) -> str | None:
-        if context.main_thread_id is None:
+    def _shell_invocation_id(self, session, context: ShellToolContext, run) -> str:
+        if context.invocation_id is not None:
             return context.invocation_id
+        assert context.main_thread_id is not None
         # 仅在实际运行的主线程首次受理 Shell 时登记调用；HITL 恢复复用同一身份。
         main = self._side_effects.main_invocation(session, run.id, context.attempt_id, context.main_thread_id)
         if main is None:
@@ -1506,36 +1505,7 @@ class WorkbenchStore:
         )
         return record
 
-    def start_shell_side_effect(self, side_effect_id: str, *, evidence_ref: str | None = None) -> dict:
-        """记录真实放行事实；只有 committed 之后才允许真正启动 handler。"""
-        with self.sessions.begin() as session:
-            return self._side_effects.start(session, side_effect_id, evidence_ref=evidence_ref)
-
-    def finish_shell_side_effect(
-        self,
-        side_effect_id: str,
-        *,
-        status: str,
-        result_summary: dict | None = None,
-        unknown_reason: str | None = None,
-        evidence_ref: str | None = None,
-    ) -> dict:
-        """按真实调用结果落定 completed/failed/unknown；取消不会被改写成成功。"""
-        with self.sessions.begin() as session:
-            record = self._side_effects.finish(
-                session,
-                side_effect_id,
-                status=status,
-                result_summary=result_summary,
-                unknown_reason=unknown_reason,
-                evidence_ref=evidence_ref,
-            )
-            self._recompute_attempt_unknown(session, record["run_id"], record["attempt_id"])
-            return record
-
-    def settle_side_effect(
-        self, side_effect_id: str, *, run_id: str, actor: str, result: str, note: str | None = None
-    ) -> dict:
+    def settle_side_effect(self, side_effect_id: str, *, run_id: str, settlement: SideEffectSettlement) -> dict:
         """核对归属后逐项对账，不改写调用结果。"""
         with self.sessions.begin() as session:
             run = self._runs.get(session, run_id)
@@ -1545,12 +1515,27 @@ class WorkbenchStore:
             if run.status not in TERMINAL_STATUSES:
                 raise ConflictError("run_not_settled", "Run 尚未结算，不能人工对账")
             try:
-                record = self._side_effects.settle(session, side_effect_id, actor=actor, result=result, note=note)
+                record = self._side_effects.settle(session, side_effect_id, settlement)
             except SideEffectError as exc:
                 error = ValidationError if exc.code == "side_effect_settlement_invalid" else ConflictError
                 raise error(exc.code, exc.message) from exc
             self._recompute_attempt_unknown(session, run.id, row.attempt_id, settling=True)
             return record
+
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
+        """只从已核对归属的记录取日志标识，列表可能跨多个 Attempt。"""
+        with self.sessions() as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                return {}
+            ids = {"operation_id": run.operation_id, "run_id": run.id, "conversation_id": run.conversation_id}
+            if effect_id is not None:
+                row = self._side_effects.get(session, effect_id)
+                if row is not None and row.run_id == run.id:
+                    ids["attempt_id"] = row.attempt_id
+                    if row.invocation_id:
+                        ids["invocation_id"] = row.invocation_id
+            return ids
 
     def side_effects_for_run(self, run_id: str) -> list[dict]:
         with self.sessions() as session:
@@ -1601,6 +1586,8 @@ class WorkbenchStore:
         active = self._attempts.active(session, run.id)
         if active is None or active.id != context.attempt_id:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批不属于当前活动 Attempt")
+        if context.invocation_id is None and context.main_thread_id is None:
+            raise ShellApprovalError("shell_context_invalid", "Shell 缺少 Invocation 或主线程身份")
         if context.main_thread_id is not None and (
             context.main_thread_id != run.conversation_id or context.invocation_id is not None
         ):
@@ -1630,10 +1617,10 @@ class WorkbenchStore:
             raise ShellApprovalError("shell_context_invalid", "Shell 审批与当前 ExecutionSnapshot 不一致")
         return run
 
-    def validate_shell_context(self, context: ShellToolContext) -> None:
+    def validate_shell_context(self, context: ShellToolContext) -> str:
         """公开的 standing/审批共同上下文门禁。"""
         with self.sessions.begin() as session:
-            self._validate_shell_context(session, context)
+            return self._validate_shell_context(session, context).operation_id
 
     def reject_shell_approval(
         self,
@@ -1721,6 +1708,7 @@ class WorkbenchStore:
         return ShellToolContext(
             run_id=run_id,
             attempt_id=context["attempt"].id,
+            main_thread_id=context["run"].conversation_id,
             tool_call_id=tool_call_id,
             scope=scope,
             snapshot=frozen,
@@ -1901,6 +1889,7 @@ class WorkbenchStore:
                         session,
                         run.id,
                         attempt.id,
+                        exclude_calls=self._side_effects.call_ids(session, run.id, attempt.id),
                     )
                     # 已放行但缺少结果证据的调用转 unknown；已受理未放行的保持 accepted。
                     side_effects_unknown = self._side_effects.mark_open_unknown(

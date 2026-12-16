@@ -22,8 +22,9 @@
 
 FastAPI [Run 路由](../../app/backend/src/api/routes/runs.py)与 [DTO](../../app/backend/src/schemas.py)生产 HTTP 响应。本地 HTTP 客户端可使用[生成的 TypeScript 类型](../../packages/typescript/types/workbench-api.ts)。沿用工作台授权与请求关联，RunEvent v1 无变化。
 
-- `GET /api/workbench/runs/{run_id}/side-effects` 按受理顺序列出各 Attempt 的调用。`action_summary` 已脱敏，`result_summary` 只含结果字段和产物引用。`invocation_id` 在缺少真实关联时为空。旧 Attempt 可返回空列表，未知状态仍以 Attempt 为准。
+- `GET /api/workbench/runs/{run_id}/side-effects` 按受理顺序列出各 Attempt 的调用。`action_summary` 已脱敏，`result_summary` 只含结果字段和产物引用。新调用必须关联主或子 Invocation，`invocation_id` 仍允许历史记录返回空值。旧 Attempt 可返回空列表，未知状态仍以 Attempt 为准。
 - `POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` 接收 `actor`、`result` 和可选 `note`，返回该条记录。仅终态 Run 的未对账 `unknown` 可提交一次。跨 Run 或不存在返回 404，非终态、重复或非未知记录返回 409，空白对账人或非法结果返回 422。
+- 列表与结算的 404、结算的 409 使用 `WorkbenchErrorResponse`。两种结算入口的 422 兼容业务错误 `error` 和 FastAPI 校验错误 `detail`。例如单项提交空白 `actor` 返回 `error.code=side_effect_settlement_invalid`，非法 `result` 返回 `detail`。生成类型按两种响应的联合声明，客户端按字段区分。
 - 旧 `POST /api/workbench/runs/{run_id}/settle-unknown` 遇到未对账明细返回 409 `run_side_effect_settlement_required`。客户端应先逐项结算，再处理残余历史汇总。服务端先升级 [0034](../runbooks/0034-shell-side-effects.md)，旧客户端仍可读取 Run，不能用旧入口跳过明细。
 
 ### 工作台执行事件

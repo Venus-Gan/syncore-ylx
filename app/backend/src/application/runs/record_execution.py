@@ -99,7 +99,8 @@ async def execute_tool(
     release 存在时 tool.started 与副作用 started 已由同一放行事务提交，
     本函数只负责真实进程、结果证据与终态落定。
     """
-    run = journal.store.run_for_execution(request) if release is None else journal.store.get_run(request.run_id)
+    if release is None:
+        journal.store.run_for_execution(request)
     correlation = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
 
     async def emit(kind: str, *, extra=None, **payload: Any) -> None:
@@ -107,7 +108,7 @@ async def execute_tool(
             payload.setdefault("preview_bytes", {"stdout": 0, "stderr": 0})
             payload.setdefault("preview", _durable_preview())
         await journal.emit(
-            run,
+            request.run_id,
             kind,
             {**correlation, **payload},
             attempt_id=request.attempt_id,
@@ -193,6 +194,11 @@ async def execute_tool(
                 result.cancelled,
             ):
                 failure_code = "execution_terminal_mismatch"
+            elif failure_code == "execution_cancelled" and not (
+                result.cancelled or result.timed_out or result.unknown_side_effects or result.exit_code is None
+            ):
+                # cancel() 可能取回已正常退出的进程。调用方仍收到 CancelledError。
+                failure_code = None
 
         registered = False
         if failure_code in (None, "execution_cancelled"):
@@ -211,9 +217,8 @@ async def execute_tool(
                 stdout_spool=replace(result.stdout_spool, artifact_id=None) if result.stdout_spool else None,
                 stderr_spool=replace(result.stderr_spool, artifact_id=None) if result.stderr_spool else None,
             )
-        summary = _exit_summary(result)
-        if started:
-            await emit("execution.exited", **summary)
+        exit_payload = _exit_summary(result)
+        summary = dict(exit_payload)
         summary["sandbox"] = request.policy.mode
         summary["preview_bytes"] = {
             "stdout": len(result.stdout_preview.encode()),
@@ -224,6 +229,10 @@ async def execute_tool(
             summary["error"] = failure_code
         if errors:
             summary["spool_errors"] = sorted(errors)
+        # 首次持久化退出证据时一并结算。后续工具预览写入失败也不会丢失确定结果。
+        finish = _finish(summary)
+        if started:
+            await emit("execution.exited", extra=finish, **exit_payload)
         failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
         # 关联或终态不可信的输出不能作为本次调用的持久证据。
         preview = _durable_preview(
@@ -232,7 +241,7 @@ async def execute_tool(
         await emit(
             "tool.failed" if failed else "tool.completed",
             name="shell",
-            extra=_finish(summary),
+            extra=None if started else finish,
             preview=preview,
             **summary,
         )

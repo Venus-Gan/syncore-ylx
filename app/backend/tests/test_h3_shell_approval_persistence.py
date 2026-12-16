@@ -107,6 +107,7 @@ def _context(
     )
     return ShellToolContext(
         run_id=run.id,
+        main_thread_id=run.conversation_id,
         attempt_id=attempt.id,
         tool_call_id=tool_call_id,
         scope=scope,

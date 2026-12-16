@@ -4,7 +4,7 @@
 
 ## 2026-12-16 — H4 Shell 逐项对账
 
-- [工作台](history/agent-workbench/2026-12.md)通过 [0034](runbooks/0034-shell-side-effects.md) 记录每次放行和结果。[HTTP 契约](history/contracts/2026-12.md)增加按 Run 查看和单项结算，旧客户端无法用汇总入口清除未对账明细。
+- [工作台](history/agent-workbench/2026-12.md)通过 [0034](runbooks/0034-shell-side-effects.md) 记录每次放行和结果。[HTTP 契约](history/contracts/2026-12.md)增加按 Run 查看和单项结算，旧客户端无法用汇总入口清除未对账明细。修复放行前误报和退出结果丢失，生成类型覆盖对账冲突与校验错误。
 
 ## 2026-12-15 — H3 输出与编码证据修复
 

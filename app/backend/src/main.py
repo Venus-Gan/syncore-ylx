@@ -206,6 +206,11 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
         request_id = request_id or "req_" + uuid.uuid4().hex
         trace_id = trace_id or uuid.uuid4().hex
         started = time.perf_counter()
+
+        def request_log_ids() -> dict:
+            ids = getattr(request.state, "log_ids", {})
+            return {**ids, "operation_id": operation_id or ids.get("operation_id")}
+
         with log_context(request_id=request_id, operation_id=operation_id, trace_id=trace_id):
             try:
                 path = request.url.path
@@ -219,6 +224,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 logger.warning(
                     "request timed out",
                     extra={
+                        **request_log_ids(),
                         "event": "http.request_timeout",
                         "duration_ms": (time.perf_counter() - started) * 1000,
                         "context": {"method": request.method, "path": http_log_path(request.scope)},
@@ -232,6 +238,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
                 logger.exception(
                     "request failed",
                     extra={
+                        **request_log_ids(),
                         "event": "http.request_failed",
                         "duration_ms": (time.perf_counter() - started) * 1000,
                         "context": {"method": request.method, "path": http_log_path(request.scope)},
@@ -243,6 +250,7 @@ def create_app(settings: Settings | None = None, runtime=None) -> FastAPI:
             logger.info(
                 "request completed",
                 extra={
+                    **request_log_ids(),
                     "event": "http.request_completed",
                     "duration_ms": (time.perf_counter() - started) * 1000,
                     "context": {

@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
-from domain.side_effect import SideEffectResult
+from domain.side_effect import FileRelease, SideEffectResult
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning", *OUTPUT_EVENTS}
 TERMINAL_EVENT_TYPES = {"run.completed", "run.failed", "run.cancelled", "run.interrupted"}
@@ -38,7 +38,7 @@ class JournalStore(Protocol):
         attempt_id: str | None = None,
         *,
         allow_historical_attempt: bool = False,
-        extra_append: Callable[[Any], Exception | None] | SideEffectResult | None = None,
+        extra_append: Callable[[Any], Exception | None] | FileRelease | SideEffectResult | None = None,
     ) -> tuple[int, str, str] | None: ...
 
     def durable_events(self, run_id: str, after: int) -> Iterable[Any]: ...
@@ -83,12 +83,13 @@ class EventJournal:
         *,
         attempt_id: str | None = None,
         allow_historical_attempt: bool = False,
-        extra_append: Callable[[Any], Exception | None] | SideEffectResult | None = None,
+        extra_append: Callable[[Any], Exception | None] | FileRelease | SideEffectResult | None = None,
     ) -> dict:
         """提交 durable 事件并广播。
 
-        extra_append 在同一写事务内执行，供副作用账本把结果事实与对应 RunEvent
-        一起提交。抛异常时整笔回滚，返回拒绝原因时只提交拒绝状态，不发布事件。
+        extra_append 回调和 RunEvent 共享事务，异常整体回滚，拒绝时只提交拒绝状态。
+        SideEffectResult 首次结算与事件一起提交。历史补证或重复结果使 Store 返回 None，
+        此时返回 {}，不写入缓冲区也不广播。
         """
         run_id = run if isinstance(run, str) else run.id
         durable = event_type not in DURABLE_EXCLUSIONS

@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
-from application.runs.ports import RuntimeAdapter
+from application.runs.ports import RuntimeAdapter, file_release
 from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
@@ -23,6 +23,8 @@ from application.sqlite_write_worker import (
     run_sqlite_write,
 )
 from domain.execution import ACTIVE_STATUSES, TERMINAL_STATUSES
+from domain.run_attempts import ClaimedResume, ResumeDecision
+from domain.side_effect import FileRelease, tool_result_unknown
 from domain.toolchain import SYSTEM_BIN_DIRS, ToolchainGrant
 from errors import WorkbenchError
 from logging_setup import current_request_ids, log_context, request_log_context
@@ -41,6 +43,8 @@ class ExecutionLoopStore(Protocol):
     def current_attempt_id(self, run_id: str) -> str | None: ...
 
     def has_unsettled_side_effects(self, run_id: str, attempt_id: str) -> bool: ...
+
+    def attempt_unknown_side_effects(self, attempt_id: str) -> bool: ...
 
     def get_runtime_identity(
         self,
@@ -153,7 +157,7 @@ class _ToolOutcome:
         self.pending.discard(key)
         if payload.get("name") == "ask_expert":
             return
-        self.unknown |= bool(payload.get("unknown_side_effects")) or payload.get("error_code") == "tool_incomplete"
+        self.unknown |= tool_result_unknown(payload)
         # 审批恢复流可能附带无实际调用 ID 的 index 占位投影，不能用它证明自修。
         attributed = bool(call_id) and not call_id.startswith("index:")
         if kind == "tool.completed" and not attributed:
@@ -259,7 +263,7 @@ class ExecutionLoop:
         self._approval_request_ids: dict[str, tuple[str | None, str | None]] = {}
         self.closing = False
 
-    def start_run(self, run_id: str, message: str, resume_decision: str | None = None) -> None:
+    def start_run(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None = None) -> None:
         if run_id in self.tasks and not self.tasks[run_id].done():
             raise WorkbenchError("run_already_active", "Run 已在执行")
         task = asyncio.create_task(self._execute(run_id, message, resume_decision))
@@ -280,11 +284,16 @@ class ExecutionLoop:
         finally:
             self.tasks.pop(run.id, None)
 
-    async def _execute(self, run_id: str, message: str | None, resume_decision: str | None) -> None:
+    async def _execute(self, run_id: str, message: str | None, resume_decision: ResumeDecision | None) -> None:
         context = self.store.execution_context_for_run(run_id)
         run = context["run"]
         attempt = context["attempt"]
-        if isinstance(resume_decision, dict) and resume_decision.get("attempt_id", attempt.id) != attempt.id:
+        if resume_decision is not None and (
+            run.status != "waiting_for_approval"
+            or not isinstance(resume_decision, (ClaimedResume, str))
+            or (isinstance(resume_decision, ClaimedResume) and resume_decision.attempt_id != attempt.id)
+            or (isinstance(resume_decision, str) and attempt.attempt_no != 1)
+        ):
             # 领取后可能已经中断并重试，旧授权不能启动新的 Attempt。
             self.tasks.pop(run_id, None)
             return
@@ -295,7 +304,7 @@ class ExecutionLoop:
             )
 
     async def _execute_snapshot(
-        self, run, attempt, snapshot, message: str | None, resume_decision: str | None, *, toolchain
+        self, run, attempt, snapshot, message: str | None, resume_decision: ResumeDecision | None, *, toolchain
     ) -> None:
         expert = self.store.get_runtime_identity(
             snapshot.runtime_id,
@@ -366,10 +375,30 @@ class ExecutionLoop:
             memory_namespace=memory_namespace,
             allow_ask_expert=snapshot.scope_kind == "workspace",
         )
-        await self._execute_run(run, runtime_request, message, resume_decision, attempt_id=attempt.id)
+
+        async def release(thread_id: str, payload: dict, arguments_hash: str) -> None:
+            if (
+                thread_id != run.conversation_id
+                or not isinstance(resume_decision, ClaimedResume)
+                or resume_decision.decision != "approve"
+            ):
+                raise WorkbenchError("approval_target_mismatch", "文件写缺少当前主调用审批")
+            await self.journal.emit(
+                run,
+                "tool.started",
+                payload,
+                attempt_id=attempt.id,
+                extra_append=FileRelease(resume_decision.interrupt_id, arguments_hash),
+            )
+
+        token = file_release.set(release)
+        try:
+            await self._execute_run(run, runtime_request, message, resume_decision, attempt_id=attempt.id)
+        finally:
+            file_release.reset(token)
 
     async def _execute_run(
-        self, run, runtime_request, message: str | None, resume_decision: str | None, *, attempt_id: str
+        self, run, runtime_request, message: str | None, resume_decision: ResumeDecision | None, *, attempt_id: str
     ) -> None:
         initial = resume_decision is None
         started = time.perf_counter()
@@ -727,6 +756,8 @@ class ExecutionLoop:
         # 所有终态都不能保留可消费的 Shell 升级审批。
         await run_sqlite_write(self.write_worker, lambda: self.store.cancel_shell_approvals(run.id))
         if target == "failed":
+            if self.store.attempt_unknown_side_effects(attempt_id):
+                payload["unknown_side_effects"] = True
             logger.error("run failed", extra={"event": "run.failed", "error_code": "RUN_FAILED"})
         await self.journal.emit(
             run,

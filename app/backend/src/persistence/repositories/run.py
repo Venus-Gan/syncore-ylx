@@ -28,6 +28,7 @@ from domain.execution import (
     run_transition_sources,
 )
 from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES, ACTIVE_INVOCATION_STATUSES
+from domain.side_effect import tool_result_unknown
 from errors import ConflictError, WorkbenchError
 
 
@@ -522,16 +523,23 @@ class EventRepository:
                 RunEventRecord.seq,
                 RunEventRecord.type,
                 RunEventRecord.payload,
-                RunEventRecord.attempt_id,
             )
             .where(
                 RunEventRecord.run_id == run_id,
+                RunEventRecord.attempt_id == attempt_id if attempt_id is not None else True,
                 RunEventRecord.type.in_(
                     (
                         "tool.started",
                         "tool.completed",
                         "tool.failed",
                         "tool.cancelled",
+                        "invocation.tool.started",
+                        "invocation.tool.completed",
+                        "invocation.tool.failed",
+                        "invocation.tool.cancelled",
+                        "invocation.failed",
+                        "invocation.cancelled",
+                        "invocation.timed_out",
                         "run.interrupted",
                         "run.unknown_side_effects_settled",
                     )
@@ -539,27 +547,32 @@ class EventRepository:
             )
             .order_by(RunEventRecord.seq)
         )
-        open_calls: set[str] = set()
+        open_calls: set[tuple[str | None, str]] = set()
         flagged = False
-        for seq, event_type, payload, event_attempt_id in rows:
-            if attempt_id is not None and event_attempt_id != attempt_id:
-                continue
+        for seq, event_type, payload in rows:
             data = payload if isinstance(payload, dict) else {}
             if event_type == "run.unknown_side_effects_settled":
                 open_calls.clear()
                 flagged = False
                 continue
-            if exclude_calls and (event_type == "run.interrupted" or data.get("tool_call_id") in exclude_calls):
+            child = event_type.startswith("invocation.")
+            if (
+                not child
+                and exclude_calls
+                and (event_type == "run.interrupted" or data.get("tool_call_id") in exclude_calls)
+            ):
                 # 逐项结算后仅复核其余调用，Run 自身的汇总事件不能反过来覆盖明细。
                 continue
-            if data.get("unknown_side_effects") is True or data.get("error_code") == "tool_incomplete":
+            if tool_result_unknown(data):
                 flagged = True
             call_id = str(data.get("tool_call_id") or data.get("call_id") or f"seq:{seq}")
+            key = (str(data.get("invocation_id")) if child else None, call_id)
+            event_type = event_type.removeprefix("invocation.")
             if event_type == "tool.started":
-                open_calls.add(call_id)
+                open_calls.add(key)
             elif event_type in ("tool.completed", "tool.failed", "tool.cancelled"):
-                open_calls.discard(call_id)
-        return sorted(open_calls), flagged
+                open_calls.discard(key)
+        return sorted(f"{inv}:{call}" if inv else call for inv, call in open_calls), flagged
 
     def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
         query = (

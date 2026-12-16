@@ -125,13 +125,13 @@ def _start(client, operation=OPERATION, *, message="private-input"):
     return response, response.json()["run"]
 
 
-def _assert_correlation(record, response, run, operation=OPERATION):
+def _assert_correlation(record, response, run, operation=OPERATION, *, attempt_index=0):
     assert record["request_id"] == response.headers["x-request-id"]
     assert record["trace_id"] == response.headers["x-trace-id"]
     assert record["operation_id"] == operation
     assert record["run_id"] == run["id"]
     assert record["conversation_id"] == run["conversation_id"]
-    assert record["attempt_id"] == run["attempts"][0]["id"]
+    assert record["attempt_id"] == run["attempts"][attempt_index]["id"]
 
 
 @pytest.mark.parametrize(
@@ -315,3 +315,43 @@ def test_request_logs_keep_host_routes_without_arbitrary_path_values(client, set
     client.get(path)
     paths = [r["context"]["path"] for r in _logs(settings, "private-") if r["event"] == "http.request_completed"]
     assert "/api/health" in paths and path in paths
+
+
+def test_approval_decision_logs_the_claimed_attempt_across_retry(settings):
+    from test_g2a_security_hitl import approval_event
+
+    class ApprovalRuntime(FakeRuntime):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            if not resume_decision:
+                yield approval_event(action_id=f"ask-{expert.event_attempt_id}")
+
+    with authorized_client(create_test_app(settings, runtime=ApprovalRuntime(settings))) as client:
+        _, run = _start(client, message="private-input 请求审批")
+        path = f"/api/workbench/runs/{run['id']}"
+
+        def wait_status(target):
+            deadline = time.monotonic() + 5
+            while (current := client.get(path).json())["status"] != target:
+                assert time.monotonic() < deadline, current["status"]
+                time.sleep(0.01)
+            return current
+
+        wait_status("waiting_for_approval")
+        first = client.post(f"{path}/approval", json={"decision": "reject"})
+        assert first.status_code == 200
+        wait_status("succeeded")
+        assert client.post(f"{path}/retry").status_code == 202
+        retried = wait_status("waiting_for_approval")
+        for body in ({}, {"interrupt_id": "ask-" + run["attempts"][0]["id"]}):
+            stale = client.post(f"{path}/approval", json={"decision": "approve", **body})
+            assert stale.status_code == 409 and stale.json()["error"]["code"] == "approval_target_mismatch"
+            assert client.get(path).json() == retried
+        second = client.post(
+            f"{path}/approval", json={"decision": "reject", "interrupt_id": "ask-" + retried["attempts"][1]["id"]}
+        )
+        assert second.status_code == 200
+        wait_status("succeeded")
+        records = [r for r in _logs(settings, "private-input", "approved body") if r["event"] == "run.approval_decided"]
+        assert len(records) == 2
+        _assert_correlation(records[0], first, run)
+        _assert_correlation(records[1], second, retried, attempt_index=1)

@@ -147,7 +147,7 @@ marketplace
 | 所有者 | 路径与保留策略 | 关联方式 |
 | --- | --- | --- |
 | Rust Shell（仅 D0） | `logs/desktop.jsonl`，取得独占锁后清空旧内容，只保留本次启动的生命周期事件 | 同一次启动共用 `operation_id` 与 `trace_id`。每次探活分配独立 `request_id`，`desktop.host.ready` 用这三个字段关联 Host 的成功探活，并在 `context.port` 记录动态端口 |
-| Python Host（D0 和 staging） | `logs/workbench.jsonl`，按 10 MiB 轮转，最多保留 5 个备份 | HTTP 请求按请求与追踪标识定位。Run 事件再按 `operation_id`、`conversation_id`、`run_id`、`attempt_id` 关联，子调用适用时带 `invocation_id` |
+| Python Host（D0 和 staging） | `logs/workbench.jsonl`，按 10 MiB 轮转，最多保留 5 个备份 | HTTP 请求按请求与追踪标识定位。Run 事件再按 `operation_id`、`conversation_id`、`run_id`、`attempt_id` 关联，子调用适用时带 `invocation_id`。`run.approval_decided` 使用已领取审批的 Attempt，保留本次 HTTP 决策请求的关联标识 |
 
 D0 壳的探活与两条桌面验收路径的共享 HTTP/SSE 客户端遵循[关联标识传播契约](../../packages/contracts/correlation/README.md)。`X-Operation-ID` 传递操作标识，W3C `traceparent` 传递追踪上下文，每次 HTTP 请求独立生成 `X-Request-ID`。验收按客户端实际发送的标识匹配 Host 日志，并核对方法、路径和状态码。
 

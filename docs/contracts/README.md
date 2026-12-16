@@ -18,6 +18,10 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 工作台审批目标
+
+`POST /api/workbench/runs/{run_id}/approval` 使用审批卡返回的 `approval_id` 作为 `interrupt_id`，并可提交 `expected_action_hash`。Web 已传两者。通用审批仅在首个 Attempt 的首次审批兼容同时省略两者，之后至少提交一个。目标缺失或中断不符返回 409 `approval_target_mismatch`，摘要不符返回 409 `approval_hash_mismatch`。客户端应重新读取当前审批卡并由用户核对。Shell 仍要求精确的 `expected_action_hash`。请求和响应结构不变。
+
 ### Shell 逐项对账
 
 FastAPI [Run 路由](../../app/backend/src/api/routes/runs.py)与 [DTO](../../app/backend/src/schemas.py)生产 HTTP 响应。本地 HTTP 客户端可使用[生成的 TypeScript 类型](../../packages/typescript/types/workbench-api.ts)。沿用工作台授权与请求关联，RunEvent v1 无变化。

@@ -1,0 +1,23 @@
+"""仅在 Octop 确实调用文件工具时领取单项放行。"""
+
+from langchain.agents.middleware import AgentMiddleware
+from octop_harness.middleware.runtime import current_configurable
+
+from application.runs.ports import file_release
+from domain.policy import HITL_TOOL_NAMES
+from domain.side_effect import file_arguments_hash
+from errors import WorkbenchError
+from runtime_events import tool_started_payload
+
+
+class FileReleaseMiddleware(AgentMiddleware):
+    async def awrap_tool_call(self, request, handler):
+        call = request.tool_call
+        if call["name"] in HITL_TOOL_NAMES:
+            release = file_release.get()
+            if release is None:
+                raise WorkbenchError("approval_target_mismatch", "缺少文件工具放行上下文")
+            thread_id = current_configurable(request).get("thread_id")
+            payload = tool_started_payload(call["name"], call["id"], call["args"])
+            await release(thread_id, payload, file_arguments_hash(call["args"]))
+        return await handler(request)

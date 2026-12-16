@@ -331,6 +331,11 @@ async def test_execution_loop_finalizes_change_set_before_terminal_event():
         def current_attempt_id(self, run_id):
             return "attempt-1"
 
+        def attempt_unknown_side_effects(self, attempt_id):
+            assert self.status == "failed"
+            assert attempt_id == "attempt-1"
+            return False
+
         def cancel_pending_approvals(self, run_id):
             return None
 

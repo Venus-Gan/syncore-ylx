@@ -36,7 +36,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-16 H4-R1-S2 文件写和主子调用
 
-[文件写与恢复](../app/backend/tests/test_h4_r1_s2_file_and_invocation_side_effects.py)、[真实 Octop 回环](../app/backend/tests/test_g2a_security_hitl.py)和[专家调用树](../app/backend/tests/test_h2_f05_ask_expert.py)覆盖审批、放行、结果事务、取消、重启隔离和迟到证据。Linux 隔离库后端全量 1068 项通过，定向回归 703 项通过，两组均有 3 项 S8 示例工具用例因工作树内的虚拟环境不符合工具链要求而跳过。公共契约 32 项通过。Ruff check、文档、架构和跨平台检查通过。格式检查仅报告既有 `test_h4_p1_instance_admission.py:641`。无新增迁移、HTTP、SSE 或日志字段。未执行生产迁移、部署、外部模型或 Windows/macOS 验证。显式 Resume 与 Replay 留给 #22。
+[文件写与恢复](../app/backend/tests/test_h4_r1_s2_file_and_invocation_side_effects.py)、[真实 Octop 回环](../app/backend/tests/test_g2a_security_hitl.py)、[专家调用树](../app/backend/tests/test_h2_f05_ask_expert.py)和[审批日志](../app/backend/tests/test_host_logging.py)覆盖逐项 handler 放行、事件事务回滚、崩溃窗口、迟到证据及跨 Retry 审批身份。Linux 隔离库后端全量 1080 项通过，3 项 S8 示例测试因虚拟环境位于可写工作树而跳过，另用工作树外同锁环境运行这 3 项均通过。后端定向回归 256 项、Web 审批卡与事件消费 53 项、公共契约 32 项通过。OpenAPI 与 TypeScript 重新生成无差异。Ruff check、文档、架构和跨平台检查通过。格式检查仅报告既有 `test_h4_p1_instance_admission.py:641`。无新增迁移或公共字段。未执行生产迁移、部署、外部模型或 Windows/macOS 验证。显式 Resume 与 Replay 留给 #22。
 
 ### 2026-12-16 H4-R1-S1 Shell 逐项对账
 

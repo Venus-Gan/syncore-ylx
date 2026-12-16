@@ -10,6 +10,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, cast
 
+
+@dataclass(frozen=True, slots=True)
+class ClaimedResume:
+    """仅本次领取可用的恢复身份。旧字符串只兼容决策转换，不能授权文件写。"""
+
+    attempt_id: str
+    interrupt_id: str
+    decision: str
+    action_requests: int
+    answer: str | None = None
+
+
+ResumeDecision = ClaimedResume | str
+
+
 AttemptStatus = Literal[
     "pending",
     "running",

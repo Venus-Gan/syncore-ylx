@@ -170,8 +170,11 @@ sequenceDiagram
     Run-->>Web: approval.required，Run 等待
     Web->>API: POST /runs/{run_id}/approval
     API->>Run: 提交 decision
-    Note over Run: 批准文件操作时领取审批并提交 started
+    Note over Run: 领取审批，文件动作仍为 accepted
     Run->>Octop: manager.resume_hitl(...)
+    Octop->>Run: 每个文件 handler 调用前复核身份和参数摘要
+    Note over Run: 同事务提交 started 和 tool.started
+    Run-->>Octop: 提交成功才允许执行该项
     Octop-->>Run: 后续事件
     Note over Run: 工具结果和文件账本同事务提交
     Run-->>Web: 同一 Run 的后续 SSE
@@ -195,7 +198,7 @@ stateDiagram-v2
     end note
 ```
 
-Shell 和文件工具复用同一账本。`write_file`、`edit_file`、`delete` 在创建待审批记录时逐项受理，批准时才放行。拒绝、过期或中断时，未放行的意图保留 `accepted`。`tool.started` 可能来自参数投影，不能单独证明文件操作已获准执行。只有 `unknown` 可按[逐项对账契约](../../contracts/README.md#shell-逐项对账)追加人工结论。
+Shell 和文件工具复用同一账本。`write_file`、`edit_file`、`delete` 在创建待审批记录时逐项受理。审批领取只恢复本次中断。Octop [文件中间件](../../../app/backend/src/runtime/octop/file_release.py)在每个 handler 前经 Journal 复核主线程、Attempt、审批和参数摘要，放行记录与 `tool.started` 一起提交，失败则整笔回滚并阻止执行。参数投影和结果投影都不补发文件启动事件。拒绝、过期或中断时，未放行的意图保留 `accepted`。只有 `unknown` 可按[逐项对账契约](../../contracts/README.md#shell-逐项对账)追加人工结论。
 
 ```mermaid
 sequenceDiagram
@@ -386,6 +389,8 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
 - H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。Expert 更新按名称、提示词和执行配置代次决定是否重配，WorkspaceExpert 更新、同步和归档按事务返回的变更标志决定是否关闭旧 runtime。即使调用方已取消，这些提交后动作也在锁内完成。
 - Run 进入 `running` 时按 Run、Attempt 和会话线程建立主 Invocation。Host 直调可在首次受理时建立同一身份。普通 HITL 复用主调用，Retry 创建独立身份。`ask_expert` 在创建子调用的写事务内复核活动 Attempt 和主线程。
+- [审批目标](../../contracts/README.md#工作台审批目标)绑定当前中断。恢复载荷 `ClaimedResume` 固定原 Attempt 和中断 ID。旧字符串仅兼容首个 Attempt 等待中的决策转换，不能授权文件写。
+- 普通工具异常退出时，终态事务按 Attempt 检查未闭合调用和 `tool_incomplete`。子工具按 Invocation 分开核对。重启时即使父工具已闭合，已中断的子调用或缺结果事件仍阻止 Retry。启动时同时清除终态 Run 残留的待决和已领取 Shell 审批。
 - 文件动作优先使用原工具调用 ID。Octop 中断省略 ID 时按工具名和完整参数匹配唯一待执行调用。单项审批可沿用稳定中断 ID，批量审批缺少唯一身份时拒绝。账本只保存工具名、动作哈希和结果摘要。
 - 升级审批与 `accepted` 同事务。过期时仅提交 `expired`，不发布启动事件。standing 命令在放行事务内受理。启动恢复将已放行但无可靠结果的调用逐项标为 `unknown`，保留未放行意图和已提交结果。取消时仍有未决调用则中断 Run。对账保留原结果，所有明细和其他未知事实结清前禁止 Retry。
 - 首次 Shell 升级审批在共享 worker 内查询既有审批，复核 `action_hash` 或校验冻结上下文并创建审批。写单元成功返回审批 ID 后，Agent 才在事件循环触发中断。等待期间取消会等到事务落定再传播，取消或写入失败均不触发中断。
@@ -425,6 +430,7 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 
 ## 9. 可观测性与配置
 
+- Host 的 `run.approval_decided` 取已领取审批的 `attempt_id`，沿用审批请求的 `request_id` 和 `trace_id`，不记录回答或文件正文。
 - 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。
 - Linux bwrap 通过 `syncore.workbench.execution` 写入 Host JSONL：终态关联 operation/run/attempt，`context` 白名单保留 execution/tool call、策略摘要、退出码与未知副作用标志，不记录命令、环境值或输出。
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。

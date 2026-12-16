@@ -6,6 +6,7 @@ import threading
 import time
 from contextlib import closing
 
+import pytest
 from conftest import authorized_client, create_test_app, operation_id
 from sqlalchemy import select
 
@@ -60,6 +61,16 @@ class AskExpertRuntime(FakeRuntime):
                         "duration_ms": 0,
                     },
                 }
+                if self.child_error_after_tool_start == "incomplete":
+                    yield {
+                        "type": "tool.failed",
+                        "payload": {
+                            "tool_call_id": "child-call",
+                            "name": "write_file",
+                            "error_code": "tool_incomplete",
+                        },
+                    }
+                    return
                 raise RuntimeError("child tool result lost")
             if self.child_unsettled_tool:
                 yield {
@@ -590,9 +601,10 @@ def test_ask_expert_timeout_is_explicit_and_does_not_mask_parent_result(settings
         assert client.get(f"/api/workbench/runs/{run['id']}").json()["status"] == "succeeded"
 
 
-def test_ask_expert_unknown_child_side_effect_interrupts_parent_run(settings):
+@pytest.mark.parametrize("failure", [True, "incomplete"])
+def test_ask_expert_unknown_child_side_effect_interrupts_parent_run(settings, failure):
     runtime = AskExpertRuntime(settings)
-    runtime.child_error_after_tool_start = True
+    runtime.child_error_after_tool_start = failure
     app = create_test_app(settings, runtime=runtime)
     with authorized_client(app) as client:
         bootstrap = client.get("/api/workbench/bootstrap").json()

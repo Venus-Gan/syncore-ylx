@@ -722,7 +722,7 @@ async def test_shell_approval_cancelled_after_decision_commit_still_resumes():
 
     class ShellDecisions:
         def pending(self, run_id):
-            return {"tool_call_id": "tool-call-1"}
+            return {"tool_call_id": "tool-call-1", "approval_id": "approval-1"}
 
         async def decide(self, run_id, tool_call_id, decision, expected_action_hash):
             raise SQLiteWriteSettledCancelled({"status": "claimed"})
@@ -744,7 +744,7 @@ async def test_shell_approval_cancelled_after_decision_commit_still_resumes():
             expected_action_hash="hash-1",
             expected_interrupt_id=None,
         )
-    assert control.calls == [("run-1", "approve", None, None, None)]
+    assert control.calls == [("run-1", "approve", None, None, "approval-1")]
 
 
 @pytest.mark.asyncio

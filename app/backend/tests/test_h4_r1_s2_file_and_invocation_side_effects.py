@@ -5,13 +5,25 @@ import asyncio
 import pytest
 from conftest import create_test_app
 from test_g2a_security_hitl import approval_event
-from test_h3_shell_approval_persistence import _context, _store_run
+from test_h3_shell_approval_persistence import _context, _request, _store_run
 from test_h4_r1_shell_side_effect_windows import _release_before_spawn
 
 from application.runs.journal import EventJournal
-from domain.side_effect import SideEffectError, SideEffectSettlement
+from application.runs.ports import file_release
+from domain.side_effect import FileRelease, SideEffectError, SideEffectSettlement, file_arguments_hash
 from errors import WorkbenchError
 from runtime_fake import FakeRuntime
+
+
+def _release(store, run, call_id="hitl-1", tool="write_file", args=None, interrupt="hitl-1"):
+    args = args or {"file_path": "/notes.txt", "content": "approved body"}
+    return store.append_event(
+        run.id,
+        "tool.started",
+        {"name": tool, "tool_call_id": call_id, "status": "started"},
+        attempt_id=store.current_attempt_id(run.id),
+        extra_append=FileRelease(interrupt, file_arguments_hash(args)),
+    )
 
 
 @pytest.mark.asyncio
@@ -29,9 +41,17 @@ async def test_file_release_and_result_share_the_main_invocation(tmp_path):
     assert accepted["action_hash"] == approval["action_hash"]
     assert "approved body" not in str(accepted)
     store.claim_approval(run.id, "approve")
+    assert store.side_effects_for_run(run.id) == [accepted]
+    store.transition(run.id, "waiting_for_approval", "running")
+    with pytest.raises(WorkbenchError) as changed:
+        _release(store, run, args={"file_path": "/notes.txt", "content": "different"})
+    assert changed.value.code == "approval_target_mismatch"
+    _release(store, run)
     [started] = store.side_effects_for_run(run.id)
     assert started["status"] == "started"
-    store.transition(run.id, "waiting_for_approval", "running")
+    [released] = [event for event in store.durable_events(run.id, 0) if event.type == "tool.started"]
+    assert released.type == "tool.started" and released.attempt_id == attempt
+    assert released.payload["tool_call_id"] == accepted["tool_call_id"]
     journal = EventJournal(store, snapshot_provider=store.snapshot)
     payload = {"name": "write_file", "tool_call_id": "hitl-1"}
     await journal.emit(
@@ -65,6 +85,12 @@ async def test_file_result_or_missing_evidence_through_coordinator(settings, too
                 event["internal"]["request"]["action_requests"][0]["tool_call_id"] = "file-call"
                 yield event
                 return
+            release = file_release.get()
+            await release(
+                conversation_id,
+                {"name": tool, "tool_call_id": "file-call", "status": "started"},
+                file_arguments_hash({"file_path": "/notes.txt", "content": "approved body"}),
+            )
             entered.set()
             if result == "cancel":
                 await asyncio.Event().wait()
@@ -93,12 +119,14 @@ async def test_file_result_or_missing_evidence_through_coordinator(settings, too
             assert not store.attempt_unknown_side_effects(effect["attempt_id"])
 
 
-@pytest.mark.parametrize("incomplete", [False, True])
+@pytest.mark.parametrize("incomplete", [False, True, "exception"])
 async def test_missing_ordinary_tool_keeps_legacy_unknown_flag(settings, incomplete):
     class MissingRuntime(FakeRuntime):
         async def stream(self, *args):
             payload = {"name": "read_file", "tool_call_id": "read"}
             yield {"type": "tool.started", "payload": payload}
+            if incomplete == "exception":
+                raise RuntimeError("stream broke")
             if incomplete:
                 yield {"type": "tool.failed", "payload": {**payload, "error_code": "tool_incomplete"}}
 
@@ -111,9 +139,11 @@ async def test_missing_ordinary_tool_keeps_legacy_unknown_flag(settings, incompl
         [attempt] = store.attempts_for_run(run.id)
         assert attempt.status == ("failed" if incomplete else "interrupted")
         assert attempt.unknown_side_effects
+        assert store.durable_events(run.id, 0)[-1].payload["unknown_side_effects"] is True
         assert store.side_effects_for_run(run.id) == []
-        with pytest.raises(WorkbenchError, match="未知副作用"):
+        with pytest.raises(WorkbenchError) as exc:
             store.retry_run(run.id)
+        assert exc.value.code == "run_unknown_side_effects"
 
 
 async def test_late_evidence_is_idempotent_and_cannot_settle_or_retarget_retry(tmp_path):
@@ -121,6 +151,8 @@ async def test_late_evidence_is_idempotent_and_cannot_settle_or_retarget_retry(t
     old = store.current_attempt_id(run.id)
     store.create_pending_approval(run, approval_event(), attempt_id=old)
     store.claim_approval(run.id, "approve")
+    store.transition(run.id, "waiting_for_approval", "running")
+    _release(store, run)
     assert store.interrupt_active_runs() == 1
     [unknown] = store.side_effects_for_run(run.id)
     assert unknown["status"] == "unknown"
@@ -135,6 +167,8 @@ async def test_late_evidence_is_idempotent_and_cannot_settle_or_retarget_retry(t
     with pytest.raises(WorkbenchError):
         store.claim_approval(run.id, "approve", expected_interrupt_id="hitl-1")
     store.claim_approval(run.id, "approve", expected_interrupt_id="next")
+    store.transition(run.id, "waiting_for_approval", "running")
+    _release(store, run, interrupt="next")
     journal = EventJournal(store, snapshot_provider=store.snapshot)
     seq = store.get_run(run.id).seq
 
@@ -169,6 +203,10 @@ def test_one_approval_covers_each_file_call_and_settles_independently(tmp_path):
     actions.append({"name": "delete", "tool_call_id": "delete-B", "args": {"file_path": "/old"}})
     store.create_pending_approval(run, event)
     store.claim_approval(run.id, "approve")
+    store.transition(run.id, "waiting_for_approval", "running")
+    _release(store, run, "write-A")
+    assert [r["status"] for r in store.side_effects_for_run(run.id)] == ["started", "accepted"]
+    _release(store, run, "delete-B", "delete", {"file_path": "/old"})
     first, second = store.side_effects_for_run(run.id)
     assert (first["tool"], second["tool"]) == ("write_file", "delete")
     assert first["status"] == second["status"] == "started"
@@ -210,20 +248,23 @@ def test_restart_isolates_unclosed_child_from_the_new_attempt(tmp_path):
     assert store.interrupt_active_runs() == 0
 
 
-async def test_delayed_claimed_resume_cannot_run_inside_retry(tmp_path, settings):
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_delayed_claimed_resume_cannot_run_inside_retry(tmp_path, settings, legacy):
     from coordinator import RunCoordinator
 
     store, run, _ = _store_run(tmp_path)
     store.create_pending_approval(run, approval_event())
     store.claim_approval(run.id, "approve")
     resume = store.claimed_resume(run.id)
+    store.transition(run.id, "waiting_for_approval", "running")
+    _release(store, run)
     store.interrupt_active_runs()
     [row] = store.side_effects_for_run(run.id)
     store.settle_side_effect(row["id"], run_id=run.id, settlement=SideEffectSettlement("user", "handled"))
     store.retry_run(run.id)
     coordinator = RunCoordinator(store, FakeRuntime(settings))
     try:
-        coordinator.start_run(run.id, None, resume)
+        coordinator.start_run(run.id, None, "approve" if legacy else resume)
         await asyncio.wait_for(coordinator.tasks[run.id], 5)
         assert store.get_run(run.id).status == "pending"
         assert len(store.invocations_for_run(run.id)) == 1
@@ -240,6 +281,7 @@ async def test_file_event_rejection_rolls_back_ledger_and_publication(tmp_path):
     store.create_pending_approval(run, approval_event())
     store.claim_approval(run.id, "approve")
     store.transition(run.id, "waiting_for_approval", "running")
+    _release(store, run)
     with store.engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE TRIGGER reject_result BEFORE INSERT ON run_events WHEN NEW.type = 'tool.completed' "
@@ -291,3 +333,77 @@ async def test_late_verified_shell_exit_only_supplements_original_unknown(tmp_pa
     assert row["result_summary"]["exit_code"] == 0
     assert store.attempt_unknown_side_effects(execution.attempt_id)
     assert not journal.buffers[run.id]
+
+
+@pytest.mark.parametrize("event_only", [False, True])
+def test_restart_preserves_unknown_child_after_parent_tool_closes(tmp_path, event_only):
+    store, run, _ = _store_run(tmp_path)
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+    parent = {"name": "ask_expert", "tool_call_id": "parent"}
+    store.append_event(run.id, "tool.started", parent, attempt_id=attempt)
+    child = store.create_invocation(
+        run_id=run.id,
+        attempt_id=attempt,
+        main_thread_id=run.conversation_id,
+        invocation_thread_id="child",
+        status="running",
+    )
+    if event_only:
+        store.append_event(
+            run.id,
+            "invocation.tool.failed",
+            {"tool_call_id": "parent", "invocation_id": child.id, "error_code": "tool_incomplete"},
+            attempt_id=attempt,
+        )
+    store.update_invocation(child.id, status="succeeded" if event_only else "interrupted", ended=True)
+    store.append_event(run.id, "tool.failed", parent, attempt_id=attempt)
+    assert store.interrupt_active_runs() == 1
+    assert store.attempt_unknown_side_effects(attempt)
+    with pytest.raises(WorkbenchError) as exc:
+        store.retry_run(run.id)
+    assert exc.value.code == "run_unknown_side_effects"
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_restart_cancels_shell_approval_even_after_terminal_commit(tmp_path, claimed):
+    store, run, _ = _store_run(tmp_path)
+    context = _context(store, run)
+    request = _request(context)
+    store.create_shell_approval(request, context)
+    if claimed:
+        store.claim_shell_approval(request, context)
+    store.transition(run.id, "pending", "failed")
+    assert store.interrupt_active_runs() == 0
+    assert store.shell_approval(run.id, context.tool_call_id)["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_untargeted_decision_cannot_claim_another_approval(tmp_path, retry):
+    store, run, _ = _store_run(tmp_path)
+    store.create_pending_approval(run, approval_event())
+    store.claim_approval(run.id, "reject")
+    if retry:
+        store.interrupt_active_runs()
+        store.retry_run(run.id)
+    else:
+        store.transition(run.id, "waiting_for_approval", "running")
+    current = store.get_run(run.id)
+    fresh = store.create_pending_approval(current, approval_event(action_id="fresh"))
+    with pytest.raises(WorkbenchError) as exc:
+        store.claim_approval(run.id, "approve")
+    assert exc.value.code == "approval_target_mismatch"
+    assert store.pending_approval_payload(run.id) == fresh
+    assert store.claim_approval(run.id, "approve", expected_action_hash=fresh["action_hash"]) == "fresh"
+
+
+def test_crash_after_claim_before_handler_does_not_require_settlement(tmp_path):
+    store, run, _ = _store_run(tmp_path)
+    store.create_pending_approval(run, approval_event())
+    store.claim_approval(run.id, "approve")
+    assert store.interrupt_active_runs() == 1
+    [effect] = store.side_effects_for_run(run.id)
+    assert effect["status"] == "accepted" and effect["started_at"] is None
+    assert not store.attempt_unknown_side_effects(effect["attempt_id"])
+    store.retry_run(run.id)
+    assert effect["attempt_id"] != store.current_attempt_id(run.id)

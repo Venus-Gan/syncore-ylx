@@ -41,7 +41,7 @@ from domain.execution import (
 from domain.execution_events import check_execution_event, check_execution_ids
 from domain.ownership import RuntimeScope, WorkspaceExpertExecution
 from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, policy_hash, workspace_sandbox_policy
-from domain.run_attempts import RUN_REOPEN_SOURCES, aggregate_run_status
+from domain.run_attempts import RUN_REOPEN_SOURCES, ClaimedResume, aggregate_run_status
 from domain.run_composition import (
     CompositionParticipant,
     RunComposition,
@@ -57,11 +57,13 @@ from domain.shell import (
     standing_action_hash,
 )
 from domain.side_effect import (
+    FileRelease,
     SideEffectError,
     SideEffectResult,
     SideEffectSettlement,
     side_effect_id,
     terminal_side_effect_outcome,
+    tool_result_unknown,
 )
 from domain.toolchain import ToolchainGrant
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
@@ -964,7 +966,14 @@ class WorkbenchStore:
                         reason="attempt_ended_without_result",
                         evidence_ref=target,
                     )
-                    if self._side_effects.open_unknown(session, run.id, active.id):
+                    # 流异常和取消可能绕过正常收尾，按本次 Attempt 的持久工具事实兜底。
+                    calls, flagged = self._events.unknown_side_effect_facts(
+                        session,
+                        run.id,
+                        active.id,
+                        exclude_calls=self._side_effects.call_ids(session, run.id, active.id),
+                    )
+                    if calls or flagged or self._side_effects.open_unknown(session, run.id, active.id):
                         unknown_side_effects = True
             attempt = self._attempts.sync_run_status(
                 session,
@@ -1001,12 +1010,20 @@ class WorkbenchStore:
     ) -> tuple[int, str, str] | None:
         """序号分配、Run.seq 与持久事件在同一事务内提交，失败不留下序号洞。
 
-        extra_append(session) 与事件写入共享事务。异常整体回滚，返回拒绝原因时只提交拒绝状态。
+        extra_append 回调与事件共享事务，异常整体回滚，返回拒绝原因时只提交拒绝状态。
+        FileRelease 只随持久 tool.started 逐项提交，不在领取审批时放行。
+        SideEffectResult 的首次结果与事件一同提交，历史补证或重复结果只核对原记录，
+        返回 None，不分配序号也不触发广播。
         """
         with self.sessions.begin() as session:
             if extra_append is not None and self.engine.dialect.name == "sqlite":
                 # 账本复核前取得写锁，避免等待其他写入时审批过期或 Attempt 被切换。
                 session.execute(text("BEGIN IMMEDIATE"))
+            if isinstance(extra_append, FileRelease):
+                if event_type != "tool.started" or not durable or not attempt_id or allow_historical_attempt:
+                    raise ConflictError("approval_target_mismatch", "文件放行必须提交当前 Attempt 的启动事件")
+                self._release_file_side_effect(session, run_id, attempt_id, payload, extra_append)
+                extra_append = None
             if isinstance(extra_append, SideEffectResult):
                 if not self._append_side_effect_result(session, run_id, attempt_id, event_type, payload, extra_append):
                     return None
@@ -1373,22 +1390,15 @@ class WorkbenchStore:
             if interrupt_id is not None:
                 approval = self._approvals.for_interrupt(session, run_id, interrupt_id)
                 self._require_active_attempt(session, run_id, approval.attempt_id)
-                if decision == "approve":
-                    for call in approval.action_payload.get("file_calls", []):
-                        effect_id = side_effect_id(run_id, approval.attempt_id, call["tool_call_id"])
-                        effect = self._side_effects.get(session, effect_id)
-                        if effect is None or effect.action_hash != approval.action_hash or effect.tool != call["tool"]:
-                            raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
-                        self._side_effects.start(session, effect_id, evidence_ref=f"approval.claimed:{approval.id}")
         if interrupt_id is None:
             raise WorkbenchError("approval_expired", "审批已过期，不能恢复")
         return interrupt_id
 
-    def claimed_resume(self, run_id: str, interrupt_id: str | None = None) -> dict:
+    def claimed_resume(self, run_id: str, interrupt_id: str | None = None) -> ClaimedResume:
         """读取本次已领取审批的恢复元数据；不向外部返回用户回答正文。"""
         with self.sessions() as session:
             result = self._approvals.claimed_resume(session, run_id, interrupt_id)
-            self._require_active_attempt(session, run_id, result["attempt_id"])
+            self._require_active_attempt(session, run_id, result.attempt_id)
             return result
 
     def create_shell_approval(
@@ -1464,6 +1474,42 @@ class WorkbenchStore:
         self._execution_run(session, request, starting=True)
         self._side_effects.start(session, effect_id, evidence_ref=f"execution:{request.execution_id}")
 
+    def _release_file_side_effect(
+        self, session, run_id: str, attempt_id: str, payload: dict, release: FileRelease
+    ) -> None:
+        """真实 handler 调用前，逐项复核本轮领取身份、参数和活动主调用。"""
+        run = self._runs.get(session, run_id)
+        self._require_active_attempt(session, run_id, attempt_id)
+        approval = self._approvals.for_interrupt(session, run_id, release.interrupt_id)
+        call_id = payload.get("tool_call_id")
+        tool = payload.get("name")
+        call = {"tool": tool, "tool_call_id": call_id, "arguments_hash": release.arguments_hash}
+        if (
+            run.status != "running"
+            or approval is None
+            or approval.attempt_id != attempt_id
+            or approval.status != "responding"
+            or (approval.response or {}).get("decision") != "approve"
+            or call not in approval.action_payload.get("file_calls", [])
+            or approval.action_hash
+            != self.approval_action_hash(
+                run.id, release.interrupt_id, approval.action_payload, run.config_hash, run.runtime_revision
+            )
+        ):
+            raise ConflictError("approval_target_mismatch", "文件调用与本轮审批不一致")
+        main = self._side_effects.main_invocation(session, run.id, attempt_id, run.conversation_id)
+        effect = self._side_effects.get(session, side_effect_id(run_id, attempt_id, call_id))
+        if (
+            main is None
+            or main.status != "running"
+            or effect is None
+            or effect.invocation_id != main.id
+            or effect.tool != tool
+            or effect.action_hash != approval.action_hash
+        ):
+            raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
+        self._side_effects.start(session, effect.id, evidence_ref=f"tool.started:{call_id}")
+
     def file_side_effect_finisher(self, run_id: str, attempt_id: str, event_type: str, payload: dict):
         tool = payload.get("name")
         if tool not in HITL_TOOL_NAMES or event_type not in ("tool.completed", "tool.failed"):
@@ -1471,7 +1517,7 @@ class WorkbenchStore:
         call_id = str(payload.get("tool_call_id") or "")
         if not call_id or call_id.startswith("index:"):
             return None
-        unknown = payload.get("unknown_side_effects") or payload.get("error_code") == "tool_incomplete"
+        unknown = tool_result_unknown(payload)
         summary = {"unknown_side_effects": bool(unknown)}
         if type(payload.get("duration_ms")) is int:
             summary["duration_ms"] = payload["duration_ms"]
@@ -1687,6 +1733,14 @@ class WorkbenchStore:
                 session, attempt.run_id, attempt.id
             )
 
+    def _has_interrupted_child(self, session, run, attempt_id: str) -> bool:
+        return any(
+            row.attempt_id == attempt_id
+            and row.status == "interrupted"
+            and (row.parent_invocation_id is not None or row.invocation_thread_id != run.conversation_id)
+            for row in self._attempts.invocations_for_run(session, run.id)
+        )
+
     def _recompute_attempt_unknown(self, session, run_id: str, attempt_id: str, *, settling: bool = False) -> None:
         """只有人工结算才能清除汇总位，保留未纳入逐项账本的其他工具及子调用。"""
         attempt = session.get(RunAttemptRecord, attempt_id)
@@ -1698,12 +1752,8 @@ class WorkbenchStore:
                 attempt_id,
                 exclude_calls=self._side_effects.call_ids(session, run_id, attempt_id),
             )
-            conversation_id = self._runs.get(session, run_id).conversation_id
-            pending = bool(calls or flagged) or any(
-                row.attempt_id == attempt_id
-                and row.status == "interrupted"
-                and row.invocation_thread_id != conversation_id
-                for row in self._attempts.invocations_for_run(session, run_id)
+            pending = bool(calls or flagged) or self._has_interrupted_child(
+                session, self._runs.get(session, run_id), attempt_id
             )
         if (pending or settling) and attempt.unknown_side_effects != pending:
             attempt.unknown_side_effects = pending
@@ -2015,7 +2065,6 @@ class WorkbenchStore:
                 flagged = False
                 side_effects_unknown: list[str] = []
                 if attempt is not None:
-                    self._shell_approvals.cancel(session, run.id)
                     open_calls, flagged = self._events.unknown_side_effect_facts(
                         session,
                         run.id,
@@ -2031,7 +2080,9 @@ class WorkbenchStore:
                         evidence_ref="backend_restart",
                     )
                     self._recompute_attempt_unknown(session, run.id, attempt.id)
-                active_invocations = attempt is not None and attempt.id in interrupted_children
+                active_invocations = attempt is not None and (
+                    attempt.id in interrupted_children or self._has_interrupted_child(session, run, attempt.id)
+                )
                 unknown = bool(
                     open_calls
                     or flagged
@@ -2065,6 +2116,7 @@ class WorkbenchStore:
                     unknown_side_effects=unknown,
                 )
                 run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
+            self._shell_approvals.cancel_all_active(session)
             self._approvals.cancel_all_active(session)
             return len(runs)
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from domain.policy import DISABLED_TOOL_NAMES
+from runtime.octop.file_release import FileReleaseMiddleware
 from runtime.octop.private_access import OctopPrivateAccess
 from runtime_backend import RuntimeWorkspaceBackend
 from runtime_request import RuntimeRequest
@@ -97,6 +98,7 @@ class AgentFactory:
             subagents=None,
             tools_disabled=frozenset(DISABLED_TOOL_NAMES),
             tools=custom_tools or None,
+            middleware=[FileReleaseMiddleware()],
         )
         return security_policy().apply_to_config(config)
 

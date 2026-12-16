@@ -19,6 +19,7 @@ from domain.policy import (  # noqa: F401 - 兼容旧调用方 re-export
     SENSITIVE_PATH_PATTERNS,
     security_snapshot,
 )
+from domain.side_effect import file_arguments_hash
 from security_policy import security_policy  # noqa: F401 - 兼容旧调用方 re-export
 
 QUESTION_TOOL = "ask_user_question"
@@ -232,7 +233,10 @@ def normalize_hitl_event(event: dict[str, Any], fallback_id: str = "") -> dict[s
             call_id = projected[index]
         if not call_id and len(action_requests) == 1:
             call_id = event.get("tool_call_id") or approval_id
-        file_calls.append({"tool": name, "tool_call_id": str(call_id or "")})
+        call_args = action.get("args") or action.get("arguments") or {}
+        file_calls.append(
+            {"tool": name, "tool_call_id": str(call_id or ""), "arguments_hash": file_arguments_hash(call_args)}
+        )
     if file_calls:
         action_payload["file_calls"] = file_calls
     return {

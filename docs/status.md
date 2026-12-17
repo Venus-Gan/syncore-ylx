@@ -1,10 +1,10 @@
 # 项目当前状态
 
-> 更新日期：2026-12-16
-> 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R2-C2（#24）待集成
+> 更新日期：2026-12-17
+> 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R2-C2（#24）与 H4-R2-B1（#25）已集成
 > FUNCTIONAL_HEAD：`0037_h4_persistent_queue`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1（#18–#23）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C2（#24）覆盖按 Attempt 中断、取消、资源结算和迟到控制，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1（#18–#23）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C2（#24）与 H4-R2-B1（#25）覆盖按 Attempt 中断、取消、资源结算和迟到控制，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -33,6 +33,12 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 2026-12-10 的生产升级先对数据根整根备份，再执行 `0018→0028` 冷迁移；升级后创建整根备份和带 checkpoint 的数据库基线。生产数据库 integrity 检查通过、外键违规为 0，历史 ExecutionSnapshot 的 `system_prompt` 已回填（35405 字符，hash 64）。迁移细节和恢复入口以[H2 迁移手册](runbooks/h2-expert-migration.md)为准。
 
 ## 3. 验证结果与适用范围
+
+### 2026-12-17 H4-R2-B1 RunBudget 基础、可信计量与调用次数硬限
+
+[预算账本](../app/backend/tests/test_h4_r2_run_budget.py) 与 [Middleware 行为](../app/backend/tests/test_h4_r2_budget_middleware.py) 覆盖预占/结算、call_id 去重、并行争用、缺失 usage 与覆盖缺口。Store 层 11 项 + Middleware 3 项 + 回归 34 项共 48 passed。新增 `RunBudgetDTO` 与 `BudgetLimitsDTO`，RunDTO/RunTraceDTO 注入 `budget` 字段，用户可通过 `/runs/{id}` 与 `/runs/{id}/trace` 查看 limits/settled/reserved/coverage_gaps。Ruff、OpenAPI/TS 再生成、TypeScript typecheck 与文档检查通过。后端全量 1246 passed、3 skipped，8 条 Octop 弃用警告。
+
+未验证边界：真实模型 Eval（属 #29）、SSE 实时预算投影、跨 Attempt 预算聚合 UI。
 
 ### 2026-12-16 H4-R2-C2 中断与取消
 

@@ -487,6 +487,130 @@ async def test_stop_replay_after_busy_terminal_write(tmp_path, settings, control
         await coordinator.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("control", "status", "event_type"),
+    [
+        ("cancel", "cancelled", "run.cancelled"),
+        ("interrupt", "interrupted", "run.interrupted"),
+        (None, "succeeded", "run.completed"),
+        (None, "failed", "run.failed"),
+    ],
+)
+async def test_terminal_publication_with_busy_worker(tmp_path, settings, control, status, event_type):
+    from application.sqlite_write_worker import SQLiteWriteWorker
+    from coordinator import RunCoordinator
+    from domain.conversation_inputs import RunControlCommand
+
+    committed, publish = asyncio.Event(), asyncio.Event()
+    occupied, release = threading.Event(), threading.Event()
+
+    class Evidence:
+        async def finalize_run(self, run, attempt_id, outcome):
+            pass
+
+        async def reconcile_outcome(self, run, attempt_id, outcome):
+            committed.set()
+            await publish.wait()
+
+        async def close(self):
+            pass
+
+    def occupy_slot():
+        occupied.set()
+        assert release.wait(5)
+
+    runtime = NaturalTailRuntime(settings, "error" if status == "failed" else "closed")
+    store = make_store(tmp_path)
+    worker = SQLiteWriteWorker(max_pending=1)
+    coordinator = RunCoordinator(store, runtime, sqlite_write_worker=worker, cancel_timeout_seconds=2)
+    coordinator.attach_change_sets(Evidence())
+    conversation, run = new_run(store)
+    attempt = store.current_attempt_id(run.id)
+    try:
+        coordinator.start_run(run.id, "hello")
+        await asyncio.wait_for(runtime.entered.wait(), 2)
+        after = store.get_run(run.id).seq
+        assert coordinator.buffers[run.id][-1]["type"] == "message.delta"
+        events = coordinator.events(run.id, after)
+        live = asyncio.create_task(anext(events))
+        await asyncio.sleep(0)
+        task = coordinator.tasks[run.id]
+        if control:
+            command = RunControlCommand("stop-before-publish", control, run.id, attempt, None, "web")
+            task = asyncio.create_task(coordinator.apply_control(command))
+            await asyncio.wait_for(runtime.stopping.wait(), 2)
+        runtime.release.set()
+        await asyncio.wait_for(committed.wait(), 2)
+        current = store.get_run(run.id)
+        assert current.status == status
+        durable = store.durable_events(run.id, after)
+        busy = worker.submit(occupy_slot)
+        try:
+            assert await asyncio.to_thread(occupied.wait, 2)
+            publish.set()
+            receipt = await asyncio.wait_for(task, 2)
+            first = await asyncio.wait_for(live, 2)
+            streamed = [first, *[event async for event in events]]
+        finally:
+            release.set()
+            await busy
+        assert durable[-1].type == event_type
+        assert durable[-1].seq == current.seq
+        assert [event["seq"] for event in streamed] == list(range(after + 1, current.seq + 1))
+        terminal = streamed[-1]
+        assert terminal["type"] == event_type
+        assert terminal["payload"] == durable[-1].payload
+        assert terminal["attempt_id"] == attempt
+        assert coordinator.buffers[run.id][-1] == terminal
+        if control:
+            assert terminal["payload"]["reason"] == control + "_requested"
+            assert receipt["status"] == status
+            assert store.inputs_for_conversation(conversation.id) == [receipt]
+            assert await coordinator.apply_control(command) == {**receipt, "idempotent_replay": True}
+            assert runtime.cancel_calls == 1
+        coordinator.buffers[run.id].clear()
+        assert [event async for event in coordinator.events(run.id, after)] == streamed
+        assert [event.type for event in store.durable_events(run.id, after)].count(event_type) == 1
+    finally:
+        publish.set()
+        runtime.release.set()
+        await coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["cancel", "interrupt"])
+async def test_terminal_event_insert_failure_rolls_back_stop(tmp_path, control):
+    from sqlalchemy.exc import IntegrityError
+
+    from domain.conversation_inputs import RunControlCommand
+
+    store, coordinator = make_coordinator(tmp_path)
+    conversation, run = new_run(store)
+    attempt = store.current_attempt_id(run.id)
+    command = RunControlCommand("stop-insert-failed", control, run.id, attempt, None, "web")
+    with store.engine.begin() as db:
+        db.exec_driver_sql(
+            "CREATE TRIGGER reject_terminal BEFORE INSERT ON run_events "
+            "WHEN NEW.type IN ('run.cancelled', 'run.interrupted') "
+            "BEGIN SELECT RAISE(ABORT, 'terminal insert failed'); END"
+        )
+    with pytest.raises(IntegrityError, match="terminal insert failed"):
+        await coordinator.apply_control(command)
+    assert store.get_run(run.id).status == "cancelling"
+    assert store.get_run(run.id).seq == run.seq
+    assert store.attempts_for_run(run.id)[0].status == "pending"
+    assert store.inputs_for_conversation(conversation.id)[0]["status"] == "cancelling"
+    assert not coordinator.buffers[run.id]
+    with store.engine.begin() as db:
+        db.exec_driver_sql("DROP TRIGGER reject_terminal")
+    receipt = await coordinator.apply_control(command)
+    assert receipt["idempotent_replay"]
+    [event] = store.durable_events(run.id, run.seq)
+    assert event.type == "run." + receipt["status"]
+    assert event.seq == run.seq + 1
+
+
 def test_stop_rechecks_durable_evidence_in_terminal_transaction(tmp_path):
     store, _ = make_coordinator(tmp_path)
     _, run = new_run(store)
@@ -645,16 +769,21 @@ async def test_retry_waits_for_independent_stop_publication(paused_stop):
 @pytest.mark.asyncio
 async def test_late_stop_callback_cannot_clear_replacement_draft_or_publish(paused_stop):
     store, coordinator, runtime, run, old, stop, release = paused_stop
+    [terminal] = [e for e in store.durable_events(run.id, 0) if e.type == "run.cancelled"]
+    assert terminal.attempt_id == old
     store.retry_run(run.id, expected_attempt_id=old)
     coordinator.start_run(run.id, "hello")
-    await asyncio.wait_for(runtime.entered.wait(), 2)
+    # 新执行的 run.started 在同一发布锁后排队，旧回调不能清除新草稿或迟到广播。
+    coordinator.drafts[run.id] = "replacement-"
     release.set()
     await stop
+    await asyncio.wait_for(runtime.entered.wait(), 2)
     runtime.release.set()
     await asyncio.wait_for(coordinator.tasks[run.id], 2)
     events = store.durable_events(run.id, 0)
-    assert not any(e.type == "run.cancelled" for e in events)
-    assert next(e for e in events if e.type == "message.completed").payload["content"] == "partiallate"
+    assert [e.seq for e in events if e.type == "run.cancelled"] == [terminal.seq]
+    assert not any(e["type"] == "run.cancelled" for e in coordinator.buffers[run.id])
+    assert next(e for e in events if e.type == "message.completed").payload["content"] == "replacement-partiallate"
 
 
 @pytest.mark.asyncio
@@ -778,3 +907,11 @@ def test_restart_during_stop_finalizes_receipt_as_unknown(tmp_path):
     assert receipt["status"] == "interrupted"
     assert receipt["error_code"] == "run_unknown_side_effects"
     assert store.attempt_unknown_side_effects(attempt)
+    [terminal] = store.durable_events(run.id, run.seq)
+    assert terminal.type == "run.interrupted"
+    assert terminal.payload == {
+        "status": "interrupted",
+        "reason": "backend_restart",
+        "unknown_side_effects": True,
+        "attempt_id": attempt,
+    }

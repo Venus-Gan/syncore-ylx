@@ -133,17 +133,18 @@ def block_terminal(monkeypatch):
     import threading
 
     def install(store):
-        original_append = store.append_event
+        transition = store.transition
         entered = threading.Event()
         release = threading.Event()
 
-        def blocked_terminal(run_id, event_type, *args, **kwargs):
-            if event_type == "run.completed":
+        def blocked_terminal(*args, **kwargs):
+            result = transition(*args, **kwargs)
+            if kwargs.get("terminal_payload") is not None and result.status == "succeeded":
                 entered.set()
                 assert release.wait(5)
-            return original_append(run_id, event_type, *args, **kwargs)
+            return result
 
-        monkeypatch.setattr(store, "append_event", blocked_terminal)
+        monkeypatch.setattr(store, "transition", blocked_terminal)
         return entered, release
 
     return install

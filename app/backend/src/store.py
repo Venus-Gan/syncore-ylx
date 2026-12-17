@@ -59,6 +59,7 @@ from domain.run_attempts import (
     Checkpoint,
     ClaimedResume,
     CommittedApproval,
+    CommittedTerminal,
     ModelSelection,
     aggregate_run_status,
 )
@@ -1493,8 +1494,11 @@ class WorkbenchStore:
         *,
         unknown_side_effects: bool | None = None,
         expected_attempt_id: str | None = None,
-    ) -> RunRecord:
-        """以 expected 为比较条件原子推进 Run 与当前 Attempt。"""
+        terminal_payload: dict | None = None,
+    ) -> RunRecord | CommittedTerminal:
+        """条件推进 Run 与当前 Attempt。执行循环的终态、回执和事件共用本事务。"""
+        if terminal_payload is not None and (target not in TERMINAL_STATUSES or not expected_attempt_id):
+            raise ValueError("终态事件必须绑定当前 Attempt")
         if target not in RUN_STATUSES:
             raise ValueError(f"未知 Run 状态: {target}")
         with self.sessions.begin() as session:
@@ -1573,7 +1577,22 @@ class WorkbenchStore:
                 if aggregated != run.status:
                     run.status = aggregated
                     run.updated_at = iso_now()
+            if terminal_payload is not None:
+                return self._append_terminal(session, run, attempt, terminal_payload)
             return run
+
+    def _append_terminal(self, session, run, attempt, payload: dict) -> CommittedTerminal:
+        # 事务内复核可能把 cancelled 改为 interrupted，广播必须使用最终事实。
+        payload = {**payload, "status": run.status}
+        if attempt.unknown_side_effects:
+            payload["unknown_side_effects"] = True
+        event_type = "run.completed" if run.status == "succeeded" else "run." + run.status
+        seq, conversation_id, operation_id = self._events.append(
+            session, run.id, event_type, payload, attempt_id=attempt.id
+        )
+        return CommittedTerminal(
+            run.id, attempt.id, seq, conversation_id, operation_id, run.status, event_type, json.dumps(payload)
+        )
 
     def set_run_status(self, run_id: str, status: str, error: str | None = None) -> RunRecord:
         """兼容入口；所有状态写入仍经过条件迁移，不能再无条件覆盖。"""
@@ -2739,6 +2758,8 @@ class WorkbenchStore:
                 )
                 if attempt is not None:
                     self._finish_stops(session, attempt, "interrupted")
+                    if run.id in stopping:
+                        self._append_terminal(session, run, attempt, {"reason": "backend_restart"})
                 run.status = aggregate_run_status(item.status for item in self._attempts.for_run(session, run.id))
             self._shell_approvals.cancel_all_active(session)
             self._approvals.cancel_all_active(session)

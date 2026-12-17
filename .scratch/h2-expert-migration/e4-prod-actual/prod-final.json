@@ -1,0 +1,1384 @@
+{
+  "root": "/home/system/.syncore-ylx",
+  "root_mtime_ns": 1796867969894722635,
+  "entry_count": 187,
+  "tree_sha256": "264dc0bf8c6fc1cd9196feee9c7afa2f4883b5a0089808aed84539ddd5e10064",
+  "entries": [
+    {
+      "path": ".h2-runtime-migration",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867930842399012
+    },
+    {
+      "path": ".h2-runtime-migration/journal.json",
+      "type": "file",
+      "mode": 384,
+      "size": 6287,
+      "mtime_ns": 1796867930842399012,
+      "sha256": "13ed957a0963719c0d1c0f463356f58ad9923870337f6f3079aa606e1d970337"
+    },
+    {
+      "path": ".h2-runtime-migration/staging",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693659033891
+    },
+    {
+      "path": "agents",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867930855889278
+    },
+    {
+      "path": "local-api-token",
+      "type": "file",
+      "mode": 384,
+      "size": 44,
+      "mtime_ns": 1796695401393012330,
+      "sha256": "b89c486c632f42be198c48fc416f08efd103ecda8baf0e3c169565b44d7e32da"
+    },
+    {
+      "path": "logs",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796698259253479472
+    },
+    {
+      "path": "logs/uvicorn-restart.log",
+      "type": "file",
+      "mode": 384,
+      "size": 899,
+      "mtime_ns": 1796698407572125247,
+      "sha256": "6fa59c643d3a6ca87bb8b2192d09b4bdba8056560d873078421e24aae584b607"
+    },
+    {
+      "path": "logs/workbench.jsonl",
+      "type": "file",
+      "mode": 384,
+      "size": 113133,
+      "mtime_ns": 1796867964500745660,
+      "sha256": "00a208321f6c7766b4746238955163ea1012006585746e9177f9749d5dfb6ee9"
+    },
+    {
+      "path": "workbench.db",
+      "type": "file",
+      "mode": 384,
+      "size": 352256,
+      "mtime_ns": 1796867964501745655,
+      "sha256": "800ce189fa6562b1b9760a70e8dde65f1e3158a261f52c83d50965fc4b08c086"
+    },
+    {
+      "path": "workspaces",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693658977464
+    },
+    {
+      "path": "workspaces/3b8a30f81b73422b8bfa7c76050eda80",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693658780996
+    },
+    {
+      "path": "workspaces/3b8a30f81b73422b8bfa7c76050eda80/runtime",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693650964175
+    },
+    {
+      "path": "workspaces/3faf2072b17e493b87f8e1c92a097e3d",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693658914243
+    },
+    {
+      "path": "workspaces/3faf2072b17e493b87f8e1c92a097e3d/runtime",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693651092684
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693659033891
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693652394932
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867969898722618
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957505447679
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/.version",
+      "type": "file",
+      "mode": 436,
+      "size": 6,
+      "mtime_ns": 1796867957505575301,
+      "sha256": "4da7c078da68921aff035847e3c2483c31811bd40124cc8bc029654d58960c29"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/apple-notes",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485294643
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/apple-notes/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2920,
+      "mtime_ns": 1796867957502702248,
+      "sha256": "164f3b86645f821a0ea2e3621b466474d1238346bc9363e589614f35dbb031cc"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/apple-reminders",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957486038144
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/apple-reminders/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 5215,
+      "mtime_ns": 1796867957503489212,
+      "sha256": "f91fd7b0d254d77f48a38afd6e6cd7dd6dc2a9fec9c1ad8e22855ef0e2da1917"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/architecture-diagram",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498505918
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/architecture-diagram/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6245,
+      "mtime_ns": 1796867957504777857,
+      "sha256": "411cc5b9db874c2a0652479888cb873f33e1935b83cf7bbbe5c316f87b7836a5"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/architecture-diagram/templates",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498325008
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/architecture-diagram/templates/template.html",
+      "type": "file",
+      "mode": 436,
+      "size": 12483,
+      "mtime_ns": 1796867957498505918,
+      "sha256": "d17a1631a14f108dd469ad16c83d667d917565ebe780f42fad7321be327de442"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-art",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485582765
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-art/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 11469,
+      "mtime_ns": 1796867957503027570,
+      "sha256": "448558a33927be58a600880e4785ea9c5014d21dd6bb7ca6e9248a31992bb456"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957500352867
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/README.md",
+      "type": "file",
+      "mode": 436,
+      "size": 16433,
+      "mtime_ns": 1796867957500352867,
+      "sha256": "58445f9d24a327e9c5f87ed849a608703e1a0aaaff6b909a6e2326b4f8b07552"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 15177,
+      "mtime_ns": 1796867957504950098,
+      "sha256": "e7a2b981538bc8b220366228325bc05500b9d40593f6cff706ba774920af2169"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957500015527
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/architecture.md",
+      "type": "file",
+      "mode": 436,
+      "size": 33256,
+      "mtime_ns": 1796867957500015527,
+      "sha256": "d967100111938b89bd5cb27b5530185c4a5790c8b8cb8b266f7ea069fa575bc2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/composition.md",
+      "type": "file",
+      "mode": 436,
+      "size": 35201,
+      "mtime_ns": 1796867957499681289,
+      "sha256": "e92785c44c27e53e5206a38cf279dcaec864c3238e979be6c7ac14b09cabe7f9"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/effects.md",
+      "type": "file",
+      "mode": 436,
+      "size": 73711,
+      "mtime_ns": 1796867957500197817,
+      "sha256": "3726971bce8b635a04ab602ee384e9c8da2b909c05d371e675267f9609c24c95"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/inputs.md",
+      "type": "file",
+      "mode": 436,
+      "size": 24959,
+      "mtime_ns": 1796867957499839239,
+      "sha256": "05e35d5dad140e1cf2b8999358d48f3d548b34e5eeff7eb0a2a5404a0f21e29f"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/optimization.md",
+      "type": "file",
+      "mode": 436,
+      "size": 24615,
+      "mtime_ns": 1796867957499012904,
+      "sha256": "e546e7f0532d3949bb1d154ad45f0c774fc14f87f1d540c46340d294efca3962"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/scenes.md",
+      "type": "file",
+      "mode": 436,
+      "size": 39287,
+      "mtime_ns": 1796867957499511140,
+      "sha256": "1f9ce9d47469e35dba05d3a0681aacbd6ce00cc36616cbcf337c4baec0ee287d"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/shaders.md",
+      "type": "file",
+      "mode": 436,
+      "size": 51345,
+      "mtime_ns": 1796867957499336123,
+      "sha256": "c627e13d6d065642e9fd497629b9b859d166a8bc22c501198c95f615d30d028d"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ascii-video/references/troubleshooting.md",
+      "type": "file",
+      "mode": 436,
+      "size": 13221,
+      "mtime_ns": 1796867957499166879,
+      "sha256": "a58de1e2684383b8fac6a4018af4283164c209a00ef4de4d12ead48c9abc41cb"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/docker-management",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485743330
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/docker-management/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 11042,
+      "mtime_ns": 1796867957503195862,
+      "sha256": "161730310d58efcdc9047687bc96bff7486f3cccbf86babd2a7efd33c3d8c3b7"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498021852
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 7980,
+      "mtime_ns": 1796867957504476873,
+      "sha256": "30724fb702e60473545b5cff3ff29e4c4c1bee18d29ef785a6ba995e01e307b9"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/references",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957497752244
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/references/colors.md",
+      "type": "file",
+      "mode": 436,
+      "size": 1777,
+      "mtime_ns": 1796867957497752244,
+      "sha256": "4546bb6756acb1ea2fd3a917c6883b2cee054345d3268fe8b377275fa590092c"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/references/dark-mode.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2282,
+      "mtime_ns": 1796867957497885055,
+      "sha256": "ef1ceeea938fe62ec745a4abec478188098f99573cac6f38db3992eacedbe6df"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/references/examples.md",
+      "type": "file",
+      "mode": 436,
+      "size": 14226,
+      "mtime_ns": 1796867957497617014,
+      "sha256": "411e4c571135a94264becb365b7963f4370c7564aa7fb6eefa822b4538a1c399"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498021852
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/excalidraw/scripts/upload.py",
+      "type": "file",
+      "mode": 436,
+      "size": 3835,
+      "mtime_ns": 1796867957498175075,
+      "sha256": "806481b886656d1ce2586de9956d633baf582765001ca90ba2be11e51e3c4a98"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957501240080
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 8823,
+      "mtime_ns": 1796867957505115687,
+      "sha256": "874e6a7a7e863a85f60b34c574ab363ad7802ac6e68a2fac8c14e711a87f2d21"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/references",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957500501041
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/references/fastmcp-cli.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2359,
+      "mtime_ns": 1796867957500685542,
+      "sha256": "c60573a39c12a352b33a01931a2d06283fe39a8dbdecfcf8cb751ed6aef074b2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957501240080
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/scripts/scaffold_fastmcp.py",
+      "type": "file",
+      "mode": 436,
+      "size": 2004,
+      "mtime_ns": 1796867957501397672,
+      "sha256": "a80d060612481acee6e8d38707462ec24b0634cde0cf5eb155821c5a59d79979"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/templates",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957500969224
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/templates/api_wrapper.py",
+      "type": "file",
+      "mode": 436,
+      "size": 1607,
+      "mtime_ns": 1796867957501104305,
+      "sha256": "d1ff2327f2a72f3583ddce1f89667fcfb5e1c268fa230349fbb0c5a4ec17b62a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/templates/database_server.py",
+      "type": "file",
+      "mode": 436,
+      "size": 2251,
+      "mtime_ns": 1796867957500835049,
+      "sha256": "98e1b8023bfe87c2edffcff1f2626962803762af5c1ce1ab32e91e3ca6f69cad"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/fastmcp/templates/file_processor.py",
+      "type": "file",
+      "mode": 436,
+      "size": 1662,
+      "mtime_ns": 1796867957500969224,
+      "sha256": "c06ec10fa16d061997e7eb2a70c1129501a2346262056713b6235714ecac95b4"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/findmy",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957497287513
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/findmy/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4296,
+      "mtime_ns": 1796867957504321954,
+      "sha256": "e40a2f138c805bce7f1a5d8fd012940bdb1da43c5e24b92d7fee65e9aaa2d8ef"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/imessage",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485147455
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/imessage/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 3167,
+      "mtime_ns": 1796867957502559415,
+      "sha256": "7c55abb35986da34105bef33e312d87079422410919dae4e62b05089012d8251"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/install-skill",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485439462
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/install-skill/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6483,
+      "mtime_ns": 1796867957502851726,
+      "sha256": "bb92dd48ca4fff2bceef8a99e9927cd6fe6a2db0c5696863a7ae85ec874a4cdd"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/jupyter-live-kernel",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957486691090
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/jupyter-live-kernel/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6218,
+      "mtime_ns": 1796867957503821580,
+      "sha256": "55b20104ada58f04e27b304ba4304277343c8c8c65612f2ba19848fd95028ae9"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/jupyter-live-kernel/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957486691090
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/jupyter-live-kernel/scripts/jupyter_live_kernel.py",
+      "type": "file",
+      "mode": 436,
+      "size": 75524,
+      "mtime_ns": 1796867957486874539,
+      "sha256": "b3ae5b881008e83ec18d27de0f7fa9b83d115bc8599bca0aa57c8e50d707bf8d"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/llm-wiki",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957501397672
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/llm-wiki/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 20686,
+      "mtime_ns": 1796867957505303776,
+      "sha256": "7e5014d7b08d95de937a7553aee1d2ab702ec48e7605475c6a2c296d58c3d6e2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957489120460
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/README.md",
+      "type": "file",
+      "mode": 436,
+      "size": 886,
+      "mtime_ns": 1796867957488985296,
+      "sha256": "a30f3ec6105d5b23bc5ec28e8e2809e9ceed49f1fd816570d5b5656d0aa65819"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 12315,
+      "mtime_ns": 1796867957503996034,
+      "sha256": "7900d47baf92a501e7532bc02a0f16842f20935e5c82d44ed702d8a99e9fd4cc"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957488715299
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/animation-design-thinking.md",
+      "type": "file",
+      "mode": 436,
+      "size": 7205,
+      "mtime_ns": 1796867957487903961,
+      "sha256": "87812340f4756f5e2cc653e6e13ec922562a58483bcd66a5317c19ace5e08220"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/animations.md",
+      "type": "file",
+      "mode": 436,
+      "size": 8708,
+      "mtime_ns": 1796867957488306821,
+      "sha256": "cadc3e0821844f8b9cab888385cf61d7431cbfdf9724b85419a4b79d48067009"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/camera-and-3d.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4090,
+      "mtime_ns": 1796867957487079777,
+      "sha256": "c993657eafb24078d123811a6e6771f1b5e779f8be9841d18d7a8dcb49e54e2e"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/decorations.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4928,
+      "mtime_ns": 1796867957487216684,
+      "sha256": "44c6d63424ef2ec5e994366fccfecaaa2770d2ca6291a4a175b867ee03d1479b"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/equations.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6047,
+      "mtime_ns": 1796867957488580578,
+      "sha256": "14e7ba11afe71a1e10594bff18133df61fb1f744765656eafe42b349ba468ba6"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/graphs-and-data.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4652,
+      "mtime_ns": 1796867957488442852,
+      "sha256": "95cea8026fc1334a25623d859d9a1d5a5d230a90dc2f30e636cb89c14e7faeda"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/mobjects.md",
+      "type": "file",
+      "mode": 436,
+      "size": 9590,
+      "mtime_ns": 1796867957487763464,
+      "sha256": "1ed072a031fec72bc1d96beb9c7fa932e023e85503e6164d603b3004c5ff99d5"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/paper-explainer.md",
+      "type": "file",
+      "mode": 436,
+      "size": 9317,
+      "mtime_ns": 1796867957488851075,
+      "sha256": "fa9dc8d17f38d832c6ab9c0b05ce7c5c68b10ae7d87ca3572c43d2dfff87c8a3"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/production-quality.md",
+      "type": "file",
+      "mode": 436,
+      "size": 5874,
+      "mtime_ns": 1796867957487618730,
+      "sha256": "0799331098d6a50696c26f9ce86091d036c55fae1d3f1b79a1e94a275066a33d"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/rendering.md",
+      "type": "file",
+      "mode": 436,
+      "size": 5342,
+      "mtime_ns": 1796867957487350841,
+      "sha256": "a6957969d56f29fe4a6a69501dc484a37b0a5271349bf7fc057df4af2e29e098"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/scene-planning.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2749,
+      "mtime_ns": 1796867957488040769,
+      "sha256": "e930ed7671550202410a24741dbaa852f909f7131cd9545243d65325b454d816"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/troubleshooting.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4319,
+      "mtime_ns": 1796867957488171325,
+      "sha256": "7ee9880cf32ab2b4e1eeaa289464f211e96e9510004635ade59ee6660a4909df"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/updaters-and-trackers.md",
+      "type": "file",
+      "mode": 436,
+      "size": 8441,
+      "mtime_ns": 1796867957488715299,
+      "sha256": "c5ef5208a932355b79bb3228b2dde46d357391cdad0d5a39ae1d3c3a3b1af42a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/references/visual-design.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4778,
+      "mtime_ns": 1796867957487483179,
+      "sha256": "31c7aff815c807d1c1a4b1c0183f767544d32cb4c40f30df635b9859137f9adf"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957489120460
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/manim-video/scripts/setup.sh",
+      "type": "file",
+      "mode": 436,
+      "size": 921,
+      "mtime_ns": 1796867957489274069,
+      "sha256": "e7563c458764c1b369c26f874cf94acbe43db8f9a3b1e0d9d735230f5d895bae"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/mcporter",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498643043
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/mcporter/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6819,
+      "mtime_ns": 1796867957498803228,
+      "sha256": "fa0bc8d984a4a1d955592dab5b90e730b83e224d088f6b4ac35d4fb8ece14352"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/memory-management",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957501554903
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/memory-management/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 939,
+      "mtime_ns": 1796867957505447679,
+      "sha256": "d0d98d1f7d0d5decc310a8a86753ea874ecd4ef774052d6f0fd209e8c93e3ddd"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/nano-pdf",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957485893051
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/nano-pdf/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2158,
+      "mtime_ns": 1796867957503340011,
+      "sha256": "9280ab065fb5b97edd0e9486b7dd9dd4d5c9b5ffe69171a9c37b70312ea26664"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957484682280
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents/DESCRIPTION.md",
+      "type": "file",
+      "mode": 436,
+      "size": 147,
+      "mtime_ns": 1796867957484548920,
+      "sha256": "0da2ba89cf066f7e554dc00fcfa05b2d10c300ec693394a9136d27ce3fc2d1e2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6450,
+      "mtime_ns": 1796867957502252062,
+      "sha256": "b0f0d8c4d04f9451fc2b817127d320aec5fca1d3eeec86d349965e1d8699a15a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957484836886
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents/scripts/extract_marker.py",
+      "type": "file",
+      "mode": 436,
+      "size": 3258,
+      "mtime_ns": 1796867957484836886,
+      "sha256": "65af9168245412c4b4f76020ae1f630cdbf815c2b00067ab61f02cef82b70895"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/ocr-and-documents/scripts/extract_pymupdf.py",
+      "type": "file",
+      "mode": 436,
+      "size": 3413,
+      "mtime_ns": 1796867957484971072,
+      "sha256": "e43b2be6a4adec50183b5d3081f68d1d50f79b66005f2bf412e1bd96b28f2092"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/plan",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957484231942
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/plan/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 8903,
+      "mtime_ns": 1796867957502084038,
+      "sha256": "577f1699b5235f438f4805ade2333cf9edde9210b1cd1dbb05bf1965bc928fc2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957497148731
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/LICENSE.txt",
+      "type": "file",
+      "mode": 436,
+      "size": 1467,
+      "mtime_ns": 1796867957489417351,
+      "sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 10100,
+      "mtime_ns": 1796867957504163934,
+      "sha256": "d2ef07b9494d4410823013c030373746fb7e2ef8476c737c75940354def991a7"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/editing.md",
+      "type": "file",
+      "mode": 436,
+      "size": 6885,
+      "mtime_ns": 1796867957497287513,
+      "sha256": "6cb47c3ab17e60b7de37e83131c409ef5a90a01bfb54e999905a9c9f7dd88e68"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/pptxgenjs.md",
+      "type": "file",
+      "mode": 436,
+      "size": 12819,
+      "mtime_ns": 1796867957489690725,
+      "sha256": "9539534d92b7170813b735a448750df3580390da2da6c52a02b687ed53ecba86"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957489973923
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/add_slide.py",
+      "type": "file",
+      "mode": 436,
+      "size": 6992,
+      "mtime_ns": 1796867957489973923,
+      "sha256": "ce81ab7689d3cec373da77329dbcafeac98122603badad47fab2969b49493e77"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/clean.py",
+      "type": "file",
+      "mode": 436,
+      "size": 9513,
+      "mtime_ns": 1796867957489841490,
+      "sha256": "c628581576c1d441f02d078b2281273b9cb3c7d7a76b3be9b5b689f3b6167bba"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957496993646
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/helpers",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957496844750
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/helpers/merge_runs.py",
+      "type": "file",
+      "mode": 436,
+      "size": 5575,
+      "mtime_ns": 1796867957496993646,
+      "sha256": "8c78dbd571ed2af7365eb76ca890de95b5b5a188ab5fb70c617f5d21258f37ac"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/helpers/simplify_redlines.py",
+      "type": "file",
+      "mode": 436,
+      "size": 5745,
+      "mtime_ns": 1796867957496844750,
+      "sha256": "5aa74f981e523b7c14331803c55d4fbb9b3b5427ba454ea7b15e4a471240d924"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/pack.py",
+      "type": "file",
+      "mode": 436,
+      "size": 4939,
+      "mtime_ns": 1796867957497148731,
+      "sha256": "e4c692f1ccde977fc63ac91235e77008e77a52ce82bb36e7e6f4d959b2954930"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957495559666
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957494480988
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 74984,
+      "mtime_ns": 1796867957493376932,
+      "sha256": "41b93bd8857cc68b1e43be2806a872d736a9bdd6566900062d8fdb57d7bbb354"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 6956,
+      "mtime_ns": 1796867957494002981,
+      "sha256": "3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 51302,
+      "mtime_ns": 1796867957491414929,
+      "sha256": "29b254ee0d10414a8504b5a08149c7baec35a60d5ff607d6b3f492aa36815f40"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 624,
+      "mtime_ns": 1796867957494641078,
+      "sha256": "5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 152039,
+      "mtime_ns": 1796867957490580498,
+      "sha256": "5375417f0f5394b8dd1a7035b9679151f19a6b65df309dec10cfb4a420cb00e9"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1231,
+      "mtime_ns": 1796867957490911959,
+      "sha256": "5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 8862,
+      "mtime_ns": 1796867957490210752,
+      "sha256": "b4532b6d258832953fbb3ee4c711f4fe25d3faf46a10644b2505f17010d01e88"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 14795,
+      "mtime_ns": 1796867957494480988,
+      "sha256": "bdad416b096b61d37b71603b2c949484f9070c830bdaeba93bf35e15c8900614"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 83612,
+      "mtime_ns": 1796867957492172345,
+      "sha256": "d173c3e5d61e42e2e3a97226c632fd2ab7cc481fc4e492365b87024ab546daff"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1269,
+      "mtime_ns": 1796867957493542290,
+      "sha256": "3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 7328,
+      "mtime_ns": 1796867957494164348,
+      "sha256": "0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 6382,
+      "mtime_ns": 1796867957490372284,
+      "sha256": "e2abacbb9a55ce1365f8961bc1b1395bbc811e512b111000d8c333f98458dece"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1248,
+      "mtime_ns": 1796867957491838277,
+      "sha256": "0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 880,
+      "mtime_ns": 1796867957494323464,
+      "sha256": "0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 2608,
+      "mtime_ns": 1796867957491998784,
+      "sha256": "9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 3507,
+      "mtime_ns": 1796867957492978452,
+      "sha256": "bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 7507,
+      "mtime_ns": 1796867957491246906,
+      "sha256": "7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 23313,
+      "mtime_ns": 1796867957492819031,
+      "sha256": "3213ef1631606250f5010b42cad7ef716f7c59426367798e33c374c0ec391d3a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1367,
+      "mtime_ns": 1796867957492501173,
+      "sha256": "12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 242277,
+      "mtime_ns": 1796867957491652245,
+      "sha256": "beffeed56945c22a77440122c8bdc426f3fcbe7f3b12ea0976c770d1f8d54578"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 26148,
+      "mtime_ns": 1796867957491077791,
+      "sha256": "f5ee623b08b6a66935e5aced2f5d8ad0fc71bf9e8e833cd490150c0fa94b8763"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 25279,
+      "mtime_ns": 1796867957492341929,
+      "sha256": "585bedc1313b40888dcc544cb74cd939a105ee674f3b1d3aa1cc6d34f70ff155"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 535,
+      "mtime_ns": 1796867957493849561,
+      "sha256": "133c9f64a5c5d573b78d0a474122b22506d8eadb5e063f67cdbbb8fa2f161d0e"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 5712,
+      "mtime_ns": 1796867957492659763,
+      "sha256": "6bdeb169c3717eb01108853bd9fc5a3750fb1fa5b82abbdd854d49855a40f519"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 4010,
+      "mtime_ns": 1796867957493695538,
+      "sha256": "475dcae1e7d1ea46232db6f8481040c15e53a52a3c256831d3df204212b0e831"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 171367,
+      "mtime_ns": 1796867957493192613,
+      "sha256": "c2dd9f61f892deae6acd8d20771ea79b12018af25f3bf8d06639c8542d218cfd"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 4646,
+      "mtime_ns": 1796867957490755822,
+      "sha256": "a539aa2fb154fa50e0f5cc97e6ad7cbc66f8ec3e3746f61ec6a8b0d5d15ecdf2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957494641078
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma/fourth-edition",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957495220879
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma/fourth-edition/opc-contentTypes.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1963,
+      "mtime_ns": 1796867957495051485,
+      "sha256": "9e0b7209fc69ab11987900404540969976000c5ebe4d4f58c43dc3842886bf3a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma/fourth-edition/opc-coreProperties.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 2515,
+      "mtime_ns": 1796867957495383930,
+      "sha256": "451958454e8588dfc7cd945981ada142ca06ff3307937f5700df059c2b307fa8"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma/fourth-edition/opc-digSig.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 2856,
+      "mtime_ns": 1796867957495220879,
+      "sha256": "6de111e11403f7cd49027400755bae0ea1cabef2815f09bd40a24f0017613b24"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/ecma/fourth-edition/opc-relationships.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1344,
+      "mtime_ns": 1796867957494873058,
+      "sha256": "f565adfef5a502044abc3a9153e157edc25af78304d335994afb958874b15e26"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/mce",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957495383930
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/mce/mc.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 3127,
+      "mtime_ns": 1796867957495559666,
+      "sha256": "3a37e461ecf5a8670fdec34029703401f8728ab9c96ec1739a6ae58d55212413"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957496515298
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-2010.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 26549,
+      "mtime_ns": 1796867957496515298,
+      "sha256": "568b26ee156cb9549aa439ca2158965f77b7c1602b7e0316f40ac6cf586e35f2"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-2012.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 3745,
+      "mtime_ns": 1796867957496356851,
+      "sha256": "0fa75578a000439a7988ba0c59fdc69f774bbd416cbacc14d07125b3f686cb74"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-2018.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 901,
+      "mtime_ns": 1796867957496674920,
+      "sha256": "be0ff793a22dd31384650c3a4da14c2fa8062751c2e97b0e5ee852bda13c60ad"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-cex-2018.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1778,
+      "mtime_ns": 1796867957496053511,
+      "sha256": "fddc2b880cabb9005aebbc7e783e53c19fec1c03df7d0e2f2076a33a0fdfd081"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-cid-2016.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 1002,
+      "mtime_ns": 1796867957495892503,
+      "sha256": "127ca209fa73d7cb708449cb355c871867948a96e4a74f7bf5811ef62d17991d"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 600,
+      "mtime_ns": 1796867957495733879,
+      "sha256": "842e7163409c8d74f4d7088a8bc99500d80bc75332681a0980055b08f374a604"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/powerpoint/scripts/office/schemas/microsoft/wml-symex-2015.xsd",
+      "type": "file",
+      "mode": 436,
+      "size": 745,
+      "mtime_ns": 1796867957496203731,
+      "sha256": "16f6f8072249f431370723c2cd8974672e0d9c897e00e97dd918079df934871b"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/skill-creator",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957484971072
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/skill-creator/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 4013,
+      "mtime_ns": 1796867957502411858,
+      "sha256": "11a56f73442f36b23df367578b2be73d7b96e976fed34e7d20c22b1253714958"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/systematic-debugging",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957486181134
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/systematic-debugging/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 13773,
+      "mtime_ns": 1796867957503657353,
+      "sha256": "d1ded49a750e05cb54050c00fa08f061a0081e63cce361f3cf9973b0d5bbff1a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/using-workspace",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957498175075
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/using-workspace/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 2602,
+      "mtime_ns": 1796867957504620286,
+      "sha256": "40be47893b9ae5e65dfd6921c478c65e6e9c0c5529a2c5de58f13ff6f3c5d3b1"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957483614652
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/SKILL.md",
+      "type": "file",
+      "mode": 436,
+      "size": 5033,
+      "mtime_ns": 1796867957501884224,
+      "sha256": "64f5dbd6bbeae23021728a10d4be4b1e2005952ec21bd18166ee770f2fcc348a"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/scripts",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957484089395
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/scripts/_watermark.py",
+      "type": "file",
+      "mode": 436,
+      "size": 5190,
+      "mtime_ns": 1796867957484231942,
+      "sha256": "c6a8cc80af4f63c44d31dcd1ce95b378fcef4c558e4da0f00944e7f8565f3f7e"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/scripts/watch_github.py",
+      "type": "file",
+      "mode": 436,
+      "size": 6215,
+      "mtime_ns": 1796867957484089395,
+      "sha256": "d96cd016e5eaa491d5421540b3a1b5fca042ac9017d55a1bac46f786e366bc04"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/scripts/watch_http_json.py",
+      "type": "file",
+      "mode": 436,
+      "size": 4477,
+      "mtime_ns": 1796867957483939538,
+      "sha256": "d7427b1f05acbaf0a05f91e463d7b81194f3a614f5795fe9b97b7897204d2502"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/_builtin_skills/watchers/scripts/watch_rss.py",
+      "type": "file",
+      "mode": 436,
+      "size": 4008,
+      "mtime_ns": 1796867957483793519,
+      "sha256": "70110e926ea184759608cab94d62c7683fb6c4183b5bbcb8d3a61b02de1caf08"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/agents",
+      "type": "dir",
+      "mode": 448,
+      "mtime_ns": 1796867693658254524
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/agents/general-purpose.md",
+      "type": "file",
+      "mode": 384,
+      "size": 869,
+      "mtime_ns": 1796701581585449944,
+      "sha256": "7a0b63d67de6f99aee3f2407af8f8920fffdd6957f79d34ddeaae5adeeb4222f"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/memory.sqlite",
+      "type": "file",
+      "mode": 384,
+      "size": 782336,
+      "mtime_ns": 1796867964500745660,
+      "sha256": "2b9c7e3545284dc4a27ee78327954a9af6a1e5c8164e867401cd7bc1ba5cfebb"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/.octop/sessions",
+      "type": "dir",
+      "mode": 509,
+      "mtime_ns": 1796867957179776911
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/AGENTS.md",
+      "type": "file",
+      "mode": 384,
+      "size": 2862,
+      "mtime_ns": 1796701581562189825,
+      "sha256": "6d36b2b763a7d90e68ce2830af372161b2c5f711db124b52d1313d5ff4ccaff4"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/BOOTSTRAP.md",
+      "type": "file",
+      "mode": 384,
+      "size": 866,
+      "mtime_ns": 1796701581562489786,
+      "sha256": "802e48539745e985efc7232e34ec2bd2a166a1f4e64955be9f063f8bd0aeced3"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/MEMORY.md",
+      "type": "file",
+      "mode": 384,
+      "size": 191,
+      "mtime_ns": 1796701581562767834,
+      "sha256": "59ca392d2b78bc5ac0f03acd6f74734c21e843a62783b0d20cc3205ee2868f39"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/PROACTIVE.md",
+      "type": "file",
+      "mode": 384,
+      "size": 3423,
+      "mtime_ns": 1796701581563057608,
+      "sha256": "c1dbc0976b5daf41834e28902de60d80fc652fab42157ac1034f2ee00aed2e1c"
+    },
+    {
+      "path": "workspaces/b57984266e2d4653bc9c82243fc2a896/runtime/USER.md",
+      "type": "file",
+      "mode": 384,
+      "size": 1307,
+      "mtime_ns": 1796701581563329327,
+      "sha256": "32351949c697ab04f09fa7a50973205de8e0690095fa004e8cf3199d0dab4a2f"
+    }
+  ]
+}

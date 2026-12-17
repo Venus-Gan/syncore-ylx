@@ -1228,6 +1228,27 @@ export type components = {
             /** Model */
             readonly model: string;
         };
+        /** BudgetLimitsDTO */
+        readonly BudgetLimitsDTO: {
+            /** Max Model Calls */
+            readonly max_model_calls?: number | null;
+            /** Max Tool Calls */
+            readonly max_tool_calls?: number | null;
+            /** Max Invocations */
+            readonly max_invocations?: number | null;
+            /** Max Input Tokens */
+            readonly max_input_tokens?: number | null;
+            /** Max Output Tokens */
+            readonly max_output_tokens?: number | null;
+            /** Max Total Tokens */
+            readonly max_total_tokens?: number | null;
+            /** Max Cost Usd */
+            readonly max_cost_usd?: number | null;
+            /** Pricing Version */
+            readonly pricing_version?: string | null;
+            /** Repetition Version */
+            readonly repetition_version?: string | null;
+        };
         /** ContextUsageDTO */
         readonly ContextUsageDTO: {
             /**
@@ -2094,6 +2115,20 @@ export type components = {
             readonly updated_at: string;
             readonly snapshot?: components["schemas"]["ExecutionSnapshotDTO"] | null;
         };
+        /** RunBudgetDTO */
+        readonly RunBudgetDTO: {
+            readonly limits: components["schemas"]["BudgetLimitsDTO"];
+            /** Settled */
+            readonly settled?: {
+                readonly [key: string]: number;
+            };
+            /** Reserved */
+            readonly reserved?: {
+                readonly [key: string]: number;
+            };
+            /** Coverage Gaps */
+            readonly coverage_gaps?: readonly string[];
+        };
         /** RunCompositionDTO */
         readonly RunCompositionDTO: {
             /**
@@ -2156,6 +2191,7 @@ export type components = {
             readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
             readonly control_receipt: components["schemas"]["ConversationInputReceipt"];
@@ -2205,6 +2241,7 @@ export type components = {
             readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
         };
@@ -2398,6 +2435,7 @@ export type components = {
             /** Change Sets */
             readonly change_sets?: readonly components["schemas"]["RunTraceChangeSetDTO"][];
             readonly report?: components["schemas"]["RunTraceReportDTO"] | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
         };
         /** RunTraceFileDTO */
         readonly RunTraceFileDTO: {

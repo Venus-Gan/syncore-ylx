@@ -1,0 +1,53 @@
+{
+  "source": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source",
+  "pristine": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source-0014-pristine",
+  "revision": "0015_reasoning_level",
+  "counts": {
+    "workspaces": 4,
+    "agent_profiles": 5,
+    "conversations": 6,
+    "messages": 3,
+    "runs": 3,
+    "artifacts": 2
+  },
+  "workspace_map": {
+    "b57984266e2d4653bc9c82243fc2a896": {
+      "source_root": "/home/system/syncore-workspace",
+      "isolated_root": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/workspaces/b57984266e2d4653bc9c82243fc2a896",
+      "name": "默认工作区"
+    },
+    "3b8a30f81b73422b8bfa7c76050eda80": {
+      "source_root": "/home/system/DSHProjet",
+      "isolated_root": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/workspaces/3b8a30f81b73422b8bfa7c76050eda80",
+      "name": "DSHProjet"
+    },
+    "3faf2072b17e493b87f8e1c92a097e3d": {
+      "source_root": "/home/system/DSHProjet/home",
+      "isolated_root": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/workspaces/3faf2072b17e493b87f8e1c92a097e3d",
+      "name": "home"
+    }
+  },
+  "test_workspace": {
+    "id": "workspace-e4-test",
+    "root": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/workspaces/workspace-e4-test"
+  },
+  "real_profile_map": {
+    "b732cb9bd8c2468a84355f6ad8593d44": {
+      "source_home": "/home/system/.syncore-ylx/agents/b732cb9bd8c2468a84355f6ad8593d44",
+      "isolated_home": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source/agents/b732cb9bd8c2468a84355f6ad8593d44"
+    },
+    "637c715c44c54720b67812952780a2a1": {
+      "source_home": "/home/system/.syncore-ylx/agents/637c715c44c54720b67812952780a2a1",
+      "isolated_home": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source/agents/637c715c44c54720b67812952780a2a1"
+    },
+    "ba6a53fd47e04b8b84e1959dc9da9497": {
+      "source_home": "/home/system/.syncore-ylx/agents/ba6a53fd47e04b8b84e1959dc9da9497",
+      "isolated_home": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source/agents/ba6a53fd47e04b8b84e1959dc9da9497"
+    }
+  },
+  "test_profiles": {
+    "legacy-default-test": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source/agents/legacy-default-test",
+    "legacy-expert-test": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-migration-copy/source/agents/legacy-expert-test"
+  },
+  "production_path_residuals": []
+}

@@ -1,0 +1,18 @@
+{
+  "format": "syncore-h2-recovery-drill",
+  "version": 1,
+  "status": "passed",
+  "backup_id": "backup-20261210T015542Z-360e3c21",
+  "restored_schema_version": "0017_h2_rewrite_history_ownership",
+  "integrity_check": "ok",
+  "foreign_key_violations": 0,
+  "history_verified": true,
+  "checkpoint_memory_verified": true,
+  "note": "恢复到 .e2e-data/prod-actual-restore：4 Conversation/1 Message/1 failed Run 可读；b579 runtime 与 b732 旧 Home 的 checkpoint 解析成功；生产路径残留 0。",
+  "evidence": [
+    "restore-v3-run.json",
+    "precontract-api-evidence.json",
+    "checkpoint-memory-evidence.json"
+  ],
+  "production_absolute_path_residual": 0
+}

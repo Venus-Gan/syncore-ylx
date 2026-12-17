@@ -4231,6 +4231,111 @@
         ],
         "title": "BootstrapResponse"
       },
+      "BudgetLimitsDTO": {
+        "properties": {
+          "max_model_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Model Calls"
+          },
+          "max_tool_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tool Calls"
+          },
+          "max_invocations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Invocations"
+          },
+          "max_input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Input Tokens"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Total Tokens"
+          },
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd"
+          },
+          "pricing_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing Version"
+          },
+          "repetition_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repetition Version"
+          }
+        },
+        "type": "object",
+        "title": "BudgetLimitsDTO"
+      },
       "ContextUsageDTO": {
         "properties": {
           "available": {
@@ -6936,6 +7041,39 @@
         ],
         "title": "RunAttemptDTO"
       },
+      "RunBudgetDTO": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/BudgetLimitsDTO"
+          },
+          "settled": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Settled"
+          },
+          "reserved": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Reserved"
+          },
+          "coverage_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coverage Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limits"
+        ],
+        "title": "RunBudgetDTO"
+      },
       "RunCompositionDTO": {
         "properties": {
           "primary_kind": {
@@ -7139,6 +7277,16 @@
             ],
             "title": "Active Attempt Id"
           },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attempts": {
             "items": {
               "$ref": "#/components/schemas/RunAttemptDTO"
@@ -7306,6 +7454,16 @@
               }
             ],
             "title": "Active Attempt Id"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "attempts": {
             "items": {
@@ -7792,6 +7950,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RunTraceReportDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
               },
               {
                 "type": "null"

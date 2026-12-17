@@ -324,7 +324,7 @@ def test_permanent_conversation_deletion_removes_retained_queue(client):
         assert db.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
 
 
-async def test_completion_observer_cannot_overtake_queue_head(client, monkeypatch):
+async def test_completion_observer_cannot_overtake_queue_head(client):
     from errors import WorkbenchError
 
     store = client.app.state.store
@@ -334,22 +334,20 @@ async def test_completion_observer_cannot_overtake_queue_head(client, monkeypatc
     path = f"/api/workbench/conversations/{conversation_id}/inputs"
     run = client.get(f"/api/workbench/runs/{parent.id}").json()
     assert client.post(path, json=_input(run, OPERATION)).status_code == 202
-    emit = coordinator.journal.emit
     observed = []
 
-    async def emit_and_compete(record, event, *args, **kwargs):
-        result = await emit(record, event, *args, **kwargs)
-        if event == "run.completed" and record.id == parent.id:
-            observed.append(client.get(path).json()[0]["status"])
-            try:
-                await coordinator.admit_run(conversation_id, operation_id("overtake"), "later")
-            except WorkbenchError as exc:
-                observed.append(exc.code)
-        return result
+    async def compete_on_completion():
+        async for event in coordinator.events(parent.id, 0):
+            if event["type"] == "run.completed":
+                observed.append(client.get(path).json()[0]["status"])
+                try:
+                    await coordinator.admit_run(conversation_id, operation_id("overtake"), "later")
+                except WorkbenchError as exc:
+                    observed.append(exc.code)
 
-    monkeypatch.setattr(coordinator.journal, "emit", emit_and_compete)
+    observer = asyncio.create_task(compete_on_completion())
     coordinator.start_run(parent.id, "parent")
-    await asyncio.wait_for(coordinator.tasks[parent.id], timeout=5)
+    await asyncio.wait_for(asyncio.gather(observer, coordinator.tasks[parent.id]), timeout=5)
     await asyncio.gather(*coordinator.tasks.values())
     assert observed == ["consumed", "run_already_active"]
     assert len(store.snapshot(conversation_id)["runs"]) == 2

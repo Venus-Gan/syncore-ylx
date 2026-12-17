@@ -3,7 +3,7 @@
 from langchain.agents.middleware import AgentMiddleware
 from octop_harness.middleware.runtime import current_configurable
 
-from application.runs.ports import file_release
+from application.runs.ports import file_release, track_call
 from domain.policy import HITL_TOOL_NAMES
 from domain.side_effect import file_arguments_hash
 from errors import WorkbenchError
@@ -11,7 +11,15 @@ from runtime_events import tool_started_payload
 
 
 class FileReleaseMiddleware(AgentMiddleware):
+    async def awrap_model_call(self, request, handler):
+        with track_call():
+            return await handler(request)
+
     async def awrap_tool_call(self, request, handler):
+        with track_call():
+            return await self._dispatch(request, handler)
+
+    async def _dispatch(self, request, handler):
         call = request.tool_call
         if call["name"] in HITL_TOOL_NAMES:
             release = file_release.get()

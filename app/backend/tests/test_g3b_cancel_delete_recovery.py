@@ -122,22 +122,23 @@ class ControlledRuntime(FakeRuntime):
         self.mode = mode
         self.entered = asyncio.Event()
         self.cancel_calls: list[str] = []
+        self.stopped = asyncio.Event()
 
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
         if self.mode == "before_tool":
             self.entered.set()
-            await asyncio.Event().wait()
+            await self.stopped.wait()
         if self.mode == "streaming":
             yield {"type": "text", "content": "partial"}
             self.entered.set()
-            await asyncio.Event().wait()
+            await self.stopped.wait()
         if self.mode == "tool_unknown":
             yield {
                 "type": "tool.started",
                 "payload": {"tool_call_id": "call-unknown", "name": "write_file"},
             }
             self.entered.set()
-            await asyncio.Event().wait()
+            await self.stopped.wait()
         if self.mode == "tool_completed":
             yield {
                 "type": "tool.started",
@@ -148,13 +149,14 @@ class ControlledRuntime(FakeRuntime):
                 "payload": {"tool_call_id": "call-done", "name": "write_file"},
             }
             self.entered.set()
-            await asyncio.Event().wait()
+            await self.stopped.wait()
         if self.mode == "hitl":
             async for event in super().stream(expert, conversation_id, run_id, "请求审批", resume_decision):
                 yield event
 
     def cancel(self, expert, conversation_id: str) -> None:
         self.cancel_calls.append(conversation_id)
+        self.stopped.set()
 
 
 async def _start_and_wait(coordinator, runtime, message):

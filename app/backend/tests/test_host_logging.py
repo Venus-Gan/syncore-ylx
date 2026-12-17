@@ -173,7 +173,10 @@ def test_cancel_timeout_correlates_cancel_and_executor_requests(settings):
         assert runtime.started.wait(timeout=3)
         cancelled = client.post(f"/api/workbench/runs/{run['id']}/cancel")
         assert cancelled.status_code == 200
-        assert cancelled.json()["status"] == "cancelled"
+        assert cancelled.json()["status"] == "interrupted"
+        assert cancelled.json()["attempts"][0]["unknown_side_effects"]
+        operation = cancelled.json()["control_receipt"]["operation_id"]
+        assert operation != OPERATION
     records = [r for r in _logs(settings, "private-input", "private-cancel-error") if r["event"].startswith("run.")]
     assert [r["event"] for r in records] == [
         "run.started",
@@ -181,11 +184,11 @@ def test_cancel_timeout_correlates_cancel_and_executor_requests(settings):
         "run.cancel_requested",
         "run.cancel_runtime_failed",
         "run.cancel_timeout",
-        "run.cancelled",
+        "run.interrupted",
     ]
     for record in records:
         origin = cancelled if record["event"].startswith("run.cancel_") else response
-        _assert_correlation(record, origin, run)
+        _assert_correlation(record, origin, run, operation if origin is cancelled else OPERATION)
 
 
 def test_cancel_waiting_for_approval_retains_original_execution_request(client, settings):
@@ -202,7 +205,7 @@ def test_cancel_waiting_for_approval_retains_original_execution_request(client, 
     assert cancelled.json()["status"] == "cancelled"
     records = [r for r in _logs(settings, "private-input") if r["event"].startswith("run.cancel")]
     assert [r["event"] for r in records] == ["run.cancel_requested", "run.cancelled"]
-    _assert_correlation(records[0], cancelled, run)
+    _assert_correlation(records[0], cancelled, run, cancelled.json()["control_receipt"]["operation_id"])
     _assert_correlation(records[1], response, run)
 
 
@@ -216,9 +219,10 @@ def test_cancel_without_executor_does_not_invent_original_request_ids(client, se
     cancelled = client.post(f"{path}/cancel")
     assert cancelled.json()["status"] == "cancelled"
     requested, terminal = [r for r in _logs(settings, "private-input") if r["event"].startswith("run.cancel")]
-    _assert_correlation(requested, cancelled, pending)
+    _assert_correlation(requested, cancelled, pending, cancelled.json()["control_receipt"]["operation_id"])
     assert terminal["event"] == "run.cancelled"
-    for key in ("run_id", "attempt_id", "conversation_id", "operation_id"):
+    assert terminal["operation_id"] == OPERATION != requested["operation_id"]
+    for key in ("run_id", "attempt_id", "conversation_id"):
         assert terminal[key] == requested[key]
     assert "request_id" not in terminal and "trace_id" not in terminal
 

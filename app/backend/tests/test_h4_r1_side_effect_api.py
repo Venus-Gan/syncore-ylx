@@ -93,7 +93,7 @@ def test_cancel_reports_interrupted_when_shell_release_has_no_result(client, tmp
     [cancel] = [r for r in _logs(settings, "private-cancel-message") if r["event"] == "run.cancel_requested"]
     assert cancel["request_id"] == response.headers["x-request-id"]
     assert cancel["trace_id"] == response.headers["x-trace-id"]
-    assert cancel["operation_id"] == OPERATION
+    assert cancel["operation_id"] == response.json()["control_receipt"]["operation_id"] != OPERATION
     assert cancel["conversation_id"] == conversation.id
     assert cancel["run_id"] == run.id
     assert cancel["attempt_id"] == context.attempt_id

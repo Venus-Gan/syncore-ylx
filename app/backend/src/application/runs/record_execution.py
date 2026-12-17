@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from application.runs.call_scope import check_call_allowed
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from domain.execution import PREVIEW_TRUNCATION_MARKER, ExecutionRequest, ProcessResult
@@ -122,6 +123,7 @@ async def execute_tool(
     def _finish(summary: dict):
         return release.finish(summary) if release else None
 
+    check_call_allowed()
     try:
         handle = await backend.start(request)
     except (Exception, asyncio.CancelledError) as exc:

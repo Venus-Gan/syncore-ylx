@@ -125,3 +125,26 @@ def make_provider_service(tmp_path, name: str | None = None):
 
 def operation_id(name: str = "operation") -> str:
     return f"{name}-12345678"
+
+
+@pytest.fixture
+def block_terminal(monkeypatch):
+    """在状态提交与 run.completed 发布之间暂停写 worker。"""
+    import threading
+
+    def install(store):
+        transition = store.transition
+        entered = threading.Event()
+        release = threading.Event()
+
+        def blocked_terminal(*args, **kwargs):
+            result = transition(*args, **kwargs)
+            if kwargs.get("terminal_payload") is not None and result.status == "succeeded":
+                entered.set()
+                assert release.wait(5)
+            return result
+
+        monkeypatch.setattr(store, "transition", blocked_terminal)
+        return entered, release
+
+    return install

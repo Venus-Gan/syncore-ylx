@@ -16,7 +16,7 @@
 | 全链路上下文 | 已实现草案 | HTTP、IPC、Kafka 的公共关联字段 |
 | 日志 Envelope | 已实现草案 | 公共字段、UTC、级别、事件和敏感键限制 |
 | HTTP 错误 Envelope | 已实现草案 | 错误码、关联 ID、重试提示和安全 details |
-| OpenAPI 快照 | 已实现 | FastAPI 导出工作台 HTTP 契约，含[显式恢复与错误响应](../../contracts/README.md#工作台显式恢复) |
+| OpenAPI 快照 | 已实现 | FastAPI 导出工作台 HTTP 契约，含[中断、取消与条件重试的幂等回执和 503 响应](../../contracts/README.md#工作台中断与取消)、[显式恢复与错误响应](../../contracts/README.md#工作台显式恢复) |
 | Run SSE Envelope | 已实现 | `workbench/run-event.schema.json` 约束有序事件、[执行生命周期与实时输出](../../contracts/README.md)及 run.reset 快照恢复 |
 | A2UI 受信 Catalog | 已实现 | `a2ui/workbench-catalog.json` 只允许工作台表格扩展 |
 | TypeScript 生成物 | 已实现 | OpenAPI 与 JSON Schema 生成到 `packages/typescript` |

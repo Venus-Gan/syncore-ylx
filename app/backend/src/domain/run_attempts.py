@@ -90,6 +90,20 @@ class CommittedApproval:
 
 
 @dataclass(frozen=True, slots=True)
+class CommittedTerminal:
+    """随 Attempt 结算提交的终态事件，广播时沿用已分配的序号和最终载荷。"""
+
+    run_id: str
+    attempt_id: str
+    seq: int
+    conversation_id: str
+    operation_id: str
+    status: str
+    event_type: str
+    payload_json: str
+
+
+@dataclass(frozen=True, slots=True)
 class ModelSelection:
     """Resume 复核时不可变携带的模型选择，不散传四个配置字段。"""
 

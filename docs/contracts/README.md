@@ -28,10 +28,10 @@
 | --- | --- |
 | 202 `ConversationInputReceipt` | `queue` 可指向 pending、running、waiting_for_approval 的当前 Attempt。`queued` 等待领取，`consumed` 通过 `consumed_run_id` 查询新 Run 或订阅其 SSE，执行结果由该 Run 决定。 |
 | 202 `unavailable` | `steer` 仅接受 running 主执行。无交付证明时保存 `steer_unavailable`，用户明确选择排队后再以新操作 ID 和当前版本提交 `queue`。 |
-| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue 和 Steer 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
+| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue、Steer、Interrupt、Cancel 和 Retry 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
 | 422 / 503 | 修正请求格式，或写 worker 不可用时稍后以原操作 ID 和相同请求重试。 |
 
-`GET` 同一路径按 `sequence` 返回会话回执，包含输入正文。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
+`GET` 同一路径按 `sequence` 返回会话回执。Queue 和 Steer 包含输入正文，[Run 控制](#工作台中断与取消)的 `message` 为空。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
 
 #### 确认保留的队首
 
@@ -43,6 +43,32 @@
 
 旧客户端可忽略新增回执字段。RunEvent 保持兼容。升级与回退见[0037 迁移](../runbooks/0037-persistent-queue.md)。
 
+### 工作台中断与取消
+
+[Run 路由](../../app/backend/src/api/routes/runs.py)使用工作台本地授权，路径前缀为 `POST /api/workbench/runs/{run_id}`。新客户端用[生成类型](../../packages/typescript/types/workbench-api.ts)发送 `RunControlRequest`。每次用户操作生成独立的 `operation_id`，同一请求重试时保留原值。
+
+```json
+{"attempt_id":"用户操作时看到的 Attempt ID","operation_id":"op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","source":"web"}
+```
+
+`source` 支持 `web`、`desktop`、`headless` 和 `automation`，默认 `web`。可传 `expected_run_seq` 做额外版本校验，省略时记录受理事务所见的水位。`RunControlResult` 保留当前 Run 的 `RunDTO` 字段，并增加 `control_receipt`。顶层 `operation_id` 属于原 Run，回执的 `operation_id` 属于该次控制。
+
+| 操作 | 请求体 | 响应与处理 |
+| --- | --- | --- |
+| `/interrupt` | 必填 | 200。停止新增调用，等待在途工作退出，保留 `interrupted` 原因和队列。 |
+| `/cancel` | 可省略 | 200。资源结清后返回 `cancelled`。关流、调用或证据结算不完整时两种停止均返回 `interrupted`，回执含 `run_unknown_side_effects`，先[对账](#shell-逐项对账)。 |
+| `/retry` | 可省略 | 202。以最新终态 Attempt 为目标，复核会话占用和对账结果。回执 `accepted` 与新 Attempt 同时提交，`result_attempt_id` 标识新执行。 |
+
+纯文本已经显示完毕时，运行时可能仍在清理最后一段流。停止会等待清理。若宽限期结束后被迫打断流拉取，或清理抛出异常，即使随后关闭流未报错，也按 `interrupted` 和 `unknown_side_effects=true` 处理。此时不能直接 Resume。
+
+控制回执与[会话输入](#会话控制输入)共享顺序，可经 `GET inputs` 查询。受理后停止回执为 `cancelling`，最终回执随终态提交。先受理的停止决定结算方式，重复停止等待同一结果。已结束的目标保留原终态。同键同内容重放返回原回执和 `idempotent_replay=true`，不再执行操作。即使 Run 已有更新的 Attempt，回执仍指向原目标。
+
+终态 RunEvent 与 Run/Attempt/控制回执在同一 SQLite 写事务中提交；提交后 SSE 才按 Run.seq 广播。发布阶段写 worker 满载或重启不会丢失终态事件，同键重放读取已提交事实，不重复发布或启动副作用。
+
+- 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。若停止已受理且仍为 `cancelling`，重试会沿用首次停止意图和已有清理结果，继续结算。关流失败仍须按未知结果处理。若终态已提交，同键重放直接返回原回执。
+- 409 `operation_id_conflict` 表示同键改换操作、来源、目标或期望版本。`control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投。`run_unknown_side_effects` 要求先对账。
+- 旧客户端可省略操作 ID，由 Host 分配独立 ID。无体 Cancel、Retry 仅在唯一且编号为 1 的 Attempt 上兼容，缺少目标或已有后续 Attempt 时返回 409。旧客户端丢失响应后应先查询状态。先升级 Host，再启用新调用。回退前停用新请求并保留数据库副本，旧 Host 不识别控制回执。沿用 [0037](../runbooks/0037-persistent-queue.md) 和 RunEvent v1。
+
 ### 工作台显式恢复
 
 `POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。
@@ -53,6 +79,8 @@
 | 404 `WorkbenchErrorResponse` | `run_not_found`，重新读取会话。 |
 | 409 `WorkbenchErrorResponse` | `resume_checkpoint_missing`、`resume_checkpoint_changed`、`resume_watermark_changed`、`resume_config_changed` 表示证据不匹配。`resume_status_conflict`、`resume_later_intent`、`workspace_expert_busy`、`resume_invocation_conflict` 表示执行冲突。`run_unknown_side_effects` 需要逐项对账，`resume_result_unverified` 表示无法安全返回原结果。不要自动重试。 |
 | 422 `HTTPValidationError` | 检查请求体类型、目标 ID 与多余字段。 |
+
+审批水位后仅允许紧邻同一 Attempt 的一条已知 `run.interrupted` 回执，原因必须为 `interrupt_requested`。其余断点、授权、调用树和逐项对账校验仍全部生效。
 
 原 `retry` 接口仍接受已成功的 Run，按原消息创建新 Attempt。两条路径均注销遗留授权。Replay 需逐项对账、受信执行器提供一致的幂等键并由用户单独确认原调用与本次目标。当前 Shell 和文件写无法保证幂等，因此没有公开重放入口。SSE 和旧客户端兼容，旧审批没有断点证据时显式恢复返回 409。
 

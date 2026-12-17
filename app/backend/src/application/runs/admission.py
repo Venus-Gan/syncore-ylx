@@ -9,7 +9,7 @@ from application.runs.expert import effective_expert
 from application.runs.locking import locked_many
 from application.runs.ports import RuntimeAdapter, ToolchainGrantResolver
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
-from domain.conversation_inputs import CompletedAttempt, ConfirmInput
+from domain.conversation_inputs import CompletedAttempt, ConfirmInput, RunControlCommand
 from domain.policy import workspace_sandbox_policy
 from domain.run_attempts import AdmittedRun, CommittedApproval, ModelSelection
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
@@ -75,7 +75,11 @@ class AdmissionStore(Protocol):
 
     def resume_run(self, run_id, source, overrides, identity, request, toolchain) -> CommittedApproval: ...
 
-    def retry_run(self, run_id: str) -> tuple[Any, str]: ...
+    def current_attempt_id(self, run_id: str) -> str | None: ...
+
+    def retry_control(self, command: RunControlCommand) -> tuple[Any, str | None, dict]: ...
+
+    def retry_run(self, run_id: str, *, expected_attempt_id: str | None) -> tuple[Any, str]: ...
 
 
 class RunAdmission:
@@ -208,14 +212,20 @@ class RunAdmission:
                 self.write_worker, lambda: self.store.resume_run(run_id, source, overrides, identity, request, grant)
             )
 
-    async def retry_run(self, run_id: str) -> tuple:
+    async def retry_run(
+        self, run_id: str, attempt_id: str | None = None, *, command: RunControlCommand | None = None
+    ) -> tuple:
         """重试沿用主准入的会话锁→运行身份锁顺序，不与子调用或配置变更交错。"""
         run = self.store.get_run(run_id)
+        attempt_id = attempt_id or self.store.current_attempt_id(run_id)
         lock_ids = self._lock_ids_for_identity(run)
         async with self.locked_conversations({run.conversation_id}), self.locked_runtimes(lock_ids):
 
             def retry():
-                record, message = self.store.retry_run(run_id)
+                if command is not None:
+                    record, message, receipt = self.store.retry_control(command)
+                    return AdmittedRun.from_record(record), message, receipt
+                record, message = self.store.retry_run(run_id, expected_attempt_id=attempt_id)
                 return AdmittedRun.from_record(record), message
 
             return await run_sqlite_write(self.write_worker, retry)

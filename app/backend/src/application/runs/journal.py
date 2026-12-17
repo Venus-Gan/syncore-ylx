@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write, wait_for_settled
 from domain.execution import TERMINAL_STATUSES, ExecutionRequest, ProcessResult
 from domain.execution_events import OUTPUT_EVENTS
-from domain.run_attempts import CommittedApproval
+from domain.run_attempts import CommittedApproval, CommittedTerminal
 from domain.side_effect import FileRelease, SideEffectResult
 
 DURABLE_EXCLUSIONS = {"message.delta", "message.reasoning", *OUTPUT_EVENTS}
@@ -49,7 +49,7 @@ class JournalStore(Protocol):
 class EventJournal:
     """持久事件、有界 live buffer 与 SSE 订阅者边界的唯一所有者。
 
-    `store.append_event` 仍是 durable event 的事实源；本类在提交后广播，
+    Store 事务是 durable event 的事实源，本类在提交后广播，
     delta/reasoning 和执行输出块只进入有界 buffer。SSE 生成器通过同一游标读取
     durable、buffer 与 live 事件，缺口生成 run.reset。
     """
@@ -76,6 +76,7 @@ class EventJournal:
         self._emit_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # 已开始排队、提交或发布但尚未进入 buffer 的 emit 数；这些过渡不是 seq 缺口。
         self._inflight: dict[str, int] = defaultdict(int)
+        self._pending_terminals: set[tuple[str, str]] = set()
 
     async def emit(
         self,
@@ -155,16 +156,40 @@ class EventJournal:
             self._inflight[run_id] -= 1
 
     @contextlib.asynccontextmanager
-    async def serialize_publication(self, run_id: str):
+    async def serialize_publication(self, run_id: str, *, terminal_attempt_id: str | None = None):
         """与 emit 共用同一 Run 的提交和广播顺序。"""
         with self.pending_publication(run_id):
             async with self._emit_locks[run_id]:
-                yield
+                if terminal_attempt_id is None:
+                    yield
+                    return
+                key = (run_id, terminal_attempt_id)
+                self._pending_terminals.add(key)
+                try:
+                    yield
+                finally:
+                    self._pending_terminals.discard(key)
+
+    def publish_terminal(self, event: CommittedTerminal) -> None:
+        self._broadcast(
+            event.run_id,
+            event.event_type,
+            json.loads(event.payload_json),
+            event.attempt_id,
+            event.seq,
+            event.conversation_id,
+            event.operation_id,
+        )
 
     def publish_approval(self, approval: CommittedApproval) -> None:
         self._broadcast(
-            approval.run_id, "approval.required", json.loads(approval.payload_json), approval.attempt_id,
-            approval.seq, approval.conversation_id, approval.operation_id,
+            approval.run_id,
+            "approval.required",
+            json.loads(approval.payload_json),
+            approval.attempt_id,
+            approval.seq,
+            approval.conversation_id,
+            approval.operation_id,
         )
 
     def _broadcast(self, run_id, event_type, payload, resolved_attempt_id, seq, conversation_id, operation_id) -> dict:
@@ -257,6 +282,9 @@ class EventJournal:
                 run = self.store.get_run(run_id)
                 available: dict[int, dict] = {}
                 for event in self.store.durable_events(run_id, cursor):
+                    # 终态已提交时，队首领取与对账可能尚未完成。不能从 durable 读穿本次发布。
+                    if event.type in TERMINAL_EVENT_TYPES and (run_id, event.attempt_id) in self._pending_terminals:
+                        continue
                     if event.seq > cursor:
                         available[event.seq] = self._event_dto(event)
                 for event in self.buffers[run_id]:

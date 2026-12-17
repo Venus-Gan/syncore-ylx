@@ -748,7 +748,7 @@ class ConversationInputReceipt(BaseModel):
     id: str
     conversation_id: str
     operation_id: str
-    kind: Literal["queue", "steer"]
+    kind: Literal["queue", "steer", "interrupt", "cancel", "retry"]
     message: str
     sequence: int
     target_run_id: str
@@ -756,8 +756,11 @@ class ConversationInputReceipt(BaseModel):
     ready_after_attempt_id: str
     expected_run_seq: int
     source: str
-    status: Literal["queued", "consumed", "unavailable"]
-    error_code: Literal["steer_unavailable"] | None = None
+    status: Literal[
+        "queued", "consumed", "unavailable", "cancelling", "cancelled", "interrupted", "succeeded", "failed", "accepted"
+    ]
+    error_code: Literal["steer_unavailable", "run_unknown_side_effects"] | None = None
+    result_attempt_id: str | None = None
     consumed_run_id: str | None = None
     claimed_at: str | None = None
     consumed_at: str | None = None
@@ -769,6 +772,16 @@ class ConversationInputReceipt(BaseModel):
 class ResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     attempt_id: str = Field(min_length=1, max_length=32)
+
+
+class RunControlRequest(ResumeRequest):
+    operation_id: str | None = Field(default=None, min_length=8, max_length=120)
+    expected_run_seq: int | None = Field(default=None, ge=0)
+    source: Literal["web", "desktop", "headless", "automation"] = "web"
+
+
+class RunControlResult(RunDTO):
+    control_receipt: ConversationInputReceipt
 
 
 class ApprovalRequest(BaseModel):

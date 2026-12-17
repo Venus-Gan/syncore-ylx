@@ -54,7 +54,7 @@ from composition.records import (
     workspace_view,
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
-from domain.conversation_inputs import ConversationInputCommand
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.shell import ShellApprovalError
 from domain.side_effect import SideEffectSettlement
 from errors import WorkbenchError
@@ -951,8 +951,14 @@ class RunControlAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def cancel(self, run_id: str) -> None:
-        await self.coordinator.cancel(run_id)
+    async def apply_control(self, command: RunControlCommand) -> dict:
+        return await self.coordinator.apply_control(command)
+
+    async def interrupt(self, run_id: str, attempt_id: str) -> None:
+        await self.coordinator.interrupt(run_id, attempt_id)
+
+    async def cancel(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.coordinator.cancel(run_id, attempt_id)
 
     async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
         return await self.coordinator.submit_input(conversation_id, command)
@@ -969,8 +975,8 @@ class RunControlAdapter:
     async def resume(self, run_id: str, attempt_id: str | None) -> None:
         await self.coordinator.resume(run_id, attempt_id)
 
-    async def retry(self, run_id: str) -> None:
-        await self.coordinator.retry(run_id)
+    async def retry(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.coordinator.retry(run_id, attempt_id)
 
     async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
         return await self.coordinator.settle_side_effect(run_id, effect_id, settlement)

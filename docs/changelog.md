@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 中断与取消
+
+- [工作台](history/agent-workbench/2026-12.md)增加按 Attempt 停止和等待资源结算的 [HTTP 接口与生成类型](contracts/README.md#工作台中断与取消)。Web 取消绑定所见 Attempt。无体 Cancel 和 Retry 仅兼容首次执行，其余返回 409。控制操作独立判重，回执可跨重启重放，写入不可用时返回 503。先升级 Host，沿用 0037。
+
 ## 2026-12-16 — H4 持久 Queue
 
 - [工作台](history/agent-workbench/2026-12.md)新增[会话控制输入](contracts/README.md#会话控制输入)及生成类型。先升级 Host 至 [0037](runbooks/0037-persistent-queue.md)，再启用客户端排队。存在回执时禁止直接降级。

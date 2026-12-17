@@ -309,6 +309,9 @@ async def test_run_retry_cancelled_while_waiting_for_admission_does_not_start():
             return SimpleNamespace(id=run_id), "hello"
 
     class Loop:
+        async def wait_for_settlement(self, run_id):
+            pass
+
         tasks: dict = {}
 
         def __init__(self):
@@ -330,7 +333,9 @@ async def test_run_retry_cancelled_while_waiting_for_admission_does_not_start():
 
 
 @pytest.mark.asyncio
-async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_attempt(tmp_path, settings):
+async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_attempt(
+    tmp_path, settings, block_terminal
+):
     from coordinator import RunCoordinator
     from runtime_fake import FakeRuntime
 
@@ -340,16 +345,7 @@ async def test_retry_after_succeeded_waits_for_terminal_cleanup_and_starts_new_a
     coordinator = RunCoordinator(store, FakeRuntime(settings), sqlite_write_worker=worker)
     conversation = store.list_conversations()[0]
     run, _ = store.create_run(conversation.id, "h4-p2-retry-cleanup-12345678", "hello")
-    original_cancel_shell = store.cancel_shell_approvals
-    entered = threading.Event()
-    release = threading.Event()
-
-    def blocked_cancel_shell(run_id):
-        entered.set()
-        assert release.wait(5)
-        return original_cancel_shell(run_id)
-
-    store.cancel_shell_approvals = blocked_cancel_shell
+    entered, release = block_terminal(store)
     coordinator.start_run(run.id, "hello")
     execution = coordinator.tasks[run.id]
     try:
@@ -866,6 +862,9 @@ async def waiting_retry(monkeypatch):
             return SimpleNamespace(id=run_id), "hello"
 
     class Loop:
+        async def wait_for_settlement(self, run_id):
+            pass
+
         def __init__(self):
             self.tasks = {"run-1": previous}
             self.started: list[tuple[str, str]] = []

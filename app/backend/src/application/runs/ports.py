@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from application.runs.call_scope import stop_requested as stop_requested
+from application.runs.call_scope import track_call as track_call
 from domain.run_attempts import Checkpoint, ResumeDecision
 from domain.toolchain import ToolchainGrant
 from runtime_request import RuntimeRequest
@@ -113,14 +115,14 @@ class RuntimeAdapter(Protocol):
         system_prompt: str | None = None,
     ) -> RuntimeRequest: ...
 
-    async def stream(
+    def stream(
         self,
         request: RuntimeRequest,
         conversation_id: str,
         run_id: str,
         message: str | None,
         resume_decision: ResumeDecision | None,
-    ) -> AsyncIterator[dict[str, Any]]: ...
+    ) -> AsyncGenerator[dict[str, Any]]: ...
 
     def cancel(self, expert: RuntimeExpertView | RuntimeRequest, conversation_id: str) -> None: ...
 

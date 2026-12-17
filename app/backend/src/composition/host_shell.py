@@ -10,9 +10,16 @@ from uuid import uuid4
 from application.runs.change_set import ChangeSetLifecycle
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
-from application.runs.record_execution import execute_tool
+from application.runs.record_execution import RecordedRelease, execute_tool, started_payload
+from application.sqlite_write_worker import SQLiteWriteWorker, run_sqlite_write
 from domain.execution import ExecutionRequest
-from domain.shell import ShellApprovalError, ShellToolContext, ShellToolRequest, shell_action_hash
+from domain.shell import (
+    ShellApprovalError,
+    ShellToolContext,
+    ShellToolRequest,
+    shell_action_hash,
+)
+from domain.side_effect import SideEffectError
 from domain.toolchain import ToolchainGrant, ToolchainUnavailable
 
 
@@ -37,20 +44,26 @@ class HostShellExecutor:
         backend_factory: BackendFactory,
         journal: EventJournal,
         change_sets: ChangeSetLifecycle | None = None,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         self.store = store
         self.backend_factory = backend_factory
         self.journal = journal
         self.change_sets = change_sets
+        self.write_worker = write_worker
 
-    def _validate_context(self, context: ShellToolContext) -> None:
+    def _validate_context(self, context: ShellToolContext) -> str:
         try:
-            self.store.validate_shell_context(context)
+            return self.store.validate_shell_context(context)
         except ShellApprovalError as exc:
             raise HostShellError(exc.code, str(exc)) from exc
 
     def context_for_run(self, run_id: str, tool_call_id: str) -> ShellToolContext:
         return self.store.shell_context_for_approval(run_id, tool_call_id)
+
+    async def request_approval_for_agent(self, request: ShellToolRequest, context: ShellToolContext) -> str:
+        """在同一写单元内复核或创建审批，提交后只向 Agent 返回中断所需的 ID。"""
+        return await run_sqlite_write(self.write_worker, lambda: self.request_approval(request, context)["approval_id"])
 
     def request_approval(
         self,
@@ -61,7 +74,7 @@ class HostShellExecutor:
     ) -> dict:
         if not request.requires_approval:
             raise HostShellError("shell_approval_not_required", "standing sandbox 命令不需要审批")
-        existing = self.store.shell_approval(context.run_id, context.tool_call_id)
+        existing = self.store.shell_approval(context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
         if existing is not None:
             stored_expiry = datetime.fromisoformat(existing["expires_at"])
             expected_hash = shell_action_hash(request.approval_payload(context, expires_at=stored_expiry))
@@ -121,8 +134,7 @@ class HostShellExecutor:
         *,
         execution_id: str | None = None,
     ) -> ExecutionRequest:
-        self._validate_context(context)
-        run = self.store.get_run(context.run_id)
+        operation_id = self._validate_context(context)
         policy = request.effective_policy(context)
         scope = replace(context.scope, policy=policy)
         return ExecutionRequest(
@@ -132,7 +144,7 @@ class HostShellExecutor:
             command=request.command,
             cwd=request.workdir,
             env={},
-            operation_id=run.operation_id,
+            operation_id=operation_id,
             run_id=context.run_id,
             attempt_id=context.attempt_id,
             tool_call_id=context.tool_call_id,
@@ -147,11 +159,14 @@ class HostShellExecutor:
         expected_action_hash: str | None = None,
         include_preview: bool = False,
     ) -> dict:
-        """standing 直接执行；升级命令只接受已 claim 的审批，并在 spawn 前 consume。"""
-        self._validate_context(context)
+        """standing 直接执行；升级命令只接受已 claim 的审批。
+
+        授权消费、放行账本与 tool.started 占位在同一短事务提交；提交成功后才
+        允许真实 spawn，任一步失败都不启动 bwrap。
+        """
         execution = self.build_execution_request(request, context)
         if request.requires_approval:
-            approval = self.store.shell_approval(context.run_id, context.tool_call_id)
+            approval = self.store.shell_approval(context.run_id, context.tool_call_id, attempt_id=context.attempt_id)
             if approval is None or approval["status"] != "claimed":
                 raise HostShellError("shell_approval_not_claimed", "升级命令必须先由用户批准")
 
@@ -173,18 +188,24 @@ class HostShellExecutor:
                     await self.change_sets.ensure_baseline(execution)
                 except Exception as exc:
                     raise HostShellError("change_set_start_failed", "无法建立 ChangeSet 基线") from exc
-            if request.requires_approval:
-                try:
-                    # spawn 前最后一跳；失败时不启动 bwrap。
-                    self.store.consume_shell_approval_for_spawn(
+            try:
+                await self.journal.emit(
+                    context.run_id,
+                    "tool.started",
+                    started_payload(execution),
+                    attempt_id=context.attempt_id,
+                    extra_append=lambda session: self.store.release_shell_side_effect(
+                        session,
+                        execution,
                         request,
                         context,
                         expected_action_hash=expected_action_hash,
-                    )
-                except ShellApprovalError as exc:
-                    if self.change_sets is not None:
-                        await self.change_sets.discard_baseline(execution)
-                    raise HostShellError(exc.code, str(exc)) from exc
+                    ),
+                )
+            except (ShellApprovalError, SideEffectError) as exc:
+                if self.change_sets is not None:
+                    await self.change_sets.discard_baseline(execution)
+                raise HostShellError(exc.code, str(exc)) from exc
             if self.change_sets is not None:
                 await self.change_sets.mark_execution_started(execution)
             return await execute_tool(
@@ -192,6 +213,9 @@ class HostShellExecutor:
                 backend=backend,
                 journal=self.journal,
                 include_preview=include_preview,
+                release=RecordedRelease(
+                    finish=lambda summary: self.store.side_effect_finisher(execution, summary),
+                ),
             )
         finally:
             await backend.close()

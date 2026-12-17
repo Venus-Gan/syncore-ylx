@@ -1,0 +1,108 @@
+[
+  {
+    "conversation_id": "conversation-default",
+    "tag": "default",
+    "run_id": "1b2bda77f7374ee68d7b19774070e5dc",
+    "status": "succeeded",
+    "elapsed_seconds": 15.82,
+    "error": null,
+    "before": {
+      "messages": 1,
+      "runs": 1,
+      "artifacts": 1,
+      "a2ui_messages": 0,
+      "active_run_id": null,
+      "approval": null,
+      "last_seq": 1
+    },
+    "after": {
+      "messages": 3,
+      "runs": 2,
+      "artifacts": 2,
+      "a2ui_messages": 0,
+      "active_run_id": null,
+      "approval": null,
+      "last_seq": 1
+    },
+    "new_messages": 2,
+    "assistant_messages": [
+      "已执行 write_file 写入一次：`artifacts/e4-default.txt` 内容为 `REAL-E4-DEFAULT`（实际保存路径 `/artifacts/e4-default.txt`）。"
+    ],
+    "new_artifacts": 1,
+    "artifact_downloads": [
+      {
+        "id": "f12240317e9b479a813d46956d5690f1",
+        "name": "e4-default.txt",
+        "root_kind": "workspace",
+        "relative_path": "artifacts/e4-default.txt",
+        "status": 200,
+        "bytes": 15,
+        "sha256_expected": "3db8f448874cd1bfd7c20c84c282889989301f1d669047d3641b4701ee4232c4",
+        "text": "REAL-E4-DEFAULT"
+      }
+    ],
+    "usage": {
+      "input_tokens": 30967,
+      "uncached_input_tokens": 30967,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 111,
+      "reasoning_tokens": 0,
+      "total_tokens": 31078,
+      "calls": 2
+    }
+  },
+  {
+    "conversation_id": "conversation-expert",
+    "tag": "expert",
+    "run_id": "11abc348f63e46fb99bd8091977d9693",
+    "status": "succeeded",
+    "elapsed_seconds": 19.289,
+    "error": null,
+    "before": {
+      "messages": 1,
+      "runs": 1,
+      "artifacts": 1,
+      "a2ui_messages": 0,
+      "active_run_id": null,
+      "approval": null,
+      "last_seq": 1
+    },
+    "after": {
+      "messages": 3,
+      "runs": 2,
+      "artifacts": 2,
+      "a2ui_messages": 0,
+      "active_run_id": null,
+      "approval": null,
+      "last_seq": 1
+    },
+    "new_messages": 2,
+    "assistant_messages": [
+      "已将 `REAL-E4-EXPERT` 写入 `artifacts/e4-expert.txt`。"
+    ],
+    "new_artifacts": 1,
+    "artifact_downloads": [
+      {
+        "id": "75bce54b9bd54a0f95b76926709ed3fd",
+        "name": "e4-expert.txt",
+        "root_kind": "workspace",
+        "relative_path": "artifacts/e4-expert.txt",
+        "status": 200,
+        "bytes": 14,
+        "sha256_expected": "3e6fbe2b92481ffea185150d5cd844ac1f2cfcd249eb0a610e8f707930b01315",
+        "text": "REAL-E4-EXPERT"
+      }
+    ],
+    "usage": {
+      "input_tokens": 30989,
+      "uncached_input_tokens": 15634,
+      "cache_read_tokens": 15355,
+      "cache_write_tokens": 0,
+      "output_tokens": 101,
+      "reasoning_tokens": 8,
+      "total_tokens": 31090,
+      "calls": 2
+    }
+  }
+]

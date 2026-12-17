@@ -33,10 +33,10 @@
 | 能力域 | 当前事实 | 目标模块 | 阶段 |
 | --- | --- | --- | --- |
 | Provider、Reasoning、Conversation/Run、HITL、SSE、Artifact | Host 已验证 | runtime/application/api | H0 |
-| 存量模块治理与公共策略 | 有局部 seam，内部依赖未治理 | 全部 | H1 |
+| 存量模块治理与公共策略 | 公共值对象、facade 与内部 AST 边界已建立 | 全部 | H1 |
 | 普通 Workspace、专家直属、WorkspaceExpert | 三类作用域、请求级 RunComposition、WorkspaceExpert 直接主执行者切换与 ask_expert 已实现；团队编排未实现 | domain/application/runtime/persistence | H2 |
-| 文件执行、Shell、沙箱、Diff、测试验证 | Shell 当前禁用，OS jail=false | execution/runtime | H3 |
-| 恢复、副作用、Steering、预算、真实 Eval、完整备份 | 仅部分基础存在 | application/observability/evaluation | H4 |
+| 文件执行、Shell、沙箱、Diff、测试验证 | Linux bwrap、ToolchainGrant、ChangeSet 与真实编码闭环已验收；生产 Shell 仅对有效冻结 Grant 的 Run 开放 | execution/runtime | H3 |
+| 恢复、副作用、Steering、预算、真实 Eval、完整备份 | 当前仅有 interrupted、Retry 与人工结算等基础；H4 目标为门禁式显式恢复、持久控制、诚实预算与离线所有者备份 | application/observability/evaluation | H4 |
 | Web Search | Octop 支持多 Provider，当前 web_search_tools=False | integration | H5 |
 | Web Fetch | Octop 有 SSRF 检查，当前工具禁用；Host 需补流式上限和事件 | integration | H5 |
 | Chrome Browser | Octop 支持 CDP、持久 Profile、DOM/截图/eval_js，当前禁用 | integration/content | H5 |
@@ -142,6 +142,7 @@ Expert、Team、Skill 和 MCP 共用 CapabilityRequirement、DependencyBinding�
 - 崩溃后的补发策略、单会话活动 Run、时区/DST、重复投递与幂等必须明确；默认只补最新错过 occurrence。
 - 无人值守执行使用独立 approval policy，ask_user 关闭，任何需要审批的动作拒绝或转待处理，不能假装用户已批准。
 - Goal 是 Conversation 的可持久完成目标，可按预算续跑；它与 ScheduledTask 不同，不表示定时触发。
+- Goal 的自动恢复只能复用执行模型的 `policy_gated_automatic_resume` 门禁；BackgroundJob、PTY 和 ScheduledTask 不因此统一获得自动恢复能力。
 
 ### 7.3 LSP
 

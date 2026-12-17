@@ -832,6 +832,58 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Inputs */
+        readonly get: operations["conversation_inputs_api_workbench_conversations__conversation_id__inputs_get"];
+        readonly put?: never;
+        /** Create Conversation Input */
+        readonly post: operations["create_conversation_input_api_workbench_conversations__conversation_id__inputs_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/capabilities": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Conversation Input Capabilities */
+        readonly get: operations["conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Confirm Conversation Input */
+        readonly post: operations["confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}": {
         readonly parameters: {
             readonly query?: never;
@@ -866,6 +918,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/runs/{run_id}/interrupt": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Interrupt */
+        readonly post: operations["interrupt_api_workbench_runs__run_id__interrupt_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}/cancel": {
         readonly parameters: {
             readonly query?: never;
@@ -883,6 +952,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/workbench/runs/{run_id}/resume": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Resume */
+        readonly post: operations["resume_api_workbench_runs__run_id__resume_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/workbench/runs/{run_id}/retry": {
         readonly parameters: {
             readonly query?: never;
@@ -894,6 +980,40 @@ export type paths = {
         readonly put?: never;
         /** Retry */
         readonly post: operations["retry_api_workbench_runs__run_id__retry_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/runs/{run_id}/side-effects": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Side Effects */
+        readonly get: operations["list_side_effects_api_workbench_runs__run_id__side_effects_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/workbench/runs/{run_id}/side-effects/{effect_id}/settle": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Settle Side Effect */
+        readonly post: operations["settle_side_effect_api_workbench_runs__run_id__side_effects__effect_id__settle_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1108,6 +1228,27 @@ export type components = {
             /** Model */
             readonly model: string;
         };
+        /** BudgetLimitsDTO */
+        readonly BudgetLimitsDTO: {
+            /** Max Model Calls */
+            readonly max_model_calls?: number | null;
+            /** Max Tool Calls */
+            readonly max_tool_calls?: number | null;
+            /** Max Invocations */
+            readonly max_invocations?: number | null;
+            /** Max Input Tokens */
+            readonly max_input_tokens?: number | null;
+            /** Max Output Tokens */
+            readonly max_output_tokens?: number | null;
+            /** Max Total Tokens */
+            readonly max_total_tokens?: number | null;
+            /** Max Cost Usd */
+            readonly max_cost_usd?: number | null;
+            /** Pricing Version */
+            readonly pricing_version?: string | null;
+            /** Repetition Version */
+            readonly repetition_version?: string | null;
+        };
         /** ContextUsageDTO */
         readonly ContextUsageDTO: {
             /**
@@ -1200,6 +1341,103 @@ export type components = {
             readonly created_at: string;
             /** Updated At */
             readonly updated_at: string;
+        };
+        /** ConversationInputCapabilities */
+        readonly ConversationInputCapabilities: {
+            /** Target Run Id */
+            readonly target_run_id: string | null;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string | null;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number | null;
+            /** Queue Available */
+            readonly queue_available: boolean;
+            /**
+             * Steer Available
+             * @constant
+             */
+            readonly steer_available: false;
+            /**
+             * Steer Error Code
+             * @constant
+             */
+            readonly steer_error_code: "steer_unavailable";
+        };
+        /** ConversationInputCreate */
+        readonly ConversationInputCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "queue" | "steer";
+            /** Operation Id */
+            readonly operation_id: string;
+            /** Message */
+            readonly message: string;
+            /** Target Run Id */
+            readonly target_run_id: string;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number;
+            /**
+             * Source
+             * @default web
+             * @enum {string}
+             */
+            readonly source: "web" | "desktop" | "headless" | "automation";
+        };
+        /** ConversationInputReceipt */
+        readonly ConversationInputReceipt: {
+            /** Id */
+            readonly id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Operation Id */
+            readonly operation_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "queue" | "steer" | "interrupt" | "cancel" | "retry";
+            /** Message */
+            readonly message: string;
+            /** Sequence */
+            readonly sequence: number;
+            /** Target Run Id */
+            readonly target_run_id: string;
+            /** Target Attempt Id */
+            readonly target_attempt_id: string;
+            /** Ready After Attempt Id */
+            readonly ready_after_attempt_id: string;
+            /** Expected Run Seq */
+            readonly expected_run_seq: number;
+            /** Source */
+            readonly source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "queued" | "consumed" | "unavailable" | "cancelling" | "cancelled" | "interrupted" | "succeeded" | "failed" | "accepted";
+            /** Error Code */
+            readonly error_code?: ("steer_unavailable" | "run_unknown_side_effects") | null;
+            /** Result Attempt Id */
+            readonly result_attempt_id?: string | null;
+            /** Consumed Run Id */
+            readonly consumed_run_id?: string | null;
+            /** Claimed At */
+            readonly claimed_at?: string | null;
+            /** Consumed At */
+            readonly consumed_at?: string | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+            /**
+             * Idempotent Replay
+             * @default false
+             */
+            readonly idempotent_replay: boolean;
         };
         /** ConversationModelUpdate */
         readonly ConversationModelUpdate: {
@@ -1348,6 +1586,20 @@ export type components = {
             readonly models: readonly components["schemas"]["ProviderModelDTO"][];
             /** Warning */
             readonly warning?: string | null;
+        };
+        /** ErrorPayload */
+        readonly ErrorPayload: {
+            /** Code */
+            readonly code: string;
+            /** Message */
+            readonly message: string;
+            /**
+             * Details
+             * @default {}
+             */
+            readonly details: {
+                readonly [key: string]: unknown;
+            };
         };
         /** ExecutionSnapshotDTO */
         readonly ExecutionSnapshotDTO: {
@@ -1817,6 +2069,11 @@ export type components = {
             /** Models */
             readonly models?: readonly components["schemas"]["ProviderModelDTO"][] | null;
         };
+        /** ResumeRequest */
+        readonly ResumeRequest: {
+            /** Attempt Id */
+            readonly attempt_id: string;
+        };
         /** RunAttemptDTO */
         readonly RunAttemptDTO: {
             /** Id */
@@ -1858,6 +2115,20 @@ export type components = {
             readonly updated_at: string;
             readonly snapshot?: components["schemas"]["ExecutionSnapshotDTO"] | null;
         };
+        /** RunBudgetDTO */
+        readonly RunBudgetDTO: {
+            readonly limits: components["schemas"]["BudgetLimitsDTO"];
+            /** Settled */
+            readonly settled?: {
+                readonly [key: string]: number;
+            };
+            /** Reserved */
+            readonly reserved?: {
+                readonly [key: string]: number;
+            };
+            /** Coverage Gaps */
+            readonly coverage_gaps?: readonly string[];
+        };
         /** RunCompositionDTO */
         readonly RunCompositionDTO: {
             /**
@@ -1875,6 +2146,55 @@ export type components = {
             readonly created_at: string;
             /** Hash */
             readonly hash: string;
+        };
+        /** RunControlRequest */
+        readonly RunControlRequest: {
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Operation Id */
+            readonly operation_id?: string | null;
+            /** Expected Run Seq */
+            readonly expected_run_seq?: number | null;
+            /**
+             * Source
+             * @default web
+             * @enum {string}
+             */
+            readonly source: "web" | "desktop" | "headless" | "automation";
+        };
+        /** RunControlResult */
+        readonly RunControlResult: {
+            /** Id */
+            readonly id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Operation Id */
+            readonly operation_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "running" | "waiting_for_approval" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Seq */
+            readonly seq: number;
+            /** Error */
+            readonly error: string | null;
+            /** A2Ui Enabled */
+            readonly a2ui_enabled?: boolean | null;
+            /** Reasoning Level */
+            readonly reasoning_level?: string | null;
+            readonly usage?: components["schemas"]["UsageDTO"] | null;
+            /** Created At */
+            readonly created_at: string;
+            /** Updated At */
+            readonly updated_at: string;
+            readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
+            /** Active Attempt Id */
+            readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
+            /** Attempts */
+            readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
+            readonly control_receipt: components["schemas"]["ConversationInputReceipt"];
         };
         /** RunCreate */
         readonly RunCreate: {
@@ -1921,6 +2241,7 @@ export type components = {
             readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
         };
@@ -2114,6 +2435,7 @@ export type components = {
             /** Change Sets */
             readonly change_sets?: readonly components["schemas"]["RunTraceChangeSetDTO"][];
             readonly report?: components["schemas"]["RunTraceReportDTO"] | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
         };
         /** RunTraceFileDTO */
         readonly RunTraceFileDTO: {
@@ -2216,6 +2538,89 @@ export type components = {
             /** Warning */
             readonly warning?: string | null;
         };
+        /** SideEffectDTO */
+        readonly SideEffectDTO: {
+            /** Id */
+            readonly id: string;
+            /** Run Id */
+            readonly run_id: string;
+            /** Conversation Id */
+            readonly conversation_id: string;
+            /** Attempt Id */
+            readonly attempt_id: string;
+            /** Invocation Id */
+            readonly invocation_id: string | null;
+            /** Tool Call Id */
+            readonly tool_call_id: string;
+            /** Tool */
+            readonly tool: string;
+            /** Action Hash */
+            readonly action_hash: string;
+            /** Action Summary */
+            readonly action_summary: string;
+            /** Scope Kind */
+            readonly scope_kind: string;
+            /** Scope Id */
+            readonly scope_id: string;
+            /** Config Hash */
+            readonly config_hash: string;
+            /** Runtime Revision */
+            readonly runtime_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "accepted" | "started" | "completed" | "failed" | "unknown";
+            /** Accepted At */
+            readonly accepted_at: string;
+            /** Started At */
+            readonly started_at: string | null;
+            /** Ended At */
+            readonly ended_at: string | null;
+            readonly result_summary: components["schemas"]["SideEffectResultDTO"];
+            /** Unknown Reason */
+            readonly unknown_reason: string | null;
+            /** Evidence Refs */
+            readonly evidence_refs: readonly string[];
+            readonly settlement: components["schemas"]["SideEffectSettlementDTO"] | null;
+        };
+        /** SideEffectResultDTO */
+        readonly SideEffectResultDTO: {
+            /** Exit Code */
+            readonly exit_code?: number | null;
+            /** Duration Ms */
+            readonly duration_ms?: number | null;
+            /** Timed Out */
+            readonly timed_out?: boolean | null;
+            /** Cancelled */
+            readonly cancelled?: boolean | null;
+            /** Unknown Side Effects */
+            readonly unknown_side_effects?: boolean | null;
+            /** Output Limit Reached */
+            readonly output_limit_reached?: boolean | null;
+            /** Output Truncated */
+            readonly output_truncated?: boolean | null;
+            /** Artifact Ids */
+            readonly artifact_ids?: readonly string[];
+            /** Error */
+            readonly error?: string | null;
+        };
+        /** SideEffectSettlementDTO */
+        readonly SideEffectSettlementDTO: {
+            /** Actor */
+            readonly actor: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            readonly result: "no_effect" | "handled" | "abandoned";
+            /** Note */
+            readonly note?: string | null;
+            /** Settled At */
+            readonly settled_at: string;
+            /** Unknown Reason */
+            readonly unknown_reason: string | null;
+        };
         /** UnknownSideEffectSettlementRequest */
         readonly UnknownSideEffectSettlementRequest: {
             /** Actor */
@@ -2262,6 +2667,10 @@ export type components = {
             readonly input?: unknown;
             /** Context */
             readonly ctx?: Record<string, never>;
+        };
+        /** WorkbenchErrorResponse */
+        readonly WorkbenchErrorResponse: {
+            readonly error: components["schemas"]["ErrorPayload"];
         };
         /** WorkspaceCreate */
         readonly WorkspaceCreate: {
@@ -4367,6 +4776,207 @@ export interface operations {
             };
         };
     };
+    readonly conversation_inputs_api_workbench_conversations__conversation_id__inputs_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["ConversationInputReceipt"][];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly create_conversation_input_api_workbench_conversations__conversation_id__inputs_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConversationInputCreate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputReceipt"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly conversation_input_capabilities_api_workbench_conversations__conversation_id__inputs_capabilities_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputCapabilities"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly confirm_conversation_input_api_workbench_conversations__conversation_id__inputs__input_id__confirm_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly conversation_id: string;
+                readonly input_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ConversationInputReceipt"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
     readonly get_run_api_workbench_runs__run_id__get: {
         readonly parameters: {
             readonly query?: never;
@@ -4431,7 +5041,255 @@ export interface operations {
             };
         };
     };
+    readonly interrupt_api_workbench_runs__run_id__interrupt_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RunControlRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunControlResult"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
     readonly cancel_api_workbench_runs__run_id__cancel_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RunControlRequest"] | null;
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunControlResult"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly resume_api_workbench_runs__run_id__resume_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ResumeRequest"] | null;
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunDTO"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly retry_api_workbench_runs__run_id__retry_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly run_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RunControlRequest"] | null;
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RunControlResult"];
+                };
+            };
+            /** @description Not Found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly list_side_effects_api_workbench_runs__run_id__side_effects_get: {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
@@ -4448,7 +5306,16 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunDTO"];
+                    readonly "application/json": readonly components["schemas"]["SideEffectDTO"][];
+                };
+            };
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4462,33 +5329,56 @@ export interface operations {
             };
         };
     };
-    readonly retry_api_workbench_runs__run_id__retry_post: {
+    readonly settle_side_effect_api_workbench_runs__run_id__side_effects__effect_id__settle_post: {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
             readonly path: {
                 readonly run_id: string;
+                readonly effect_id: string;
             };
             readonly cookie?: never;
         };
-        readonly requestBody?: never;
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["UnknownSideEffectSettlementRequest"];
+            };
+        };
         readonly responses: {
             /** @description Successful Response */
-            readonly 202: {
+            readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["RunDTO"];
+                    readonly "application/json": components["schemas"]["SideEffectDTO"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Run 或调用当前不可对账 */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description 业务校验失败或请求体格式错误 */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"] | components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4517,13 +5407,31 @@ export interface operations {
                     readonly "application/json": components["schemas"]["RunDTO"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Run 或所属调用不存在 */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Run 或调用当前不可对账 */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description 业务校验失败或请求体格式错误 */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"] | components["schemas"]["HTTPValidationError"];
                 };
             };
         };

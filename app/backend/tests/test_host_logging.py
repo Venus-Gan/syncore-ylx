@@ -6,6 +6,7 @@ import logging
 import shutil
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -124,13 +125,13 @@ def _start(client, operation=OPERATION, *, message="private-input"):
     return response, response.json()["run"]
 
 
-def _assert_correlation(record, response, run, operation=OPERATION):
+def _assert_correlation(record, response, run, operation=OPERATION, *, attempt_index=0):
     assert record["request_id"] == response.headers["x-request-id"]
     assert record["trace_id"] == response.headers["x-trace-id"]
     assert record["operation_id"] == operation
     assert record["run_id"] == run["id"]
     assert record["conversation_id"] == run["conversation_id"]
-    assert record["attempt_id"] == run["attempts"][0]["id"]
+    assert record["attempt_id"] == run["attempts"][attempt_index]["id"]
 
 
 @pytest.mark.parametrize(
@@ -172,7 +173,10 @@ def test_cancel_timeout_correlates_cancel_and_executor_requests(settings):
         assert runtime.started.wait(timeout=3)
         cancelled = client.post(f"/api/workbench/runs/{run['id']}/cancel")
         assert cancelled.status_code == 200
-        assert cancelled.json()["status"] == "cancelled"
+        assert cancelled.json()["status"] == "interrupted"
+        assert cancelled.json()["attempts"][0]["unknown_side_effects"]
+        operation = cancelled.json()["control_receipt"]["operation_id"]
+        assert operation != OPERATION
     records = [r for r in _logs(settings, "private-input", "private-cancel-error") if r["event"].startswith("run.")]
     assert [r["event"] for r in records] == [
         "run.started",
@@ -180,23 +184,28 @@ def test_cancel_timeout_correlates_cancel_and_executor_requests(settings):
         "run.cancel_requested",
         "run.cancel_runtime_failed",
         "run.cancel_timeout",
-        "run.cancelled",
+        "run.interrupted",
     ]
     for record in records:
         origin = cancelled if record["event"].startswith("run.cancel_") else response
-        _assert_correlation(record, origin, run)
+        _assert_correlation(record, origin, run, operation if origin is cancelled else OPERATION)
 
 
 def test_cancel_waiting_for_approval_retains_original_execution_request(client, settings):
     response, run = _start(client, message="private-input 请求审批")
     path = f"/api/workbench/runs/{run['id']}"
-    assert client.get(path).json()["status"] == "waiting_for_approval"
+    deadline = time.monotonic() + 3
+    status = client.get(path).json()["status"]
+    while status in {"pending", "running"} and time.monotonic() < deadline:
+        time.sleep(0.01)
+        status = client.get(path).json()["status"]
+    assert status == "waiting_for_approval"
     cancelled = client.post(f"{path}/cancel")
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
     records = [r for r in _logs(settings, "private-input") if r["event"].startswith("run.cancel")]
     assert [r["event"] for r in records] == ["run.cancel_requested", "run.cancelled"]
-    _assert_correlation(records[0], cancelled, run)
+    _assert_correlation(records[0], cancelled, run, cancelled.json()["control_receipt"]["operation_id"])
     _assert_correlation(records[1], response, run)
 
 
@@ -210,9 +219,10 @@ def test_cancel_without_executor_does_not_invent_original_request_ids(client, se
     cancelled = client.post(f"{path}/cancel")
     assert cancelled.json()["status"] == "cancelled"
     requested, terminal = [r for r in _logs(settings, "private-input") if r["event"].startswith("run.cancel")]
-    _assert_correlation(requested, cancelled, pending)
+    _assert_correlation(requested, cancelled, pending, cancelled.json()["control_receipt"]["operation_id"])
     assert terminal["event"] == "run.cancelled"
-    for key in ("run_id", "attempt_id", "conversation_id", "operation_id"):
+    assert terminal["operation_id"] == OPERATION != requested["operation_id"]
+    for key in ("run_id", "attempt_id", "conversation_id"):
         assert terminal[key] == requested[key]
     assert "request_id" not in terminal and "trace_id" not in terminal
 
@@ -309,3 +319,43 @@ def test_request_logs_keep_host_routes_without_arbitrary_path_values(client, set
     client.get(path)
     paths = [r["context"]["path"] for r in _logs(settings, "private-") if r["event"] == "http.request_completed"]
     assert "/api/health" in paths and path in paths
+
+
+def test_approval_decision_logs_the_claimed_attempt_across_retry(settings):
+    from test_g2a_security_hitl import approval_event
+
+    class ApprovalRuntime(FakeRuntime):
+        async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+            if not resume_decision:
+                yield approval_event(action_id=f"ask-{expert.event_attempt_id}")
+
+    with authorized_client(create_test_app(settings, runtime=ApprovalRuntime(settings))) as client:
+        _, run = _start(client, message="private-input 请求审批")
+        path = f"/api/workbench/runs/{run['id']}"
+
+        def wait_status(target):
+            deadline = time.monotonic() + 5
+            while (current := client.get(path).json())["status"] != target:
+                assert time.monotonic() < deadline, current["status"]
+                time.sleep(0.01)
+            return current
+
+        wait_status("waiting_for_approval")
+        first = client.post(f"{path}/approval", json={"decision": "reject"})
+        assert first.status_code == 200
+        wait_status("succeeded")
+        assert client.post(f"{path}/retry").status_code == 202
+        retried = wait_status("waiting_for_approval")
+        for body in ({}, {"interrupt_id": "ask-" + run["attempts"][0]["id"]}):
+            stale = client.post(f"{path}/approval", json={"decision": "approve", **body})
+            assert stale.status_code == 409 and stale.json()["error"]["code"] == "approval_target_mismatch"
+            assert client.get(path).json() == retried
+        second = client.post(
+            f"{path}/approval", json={"decision": "reject", "interrupt_id": "ask-" + retried["attempts"][1]["id"]}
+        )
+        assert second.status_code == 200
+        wait_status("succeeded")
+        records = [r for r in _logs(settings, "private-input", "approved body") if r["event"] == "run.approval_decided"]
+        assert len(records) == 2
+        _assert_correlation(records[0], first, run)
+        _assert_correlation(records[1], second, retried, attempt_index=1)

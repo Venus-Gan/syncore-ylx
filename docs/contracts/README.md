@@ -18,6 +18,85 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### 会话控制输入
+
+本地授权后使用 `POST /api/workbench/conversations/{conversation_id}/inputs`。Host 以 [FastAPI](../../app/backend/src/api/routes/conversations.py) 为事实源，导出 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 与 [TypeScript](../../packages/typescript/types/workbench-api.ts)。客户端从 Run 读取 `id`、`active_attempt_id` 和 `seq`，分别提交为 `target_run_id`、`target_attempt_id` 和 `expected_run_seq`，另传独立 `operation_id`、`kind`、`message` 和 `source`。
+
+提交前可先 `GET /api/workbench/conversations/{conversation_id}/inputs/capabilities`。返回当前目标 Run、Attempt、期望版本及 `queue_available`。没有活动目标时三个目标字段为 `null`。`cancelling` 不接受新输入。当前主执行缺少可证明的安全点和交付回执，`steer_available` 为 `false`，`steer_error_code` 为 `steer_unavailable`。预读不落回执，提交时重新校验目标与版本。
+
+| 响应 | 客户端处理 |
+| --- | --- |
+| 202 `ConversationInputReceipt` | `queue` 可指向 pending、running、waiting_for_approval 的当前 Attempt。`queued` 等待领取，`consumed` 通过 `consumed_run_id` 查询新 Run 或订阅其 SSE，执行结果由该 Run 决定。 |
+| 202 `unavailable` | `steer` 仅接受 running 主执行。无交付证明时保存 `steer_unavailable`，用户明确选择排队后再以新操作 ID 和当前版本提交 `queue`。 |
+| 404 / 409 | 会话或 Run 不存在时刷新。目标跨会话返回 `control_target_mismatch`，版本、状态或 Attempt 已变化返回 `control_target_conflict`。同一会话内 Run、Queue、Steer、Interrupt、Cancel 和 Retry 共用操作 ID 命名空间。跨类型复用或同键变更内容、来源、目标或期望版本返回 `operation_id_conflict`。 |
+| 422 / 503 | 修正请求格式，或写 worker 不可用时稍后以原操作 ID 和相同请求重试。 |
+
+`GET` 同一路径按 `sequence` 返回会话回执。Queue 和 Steer 包含输入正文，[Run 控制](#工作台中断与取消)的 `message` 为空。相同请求重放优先返回原记录的最新消费状态并标记 `idempotent_replay`。`target_attempt_id` 始终是原始目标。Queue 的 `ready_after_attempt_id` 标识当前投递所依赖的 Attempt，前一条自动消费时可能更新。
+
+#### 确认保留的队首
+
+取消、中断、失败、未对账 unknown 或投递回滚后，后续无关 Run 成功也不能代替确认。用户在空闲且未归档的会话中核对最早的 `queued` 回执，显式调用 `POST /api/workbench/conversations/{conversation_id}/inputs/{input_id}/confirm`，无需请求体。
+
+- 202 返回 `consumed` 与 `consumed_run_id`，仅启动指定输入。重复确认同一回执返回 `idempotent_replay=true`，不会领取下一条。其他保留项需逐条确认。
+- 404 表示回执不存在或不属于该会话。409 `control_target_conflict` 表示目标不可确认，例如非队首、Steer、会话有活动执行或已归档。409 `run_unknown_side_effects` 需要先按 `ready_after_attempt_id` 定位所属 Run 并完成对账。对账本身不会触发投递。
+- 503 `queue_promotion_failed` 或写 worker 不可用时重新读取回执，按同一 ID 重试。
+
+旧客户端可忽略新增回执字段。RunEvent 保持兼容。升级与回退见[0037 迁移](../runbooks/0037-persistent-queue.md)。
+
+### 工作台中断与取消
+
+[Run 路由](../../app/backend/src/api/routes/runs.py)使用工作台本地授权，路径前缀为 `POST /api/workbench/runs/{run_id}`。新客户端用[生成类型](../../packages/typescript/types/workbench-api.ts)发送 `RunControlRequest`。每次用户操作生成独立的 `operation_id`，同一请求重试时保留原值。
+
+```json
+{"attempt_id":"用户操作时看到的 Attempt ID","operation_id":"op_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","source":"web"}
+```
+
+`source` 支持 `web`、`desktop`、`headless` 和 `automation`，默认 `web`。可传 `expected_run_seq` 做额外版本校验，省略时记录受理事务所见的水位。`RunControlResult` 保留当前 Run 的 `RunDTO` 字段，并增加 `control_receipt`。顶层 `operation_id` 属于原 Run，回执的 `operation_id` 属于该次控制。
+
+| 操作 | 请求体 | 响应与处理 |
+| --- | --- | --- |
+| `/interrupt` | 必填 | 200。停止新增调用，等待在途工作退出，保留 `interrupted` 原因和队列。 |
+| `/cancel` | 可省略 | 200。资源结清后返回 `cancelled`。关流、调用或证据结算不完整时两种停止均返回 `interrupted`，回执含 `run_unknown_side_effects`，先[对账](#shell-逐项对账)。 |
+| `/retry` | 可省略 | 202。以最新终态 Attempt 为目标，复核会话占用和对账结果。回执 `accepted` 与新 Attempt 同时提交，`result_attempt_id` 标识新执行。 |
+
+纯文本已经显示完毕时，运行时可能仍在清理最后一段流。停止会等待清理。若宽限期结束后被迫打断流拉取，或清理抛出异常，即使随后关闭流未报错，也按 `interrupted` 和 `unknown_side_effects=true` 处理。此时不能直接 Resume。
+
+控制回执与[会话输入](#会话控制输入)共享顺序，可经 `GET inputs` 查询。受理后停止回执为 `cancelling`，最终回执随终态提交。先受理的停止决定结算方式，重复停止等待同一结果。已结束的目标保留原终态。同键同内容重放返回原回执和 `idempotent_replay=true`，不再执行操作。即使 Run 已有更新的 Attempt，回执仍指向原目标。
+
+终态 RunEvent 与 Run/Attempt/控制回执在同一 SQLite 写事务中提交；提交后 SSE 才按 Run.seq 广播。发布阶段写 worker 满载或重启不会丢失终态事件，同键重放读取已提交事实，不重复发布或启动副作用。
+
+- 404 表示 Run 不存在，422 表示格式不合法。503 表示写 worker 满载或关闭，恢复服务后用相同请求重试。若停止已受理且仍为 `cancelling`，重试会沿用首次停止意图和已有清理结果，继续结算。关流失败仍须按未知结果处理。若终态已提交，同键重放直接返回原回执。
+- 409 `operation_id_conflict` 表示同键改换操作、来源、目标或期望版本。`control_target_conflict`、`run_retry_active` 或 `execution_identity_stale` 时重新读取当前执行，禁止自动改投。`run_unknown_side_effects` 要求先对账。
+- 旧客户端可省略操作 ID，由 Host 分配独立 ID。无体 Cancel、Retry 仅在唯一且编号为 1 的 Attempt 上兼容，缺少目标或已有后续 Attempt 时返回 409。旧客户端丢失响应后应先查询状态。先升级 Host，再启用新调用。回退前停用新请求并保留数据库副本，旧 Host 不识别控制回执。沿用 [0037](../runbooks/0037-persistent-queue.md) 和 RunEvent v1。
+
+### 工作台显式恢复
+
+`POST /api/workbench/runs/{run_id}/resume` 使用工作台本地授权。可省略请求体，或传 `{"attempt_id":"当前中断的 Attempt ID"}` 防止操作过期。仅检查最新中断，客户端不能提供历史位置、授权、幂等键或重放指令。
+
+| 响应 | 客户端处理 |
+| --- | --- |
+| 202 `RunDTO` | 新 Attempt 引用父 Attempt 和新 Snapshot。通过 `approval.required` 或会话快照读取重新签发的审批，用户另行决定。 |
+| 404 `WorkbenchErrorResponse` | `run_not_found`，重新读取会话。 |
+| 409 `WorkbenchErrorResponse` | `resume_checkpoint_missing`、`resume_checkpoint_changed`、`resume_watermark_changed`、`resume_config_changed` 表示证据不匹配。`resume_status_conflict`、`resume_later_intent`、`workspace_expert_busy`、`resume_invocation_conflict` 表示执行冲突。`run_unknown_side_effects` 需要逐项对账，`resume_result_unverified` 表示无法安全返回原结果。不要自动重试。 |
+| 422 `HTTPValidationError` | 检查请求体类型、目标 ID 与多余字段。 |
+
+审批水位后仅允许紧邻同一 Attempt 的一条已知 `run.interrupted` 回执，原因必须为 `interrupt_requested`。其余断点、授权、调用树和逐项对账校验仍全部生效。
+
+原 `retry` 接口仍接受已成功的 Run，按原消息创建新 Attempt。两条路径均注销遗留授权。Replay 需逐项对账、受信执行器提供一致的幂等键并由用户单独确认原调用与本次目标。当前 Shell 和文件写无法保证幂等，因此没有公开重放入口。SSE 和旧客户端兼容，旧审批没有断点证据时显式恢复返回 409。
+
+### 工作台审批目标
+
+`POST /api/workbench/runs/{run_id}/approval` 使用审批卡返回的 `approval_id` 作为 `interrupt_id`，并可提交 `expected_action_hash`。Web 已传两者。通用审批仅在首个 Attempt 的首次审批兼容同时省略两者，之后至少提交一个。目标缺失或中断不符返回 409 `approval_target_mismatch`，摘要不符返回 409 `approval_hash_mismatch`。客户端应重新读取当前审批卡并由用户核对。Shell 仍要求精确的 `expected_action_hash`。请求和响应结构不变。
+
+### Shell 逐项对账
+
+FastAPI [Run 路由](../../app/backend/src/api/routes/runs.py)与 [DTO](../../app/backend/src/schemas.py)生产 HTTP 响应。本地 HTTP 客户端可使用[生成的 TypeScript 类型](../../packages/typescript/types/workbench-api.ts)。沿用工作台授权与请求关联，RunEvent v1 无变化。
+
+- `GET /api/workbench/runs/{run_id}/side-effects` 按受理顺序列出各 Attempt 的 Shell 和文件写调用。`action_summary` 已脱敏，`result_summary` 只含结果字段和产物引用。新调用必须关联主或子 Invocation，`invocation_id` 仍允许历史记录返回空值。旧 Attempt 可返回空列表，未知状态仍以 Attempt 为准。
+- `POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` 接收 `actor`、`result` 和可选 `note`，返回该条记录。仅终态 Run 的未对账 `unknown` 可提交一次。跨 Run 或不存在返回 404，非终态、重复或非未知记录返回 409，空白对账人或非法结果返回 422。
+- 列表与结算的 404、结算的 409 使用 `WorkbenchErrorResponse`。两种结算入口的 422 兼容业务错误 `error` 和 FastAPI 校验错误 `detail`。例如单项提交空白 `actor` 返回 `error.code=side_effect_settlement_invalid`，非法 `result` 返回 `detail`。生成类型按两种响应的联合声明，客户端按字段区分。
+- 旧 `POST /api/workbench/runs/{run_id}/settle-unknown` 遇到未对账明细返回 409 `run_side_effect_settlement_required`。客户端应先逐项结算，再处理残余历史汇总。服务端先升级 [0034](../runbooks/0034-shell-side-effects.md)，旧客户端仍可读取 Run，不能用旧入口跳过明细。
+
 ### 工作台执行事件
 
 [RunEvent v1](../../packages/contracts/workbench/run-event.schema.json) 的执行事件由 Host EventJournal 生产，经 Run SSE 交给 Web API 消费。四类新事件都要求关联当前 Attempt、Execution 和工具调用，外层与载荷中的 Attempt 必须相同；Host 还会校验实际归属。启动与退出是持久事实；标准输出和错误输出是有界实时块，不能从历史事件还原文件。块内 sequence 是执行内顺序，重连仍使用外层 Run seq，缺口按 run.reset 处理。

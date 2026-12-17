@@ -1,0 +1,40 @@
+{
+  "restore_data": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore",
+  "backup_dir": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-v3/backup-20261210T015542Z-360e3c21",
+  "backup_id": "backup-20261210T015542Z-360e3c21",
+  "revision": "0017_h2_rewrite_history_ownership",
+  "integrity_check": [
+    "ok"
+  ],
+  "foreign_key_violations": 0,
+  "counts": {
+    "workspaces": 3,
+    "agent_profiles": 3,
+    "conversations": 4,
+    "messages": 1,
+    "runs": 1,
+    "artifacts": 0,
+    "experts": 0,
+    "workspace_runtime_configs": 3
+  },
+  "workspace_roots": {
+    "b57984266e2d4653bc9c82243fc2a896": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/b57984266e2d4653bc9c82243fc2a896",
+    "3b8a30f81b73422b8bfa7c76050eda80": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/3b8a30f81b73422b8bfa7c76050eda80",
+    "3faf2072b17e493b87f8e1c92a097e3d": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/3faf2072b17e493b87f8e1c92a097e3d"
+  },
+  "workspace_source_roots": {
+    "b57984266e2d4653bc9c82243fc2a896": "/home/system/syncore-workspace",
+    "3b8a30f81b73422b8bfa7c76050eda80": "/home/system/DSHProjet",
+    "3faf2072b17e493b87f8e1c92a097e3d": "/home/system/DSHProjet/home"
+  },
+  "copied_homes": [
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/3b8a30f81b73422b8bfa7c76050eda80/runtime",
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/agents/637c715c44c54720b67812952780a2a1",
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/3faf2072b17e493b87f8e1c92a097e3d/runtime",
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/agents/ba6a53fd47e04b8b84e1959dc9da9497",
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/workspaces/b57984266e2d4653bc9c82243fc2a896/runtime",
+    "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-actual-restore/agents/b732cb9bd8c2468a84355f6ad8593d44"
+  ],
+  "forbidden_path_residual": [],
+  "workspace_content_note": "v3 backup does not include Workspace files; isolated roots created, no production Workspace content copied; artifacts=0."
+}

@@ -1,0 +1,50 @@
+{
+  "base_url": "http://127.0.0.1:8766",
+  "title": "你好啊，你有什么功能",
+  "checks": {
+    "workspace_history_visible": true,
+    "workspace_messages": "你\n11:46\n复制\n\n你好啊，你有什么功能\n\n失败\n0.1s\n查看运行过程\n过程\n运行错误详情\n\nContext remains above the input budget after compaction; reduce input, tools, or configured output tokens.\n\n请根据错误信息检查配置或运行环境，然后重新发起运行。\n\n检查模型服务配置",
+    "profiles_request_absent": true,
+    "bootstrap_200": true,
+    "profiles_404_if_called": true,
+    "no_console_errors": true
+  },
+  "requests": [
+    "/",
+    "/api/workbench/bootstrap",
+    "/api/workbench/conversations/a52e9072b74c4366b5c9194d8a5132d8/context-usage",
+    "/api/workbench/experts",
+    "/api/workbench/local-token",
+    "/api/workbench/runs/2254d38ef4c2439992a4c0e8ee039ce4/trace",
+    "/api/workbench/workspaces/b57984266e2d4653bc9c82243fc2a896/runtime-config",
+    "/assets/index-B36ALs7x.js",
+    "/assets/index-CnKqEwp_.css"
+  ],
+  "apiResponses": [
+    {
+      "path": "/api/workbench/local-token",
+      "status": 200
+    },
+    {
+      "path": "/api/workbench/bootstrap",
+      "status": 200
+    },
+    {
+      "path": "/api/workbench/experts",
+      "status": 200
+    },
+    {
+      "path": "/api/workbench/workspaces/b57984266e2d4653bc9c82243fc2a896/runtime-config",
+      "status": 200
+    },
+    {
+      "path": "/api/workbench/runs/2254d38ef4c2439992a4c0e8ee039ce4/trace",
+      "status": 200
+    },
+    {
+      "path": "/api/workbench/conversations/a52e9072b74c4366b5c9194d8a5132d8/context-usage",
+      "status": 200
+    }
+  ],
+  "consoleErrors": []
+}

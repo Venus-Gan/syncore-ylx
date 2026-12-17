@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from typing import Any, Protocol
 
 from langchain.tools import ToolRuntime
@@ -19,7 +20,7 @@ SHELL_TOOL_NAME = "shell"
 
 class ShellBackend(Protocol):
     def context_for_run(self, run_id: str, tool_call_id: str) -> ShellToolContext: ...
-    def request_approval(self, request: ShellToolRequest, context: ShellToolContext) -> dict: ...
+    async def request_approval_for_agent(self, request: ShellToolRequest, context: ShellToolContext) -> str: ...
     async def execute_for_agent(self, request: ShellToolRequest, context: ShellToolContext) -> dict: ...
 
 
@@ -83,9 +84,9 @@ def _public_result(summary: dict, context: ShellToolContext) -> str:
     )
 
 
-def _hitl_request(args: ShellArgs, approval: dict) -> dict[str, Any]:
+def _hitl_request(args: ShellArgs, approval_id: str) -> dict[str, Any]:
     return {
-        "id": approval["approval_id"],
+        "id": approval_id,
         "action_requests": [
             {
                 "name": SHELL_TOOL_NAME,
@@ -113,8 +114,10 @@ async def run_shell_arguments(
                 raise ToolException(payload)
             return payload
 
-        approval = backend.request_approval(request, context)
-        response = interrupt_fn(_hitl_request(ShellArgs(**arguments), approval))
+        # 等待审批写入时调用方可能复用参数字典，展示内容须与已校验的请求一致。
+        review_args = ShellArgs(**arguments)
+        approval_id = await backend.request_approval_for_agent(request, context)
+        response = interrupt_fn(_hitl_request(review_args, approval_id))
         decisions = response.get("decisions") if isinstance(response, dict) else None
         decision = decisions[0] if isinstance(decisions, list) and decisions else None
         if not isinstance(decision, dict) or decision.get("type") != "approve":
@@ -155,6 +158,12 @@ def build_shell_tool(backend: ShellBackend | None):
         if not run_id or not tool_call_id:
             raise ToolException("shell_context_missing: Shell 工具上下文不完整")
         context = backend.context_for_run(run_id, tool_call_id)
+        if raw.get("attempt_id") != context.attempt_id:
+            raise ToolException("shell_context_invalid: Shell 已不属于当前 Attempt")
+        invocation_id = raw.get("invocation_id")
+        # 旧主图配置只提供会话身份。Host 会按 Run 校验，显式子调用不能继承主线程。
+        main_thread_id = raw.get("main_thread_id", None if invocation_id else raw.get("conversation_id"))
+        context = replace(context, invocation_id=invocation_id, main_thread_id=main_thread_id)
         args = ShellArgs(
             command=command,
             description=description,

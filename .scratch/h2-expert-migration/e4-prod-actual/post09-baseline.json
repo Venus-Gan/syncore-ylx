@@ -1,0 +1,44 @@
+{
+  "status": "verified",
+  "backup_dir": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-post09-v3/backup-20261210T015929Z-81e7aa54",
+  "manifest": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-post09-v3/backup-20261210T015929Z-81e7aa54/manifest.json",
+  "baseline_report": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-post09-v3/backup-20261210T015929Z-81e7aa54/migration-baseline.json",
+  "schema_version": "0018_h2_contract_cleanup",
+  "schema_phase": "h2-post-migration",
+  "required_table_counts": {
+    "a2ui_messages": 0,
+    "approvals": 0,
+    "artifacts": 0,
+    "conversations": 4,
+    "experts": 0,
+    "messages": 1,
+    "run_events": 2,
+    "runs": 1,
+    "workspace_runtime_configs": 3,
+    "workspaces": 3
+  },
+  "runtime_id_count": 1,
+  "agent_home_count": 3,
+  "checkpoint_coverage": {
+    "agent_home_files": false,
+    "artifact_files": false,
+    "explicit_databases": [
+      "octop-001.sqlite3"
+    ],
+    "host_database": true,
+    "note": "仅备份 Host DB 与显式传入的 Octop checkpoint DB；Agent Home 只记录文件数、大小与 hash，不复制 memory、Artifact 或 Agent Home 文件。",
+    "octop_memory": false
+  },
+  "restore": {
+    "directory": "/home/system/DSHProjet/syncore-ylx/.e2e-data/prod-post09-v3-restore/syncore-restore-wxxzygpf",
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "history_counts": {
+      "messages": 1,
+      "a2ui_messages": 0,
+      "runs": 1,
+      "artifacts": 0
+    },
+    "removed": true
+  }
+}

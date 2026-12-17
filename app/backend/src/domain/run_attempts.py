@@ -8,7 +8,129 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedRun:
+    """准入写事务返回的不可变 Run 快照，不携带 ORM 记录跨线程。"""
+
+    id: str
+    conversation_id: str
+    operation_id: str
+    status: str
+    seq: int
+    error: str | None
+    workspace_id: str | None
+    runtime_id: str | None
+    scope_kind: str | None
+    scope_id: str | None
+    provider_id: str | None
+    model: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+    a2ui_enabled: bool
+    runtime_revision: int
+    config_hash: str
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_record(cls, record: Any) -> AdmittedRun:
+        return cls(
+            id=record.id,
+            conversation_id=record.conversation_id,
+            operation_id=record.operation_id,
+            status=record.status,
+            seq=record.seq,
+            error=record.error,
+            workspace_id=record.workspace_id,
+            runtime_id=record.runtime_id,
+            scope_kind=record.scope_kind,
+            scope_id=record.scope_id,
+            provider_id=record.provider_id,
+            model=record.model,
+            thinking=record.thinking,
+            reasoning_level=record.reasoning_level,
+            a2ui_enabled=record.a2ui_enabled,
+            runtime_revision=record.runtime_revision,
+            config_hash=record.config_hash,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Checkpoint:
+    """运行时实际返回的根图暂停位置，不包含动作正文或授权。"""
+
+    thread_id: str
+    checkpoint_ns: str
+    checkpoint_id: str
+    graph_version: str
+    runtime_version: str
+    interrupt_hash: str
+
+    def __post_init__(self) -> None:
+        values = (self.thread_id, self.checkpoint_id, self.graph_version, self.runtime_version, self.interrupt_hash)
+        if self.checkpoint_ns != "" or any(not isinstance(item, str) or not item.strip() for item in values):
+            raise ValueError("缺少可验证的根图断点")
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedApproval:
+    """随新 Attempt 原子提交的审批事件，只携带不可变值跨出写线程。"""
+
+    run_id: str
+    attempt_id: str
+    seq: int
+    conversation_id: str
+    operation_id: str
+    payload_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedTerminal:
+    """随 Attempt 结算提交的终态事件，广播时沿用已分配的序号和最终载荷。"""
+
+    run_id: str
+    attempt_id: str
+    seq: int
+    conversation_id: str
+    operation_id: str
+    status: str
+    event_type: str
+    payload_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSelection:
+    """Resume 复核时不可变携带的模型选择，不散传四个配置字段。"""
+
+    provider_id: str | None
+    model: str | None
+    thinking: bool | None
+    reasoning_level: str | None
+
+    @classmethod
+    def from_config(cls, record) -> ModelSelection:
+        return cls(record.provider_id, record.model, record.thinking, record.reasoning_level)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedResume:
+    """仅本次领取可用的恢复身份。旧字符串只兼容决策转换，不能授权文件写。"""
+
+    attempt_id: str
+    interrupt_id: str
+    decision: str
+    action_requests: int
+    answer: str | None = None
+    checkpoint: Checkpoint | None = None
+
+
+ResumeDecision = ClaimedResume | str
+
 
 AttemptStatus = Literal[
     "pending",
@@ -33,6 +155,11 @@ TERMINAL_ATTEMPT_STATUSES: tuple[AttemptStatus, ...] = (
 )
 ATTEMPT_STATUSES: tuple[AttemptStatus, ...] = (*ACTIVE_ATTEMPT_STATUSES, *TERMINAL_ATTEMPT_STATUSES)
 DEFAULT_ATTEMPT_STATUS: AttemptStatus = "pending"
+
+# AgentInvocation 是持久的活动执行身份：pending/running 代表占用实例，终态可留历史。
+ACTIVE_INVOCATION_STATUSES: tuple[str, ...] = ("pending", "running")
+TERMINAL_INVOCATION_STATUSES: tuple[str, ...] = ("succeeded", "failed", "cancelled", "timed_out", "interrupted")
+INVOCATION_STATUSES: tuple[str, ...] = (*ACTIVE_INVOCATION_STATUSES, *TERMINAL_INVOCATION_STATUSES)
 
 ATTEMPT_TRANSITIONS: dict[AttemptStatus, frozenset[AttemptStatus]] = {
     "pending": frozenset({"running", "waiting_for_approval", "cancelled", "failed", "interrupted"}),

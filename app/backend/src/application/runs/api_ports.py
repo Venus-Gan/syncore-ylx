@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 from application.views import RunAdmissionResult, RunTraceView, RunView
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
+from domain.side_effect import SideEffectSettlement
 
 
 class RunAdmission(Protocol):
@@ -15,9 +17,25 @@ class RunAdmission(Protocol):
 
 
 class RunControl(Protocol):
-    async def cancel(self, run_id: str) -> None: ...
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict: ...
 
-    async def retry(self, run_id: str) -> None: ...
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict: ...
+
+    def input_capabilities(self, conversation_id: str) -> dict: ...
+
+    def inputs(self, conversation_id: str) -> list[dict]: ...
+
+    async def apply_control(self, command: RunControlCommand) -> dict: ...
+
+    async def interrupt(self, run_id: str, attempt_id: str) -> None: ...
+
+    async def cancel(self, run_id: str, attempt_id: str | None = None) -> None: ...
+
+    async def resume(self, run_id: str, attempt_id: str | None) -> None: ...
+
+    async def retry(self, run_id: str, attempt_id: str | None = None) -> None: ...
+
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict: ...
 
     async def settle_unknown(
         self,
@@ -44,7 +62,7 @@ class ShellApprovalDecisions(Protocol):
 
     def pending(self, run_id: str) -> dict | None: ...
 
-    def decide(
+    async def decide(
         self,
         run_id: str,
         tool_call_id: str,
@@ -54,6 +72,12 @@ class ShellApprovalDecisions(Protocol):
 
 
 class RunReader(Protocol):
+    def input_log_ids(self, conversation_id: str, input_id: str) -> dict[str, str]: ...
+
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]: ...
+
+    def side_effects(self, run_id: str) -> list[dict]: ...
+
     def get(self, run_id: str) -> RunView: ...
 
 

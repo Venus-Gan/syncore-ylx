@@ -822,7 +822,12 @@ export function App() {
     if (!activeRun) return;
     const conversationId = snapshot?.conversation.id;
     try {
-      await workbenchApi.cancel(activeRun.id);
+      if (!activeRun.active_attempt_id) throw new Error('缺少当前执行标识，请刷新会话后重试');
+      await workbenchApi.cancel(activeRun.id, {
+        attempt_id: activeRun.active_attempt_id,
+        operation_id: newOperationId(),
+        source: 'web',
+      });
       if (conversationId) void refreshSnapshot(conversationId).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '取消 Run 失败');

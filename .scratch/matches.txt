@@ -1,0 +1,15 @@
+app/backend/tests/test_h2_ticket09_contract.py:247:    completed = subprocess.run(
+app/backend/tests/test_h2_ticket09_contract.py:275:    completed = subprocess.run(
+app/backend/tests/test_h2_ticket09_contract.py:334:    completed = subprocess.run(
+app/backend/tests/test_h2_ticket09_contract.py:356:    again = subprocess.run(
+app/backend/tests/test_h2_ticket04_runtime_data.py:372:    assert (expert_home.stat().st_mode & 0o777) == 0o700
+app/backend/tests/test_h2_ticket04_runtime_data.py:463:    assert journal.stat().st_mode & 0o077 == 0
+app/backend/tests/test_h2_ticket04_runtime_data.py:818:        assert target.stat().st_mode & 0o777 == 0o700
+app/backend/tests/test_h2_ticket04_runtime_data.py:1017:        assert target.stat().st_mode & 0o777 == 0o700
+app/backend/tests/test_logging.py:72:    assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+app/backend/tests/test_logging.py:73:    assert stat.S_IMODE(log_file.parent.stat().st_mode) == 0o700
+app/backend/tests/test_g1_runtime_isolation.py:199:async def test_model_switch_is_request_level_and_does_not_rebuild_agent(tmp_path, provider_service, recording_manager):
+app/backend/tests/test_local_api_security.py:48:        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+app/backend/tests/test_management.py:438:    assert oct(secret_file.stat().st_mode & 0o777) == "0o600"
+app/backend/tests/test_h2_ticket09_acceptance.py:512:    completed = subprocess.run(
+app/backend/tests/conftest.py:28:    mode = stat.S_IMODE(os.stat(path).st_mode)

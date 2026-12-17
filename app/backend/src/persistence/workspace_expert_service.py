@@ -34,6 +34,7 @@ from db_models import (
 from domain.conversation_composition import filter_composition
 from domain.execution import ACTIVE_STATUSES
 from errors import ConflictError, NotFoundError, WorkbenchError
+from persistence.repositories.attempt import workspace_expert_has_active_execution
 from runtime_homes import (
     RuntimeHomeError,
     ensure_private_dir_within,
@@ -108,8 +109,12 @@ class WorkspaceExpertService:
             raise ConflictError("workspace_expert_archived", "已归档的 WorkspaceExpert 不能再变更")
 
     @staticmethod
-    def _require_workspace_idle(session, workspace_id: str) -> None:
-        """实例所属 Workspace 有未结算 Run 时，任何参与配置变更都必须停止。"""
+    def _require_workspace_idle(
+        session,
+        workspace_id: str,
+        workspace_expert_id: str | None = None,
+    ) -> None:
+        """实例所属 Workspace 有未结算 Run 或持久活动身份时，配置变更必须停止。"""
 
         active = session.scalar(
             select(RunRecord.id)
@@ -120,10 +125,13 @@ class WorkspaceExpertService:
             )
             .limit(1)
         )
+        if active is None and workspace_expert_id is not None:
+            # Run 的兼容状态可能滞后；活动 Attempt 与 Invocation 才是可持久复核的占用事实。
+            active = workspace_expert_has_active_execution(session, workspace_expert_id) or None
         if active is not None:
             raise ConflictError(
                 "workspace_expert_busy",
-                "该 Workspace 仍有活动 Run，不能变更专家实例",
+                "该 Workspace 或 WorkspaceExpert 仍有活动执行，不能变更专家实例",
             )
 
     def list(self, workspace_id: str, archived: bool = False) -> list[WorkspaceExpertRecord]:
@@ -212,7 +220,7 @@ class WorkspaceExpertService:
             self._require_unarchived(instance)
             workspace = self._workspace(session, instance.workspace_id)
             self._require_active_workspace(workspace)
-            self._require_workspace_idle(session, instance.workspace_id)
+            self._require_workspace_idle(session, instance.workspace_id, workspace_expert_id)
             if instance.config_overrides == config_overrides:
                 return instance, False
             instance.config_overrides = dict(config_overrides)
@@ -227,7 +235,7 @@ class WorkspaceExpertService:
             self._require_unarchived(instance)
             workspace = self._workspace(session, instance.workspace_id)
             self._require_active_workspace(workspace)
-            self._require_workspace_idle(session, instance.workspace_id)
+            self._require_workspace_idle(session, instance.workspace_id, workspace_expert_id)
             expert = self._expert(session, instance.expert_id)
             self._require_active_expert(expert)
             if expert.runtime_revision > instance.expert_revision or (
@@ -243,7 +251,7 @@ class WorkspaceExpertService:
             instance = self._instance(session, workspace_expert_id)
             if instance.archived_at is not None:
                 return instance, False
-            self._require_workspace_idle(session, instance.workspace_id)
+            self._require_workspace_idle(session, instance.workspace_id, workspace_expert_id)
             now = iso_now()
             instance.archived_at = now
             instance.updated_at = now
@@ -263,7 +271,7 @@ class WorkspaceExpertService:
                         "workspace_expert_not_archived",
                         "WorkspaceExpert 必须先归档，才能永久删除",
                     )
-                self._require_workspace_idle(session, instance.workspace_id)
+                self._require_workspace_idle(session, instance.workspace_id, workspace_expert_id)
                 home = workspace_expert_runtime_home(
                     self.data_dir,
                     instance.workspace_id,

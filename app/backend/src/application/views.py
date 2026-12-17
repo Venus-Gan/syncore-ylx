@@ -304,6 +304,7 @@ class RunView:
     updated_at: str
     composition: RunCompositionView | None = None
     active_attempt_id: str | None = None
+    budget: dict[str, Any] | None = None
     attempts: list[RunAttemptView] = field(default_factory=list)
 
 
@@ -353,6 +354,7 @@ class RunTraceView:
     commands: list[dict[str, Any]] = field(default_factory=list)
     change_sets: list[dict[str, Any]] = field(default_factory=list)
     report: dict[str, Any] | None = None
+    budget: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

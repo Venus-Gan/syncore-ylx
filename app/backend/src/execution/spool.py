@@ -7,13 +7,13 @@ import errno
 import hashlib
 import io
 import os
-import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
+from artifacts import is_spool_filename, spool_attempt_directory, spool_filename
 from domain.execution import OutputPolicy
 
 
@@ -21,10 +21,10 @@ class ExecutionSpool:
     """一个 Attempt 的受管目录；业务 ID 不直接参与路径拼接。"""
 
     def __init__(self, root: Path, attempt_id: str) -> None:
-        if root.anchor != "/" or ".." in root.parts or not root.name or not attempt_id.strip():
-            raise ValueError("需要绝对受管目录和非空 Attempt ID")
+        if root.anchor != "/" or ".." in root.parts or not root.name:
+            raise ValueError("需要绝对受管目录")
         self.root = root
-        self._attempt = hashlib.sha256(attempt_id.encode()).hexdigest()
+        self._attempt = spool_attempt_directory(attempt_id)
 
     @contextmanager
     def _directory(self, *, create: bool = False, lock: bool = False) -> Iterator[int]:
@@ -55,11 +55,6 @@ class ExecutionSpool:
             os.close(fd)
 
     @staticmethod
-    def _check_id(artifact_id: str) -> None:
-        if not isinstance(artifact_id, str) or not re.fullmatch(r"[0-9a-f]{32}", artifact_id):
-            raise ValueError("无效的 spool ID")
-
-    @staticmethod
     def _check_file(info: os.stat_result) -> None:
         if (
             not stat.S_ISREG(info.st_mode)
@@ -77,14 +72,14 @@ class ExecutionSpool:
 
     @contextmanager
     def _open_read(self, artifact_id: str) -> Iterator[int]:
-        self._check_id(artifact_id)
+        name = spool_filename(artifact_id)
         with self._directory() as directory:
-            fd = os.open(artifact_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             try:
                 before = os.fstat(fd)
                 self._check_file(before)
                 yield fd
-                after = os.stat(artifact_id, dir_fd=directory, follow_symlinks=False)
+                after = os.stat(name, dir_fd=directory, follow_symlinks=False)
                 self._check_file(after)
                 if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
                     raise PermissionError("spool 文件已变更")
@@ -127,7 +122,7 @@ class ExecutionSpool:
         """删除该 Attempt 的全部受管文件；不存在或已清理视为成功。"""
         try:
             with self._directory() as directory, os.scandir(directory) as entries:
-                names = [entry.name for entry in entries if re.fullmatch(r"[0-9a-f]{32}", entry.name) is not None]
+                names = [entry.name for entry in entries if is_spool_filename(entry.name)]
         except FileNotFoundError:
             return
         for name in names:
@@ -144,13 +139,13 @@ class ExecutionSpool:
                 raise
 
     def _delete(self, artifact_id: str, expected: os.stat_result | None) -> None:
-        self._check_id(artifact_id)
+        name = spool_filename(artifact_id)
         with self._directory(lock=True) as directory:
-            info = os.stat(artifact_id, dir_fd=directory, follow_symlinks=False)
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             self._check_file(info)
             if expected is not None and not os.path.samestat(info, expected):
                 raise PermissionError("spool 文件已被替换")
-            os.unlink(artifact_id, dir_fd=directory)
+            os.unlink(name, dir_fd=directory)
 
 
 class SpoolStream:
@@ -176,7 +171,7 @@ class SpoolStream:
             flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
             if self._identity is None:
                 flags |= os.O_CREAT | os.O_EXCL
-            fd = os.open(self.artifact_id, flags, 0o600, dir_fd=directory)
+            fd = os.open(spool_filename(self.artifact_id), flags, 0o600, dir_fd=directory)
             try:
                 info = os.fstat(fd)
                 self._store._check_file(info)

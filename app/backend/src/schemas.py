@@ -419,6 +419,25 @@ class UsageDTO(BaseModel):
     calls: int = 0
 
 
+class BudgetLimitsDTO(BaseModel):
+    max_model_calls: int | None = None
+    max_tool_calls: int | None = None
+    max_invocations: int | None = None
+    max_input_tokens: int | None = None
+    max_output_tokens: int | None = None
+    max_total_tokens: int | None = None
+    max_cost_usd: float | None = None
+    pricing_version: str | None = None
+    repetition_version: str | None = None
+
+
+class RunBudgetDTO(BaseModel):
+    limits: BudgetLimitsDTO
+    settled: dict[str, int] = Field(default_factory=dict)
+    reserved: dict[str, int] = Field(default_factory=dict)
+    coverage_gaps: list[str] = Field(default_factory=list)
+
+
 class RunCompositionDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     primary_kind: Literal["workspace", "workspace_expert", "expert"]
@@ -505,6 +524,7 @@ class RunDTO(BaseModel):
     updated_at: str
     composition: RunCompositionDTO | None = None
     active_attempt_id: str | None = None
+    budget: RunBudgetDTO | None = None
     attempts: list[RunAttemptDTO] = Field(default_factory=list)
 
 
@@ -628,6 +648,7 @@ class RunTraceDTO(BaseModel):
     commands: list[RunTraceCommandDTO] = Field(default_factory=list)
     change_sets: list[RunTraceChangeSetDTO] = Field(default_factory=list)
     report: RunTraceReportDTO | None = None
+    budget: RunBudgetDTO | None = None
 
 
 class MessageDTO(BaseModel):
@@ -678,9 +699,110 @@ class UnknownSideEffectSettlementRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class SideEffectSettlementDTO(UnknownSideEffectSettlementRequest):
+    settled_at: str
+    unknown_reason: str | None
+
+
+class SideEffectResultDTO(BaseModel):
+    exit_code: int | None = None
+    duration_ms: int | None = None
+    timed_out: bool | None = None
+    cancelled: bool | None = None
+    unknown_side_effects: bool | None = None
+    output_limit_reached: bool | None = None
+    output_truncated: bool | None = None
+    artifact_ids: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class SideEffectDTO(BaseModel):
+    id: str
+    run_id: str
+    conversation_id: str
+    attempt_id: str
+    invocation_id: str | None
+    tool_call_id: str
+    tool: str
+    action_hash: str
+    action_summary: str
+    scope_kind: str
+    scope_id: str
+    config_hash: str
+    runtime_revision: int
+    status: Literal["accepted", "started", "completed", "failed", "unknown"]
+    accepted_at: str
+    started_at: str | None
+    ended_at: str | None
+    result_summary: SideEffectResultDTO
+    unknown_reason: str | None
+    evidence_refs: list[str]
+    settlement: SideEffectSettlementDTO | None
+
+
 class RunCreateResult(BaseModel):
     run: RunDTO
     idempotent_replay: bool = False
+
+
+class ConversationInputCapabilities(BaseModel):
+    target_run_id: str | None
+    target_attempt_id: str | None
+    expected_run_seq: int | None
+    queue_available: bool
+    steer_available: Literal[False]
+    steer_error_code: Literal["steer_unavailable"]
+
+
+class ConversationInputCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["queue", "steer"]
+    operation_id: str = Field(min_length=8, max_length=120)
+    message: str = Field(min_length=1, max_length=20000)
+    target_run_id: str = Field(min_length=1, max_length=32)
+    target_attempt_id: str = Field(min_length=1, max_length=32)
+    expected_run_seq: int = Field(ge=0)
+    source: Literal["web", "desktop", "headless", "automation"] = "web"
+
+
+class ConversationInputReceipt(BaseModel):
+    id: str
+    conversation_id: str
+    operation_id: str
+    kind: Literal["queue", "steer", "interrupt", "cancel", "retry"]
+    message: str
+    sequence: int
+    target_run_id: str
+    target_attempt_id: str
+    ready_after_attempt_id: str
+    expected_run_seq: int
+    source: str
+    status: Literal[
+        "queued", "consumed", "unavailable", "cancelling", "cancelled", "interrupted", "succeeded", "failed", "accepted"
+    ]
+    error_code: Literal["steer_unavailable", "run_unknown_side_effects"] | None = None
+    result_attempt_id: str | None = None
+    consumed_run_id: str | None = None
+    claimed_at: str | None = None
+    consumed_at: str | None = None
+    created_at: str
+    updated_at: str
+    idempotent_replay: bool = False
+
+
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempt_id: str = Field(min_length=1, max_length=32)
+
+
+class RunControlRequest(ResumeRequest):
+    operation_id: str | None = Field(default=None, min_length=8, max_length=120)
+    expected_run_seq: int | None = Field(default=None, ge=0)
+    source: Literal["web", "desktop", "headless", "automation"] = "web"
+
+
+class RunControlResult(RunDTO):
+    control_receipt: ConversationInputReceipt
 
 
 class ApprovalRequest(BaseModel):
@@ -748,6 +870,10 @@ class ErrorPayload(BaseModel):
     code: str
     message: str
     details: dict[str, Any] = {}
+
+
+class WorkbenchErrorResponse(BaseModel):
+    error: ErrorPayload
 
 
 class LocalTokenResponse(BaseModel):

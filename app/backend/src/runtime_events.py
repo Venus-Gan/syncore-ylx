@@ -5,11 +5,13 @@ import time
 from typing import Any
 
 from approval_actions import (
+    QUESTION_TOOL,
     public_tool_content_summary,
     public_tool_parameters,
     public_tool_paths,
     public_tool_result_summary,
 )
+from domain.policy import HITL_TOOL_NAMES
 
 _USAGE_KEYS = (
     "input_tokens",
@@ -65,6 +67,20 @@ class UsageEventProjector:
         return normalized
 
 
+def tool_started_payload(tool: str, call_id: str, args: dict, index: int = 0) -> dict:
+    """普通工具投影与文件 handler 放行复用同一脱敏事件格式。"""
+    return {
+        "tool_call_id": call_id,
+        "name": tool,
+        "index": index,
+        "status": "started",
+        "arguments": public_tool_parameters(args),
+        "paths": public_tool_paths(args),
+        "content_summary": public_tool_content_summary(args),
+        "duration_ms": 0,
+    }
+
+
 class ToolEventProjector:
     """按 call id/index 聚合分片参数，并在真实 tool_result 后结算。"""
 
@@ -99,16 +115,8 @@ class ToolEventProjector:
         return self._pending[0] if fallback and self._pending else None
 
     def _started_event(self, item: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
-        payload = {
-            "tool_call_id": item["id"] or f"index:{item['index']}",
-            "name": item["name"] or "tool",
-            "index": item["index"],
-            "status": "started",
-            "arguments": public_tool_parameters(args),
-            "paths": public_tool_paths(args),
-            "content_summary": public_tool_content_summary(args),
-            "duration_ms": 0,
-        }
+        call_id = item["id"] or f"index:{item['index']}"
+        payload = tool_started_payload(item["name"] or "tool", call_id, args, item["index"])
         return {"type": "tool.started", "payload": payload}
 
     def _failed_event(
@@ -156,12 +164,30 @@ class ToolEventProjector:
             item["name"] = name
         item["args"] += str(chunk.get("args") or "")
         events: list[dict[str, Any]] = []
-        if not item["started"] and item["name"]:
+        # Shell 和文件写只由 Host 在提交放行记录时发布启动事件。
+        # 问题的参数到齐时仍在等待回答。提前发布会让重启误判为未结算调用。
+        if (
+            not item["started"]
+            and item["name"]
+            and item["name"] not in ("shell", QUESTION_TOOL)
+            and item["name"] not in HITL_TOOL_NAMES
+        ):
             args, valid = self._parse_arguments(item["args"])
             if valid:
                 item["started"] = True
                 events.append(self._started_event(item, args or {}))
         return events
+
+    def approval_call_id(self, request: dict) -> str | None:
+        """Octop 中断可能省略调用 ID。只关联参数完全一致的唯一待执行调用。"""
+        matches = [
+            item["id"]
+            for item in self._pending
+            if item["id"]
+            and item["name"] == request.get("name")
+            and self._parse_arguments(item["args"]) == (request.get("args"), True)
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def finish_result(self, messages: list[Any]) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
@@ -181,6 +207,14 @@ class ToolEventProjector:
                     "started": False,
                 }
                 self._pending.append(item)
+            status = str(_message_value(message, "status", "success") or "success")
+            shell = (item["name"] or name) == "shell"
+            # 审批拒绝或参数失败仍须交给 RunLoop 结算，但不能补造放行事件。
+            if shell and status not in {"error", "failed"}:
+                self._pending.remove(item)
+                if call_id:
+                    self._settled.add(call_id)
+                continue
             args, valid = self._parse_arguments(item["args"])
             if not valid:
                 events.append(self._failed_event(item, "tool_arguments_invalid"))
@@ -188,10 +222,9 @@ class ToolEventProjector:
                     self._settled.add(item["id"])
                 self._pending.remove(item)
                 continue
-            if not item["started"]:
+            if not item["started"] and not shell and item["name"] not in HITL_TOOL_NAMES:
                 item["started"] = True
                 events.append(self._started_event(item, args or {}))
-            status = str(_message_value(message, "status", "success") or "success")
             content = _message_value(message, "content", "")
             if status in {"error", "failed"}:
                 events.append(self._failed_event(item, "tool_error", result=content, args=args))
@@ -216,6 +249,7 @@ class ToolEventProjector:
     def close(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
         for item in list(self._pending):
-            events.append(self._failed_event(item, "tool_incomplete"))
+            if item["name"] != "shell":
+                events.append(self._failed_event(item, "tool_incomplete"))
         self._pending.clear()
         return events

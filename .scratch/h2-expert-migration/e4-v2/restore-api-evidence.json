@@ -1,0 +1,232 @@
+{
+  "health_status": 200,
+  "bootstrap_status": 200,
+  "workspace_ids": [
+    "workspace-e4"
+  ],
+  "expert_ids": [
+    "460f8918cdcc4e80a50b11b0622ebce4"
+  ],
+  "current_workspace_id": "workspace-e4",
+  "profiles_status": 404,
+  "profiles_body": {
+    "error": {
+      "code": "not_found",
+      "message": "Not Found",
+      "details": {}
+    }
+  },
+  "experts_status": 200,
+  "experts": [
+    {
+      "id": "460f8918cdcc4e80a50b11b0622ebce4",
+      "name": "隔离验收 Expert",
+      "model": "deepseek-v4.1-flash",
+      "provider_id": "test"
+    }
+  ],
+  "snapshots": {
+    "conversation-default": {
+      "status": 200,
+      "owner": {
+        "kind": "workspace",
+        "scope_kind": "workspace",
+        "scope_id": "workspace-e4",
+        "workspace_id": "workspace-e4",
+        "expert_owner_id": null,
+        "name": "Default Workspace",
+        "model": "deepseek-v4.1-flash",
+        "provider_id": "test",
+        "thinking": true,
+        "reasoning_level": "medium",
+        "runtime_revision": 2
+      },
+      "message_count": 3,
+      "historical_message_count": 1,
+      "runs": [
+        {
+          "id": "run-legacy-default",
+          "status": "succeeded",
+          "provider_id": null,
+          "model": null
+        },
+        {
+          "id": "efc9007dec6642699397d6a45fe3b7b1",
+          "status": "succeeded",
+          "provider_id": null,
+          "model": null
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "artifact-legacy-default",
+          "name": "历史产物",
+          "run_id": "run-legacy-default"
+        },
+        {
+          "id": "89c25530f6d74372afef9e5788885755",
+          "name": "e4-default.txt",
+          "run_id": "efc9007dec6642699397d6a45fe3b7b1"
+        }
+      ],
+      "artifact_downloads": [
+        {
+          "id": "artifact-legacy-default",
+          "name": "历史产物",
+          "root_kind": "agent_home",
+          "relative_path": "artifacts/history.txt",
+          "content_hash": null,
+          "http_status": 200,
+          "bytes": 23,
+          "text": "artifact-legacy-default"
+        },
+        {
+          "id": "89c25530f6d74372afef9e5788885755",
+          "name": "e4-default.txt",
+          "root_kind": "workspace",
+          "relative_path": "artifacts/e4-default.txt",
+          "content_hash": "3db8f448874cd1bfd7c20c84c282889989301f1d669047d3641b4701ee4232c4",
+          "http_status": 200,
+          "bytes": 15,
+          "text": "REAL-E4-DEFAULT"
+        }
+      ]
+    },
+    "conversation-expert": {
+      "status": 200,
+      "owner": {
+        "kind": "expert",
+        "scope_kind": "expert",
+        "scope_id": "460f8918cdcc4e80a50b11b0622ebce4",
+        "workspace_id": null,
+        "expert_owner_id": "460f8918cdcc4e80a50b11b0622ebce4",
+        "name": "隔离验收 Expert",
+        "model": "deepseek-v4.1-flash",
+        "provider_id": "test",
+        "thinking": true,
+        "reasoning_level": "medium",
+        "runtime_revision": 2
+      },
+      "message_count": 3,
+      "historical_message_count": 1,
+      "runs": [
+        {
+          "id": "run-legacy-expert",
+          "status": "succeeded",
+          "provider_id": null,
+          "model": null
+        },
+        {
+          "id": "36a63b1ba3ee44229896cd2e976e5d22",
+          "status": "succeeded",
+          "provider_id": null,
+          "model": null
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "artifact-legacy-expert",
+          "name": "历史产物",
+          "run_id": "run-legacy-expert"
+        },
+        {
+          "id": "a4498561d81549ec9783249b711ae867",
+          "name": "e4-expert.txt",
+          "run_id": "36a63b1ba3ee44229896cd2e976e5d22"
+        }
+      ],
+      "artifact_downloads": [
+        {
+          "id": "artifact-legacy-expert",
+          "name": "历史产物",
+          "root_kind": "agent_home",
+          "relative_path": "artifacts/history.txt",
+          "content_hash": null,
+          "http_status": 200,
+          "bytes": 22,
+          "text": "artifact-legacy-expert"
+        },
+        {
+          "id": "a4498561d81549ec9783249b711ae867",
+          "name": "e4-expert.txt",
+          "root_kind": "workspace",
+          "relative_path": "artifacts/e4-expert.txt",
+          "content_hash": "3e6fbe2b92481ffea185150d5cd844ac1f2cfcd249eb0a610e8f707930b01315",
+          "http_status": 200,
+          "bytes": 14,
+          "text": "REAL-E4-EXPERT"
+        }
+      ]
+    }
+  },
+  "artifact_downloads": [
+    {
+      "id": "artifact-legacy-default",
+      "name": "历史产物",
+      "root_kind": "agent_home",
+      "relative_path": "artifacts/history.txt",
+      "content_hash": null,
+      "http_status": 200,
+      "bytes": 23,
+      "text": "artifact-legacy-default"
+    },
+    {
+      "id": "89c25530f6d74372afef9e5788885755",
+      "name": "e4-default.txt",
+      "root_kind": "workspace",
+      "relative_path": "artifacts/e4-default.txt",
+      "content_hash": "3db8f448874cd1bfd7c20c84c282889989301f1d669047d3641b4701ee4232c4",
+      "http_status": 200,
+      "bytes": 15,
+      "text": "REAL-E4-DEFAULT"
+    },
+    {
+      "id": "artifact-legacy-expert",
+      "name": "历史产物",
+      "root_kind": "agent_home",
+      "relative_path": "artifacts/history.txt",
+      "content_hash": null,
+      "http_status": 200,
+      "bytes": 22,
+      "text": "artifact-legacy-expert"
+    },
+    {
+      "id": "a4498561d81549ec9783249b711ae867",
+      "name": "e4-expert.txt",
+      "root_kind": "workspace",
+      "relative_path": "artifacts/e4-expert.txt",
+      "content_hash": "3e6fbe2b92481ffea185150d5cd844ac1f2cfcd249eb0a610e8f707930b01315",
+      "http_status": 200,
+      "bytes": 14,
+      "text": "REAL-E4-EXPERT"
+    }
+  ],
+  "restore_real_run": {
+    "run_id": "83d4c4a30294458b89d3937c9c7e3ae0",
+    "status": "succeeded",
+    "elapsed_seconds": 5.649,
+    "error": null,
+    "usage": {
+      "input_tokens": 14249,
+      "uncached_input_tokens": 4526,
+      "cache_read_tokens": 9723,
+      "cache_write_tokens": 0,
+      "output_tokens": 9,
+      "reasoning_tokens": 0,
+      "total_tokens": 14258,
+      "calls": 1
+    },
+    "assistant_messages": [
+      "RESTORE-E4-OK"
+    ]
+  },
+  "checks": {
+    "bootstrap": true,
+    "workspace_history": true,
+    "expert_history": true,
+    "artifact_downloads": true,
+    "experts_api": true,
+    "profiles_404": true,
+    "restore_real_run": true
+  }
+}

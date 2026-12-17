@@ -1,0 +1,11 @@
+{
+  "format": "syncore-h2-recovery-drill",
+  "version": 1,
+  "status": "passed",
+  "backup_id": "backup-20261210T014420Z-2829b90b",
+  "restored_schema_version": "0017_h2_rewrite_history_ownership",
+  "integrity_check": "ok",
+  "foreign_key_violations": 0,
+  "history_verified": true,
+  "checkpoint_memory_verified": true
+}

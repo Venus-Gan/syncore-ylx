@@ -1,0 +1,30 @@
+{
+  "workspace:b57984266e2d4653bc9c82243fc2a896": {
+    "namespace": "syncore_0054e474a0011d13199a9659",
+    "tables": 79,
+    "checkpoint_rows": 2,
+    "threads": [
+      "a52e9072b74c4366b5c9194d8a5132d8"
+    ],
+    "parse": {
+      "a52e9072b74c4366b5c9194d8a5132d8": {
+        "parseable": true,
+        "has_state": true
+      }
+    }
+  },
+  "legacy:b732cb9bd8c2468a84355f6ad8593d44": {
+    "namespace": "syncore_afe010eb8724775da235e19c",
+    "tables": 41,
+    "checkpoint_rows": 2,
+    "threads": [
+      "a52e9072b74c4366b5c9194d8a5132d8"
+    ],
+    "parse": {
+      "a52e9072b74c4366b5c9194d8a5132d8": {
+        "parseable": true,
+        "has_state": true
+      }
+    }
+  }
+}

@@ -295,7 +295,7 @@ async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, 
 
     class Tool:
         @staticmethod
-        async def execute_tool(request, *, backend, journal, include_preview=False):
+        async def execute_tool(request, *, backend, journal, include_preview=False, release=None):
             manager.calls.append("execute")
             return {"exit_code": 0}
 
@@ -312,70 +312,29 @@ async def test_host_shell_establishes_baseline_before_execution(tmp_path: Path, 
 
 
 @pytest.mark.asyncio
-async def test_execution_loop_finalizes_change_set_before_terminal_event():
-    from types import SimpleNamespace
-
-    class Store:
-        def __init__(self):
-            self.status = "running"
-
-        def get_run(self, run_id):
-            return SimpleNamespace(status=self.status)
-
-        def transition(self, run_id, _sources, target, *args, **kwargs):
-            self.status = target
-
-        def current_attempt_id(self, run_id):
-            return "attempt-1"
-
-        def cancel_pending_approvals(self, run_id):
-            return None
-
-        def cancel_shell_approvals(self, run_id):
-            return None
-
-        def resolve_approval(self, run_id, success):
-            return None
-
-    class Journal:
-        def __init__(self):
-            self.events: list[str] = []
-
-        async def emit(self, run, event_type, payload, *, attempt_id=None, allow_historical_attempt=False):
-            self.events.append(event_type)
+@pytest.mark.parametrize("target", ["failed", "cancelled"])
+async def test_execution_loop_finalizes_change_set_before_terminal_event(tmp_path, target):
+    store, _, run, _ = _setup(tmp_path)
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+    journal = EventJournal(store, snapshot_provider=store.snapshot)
+    calls = []
 
     class Manager:
-        def __init__(self):
-            self.calls: list[tuple[str, str]] = []
+        async def finalize_run(self, current, attempt_id, outcome):
+            calls.append((attempt_id, outcome, store.get_run(current.id).status))
 
-        async def ensure_baseline(self, request):
-            return None
-
-        async def finalize_run(self, run, attempt_id, outcome):
-            self.calls.append((attempt_id, outcome))
-
-    journal = Journal()
-    manager = Manager()
     loop = ExecutionLoop(
-        Store(), runtime=None, journal=journal, normalize_hitl_event=lambda event: event, change_sets=manager
+        store, runtime=None, journal=journal, normalize_hitl_event=lambda event: event, change_sets=Manager()
     )
-    run = SimpleNamespace(id="run-1")
-    assert await loop._settle_terminal(run, "failed", None, {"status": "failed"}) is True
-    assert manager.calls == [("attempt-1", "failed")]
-    assert journal.events == ["run.failed"]
-
-    cancelled_manager = Manager()
-    cancelled_journal = Journal()
-    cancelled_loop = ExecutionLoop(
-        Store(),
-        runtime=None,
-        journal=cancelled_journal,
-        normalize_hitl_event=lambda event: event,
-        change_sets=cancelled_manager,
-    )
-    assert await cancelled_loop._settle_cancel(run, "approval_rejected", "cancelled") is True
-    assert cancelled_manager.calls == [("attempt-1", "cancelled")]
-    assert cancelled_journal.events == ["run.cancelled"]
+    if target == "failed":
+        assert await loop._settle_terminal(run, target, None, {"status": target}) is True
+    else:
+        assert await loop._settle_cancel(run, "approval_rejected", target) is True
+    assert calls == [(attempt, target, "running")]
+    [event] = journal.buffers[run.id]
+    assert event["type"] == "run." + target
+    assert store.durable_events(run.id, 0)[-1].seq == event["seq"]
 
 
 @needs_bwrap
@@ -596,60 +555,33 @@ async def test_missing_runtime_home_persists_failure_fact_or_event(tmp_path: Pat
 
 
 @pytest.mark.asyncio
-async def test_cancel_path_finalizes_before_terminal_transition():
-    from types import SimpleNamespace
+async def test_cancel_path_finalizes_before_terminal_transition(tmp_path, monkeypatch):
+    store, _, run, _ = _setup(tmp_path)
+    store.transition(run.id, "pending", "running")
+    journal = EventJournal(store, snapshot_provider=store.snapshot)
+    calls = []
+    transition = store.transition
+    publish = journal.publish_terminal
 
-    calls: list[str] = []
+    def record_transition(*args, **kwargs):
+        calls.append("transition")
+        return transition(*args, **kwargs)
 
-    class Store:
-        def __init__(self):
-            self.status = "running"
-
-        def get_run(self, run_id):
-            return SimpleNamespace(status=self.status)
-
-        def transition(self, run_id, _sources, target, *args, **kwargs):
-            self.status = target
-            calls.append("transition")
-
-        def current_attempt_id(self, run_id):
-            return "attempt-cancel"
-
-        def cancel_pending_approvals(self, run_id):
-            return None
-
-        def cancel_shell_approvals(self, run_id):
-            return None
-
-        def resolve_approval(self, run_id, success):
-            return None
-
-    class Journal:
-        async def emit(self, *args, **kwargs):
-            calls.append("event")
+    def record_publication(event):
+        calls.append("event")
+        publish(event)
 
     class Manager:
-        async def ensure_baseline(self, request):
-            return None
-
-        async def discard_baseline(self, request):
-            return None
-
         async def finalize_run(self, run, attempt_id, outcome):
             calls.append("finalize")
 
-        async def close(self):
-            return None
-
+    monkeypatch.setattr(store, "transition", record_transition)
+    monkeypatch.setattr(journal, "publish_terminal", record_publication)
     loop = ExecutionLoop(
-        Store(),
-        runtime=None,
-        journal=Journal(),
-        normalize_hitl_event=lambda event: event,
-        change_sets=Manager(),
+        store, runtime=None, journal=journal, normalize_hitl_event=lambda event: event, change_sets=Manager()
     )
-    assert await loop._settle_cancel(SimpleNamespace(id="run-cancel"), "approval_rejected", "cancelled") is True
-    assert calls[:3] == ["finalize", "transition", "event"]
+    assert await loop._settle_cancel(run, "approval_rejected", "cancelled") is True
+    assert calls == ["finalize", "transition", "event"]
 
 
 @POSIX_ONLY
@@ -709,7 +641,7 @@ async def test_consume_failure_discards_old_baseline_before_retry(tmp_path: Path
     def broken_consume(*args, **kwargs):
         raise ShellApprovalError("shell_approval_consumed", "already consumed")
 
-    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    monkeypatch.setattr(store, "release_shell_side_effect", broken_consume)
     with pytest.raises(HostShellError) as failed:
         await host.execute(request, context)
     assert failed.value.code == "shell_approval_consumed"
@@ -1119,7 +1051,7 @@ async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_
         async def close(self):
             return None
 
-    async def fake_execute_tool(request, *, backend, journal, include_preview=False):
+    async def fake_execute_tool(request, *, backend, journal, include_preview=False, release=None):
         return {"exit_code": 0}
 
     manager = HostChangeSetManager(store)
@@ -1136,7 +1068,7 @@ async def test_standing_execution_then_consume_failure_keeps_valid_baseline(tmp_
     def broken_consume(*args, **kwargs):
         raise ShellApprovalError("shell_approval_consumed", "already consumed")
 
-    monkeypatch.setattr(store, "consume_shell_approval_for_spawn", broken_consume)
+    monkeypatch.setattr(store, "release_shell_side_effect", broken_consume)
     with pytest.raises(HostShellError):
         await host.execute(second, second_context)
     state = manager._states[run.id]

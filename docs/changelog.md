@@ -2,6 +2,27 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-16 — H4 中断与取消
+
+- [工作台](history/agent-workbench/2026-12.md)增加按 Attempt 停止和等待资源结算的 [HTTP 接口与生成类型](contracts/README.md#工作台中断与取消)。Web 取消绑定所见 Attempt。无体 Cancel 和 Retry 仅兼容首次执行，其余返回 409。控制操作独立判重，回执可跨重启重放，写入不可用时返回 503。先升级 Host，沿用 0037。
+
+## 2026-12-16 — H4 持久 Queue
+
+- [工作台](history/agent-workbench/2026-12.md)新增[会话控制输入](contracts/README.md#会话控制输入)及生成类型。先升级 Host 至 [0037](runbooks/0037-persistent-queue.md)，再启用客户端排队。存在回执时禁止直接降级。
+- 新增 Steer 能力预读和逐条确认保留队首。修复终态广播后普通 Run 插队及跨 Run、Queue、Steer 的操作 ID 冲突，沿用 0037 表结构。
+
+## 2026-12-16 — H4 显式恢复
+
+- [工作台](history/agent-workbench/2026-12.md)支持从已验证的审批断点显式恢复，保留旧 Attempt，重新请求授权。升级至 [0035](runbooks/0035-resume-checkpoint.md) 后可记录新证据。新增 [HTTP 接口](contracts/README.md#工作台显式恢复)与 TypeScript 类型，原 Retry 保持兼容。
+
+## 2026-12-16 — H4 工作台审批兼容范围
+
+- [工作台审批](contracts/README.md#工作台审批目标)在后续审批和 Retry 时需要明确目标，防止旧响应领取新动作。Web 已发送中断 ID 和动作摘要。文件写的 `tool.started` 改在实际放行时发布。详见[工作台历史](history/agent-workbench/2026-12.md)。
+
+## 2026-12-16 — H4 Shell 逐项对账
+
+- [工作台](history/agent-workbench/2026-12.md)通过 [0034](runbooks/0034-shell-side-effects.md) 记录每次放行和结果。[HTTP 契约](history/contracts/2026-12.md)增加按 Run 查看和单项结算，旧客户端无法用汇总入口清除未对账明细。修复放行前误报和退出结果丢失，生成类型覆盖对账冲突与校验错误。
+
 ## 2026-12-15 — H3 输出与编码证据修复
 
 - [工作台](history/agent-workbench/2026-12.md)统一限制双流预览，在 RunTrace 展示 patch 摘要，并排除帮助与版本查询产生的假测试证据。[RunEvent v1](contracts/README.md#工作台执行事件)为 Host Shell 持久事件增加可选脱敏摘录，兼容旧回放。

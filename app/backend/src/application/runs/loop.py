@@ -17,7 +17,7 @@ from application.runs.call_scope import CallScope, call_scope, check_call_allowe
 from application.runs.change_set import ChangeSetLifecycle
 from application.runs.expert import effective_expert
 from application.runs.journal import EventJournal
-from application.runs.ports import RuntimeAdapter, file_release
+from application.runs.ports import RuntimeAdapter, budget_gate, file_release
 from application.sqlite_write_worker import (
     SQLiteWriteSettledCancelled,
     SQLiteWriteWorker,
@@ -416,12 +416,21 @@ class ExecutionLoop:
         scope = self._scopes[key] = CallScope(self._scopes.get(key))
         binding = call_scope.set(scope)
         token = file_release.set(release)
+        def gate(action: str, kind: str, call_id: str, usage: dict | None = None) -> None:
+            budget_call_id = f"{kind}:{attempt.id}:{call_id}"
+            if action == "reserve":
+                self.store.reserve_budget(run.id, attempt.id, call_id=budget_call_id, kind=kind)
+            else:
+                self.store.settle_budget(run.id, attempt.id, call_id=budget_call_id, usage=usage)
+
+        budget_token = budget_gate.set(gate)
         try:
             await self._execute_run(run, runtime_request, message, resume_decision, attempt_id=attempt.id)
         finally:
             scope.stopping = True
             call_scope.reset(binding)
             file_release.reset(token)
+            budget_gate.reset(budget_token)
             if self.store.get_run(run.id).status not in {"waiting_for_approval", "cancelling"}:
                 self._scopes.pop(key, None)
 

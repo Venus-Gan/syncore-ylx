@@ -419,6 +419,25 @@ class UsageDTO(BaseModel):
     calls: int = 0
 
 
+class BudgetLimitsDTO(BaseModel):
+    max_model_calls: int | None = None
+    max_tool_calls: int | None = None
+    max_invocations: int | None = None
+    max_input_tokens: int | None = None
+    max_output_tokens: int | None = None
+    max_total_tokens: int | None = None
+    max_cost_usd: float | None = None
+    pricing_version: str | None = None
+    repetition_version: str | None = None
+
+
+class RunBudgetDTO(BaseModel):
+    limits: BudgetLimitsDTO
+    settled: dict[str, int] = Field(default_factory=dict)
+    reserved: dict[str, int] = Field(default_factory=dict)
+    coverage_gaps: list[str] = Field(default_factory=list)
+
+
 class RunCompositionDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     primary_kind: Literal["workspace", "workspace_expert", "expert"]
@@ -505,6 +524,7 @@ class RunDTO(BaseModel):
     updated_at: str
     composition: RunCompositionDTO | None = None
     active_attempt_id: str | None = None
+    budget: RunBudgetDTO | None = None
     attempts: list[RunAttemptDTO] = Field(default_factory=list)
 
 
@@ -628,6 +648,7 @@ class RunTraceDTO(BaseModel):
     commands: list[RunTraceCommandDTO] = Field(default_factory=list)
     change_sets: list[RunTraceChangeSetDTO] = Field(default_factory=list)
     report: RunTraceReportDTO | None = None
+    budget: RunBudgetDTO | None = None
 
 
 class MessageDTO(BaseModel):

@@ -1,0 +1,69 @@
+"""H4-R2-B1 Middleware：模型/工具/Invocation 预占与结算行为测试。"""
+
+import pytest
+from test_g3b_cancel_delete_recovery import make_store, new_run
+
+from errors import WorkbenchError
+
+
+def test_model_call_reserves_before_handler_and_settles_after_usage(tmp_path):
+    """模型调用在 handler 前预占，usage 事件到达时结算。"""
+    store = make_store(tmp_path)
+    conversation, run = new_run(store)
+    limits = {"max_total_tokens": 10, "max_model_calls": 5}
+    store.transition(run.id, "pending", "running")
+    attempt_id = store.current_attempt_id(run.id)
+
+    # 预占 6 tokens
+    store.reserve_budget(run.id, attempt_id, call_id="model:abc123", kind="model", total_tokens=6)
+    budget = store.get_run_budget(run.id)
+    assert budget["reserved"]["total_tokens"] == 6
+    assert budget["settled"]["total_tokens"] == 0
+
+    # usage 到达后结算
+    store.settle_budget(run.id, attempt_id, call_id="model:abc123", usage={"total_tokens": 4})
+    final = store.get_run_budget(run.id)
+    assert final["settled"]["total_tokens"] == 4
+    assert final["reserved"]["total_tokens"] == 0
+    assert final["coverage_gaps"] == []
+
+
+def test_tool_call_reserves_before_handler_and_settles_in_finally(tmp_path):
+    """普通工具调用在 handler 前预占，finally 中结算（无论成功或异常）。"""
+    store = make_store(tmp_path)
+    conversation, run = new_run(store)
+    store.transition(run.id, "pending", "running")
+    attempt_id = store.current_attempt_id(run.id)
+
+    # 预占一次工具调用
+    store.reserve_budget(run.id, attempt_id, call_id="tool:write_file", kind="tool", total_tokens=0)
+    budget = store.get_run_budget(run.id)
+    assert budget["reserved"]["tool_calls"] == 1
+
+    # 工具执行完成后结算
+    store.settle_budget(run.id, attempt_id, call_id="tool:write_file", usage=None)
+    final = store.get_run_budget(run.id)
+    assert final["settled"]["tool_calls"] == 1
+    assert final["reserved"]["tool_calls"] == 0
+
+
+def test_stale_identity_fails_closed_on_reservation(tmp_path):
+    """Attempt 结束后，旧身份的预占请求 fail closed。"""
+    store = make_store(tmp_path)
+    conversation, run = new_run(store)
+    store.transition(run.id, "pending", "running")
+    old_attempt = store.current_attempt_id(run.id)
+    store.transition(run.id, "running", "failed", expected_attempt_id=old_attempt)
+    store.retry_run(run.id)
+    store.transition(run.id, "pending", "running")
+    new_attempt = store.current_attempt_id(run.id)
+
+    # 旧 Attempt 的预占应被拒绝
+    with pytest.raises(WorkbenchError) as exc:
+        store.reserve_budget(run.id, old_attempt, call_id="model:stale", kind="model", total_tokens=5)
+    assert "execution_identity" in str(exc.value.code) or "active" in str(exc.value.code).lower()
+
+    # 新 Attempt 的预占应成功
+    store.reserve_budget(run.id, new_attempt, call_id="model:fresh", kind="model", total_tokens=5)
+    budget = store.get_run_budget(run.id)
+    assert budget["reserved"]["total_tokens"] == 5

@@ -327,7 +327,6 @@ class AttemptRepository:
         if attempt.status in TERMINAL_ATTEMPT_STATUSES:
             attempt.ended_at = now
             attempt.error = error
-            attempt.usage = run.usage
             if unknown_side_effects is not None:
                 attempt.unknown_side_effects = bool(unknown_side_effects)
         attempt.updated_at = now

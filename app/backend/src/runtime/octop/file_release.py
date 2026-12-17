@@ -30,7 +30,7 @@ class FileReleaseMiddleware(AgentMiddleware):
         if call["name"] not in HITL_TOOL_NAMES and call["name"] not in ("ask_expert", "shell"):
             gate = budget_gate.get()
             if gate is not None:
-                call_id = f"tool:{call['id']}"
+                call_id = f"tool:{call.get('id', call['name'])}"
                 gate("reserve", "tool", call_id)
                 try:
                     return await handler(request)

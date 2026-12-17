@@ -21,6 +21,13 @@ class FileReleasePort(Protocol):
 file_release: ContextVar[FileReleasePort | None] = ContextVar("file_release", default=None)
 
 
+class BudgetGatePort(Protocol):
+    def __call__(self, action: str, kind: str, call_id: str, usage: dict | None = None) -> None: ...
+
+
+budget_gate: ContextVar[BudgetGatePort | None] = ContextVar("budget_gate", default=None)
+
+
 @dataclass(frozen=True, slots=True)
 class AskExpertContext:
     """Host 在单次主 Agent 调用中显式传递的受控上下文。

@@ -353,11 +353,16 @@ class RunRecord(Base):
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
-    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    usage_ledger: Mapped[dict | None] = mapped_column("usage", JSON, nullable=True)
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    @property
+    def usage(self) -> dict | None:
+        """旧行仍按原用量读取，内部预算和调用身份不进入用量投影。"""
+        return {k: v for k, v in (self.usage_ledger or {}).items() if k != "_budget"} or None
 
     @property
     def composition_json(self) -> dict | None:

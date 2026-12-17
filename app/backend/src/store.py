@@ -100,6 +100,7 @@ from persistence.repositories.run import (
     RunRepository,
     project_conversation_run_status,
 )
+from persistence.repositories.run_budget import RunBudget, budget_snapshot
 from persistence.repositories.shell_approval import ShellApprovalRepository
 from persistence.repositories.side_effect import SideEffectRepository
 from persistence.repositories.workspace import WorkspaceRepository
@@ -611,7 +612,7 @@ class WorkbenchStore:
                 parent = self._attempts.invocation(session, parent_invocation_id)
                 if parent is None or parent.run_id != run_id or parent.attempt_id != attempt_id:
                     raise ConflictError("execution_identity_stale", "父调用不属于当前 Attempt")
-            return self._attempts.create_invocation(
+            invocation = self._attempts.create_invocation(
                 session,
                 run_id=run_id,
                 attempt_id=attempt_id,
@@ -622,6 +623,11 @@ class WorkbenchStore:
                 usage=usage,
                 error=error,
             )
+            RunBudget(run).reserve(
+                attempt_id, f"invocation:{invocation.id}", "invocation",
+                {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+            )
+            return invocation
 
     def update_invocation(
         self,
@@ -1064,6 +1070,7 @@ class WorkbenchStore:
         composition: RunComposition | None = None,
         identity: RuntimeIdentity | None = None,
         toolchain: ToolchainGrant | None = None,
+        budget: dict | None = None,
     ) -> tuple[RunRecord, bool]:
         conversation = self.get_conversation(conversation_id)
         # 幂等重放必须先于组合解析：同一个 operation_id 只返回原 Run，不能因为
@@ -1086,6 +1093,10 @@ class WorkbenchStore:
                 workspace_id=conversation.workspace_id or identity.workspace_id,
             )
         run_snapshot, attempt_snapshot = self._freeze(conversation, composition, identity, runtime_request, toolchain)
+        if budget is not None:
+            frozen = budget_snapshot(budget)
+            run_snapshot["usage_ledger"] = {"_budget": {"limits": frozen["limits"]}}
+            attempt_snapshot["resolved_capabilities"]["run_budget"] = frozen
         try:
             with self.sessions.begin() as session:
                 # 与控制输入使用相同的 SQLite 写锁，避免两张表同时通过判重。
@@ -1900,6 +1911,43 @@ class WorkbenchStore:
             artifact.attempt_id = attempt.id
             return artifact
 
+    def get_run_budget(self, run_id: str) -> dict:
+        with self.sessions() as session:
+            return RunBudget(self._runs.get(session, run_id)).summary()
+
+    def _lock_budget(self, session, run_id: str) -> RunRecord:
+        # 先取得写锁再读取余额，避免主调用与子调用同时通过最后一次预占。
+        if self.engine.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+        return self._runs.get(session, run_id)
+
+    def reserve_budget(
+        self,
+        run_id: str,
+        attempt_id: str,
+        *,
+        call_id: str,
+        kind: str,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        total_tokens: int = 0,
+    ) -> None:
+        with self.sessions.begin() as session:
+            run = self._lock_budget(session, run_id)
+            self._require_active_attempt(session, run_id, attempt_id)
+            self._require_accepting_calls(session, run_id)
+            tokens = {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total_tokens}
+            RunBudget(run).reserve(attempt_id, call_id, kind, tokens)
+
+    def settle_budget(self, run_id: str, attempt_id: str, *, call_id: str, usage: dict | None = None) -> None:
+        with self.sessions.begin() as session:
+            run = self._lock_budget(session, run_id)
+            # 已在途的调用允许在原 Attempt 结束后结算，不挪到新 Attempt。
+            attempt = session.get(RunAttemptRecord, attempt_id)
+            if attempt is None or attempt.run_id != run_id:
+                raise ConflictError("execution_identity_stale", "调用不属于指定 Attempt")
+            RunBudget(run).settle(attempt, call_id, usage)
+
     def record_usage(
         self,
         run_id: str,
@@ -1910,9 +1958,14 @@ class WorkbenchStore:
     ) -> RunRecord:
         """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
         with self.sessions.begin() as session:
-            if attempt_id is not None:
+            run = self._lock_budget(session, run_id)
+            attempt = (
                 self._require_active_attempt(session, run_id, attempt_id)
-            return self._runs.record_usage(session, run_id, usage, call_id)
+                if attempt_id is not None
+                else self._attempts.ensure_for_run(session, run)
+            )
+            RunBudget(run).settle(attempt, call_id, usage, observed=True)
+            return run
 
     @staticmethod
     def approval_action_hash(
@@ -2083,6 +2136,10 @@ class WorkbenchStore:
             effect_id = record.id
         else:
             effect_id = self._accept_shell_side_effect(session, shell_request, context, run)["id"]
+        RunBudget(run).reserve(
+            context.attempt_id, f"tool:{context.attempt_id}:{context.tool_call_id}", "tool",
+            {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+        )
         self._execution_run(session, request, starting=True)
         self._side_effects.start(
             session,
@@ -2125,6 +2182,10 @@ class WorkbenchStore:
             or effect.action_hash != approval.action_hash
         ):
             raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
+        RunBudget(run).reserve(
+            attempt_id, f"tool:{attempt_id}:{call_id}", "tool",
+            {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+        )
         self._side_effects.start(
             session, effect.id, evidence_ref=f"tool.started:{call_id}", action_digest=release.arguments_hash
         )
@@ -2254,6 +2315,10 @@ class WorkbenchStore:
                 status="running",
             )
             main.started_at = main.created_at
+            RunBudget(run).reserve(
+                attempt_id, f"invocation:{main.id}", "invocation",
+                {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+            )
         if main.status != "running":
             raise ConflictError("execution_identity_stale", "主调用已经结束")
         return main

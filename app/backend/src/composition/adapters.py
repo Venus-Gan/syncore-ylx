@@ -1029,7 +1029,9 @@ class RunReaderAdapter:
         return self.store.side_effects_for_run(run_id)
 
     def get(self, run_id: str) -> RunView:
-        return run_view(self.store.get_run_with_attempts(run_id))
+        record = self.store.get_run_with_attempts(run_id)
+        budget = self.store.get_run_budget(run_id)
+        return run_view(record, budget=budget)
 
 
 class RunEventStreamAdapter:
@@ -1046,13 +1048,15 @@ class RunTraceAdapter:
 
     def trace(self, run_id: str) -> RunTraceView:
         run = self.store.get_run(run_id)
+        budget = self.store.get_run_budget(run_id)
         return run_trace_view(
             build_run_trace(
                 run,
                 list(self.store.durable_events(run_id, 0)),
                 self.store.invocations_for_run(run_id),
                 self.store.change_set_artifacts_for_run(run_id),
-            )
+            ),
+            budget=budget,
         )
 
 

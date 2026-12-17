@@ -382,42 +382,6 @@ class RunRepository:
             f"Run 状态不能从 {current} 迁移到 {target}",
         )
 
-    def record_usage(
-        self,
-        session: Session,
-        run_id: str,
-        usage: dict,
-        call_id: str | None = None,
-    ) -> RunRecord:
-        """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
-        run = session.get(RunRecord, run_id)
-        if run is None:
-            raise WorkbenchError("run_not_found", "Run 不存在", 404)
-        current = dict(run.usage or {})
-        call_ids = list(current.get("call_ids") or [])
-        if call_id:
-            if call_id in call_ids:
-                return run
-            call_ids.append(call_id)
-        for key in (
-            "input_tokens",
-            "uncached_input_tokens",
-            "cache_read_tokens",
-            "cache_write_tokens",
-            "output_tokens",
-            "reasoning_tokens",
-            "total_tokens",
-        ):
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                current[key] = int(current.get(key, 0)) + value
-        current["calls"] = int(current.get("calls", 0)) + 1
-        if call_ids:
-            current["call_ids"] = call_ids[-128:]
-        run.usage = current
-        run.updated_at = iso_now()
-        return run
-
     def interrupt_active(self, session: Session) -> list[RunRecord]:
         now = iso_now()
         runs = list(session.scalars(select(RunRecord).where(RunRecord.status.in_(ACTIVE_STATUSES))))

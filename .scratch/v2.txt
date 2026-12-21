@@ -1,2 +1,0 @@
-app/backend/tests/test_h2_ticket03_history_ownership.py: 测试中 with sqlite3.connect(...) as connection 不会关闭连接，Windows 上会触发 WinError 32；请改为显式 close。
-app/backend/tests/test_g3c_process_recovery.py: 测试中 with sqlite3.connect(...) as connection 不会关闭连接，Windows 上会触发 WinError 32；请改为显式 close。

@@ -4,10 +4,11 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, desc, inspect, select, text, update
+from sqlalchemy import bindparam, desc, exists, inspect, select, text, update
 from sqlalchemy.orm import Session, undefer
 
 from db_models import (
+    AgentInvocationRecord,
     ApprovalRecord,
     ConversationRecord,
     ExecutionSnapshotRecord,
@@ -26,7 +27,8 @@ from domain.execution import (
     TERMINAL_STATUSES,
     run_transition_sources,
 )
-from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES
+from domain.run_attempts import ACTIVE_ATTEMPT_STATUSES, ACTIVE_INVOCATION_STATUSES
+from domain.side_effect import tool_result_unknown
 from errors import ConflictError, WorkbenchError
 
 
@@ -157,6 +159,21 @@ class RunRepository:
         )
         if direct is not None:
             return True
+        direct_attempt = session.scalar(
+            select(RunAttemptRecord.id)
+            .join(
+                ExecutionSnapshotRecord,
+                ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+            )
+            .where(
+                ExecutionSnapshotRecord.scope_kind == "expert",
+                ExecutionSnapshotRecord.scope_id == expert_id,
+                RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .limit(1)
+        )
+        if direct_attempt is not None:
+            return True
         # WorkspaceExpert Run 的当前执行事实只在 Attempt/Snapshot 中；必须经实例
         # 回指 Expert，不能只看 Conversation 的直属 owner。
         workspace_expert = session.scalar(
@@ -174,11 +191,21 @@ class RunRepository:
                 ExecutionSnapshotRecord.scope_kind == "workspace_expert",
                 WorkspaceExpertRecord.expert_id == expert_id,
                 RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
-                RunRecord.status.in_(ACTIVE_STATUSES),
             )
             .limit(1)
         )
-        return workspace_expert is not None
+        if workspace_expert is not None:
+            return True
+        active_invocation = session.scalar(
+            select(AgentInvocationRecord.id)
+            .join(WorkspaceExpertRecord, WorkspaceExpertRecord.id == AgentInvocationRecord.workspace_expert_id)
+            .where(
+                WorkspaceExpertRecord.expert_id == expert_id,
+                AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES),
+            )
+            .limit(1)
+        )
+        return active_invocation is not None
 
     def runtime_ids_for_provider(self, session: Session, provider_id: str) -> set[str]:
         rows = session.execute(
@@ -304,6 +331,8 @@ class RunRepository:
         expected: str | tuple[str, ...] | list[str] | set[str],
         target: str,
         error: str | None = None,
+        *,
+        expected_attempt_id: str | None = None,
     ) -> RunRecord:
         """以 expected 为比较条件原子推进状态，非法迁移或终态覆盖抛 Conflict。"""
         if target not in RUN_STATUSES:
@@ -313,14 +342,33 @@ class RunRepository:
         run = session.get(RunRecord, run_id)
         if run is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
+        if expected_attempt_id is not None:
+            current_attempt = session.scalar(
+                select(RunAttemptRecord.id)
+                .where(
+                    RunAttemptRecord.run_id == run_id,
+                    RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+                )
+                .limit(1)
+            )
+            if current_attempt != expected_attempt_id:
+                raise ConflictError("execution_identity_stale", "写入不属于当前活动 Attempt")
         if run.status == target:
             # 重复取消/重复终态回调是幂等 no-op，不制造第二个终态事件。
             return run
+        statement = update(RunRecord).where(RunRecord.id == run_id, RunRecord.status.in_(allowed_sources))
+        if expected_attempt_id is not None:
+            statement = statement.where(
+                exists().where(
+                    RunAttemptRecord.id == expected_attempt_id,
+                    RunAttemptRecord.run_id == run_id,
+                    RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+                )
+            )
         updated = session.execute(
-            update(RunRecord)
-            .where(RunRecord.id == run_id, RunRecord.status.in_(allowed_sources))
-            .values(status=target, error=error, updated_at=iso_now())
-            .execution_options(synchronize_session=False)
+            statement.values(status=target, error=error, updated_at=iso_now()).execution_options(
+                synchronize_session=False
+            )
         )
         if updated.rowcount == 1:
             session.refresh(run)
@@ -333,42 +381,6 @@ class RunRepository:
             "run_status_conflict",
             f"Run 状态不能从 {current} 迁移到 {target}",
         )
-
-    def record_usage(
-        self,
-        session: Session,
-        run_id: str,
-        usage: dict,
-        call_id: str | None = None,
-    ) -> RunRecord:
-        """把真实 usage 桶累加到 Run；无 usage 时保持 NULL，不用 0 冒充未知。"""
-        run = session.get(RunRecord, run_id)
-        if run is None:
-            raise WorkbenchError("run_not_found", "Run 不存在", 404)
-        current = dict(run.usage or {})
-        call_ids = list(current.get("call_ids") or [])
-        if call_id:
-            if call_id in call_ids:
-                return run
-            call_ids.append(call_id)
-        for key in (
-            "input_tokens",
-            "uncached_input_tokens",
-            "cache_read_tokens",
-            "cache_write_tokens",
-            "output_tokens",
-            "reasoning_tokens",
-            "total_tokens",
-        ):
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                current[key] = int(current.get(key, 0)) + value
-        current["calls"] = int(current.get("calls", 0)) + 1
-        if call_ids:
-            current["call_ids"] = call_ids[-128:]
-        run.usage = current
-        run.updated_at = iso_now()
-        return run
 
     def interrupt_active(self, session: Session) -> list[RunRecord]:
         now = iso_now()
@@ -387,6 +399,20 @@ class RunRepository:
 
 class EventRepository:
     """Run 事件序号与持久事件同事务分配；事务由调用方持有。"""
+
+    @staticmethod
+    def _execution_has_exited(session: Session, execution_id: str) -> bool:
+        return (
+            session.scalar(
+                select(RunEventRecord.seq)
+                .where(
+                    RunEventRecord.type == "execution.exited",
+                    RunEventRecord.payload["execution_id"].as_string() == execution_id,
+                )
+                .limit(1)
+            )
+            is not None
+        )
 
     def append(
         self,
@@ -407,6 +433,9 @@ class EventRepository:
         if row is None:
             raise WorkbenchError("run_not_found", "Run 不存在", 404)
         seq, conversation_id, operation_id = row
+        execution_id = payload.get("execution_id") if isinstance(payload, dict) else None
+        if event_type.startswith("execution.") and execution_id and self._execution_has_exited(session, execution_id):
+            raise ConflictError("execution_already_exited", "该 Execution 已退出，拒绝迟到写入")
         # 上面的 UPDATE 已取得 SQLite 写锁。占用事实和序号一起提交或回滚；
         # 即使 Host 在启动后崩溃，也不自动重放可能存在副作用的执行。
         if event_type == "tool.started" and "execution_id" in payload:
@@ -423,6 +452,18 @@ class EventRepository:
             if claimed is not None:
                 raise ConflictError("execution_already_started", "该 Execution 已登记，禁止重复启动")
         if durable:
+            if event_type == "approval.required" and attempt_id and payload.get("approval_id"):
+                approval = session.scalar(
+                    select(ApprovalRecord).where(
+                        ApprovalRecord.run_id == run_id,
+                        ApprovalRecord.attempt_id == attempt_id,
+                        ApprovalRecord.interrupt_id == payload["approval_id"],
+                        ApprovalRecord.status == "pending",
+                        ApprovalRecord.action_hash == payload.get("action_hash"),
+                    )
+                )
+                if approval and approval.checkpoint and "seq" not in approval.checkpoint:
+                    approval.checkpoint = {**approval.checkpoint, "seq": seq}
             stored_payload = dict(payload)
             if attempt_id is not None:
                 stored_payload["attempt_id"] = attempt_id
@@ -445,6 +486,8 @@ class EventRepository:
         session: Session,
         run_id: str,
         attempt_id: str | None = None,
+        *,
+        exclude_calls: frozenset[str] = frozenset(),
     ) -> tuple[list[str], bool]:
         """从持久事件判定未结算工具与运行时显式未知副作用。
 
@@ -456,16 +499,23 @@ class EventRepository:
                 RunEventRecord.seq,
                 RunEventRecord.type,
                 RunEventRecord.payload,
-                RunEventRecord.attempt_id,
             )
             .where(
                 RunEventRecord.run_id == run_id,
+                RunEventRecord.attempt_id == attempt_id if attempt_id is not None else True,
                 RunEventRecord.type.in_(
                     (
                         "tool.started",
                         "tool.completed",
                         "tool.failed",
                         "tool.cancelled",
+                        "invocation.tool.started",
+                        "invocation.tool.completed",
+                        "invocation.tool.failed",
+                        "invocation.tool.cancelled",
+                        "invocation.failed",
+                        "invocation.cancelled",
+                        "invocation.timed_out",
                         "run.interrupted",
                         "run.unknown_side_effects_settled",
                     )
@@ -473,24 +523,32 @@ class EventRepository:
             )
             .order_by(RunEventRecord.seq)
         )
-        open_calls: set[str] = set()
+        open_calls: set[tuple[str | None, str]] = set()
         flagged = False
-        for seq, event_type, payload, event_attempt_id in rows:
-            if attempt_id is not None and event_attempt_id != attempt_id:
-                continue
+        for seq, event_type, payload in rows:
             data = payload if isinstance(payload, dict) else {}
             if event_type == "run.unknown_side_effects_settled":
                 open_calls.clear()
                 flagged = False
                 continue
-            if data.get("unknown_side_effects") is True:
+            child = event_type.startswith("invocation.")
+            if (
+                not child
+                and exclude_calls
+                and (event_type == "run.interrupted" or data.get("tool_call_id") in exclude_calls)
+            ):
+                # 逐项结算后仅复核其余调用，Run 自身的汇总事件不能反过来覆盖明细。
+                continue
+            if tool_result_unknown(data):
                 flagged = True
             call_id = str(data.get("tool_call_id") or data.get("call_id") or f"seq:{seq}")
+            key = (str(data.get("invocation_id")) if child else None, call_id)
+            event_type = event_type.removeprefix("invocation.")
             if event_type == "tool.started":
-                open_calls.add(call_id)
+                open_calls.add(key)
             elif event_type in ("tool.completed", "tool.failed", "tool.cancelled"):
-                open_calls.discard(call_id)
-        return sorted(open_calls), flagged
+                open_calls.discard(key)
+        return sorted(f"{inv}:{call}" if inv else call for inv, call in open_calls), flagged
 
     def durable(self, session: Session, run_id: str, after: int) -> list[RunEventRecord]:
         query = (

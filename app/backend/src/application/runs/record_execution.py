@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import asdict, replace
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from application.runs.call_scope import check_call_allowed
 from application.runs.execution import ExecutionBackend
 from application.runs.journal import EventJournal
 from domain.execution import PREVIEW_TRUNCATION_MARKER, ExecutionRequest, ProcessResult
-from domain.shell import display_command
+from domain.shell import display_command, shell_command_summary
+from domain.side_effect import SideEffectResult
 
 _DURABLE_PREVIEW_BYTES = 512
 _SENSITIVE_OUTPUT = re.compile(
@@ -19,14 +22,19 @@ _SENSITIVE_OUTPUT = re.compile(
 )
 
 
-def _command_display(request: ExecutionRequest) -> str:
+def started_payload(request: ExecutionRequest) -> dict:
     command = request.command if isinstance(request.command, str) else " ".join(request.command)
-    # 先隐藏实际根路径，再做长度限制，避免截断时泄露路径前缀。
-    for root in (request.scope.working_root, request.scope.runtime_home):
-        command = command.replace(str(root), "[path]").replace(root.as_posix(), "[path]")
-    # 其他绝对路径也可能指向 Host 目录。保留常用空设备名和相对路径。
-    command = re.sub(r"""(?<![\w./])/(?!dev/(?:null|zero)\b)(?=[^/\s'";|&])[^\s'";|&]+""", "[path]", command)
-    return display_command(command)
+    return {
+        "execution_id": request.execution_id,
+        "tool_call_id": request.tool_call_id,
+        "name": "shell",
+        "sandbox": request.policy.mode,
+        "command_summary": "shell" if isinstance(request.command, str) else "argv",
+        "command_display": shell_command_summary(command, request.scope),
+        "cwd": "working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
+        "preview_bytes": {"stdout": 0, "stderr": 0},
+        "preview": _durable_preview(),
+    }
 
 
 def _durable_stream(text: str, omitted: int) -> tuple[str, bool]:
@@ -73,36 +81,54 @@ def _exit_summary(result: ProcessResult) -> dict:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class RecordedRelease:
+    """已在放行事务中提交的 Shell 事实：启动占位与账本行不再重复登记。"""
+
+    finish: Callable[[dict], SideEffectResult]
+
+
 async def execute_tool(
     request: ExecutionRequest,
     *,
     backend: ExecutionBackend,
     journal: EventJournal,
     include_preview: bool = False,
+    release: RecordedRelease | None = None,
 ) -> dict:
-    """仅供已准入的 Host 调用；不注册 Shell 工具，不向模型返回原始输出或路径。"""
-    run = journal.store.run_for_execution(request)
+    """仅供已准入的 Host 调用；不注册 Shell 工具，不向模型返回原始输出或路径。
+
+    release 存在时 tool.started 与副作用 started 已由同一放行事务提交，
+    本函数只负责真实进程、结果证据与终态落定。
+    """
+    if release is None:
+        journal.store.run_for_execution(request)
     correlation = {"execution_id": request.execution_id, "tool_call_id": request.tool_call_id}
 
-    async def emit(kind: str, **payload: Any) -> None:
+    async def emit(kind: str, *, extra=None, **payload: Any) -> None:
         if kind in {"tool.started", "tool.completed", "tool.failed"}:
             payload.setdefault("preview_bytes", {"stdout": 0, "stderr": 0})
             payload.setdefault("preview", _durable_preview())
-        await journal.emit(run, kind, {**correlation, **payload}, attempt_id=request.attempt_id)
+        await journal.emit(
+            request.run_id,
+            kind,
+            {**correlation, **payload},
+            attempt_id=request.attempt_id,
+            extra_append=extra,
+        )
 
-    await emit(
-        "tool.started",
-        name="shell",
-        sandbox=request.policy.mode,
-        command_summary="shell" if isinstance(request.command, str) else "argv",
-        command_display=_command_display(request),
-        cwd="working_root" if request.cwd == str(request.scope.working_root) else "subdirectory",
-    )
+    if release is None:
+        await emit("tool.started", **started_payload(request))
+
+    def _finish(summary: dict):
+        return release.finish(summary) if release else None
+
+    check_call_allowed()
     try:
         handle = await backend.start(request)
     except (Exception, asyncio.CancelledError) as exc:
         failure = {"error": "execution_start_failed", "artifact_ids": [], "unknown_side_effects": True}
-        await emit("tool.failed", name="shell", **failure)
+        await emit("tool.failed", name="shell", extra=_finish(failure), **failure)
         if isinstance(exc, asyncio.CancelledError):
             raise
         return failure
@@ -149,7 +175,7 @@ async def execute_tool(
                 consumer.cancel()
                 await asyncio.gather(consumer, return_exceptions=True)
                 failure = {"error": "execution_unsettled", "artifact_ids": [], "unknown_side_effects": True}
-                await emit("tool.failed", name="shell", **failure)
+                await emit("tool.failed", name="shell", extra=_finish(failure), **failure)
                 return failure
             if failure_code == "execution_cancelled":
                 # 读取器自身退出后才可续读同一队列；正常取消保留原消费者和原序号。
@@ -171,11 +197,16 @@ async def execute_tool(
                 result.cancelled,
             ):
                 failure_code = "execution_terminal_mismatch"
+            elif failure_code == "execution_cancelled" and not (
+                result.cancelled or result.timed_out or result.unknown_side_effects or result.exit_code is None
+            ):
+                # cancel() 可能取回已正常退出的进程。调用方仍收到 CancelledError。
+                failure_code = None
 
         registered = False
         if failure_code in (None, "execution_cancelled"):
             try:
-                journal.store.save_execution_spools(request, result)
+                await journal.save_execution_spools(request, result)
                 registered = True
             except Exception:
                 failure_code = "execution_artifact_failed"
@@ -189,9 +220,8 @@ async def execute_tool(
                 stdout_spool=replace(result.stdout_spool, artifact_id=None) if result.stdout_spool else None,
                 stderr_spool=replace(result.stderr_spool, artifact_id=None) if result.stderr_spool else None,
             )
-        summary = _exit_summary(result)
-        if started:
-            await emit("execution.exited", **summary)
+        exit_payload = _exit_summary(result)
+        summary = dict(exit_payload)
         summary["sandbox"] = request.policy.mode
         summary["preview_bytes"] = {
             "stdout": len(result.stdout_preview.encode()),
@@ -202,12 +232,22 @@ async def execute_tool(
             summary["error"] = failure_code
         if errors:
             summary["spool_errors"] = sorted(errors)
+        # 首次持久化退出证据时一并结算。后续工具预览写入失败也不会丢失确定结果。
+        finish = _finish(summary)
+        if started:
+            await emit("execution.exited", extra=finish, **exit_payload)
         failed = result.exit_code != 0 or result.unknown_side_effects or bool(errors) or bool(failure_code)
         # 关联或终态不可信的输出不能作为本次调用的持久证据。
         preview = _durable_preview(
             result if failure_code in (None, "execution_cancelled", "execution_artifact_failed") else None
         )
-        await emit("tool.failed" if failed else "tool.completed", name="shell", preview=preview, **summary)
+        await emit(
+            "tool.failed" if failed else "tool.completed",
+            name="shell",
+            extra=None if started else finish,
+            preview=preview,
+            **summary,
+        )
         # 完整的模型预算预览仅投影给 Agent，持久事件只保留独立脱敏摘录。
         if include_preview:
             summary["stdout_preview"] = result.stdout_preview

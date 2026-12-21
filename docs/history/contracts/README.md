@@ -6,7 +6,7 @@
 
 | 月份 | 文件 | 主要内容 |
 | --- | --- | --- |
-| 2026-12 | [2026-12.md](2026-12.md) | H2 契约、Run/Attempt、MemoryCommit、RunComposition 与 Snapshot 投影 |
+| 2026-12 | [2026-12.md](2026-12.md) | H2 契约、Run/Attempt、MemoryCommit、RunComposition 与 Snapshot 投影、Shell 逐项对账 |
 
 ## 维护规则
 

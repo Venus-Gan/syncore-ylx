@@ -19,6 +19,7 @@ from domain.policy import (  # noqa: F401 - 兼容旧调用方 re-export
     SENSITIVE_PATH_PATTERNS,
     security_snapshot,
 )
+from domain.side_effect import file_arguments_hash
 from security_policy import security_policy  # noqa: F401 - 兼容旧调用方 re-export
 
 QUESTION_TOOL = "ask_user_question"
@@ -218,6 +219,26 @@ def normalize_hitl_event(event: dict[str, Any], fallback_id: str = "") -> dict[s
         "risk": risk,
         "action_request_count": len(action_requests),
     }
+    # 一次 HITL 可以放行多个动作，哈希绑定每个文件工具及其原调用身份。
+    projected = event.get("tool_call_ids") or []
+    file_calls = []
+    for index, action in enumerate(action_requests):
+        if not isinstance(action, dict):
+            continue
+        name = action.get("name") or action.get("action") or (tool_name if index == 0 else None)
+        if name not in HITL_TOOL_NAMES:
+            continue
+        call_id = action.get("tool_call_id") or action.get("id")
+        if not call_id and index < len(projected):
+            call_id = projected[index]
+        if not call_id and len(action_requests) == 1:
+            call_id = event.get("tool_call_id") or approval_id
+        call_args = action.get("args") or action.get("arguments") or {}
+        file_calls.append(
+            {"tool": name, "tool_call_id": str(call_id or ""), "arguments_hash": file_arguments_hash(call_args)}
+        )
+    if file_calls:
+        action_payload["file_calls"] = file_calls
     return {
         **public,
         "public": public,

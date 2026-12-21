@@ -117,9 +117,10 @@ def test_real_tool_chunks_aggregate_parallel_fragments_and_errors_without_secret
         )
     )
     starts = [event for event in events if event["type"] == "tool.started"]
-    assert {event["payload"]["tool_call_id"] for event in starts} == {"call-a", "call-b"}
-    assert starts[0]["payload"]["paths"] == ["/notes.txt"]
-    assert starts[0]["payload"]["content_summary"] == {"chars": len("TOP-SECRET-BODY")}
+    # 文件分片只提供审批身份和脱敏摘要，不能提前发布放行。
+    assert [event["payload"]["tool_call_id"] for event in starts] == ["call-b"]
+    assert starts[0]["payload"]["paths"] == ["/other.txt"]
+    assert projector.approval_call_id({"name": "write_file", "args": json.loads(first_args)}) == "call-a"
 
     events = projector.finish_result(
         [
@@ -132,6 +133,9 @@ def test_real_tool_chunks_aggregate_parallel_fragments_and_errors_without_secret
     assert [event["payload"]["tool_call_id"] for event in completed] == ["call-a"]
     assert failed[0]["payload"]["tool_call_id"] == "call-b"
     assert failed[0]["payload"]["error_code"] == "tool_error"
+    assert not any(event["type"] == "tool.started" for event in events)
+    assert completed[0]["payload"]["paths"] == ["/notes.txt"]
+    assert completed[0]["payload"]["content_summary"] == {"chars": len("TOP-SECRET-BODY")}
     assert completed[0]["payload"]["result_summary"]["chars"] == len("written")
     serialized = json.dumps(events, ensure_ascii=False)
     assert "TOP-SECRET-BODY" not in serialized

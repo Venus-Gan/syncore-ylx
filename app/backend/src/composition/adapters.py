@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
-import re
 import stat
 import sys
 from dataclasses import asdict
@@ -17,6 +15,7 @@ from sqlalchemy import select
 from application.artifacts.ports import ArtifactBytes, ArtifactFile, ArtifactRead
 from application.runs.expert import effective_expert
 from application.runs.ports import RuntimeExpertView
+from application.sqlite_write_worker import SQLiteWriteSettledCancelled, run_sqlite_write
 from application.views import (
     ConversationParticipantView,
     ConversationView,
@@ -38,7 +37,7 @@ from application.views import (
     WorkspaceExpertView,
     WorkspaceView,
 )
-from artifacts import open_artifact
+from artifacts import is_spool_filename, open_artifact, spool_attempt_directory
 from composition.records import (
     conversation_participant_view,
     conversation_view,
@@ -55,7 +54,9 @@ from composition.records import (
     workspace_view,
 )
 from db_models import ArtifactRecord, RunRecord, WorkspaceRetentionRecord, iso_now
+from domain.conversation_inputs import ConversationInputCommand, RunControlCommand
 from domain.shell import ShellApprovalError
+from domain.side_effect import SideEffectSettlement
 from errors import WorkbenchError
 from execution.change_set_store import ChangeSetPatchRangeError, ChangeSetPatchStore
 from execution.spool import ExecutionSpool
@@ -70,12 +71,11 @@ from run_trace import build_run_trace
 from system_open import choose_directory, reveal_directory
 
 logger = logging.getLogger("syncore.workbench.artifacts")
-_MANAGED_SPOOL_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
     """非 Linux 无法安全删除 Linux spool；仅对实际存在的目标 Attempt 失败关闭。"""
-    attempt = root / hashlib.sha256(attempt_id.encode()).hexdigest()
+    attempt = root / spool_attempt_directory(attempt_id)
     try:
         info = attempt.lstat()
     except FileNotFoundError:
@@ -86,7 +86,7 @@ def _attempt_has_managed_entries(root: Path, attempt_id: str) -> bool:
         return True
     try:
         with os.scandir(attempt) as entries:
-            return any(_MANAGED_SPOOL_ID.fullmatch(entry.name) is not None for entry in entries)
+            return any(is_spool_filename(entry.name) for entry in entries)
     except FileNotFoundError:
         return False
     except OSError:
@@ -898,38 +898,50 @@ class ProviderRuntimeAdapter:
 class ShellApprovalAdapter:
     """把 WorkbenchStore 的 Shell 审批决策暴露为 application port。"""
 
-    def __init__(self, store: Any):
+    def __init__(self, store: Any, write_worker: Any | None = None):
         self.store = store
+        self.write_worker = write_worker
 
     def pending(self, run_id: str) -> dict | None:
         return self.store.pending_shell_approval(run_id)
 
-    def decide(
+    async def decide(
         self,
         run_id: str,
         tool_call_id: str,
         decision: str,
         expected_action_hash: str,
     ) -> dict:
-        try:
-            return self.store.decide_shell_approval_human(
-                run_id,
-                tool_call_id,
-                decision,
-                expected_action_hash,
-            )
-        except ShellApprovalError as exc:
-            raise WorkbenchError(exc.code, str(exc), 409) from exc
+        def decide() -> dict:
+            try:
+                return self.store.decide_shell_approval_human(
+                    run_id,
+                    tool_call_id,
+                    decision,
+                    expected_action_hash,
+                )
+            except ShellApprovalError as exc:
+                raise WorkbenchError(exc.code, str(exc), 409) from exc
+
+        return await run_sqlite_write(self.write_worker, decide)
 
 
 class RunAdmissionAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
-        run, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
-        detailed = self.coordinator.store.get_run_with_attempts(run.id)
+    def _result(self, admitted: Any, replay: bool) -> RunAdmissionResult:
+        detailed = self.coordinator.store.get_run_with_attempts(admitted.id)
         return RunAdmissionResult(run=run_view(detailed), idempotent_replay=replay)
+
+    async def admit(self, conversation_id: str, operation_id: str, message: str) -> RunAdmissionResult:
+        try:
+            admitted, replay = await self.coordinator.admit_run(conversation_id, operation_id, message)
+        except SQLiteWriteSettledCancelled as exc:
+            admitted, replay = exc.result
+            exc.result = self._result(admitted, replay)
+            raise
+        return self._result(admitted, replay)
 
     def start(self, run_id: str, message: str) -> None:
         self.coordinator.start_run(run_id, message)
@@ -939,11 +951,35 @@ class RunControlAdapter:
     def __init__(self, coordinator: Any):
         self.coordinator = coordinator
 
-    async def cancel(self, run_id: str) -> None:
-        await self.coordinator.cancel(run_id)
+    async def apply_control(self, command: RunControlCommand) -> dict:
+        return await self.coordinator.apply_control(command)
 
-    async def retry(self, run_id: str) -> None:
-        await self.coordinator.retry(run_id)
+    async def interrupt(self, run_id: str, attempt_id: str) -> None:
+        await self.coordinator.interrupt(run_id, attempt_id)
+
+    async def cancel(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.coordinator.cancel(run_id, attempt_id)
+
+    async def submit_input(self, conversation_id: str, command: ConversationInputCommand) -> dict:
+        return await self.coordinator.submit_input(conversation_id, command)
+
+    async def confirm_input(self, conversation_id: str, input_id: str) -> dict:
+        return await self.coordinator.confirm_input(conversation_id, input_id)
+
+    def input_capabilities(self, conversation_id: str) -> dict:
+        return self.coordinator.input_capabilities(conversation_id)
+
+    def inputs(self, conversation_id: str) -> list[dict]:
+        return self.coordinator.inputs(conversation_id)
+
+    async def resume(self, run_id: str, attempt_id: str | None) -> None:
+        await self.coordinator.resume(run_id, attempt_id)
+
+    async def retry(self, run_id: str, attempt_id: str | None = None) -> None:
+        await self.coordinator.retry(run_id, attempt_id)
+
+    async def settle_side_effect(self, run_id: str, effect_id: str, settlement: SideEffectSettlement) -> dict:
+        return await self.coordinator.settle_side_effect(run_id, effect_id, settlement)
 
     async def settle_unknown(
         self,
@@ -977,8 +1013,25 @@ class RunReaderAdapter:
     def __init__(self, store: Any):
         self.store = store
 
+    def input_log_ids(self, conversation_id: str, input_id: str) -> dict[str, str]:
+        receipt = self.store.input_receipt(conversation_id, input_id)
+        return {
+            "conversation_id": conversation_id,
+            "operation_id": receipt["operation_id"],
+            "run_id": receipt["target_run_id"],
+            "attempt_id": receipt["target_attempt_id"],
+        }
+
+    def side_effect_log_ids(self, run_id: str, effect_id: str | None) -> dict[str, str]:
+        return self.store.side_effect_log_ids(run_id, effect_id)
+
+    def side_effects(self, run_id: str) -> list[dict]:
+        return self.store.side_effects_for_run(run_id)
+
     def get(self, run_id: str) -> RunView:
-        return run_view(self.store.get_run_with_attempts(run_id))
+        record = self.store.get_run_with_attempts(run_id)
+        budget = self.store.get_run_budget(run_id)
+        return run_view(record, budget=budget)
 
 
 class RunEventStreamAdapter:
@@ -995,13 +1048,15 @@ class RunTraceAdapter:
 
     def trace(self, run_id: str) -> RunTraceView:
         run = self.store.get_run(run_id)
+        budget = self.store.get_run_budget(run_id)
         return run_trace_view(
             build_run_trace(
                 run,
                 list(self.store.durable_events(run_id, 0)),
                 self.store.invocations_for_run(run_id),
                 self.store.change_set_artifacts_for_run(run_id),
-            )
+            ),
+            budget=budget,
         )
 
 

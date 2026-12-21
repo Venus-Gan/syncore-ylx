@@ -353,11 +353,16 @@ class RunRecord(Base):
     thinking: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     reasoning_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
     a2ui_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
-    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    usage_ledger: Mapped[dict | None] = mapped_column("usage", JSON, nullable=True)
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     config_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+    @property
+    def usage(self) -> dict | None:
+        """旧行仍按原用量读取，内部预算和调用身份不进入用量投影。"""
+        return {k: v for k, v in (self.usage_ledger or {}).items() if k != "_budget"} or None
 
     @property
     def composition_json(self) -> dict | None:
@@ -439,7 +444,7 @@ class RunAttemptRecord(Base):
 
 
 class AgentInvocationRecord(Base):
-    """Run 内的 Agent 子调用事实；首版不创建侧栏 Conversation。"""
+    """Run 内的 Agent 主子调用事实；首版不创建侧栏 Conversation。"""
 
     __tablename__ = "agent_invocations"
     __table_args__ = (
@@ -654,6 +659,7 @@ class ApprovalRecord(Base):
     action_hash: Mapped[str] = mapped_column(String(64))
     action_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     risk: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    checkpoint: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
     decision_kind: Mapped[str] = mapped_column(String(24), default="approval", server_default="approval")
     runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     allowed_decisions: Mapped[list] = mapped_column(JSON, default=lambda: ["approve", "reject"])
@@ -671,7 +677,7 @@ class ShellApprovalRecord(Base):
 
     __tablename__ = "shell_approvals"
     __table_args__ = (
-        UniqueConstraint("run_id", "tool_call_id", name="uq_shell_approval_call"),
+        UniqueConstraint("run_id", "attempt_id", "tool_call_id", name="uq_shell_approval_attempt_call"),
         Index("ix_shell_approvals_pending_run", "run_id", "status"),
     )
 
@@ -693,6 +699,77 @@ class ShellApprovalRecord(Base):
     consumed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     resolved_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class SideEffectRecord(Base):
+    """逐调用副作用账本；Host DB 是放行、结果与对账的唯一控制事实源。"""
+
+    __tablename__ = "side_effects"
+    __table_args__ = (
+        UniqueConstraint("run_id", "attempt_id", "tool_call_id", name="uq_side_effect_call"),
+        Index("ix_side_effects_open_run", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id", ondelete="CASCADE"), index=True)
+    invocation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_invocations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    tool_call_id: Mapped[str] = mapped_column(String(128))
+    tool: Mapped[str] = mapped_column(String(32), default="shell")
+    action_hash: Mapped[str] = mapped_column(String(64))
+    action_summary: Mapped[str] = mapped_column(Text, default="")
+    scope_kind: Mapped[str] = mapped_column(String(32))
+    scope_id: Mapped[str] = mapped_column(String(32))
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="accepted", index=True)
+    accepted_at: Mapped[str] = mapped_column(String(40))
+    started_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    result_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    config_hash: Mapped[str] = mapped_column(String(64), default="")
+    runtime_revision: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    unknown_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    evidence_refs: Mapped[list] = mapped_column(JSON, default=list)
+    settlement: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
+
+
+class QueuedInputRecord(Base):
+    """持久控制输入及其最终回执；Queue 本身不是活动 Run。"""
+
+    __tablename__ = "queued_inputs"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "operation_id", name="uq_queued_input_operation"),
+        UniqueConstraint("conversation_id", "sequence", name="uq_queued_input_sequence"),
+        Index("ix_queued_inputs_fifo", "conversation_id", "status", "sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    operation_id: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(Text)
+    sequence: Mapped[int] = mapped_column()
+    target_run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    # 会话、工作区和专家的永久清理都先删除 Run 或 Attempt，再删除会话。
+    target_attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id", ondelete="CASCADE"), index=True)
+    # 原始目标保持不变，只有前一条消费事务能转交下一次自动投递权。
+    ready_after_attempt_id: Mapped[str] = mapped_column(ForeignKey("run_attempts.id"))
+    expected_run_seq: Mapped[int] = mapped_column()
+    source: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consumed_run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"), nullable=True)
+    claimed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    consumed_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=iso_now)
     updated_at: Mapped[str] = mapped_column(String(40), default=iso_now, onupdate=iso_now)
 

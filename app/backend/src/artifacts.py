@@ -32,7 +32,29 @@ _SENSITIVE_DIRS = (".aws", ".git", ".gnupg", ".octop", ".ssh")
 _SENSITIVE_SUFFIXES = (".key", ".pem", ".p12", ".pfx")
 _SENSITIVE_PREFIXES = ("providers.yaml.import-", "providers.yml.import-")
 _SPOOL_ATTEMPT = re.compile(r"[0-9a-f]{64}\Z")
-_SPOOL_ARTIFACT = re.compile(r"[0-9a-f]{32}\Z")
+_MANAGED_ARTIFACT_ID = re.compile(r"[0-9a-f]{32}\Z")
+
+
+def spool_attempt_directory(attempt_id: str) -> str:
+    if not isinstance(attempt_id, str) or not attempt_id.strip():
+        raise ValueError("需要非空 Attempt ID")
+    return hashlib.sha256(attempt_id.encode()).hexdigest()
+
+
+def is_spool_filename(name: str) -> bool:
+    return isinstance(name, str) and _MANAGED_ARTIFACT_ID.fullmatch(name) is not None
+
+
+def spool_filename(artifact_id: str) -> str:
+    if not is_spool_filename(artifact_id):
+        raise ValueError("无效的 spool ID")
+    return artifact_id
+
+
+def change_set_patch_filename(artifact_id: str) -> str:
+    if not isinstance(artifact_id, str) or _MANAGED_ARTIFACT_ID.fullmatch(artifact_id) is None:
+        raise ValueError("无效的 change_set_patch ID")
+    return f"{artifact_id}.patch"
 
 
 def _relative_parts(raw: str) -> tuple[str, ...]:
@@ -62,7 +84,7 @@ def _spool_file(parts: tuple[str, ...]) -> bool:
         len(parts) == 3
         and parts[0] == "execution_spool"
         and _SPOOL_ATTEMPT.fullmatch(parts[1]) is not None
-        and _SPOOL_ARTIFACT.fullmatch(parts[2]) is not None
+        and is_spool_filename(parts[2])
     )
 
 
@@ -103,7 +125,7 @@ def _iter_spool_files(spool_root: Path) -> Iterable[os.stat_result]:
         try:
             with os.scandir(attempt) as entries:
                 for entry in entries:
-                    if _SPOOL_ARTIFACT.fullmatch(entry.name) is None or not entry.is_file(follow_symlinks=False):
+                    if not is_spool_filename(entry.name) or not entry.is_file(follow_symlinks=False):
                         continue
                     try:
                         info = entry.stat(follow_symlinks=False)

@@ -3,6 +3,7 @@
 > 阶段：H7  
 > 状态：accepted；未实施  
 > 共同规范：[模块设计](../../architecture/module-design.md)、[执行模型](execution-model.md)  
+> 恢复边界：[ADR-0033](../../adr/0033-h4-recovery-control-evidence.md)
 > 前置：H1–H6 的所有权、ExecutionSnapshot、依赖、审批与恢复契约稳定  
 > 非目标：Kafka/Worker、隐式审批、第二套业务模型
 
@@ -25,6 +26,7 @@ BackgroundJob
 
 - application/automation 拥有 start/list/output/wait/cancel 用例 interface，进程实现是 adapter。
 - 进程内 Job 与持久 Run 不共用状态机；Host 重启后未完成 Job 标 interrupted。
+- BackgroundJob 不因 H7 引入自动化而自动获得恢复能力；只有改由持久 Run 承载并满足 `policy_gated_automatic_resume` 全部证据时才可另行评审。
 - 完成事件按 owner 的会话路由，包含 output_cursor 与终态，不伪造仍运行的进程。
 - 取消覆盖后代并等待资源清理；不能确认副作用时进入 unknown/interrupted。
 
@@ -51,6 +53,7 @@ ScheduledTask
 
 - target 支持 existing conversation、new_once、new，按产品需要逐类开放。
 - existing conversation 使用投递时的 next_composition；每次投递创建独立 Run 和完全解析的 ExecutionSnapshot，不修改历史 Attempt。
+- 每次投递是带幂等键的新用户意图，不把下一次 occurrence 伪装成旧 Run 的 Resume。
 - 使用 IANA timezone，处理 DST gap/ambiguous；默认只补最新错过 occurrence，保存 scheduled_at 与幂等键。
 - 同一目标已有活动 Run 时跳过或合并，不重复执行；已运行任务跳过 occurrence 不消耗运行预算。
 - 暂停/恢复/删除/立即执行均有明确状态、审计和所有权检查。
@@ -59,6 +62,8 @@ ScheduledTask
 
 - 每个 Conversation 最多一个 active Goal，记录 objective、phase、roundsStarted、maxGoalRounds 和 blockedReason。
 - Goal continuation 是本地顺序 Round，不是 ScheduledTask；每个 Round 创建新 RunAttempt，并受 RunBudget 与 composition 约束。
+- Goal 只有在可信断点、剩余预算、scope/config/policy、所有权和自动化策略均匹配，且无未知副作用或实时审批需求时，才可使用 `policy_gated_automatic_resume`；否则保持 interrupted 或 blocked，等待显式处理。
+- 自动续跑不授予 Side Effect Replay；非幂等调用仍需显式对账与确认。
 - 同一阻塞条件连续达到阈值后转 blocked，不无限自我续跑。
 - 配置、参与者或依赖变化时不得修改旧 Attempt；新 Round 使用新的 ExecutionSnapshot。
 
@@ -88,6 +93,6 @@ Headless 稳定后提供 JSON-RPC/client：open/send/events/cancel/close。SDK �
 
 - LH-AUTO-001：BackgroundJob/PTY 的 owner、generation、取消后代、输出、关闭与重启终态正确。
 - LH-AUTO-002：ScheduledTask 的时区/DST、幂等、活动冲突、无人审批和 composition 快照通过。
-- LH-AUTO-003：Goal 的预算、连续阻塞、Attempt 代次与终态一致。
+- LH-AUTO-003：Goal 的预算、连续阻塞、Attempt 代次与终态一致；自动恢复只覆盖满足门禁的持久执行，BackgroundJob/PTY/ScheduledTask 的排除项保持有效。
 - LH-LSP-001：真实只读导航、不可用与文本回退语义明确。
 - LH-HEADLESS-001：文本/NDJSON、退出码、resume 校验、审批拒绝、SDK 与 Web 事实一致。

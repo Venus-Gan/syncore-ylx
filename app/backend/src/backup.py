@@ -36,6 +36,7 @@ from migration_revisions import (
     REVISION_0021,
     REVISION_0026,
     REVISION_0032,
+    REVISION_0034,
     is_at_or_after,
     revision_includes_memory_commits,
     revision_includes_participants,
@@ -145,6 +146,8 @@ def _required_tables_for_revision(revision: str | None) -> tuple[str, ...]:
         required.extend(MEMORY_REQUIRED_TABLES)
     if is_at_or_after(revision, REVISION_0032):
         required.extend(SHELL_APPROVAL_REQUIRED_TABLES)
+    if is_at_or_after(revision, REVISION_0034):
+        required.append("side_effects")
     return tuple(required)
 
 

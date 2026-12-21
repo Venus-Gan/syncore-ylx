@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import bindparam, desc, inspect, select, text
+from sqlalchemy import bindparam, desc, inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from db_models import (
@@ -17,11 +17,14 @@ from db_models import (
 )
 from domain.run_attempts import (
     ACTIVE_ATTEMPT_STATUSES,
+    ACTIVE_INVOCATION_STATUSES,
     TERMINAL_ATTEMPT_STATUSES,
+    TERMINAL_INVOCATION_STATUSES,
     checked_attempt_status,
     run_status_to_attempt_status,
 )
 from domain.toolchain import ToolchainGrant
+from errors import ConflictError
 
 SNAPSHOT_FIELDS = (
     "scope_kind",
@@ -47,6 +50,34 @@ SNAPSHOT_FIELDS = (
     "toolchain",
     "toolchain_manifest_hash",
 )
+
+
+def workspace_expert_has_active_execution(session: Session, workspace_expert_id: str) -> bool:
+    """同一实例的活动 Attempt 或 Invocation 都是可持久检查的占用事实。"""
+    active_attempt = session.scalar(
+        select(RunAttemptRecord.id)
+        .join(
+            ExecutionSnapshotRecord,
+            ExecutionSnapshotRecord.id == RunAttemptRecord.execution_snapshot_id,
+        )
+        .where(
+            ExecutionSnapshotRecord.scope_kind == "workspace_expert",
+            ExecutionSnapshotRecord.scope_id == workspace_expert_id,
+            RunAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+        )
+        .limit(1)
+    )
+    if active_attempt is not None:
+        return True
+    active_invocation = session.scalar(
+        select(AgentInvocationRecord.id)
+        .where(
+            AgentInvocationRecord.workspace_expert_id == workspace_expert_id,
+            AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES),
+        )
+        .limit(1)
+    )
+    return active_invocation is not None
 
 
 class AttemptRepository:
@@ -143,7 +174,9 @@ class AttemptRepository:
             "toolchain_manifest_hash": "",
         }
 
-    def create_retry(self, session: Session, run: RunRecord) -> RunAttemptRecord:
+    def create_retry(
+        self, session: Session, run: RunRecord, *, refreshed: ToolchainGrant | None = None
+    ) -> RunAttemptRecord:
         previous = self.latest(session, run.id)
         if previous is None:
             previous = self.ensure_for_run(session, run)
@@ -152,6 +185,11 @@ class AttemptRepository:
             raise ValueError("Attempt 缺少 ExecutionSnapshot")
         values = {field: getattr(previous_snapshot, field) for field in SNAPSHOT_FIELDS}
         self._validate_frozen_toolchain(values)
+        if refreshed is not None:
+            refreshed.verify_integrity()
+            if refreshed.manifest_hash != values["toolchain_manifest_hash"]:
+                raise ValueError("工具链清单已变化")
+            values["toolchain"] = refreshed.to_dict()
         snapshot_record = self._create_snapshot(session, run.id, values)
         attempt = RunAttemptRecord(
             run_id=run.id,
@@ -202,6 +240,9 @@ class AttemptRepository:
                 select(RunAttemptRecord).where(RunAttemptRecord.run_id == run_id).order_by(RunAttemptRecord.attempt_no)
             )
         )
+
+    def has_active_execution_for_workspace_expert(self, session: Session, workspace_expert_id: str) -> bool:
+        return workspace_expert_has_active_execution(session, workspace_expert_id)
 
     def snapshot(self, session: Session, snapshot_id: str) -> ExecutionSnapshotRecord | None:
         record = session.get(ExecutionSnapshotRecord, snapshot_id)
@@ -286,7 +327,6 @@ class AttemptRepository:
         if attempt.status in TERMINAL_ATTEMPT_STATUSES:
             attempt.ended_at = now
             attempt.error = error
-            attempt.usage = run.usage
             if unknown_side_effects is not None:
                 attempt.unknown_side_effects = bool(unknown_side_effects)
         attempt.updated_at = now
@@ -307,6 +347,32 @@ class AttemptRepository:
             error,
             unknown_side_effects=unknown_side_effects,
         )
+
+    def interrupt_active_invocations(self, session: Session) -> set[str]:
+        """清理所有残留占用。只有开放子调用才给所属 Attempt 增加未知事实。"""
+        rows = session.execute(
+            select(AgentInvocationRecord, RunRecord.conversation_id)
+            .join(RunRecord, RunRecord.id == AgentInvocationRecord.run_id)
+            .where(AgentInvocationRecord.status.in_(ACTIVE_INVOCATION_STATUSES))
+        )
+        children = set()
+        now = iso_now()
+        for record, thread in rows:
+            child = record.parent_invocation_id is not None or record.invocation_thread_id != thread
+            if child:
+                children.add(record.attempt_id)
+            record.status = "interrupted"
+            record.error = "backend_restart: 后端重启，子调用已中断" if child else "backend_restart"
+            record.ended_at = record.ended_at or now
+            record.updated_at = now
+        if children:
+            session.execute(
+                update(RunAttemptRecord)
+                .where(RunAttemptRecord.id.in_(children))
+                .values(unknown_side_effects=True, updated_at=now)
+            )
+        session.flush()
+        return children
 
     @staticmethod
     def schema_available(session: Session) -> bool:
@@ -387,6 +453,7 @@ class AttemptRepository:
         session: Session,
         invocation_id: str,
         *,
+        expected_attempt_id: str | None = None,
         status: str | None = None,
         usage: dict | None = None,
         error: str | None = None,
@@ -396,17 +463,41 @@ class AttemptRepository:
         record = self.invocation(session, invocation_id)
         if record is None:
             raise LookupError(f"AgentInvocation 不存在: {invocation_id}")
+        if expected_attempt_id is not None and record.attempt_id != expected_attempt_id:
+            raise ConflictError("execution_identity_stale", "AgentInvocation 不属于预期 Attempt")
+        active = self.active(session, record.run_id)
+        if active is None or active.id != record.attempt_id:
+            raise ConflictError("execution_identity_stale", "AgentInvocation 不属于当前活动 Attempt")
+        if record.status in TERMINAL_INVOCATION_STATUSES and (
+            (status is not None and status != record.status)
+            or usage is not None
+            or error is not None
+            or started
+            or ended
+        ):
+            raise ConflictError("invocation_terminal", "AgentInvocation 已终态，拒绝迟到写入")
         now = iso_now()
+        values: dict[str, Any] = {"updated_at": now}
         if status is not None:
-            record.status = status
+            values["status"] = status
         if usage is not None:
-            record.usage = dict(usage)
+            values["usage"] = dict(usage)
         if error is not None:
-            record.error = error
+            values["error"] = error
         if started and record.started_at is None:
-            record.started_at = now
+            values["started_at"] = now
         if ended and record.ended_at is None:
-            record.ended_at = now
-        record.updated_at = now
-        session.flush()
+            values["ended_at"] = now
+        result = session.execute(
+            update(AgentInvocationRecord)
+            .where(
+                AgentInvocationRecord.id == invocation_id,
+                AgentInvocationRecord.attempt_id == active.id,
+                AgentInvocationRecord.status == record.status,
+            )
+            .values(**values)
+        )
+        if result.rowcount != 1:
+            raise ConflictError("invocation_conflict", "AgentInvocation 状态已变化，拒绝迟到写入")
+        session.refresh(record)
         return record

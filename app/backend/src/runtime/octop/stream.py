@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from a2ui_projector import A2UIStreamProjector, part_payload
 from approval_actions import build_resume_decisions, normalize_hitl_event
 from artifacts import build_artifact_events
 from domain.policy import allowed_tools_for_run
+from domain.run_attempts import ResumeDecision
+from errors import ConflictError
 from reasoning import apply_reasoning_level
+from runtime.octop.checkpoints import CheckpointStore
+from runtime.octop.session_scope import drop_stale_resume_config, pin_resume_config
 from runtime_events import ToolEventProjector, UsageEventProjector
 from runtime_request import RuntimeRequest
 
@@ -29,8 +33,8 @@ class StreamProjector:
         conversation_id: str,
         run_id: str,
         message: str | None,
-        resume_decision: str | None,
-    ) -> AsyncIterator[dict[str, Any]]:
+        resume_decision: ResumeDecision | None,
+    ) -> AsyncGenerator[dict[str, Any]]:
         from octop_harness import ChatRequest
 
         if providers:
@@ -49,7 +53,12 @@ class StreamProjector:
         elif request.reasoning_level is not None:
             raise RuntimeError("无法应用 reasoning_level：缺少 Provider 配置")
 
-        if resume_decision:
+        position = getattr(resume_decision, "checkpoint", None)
+        if resume_decision and position is None:
+            # 无 Host 断点的恢复只能依赖运行时缓存；不属于当前 Attempt 的缓存
+            # 必须丢弃，宁可让 Shell 在裸配置下失败关闭，也不跨 Attempt 复用。
+            agent = manager.get_agent(entry.agent_id).agent
+            drop_stale_resume_config(agent, conversation_id, request.event_attempt_id)
             decisions = build_resume_decisions(resume_decision)
             chunks = manager.resume_hitl(entry.agent_id, conversation_id, decisions)
         else:
@@ -57,6 +66,8 @@ class StreamProjector:
             if request.allow_shell and request.run_context:
                 configurable["host_shell"] = {
                     "run_id": str(request.run_context.get("run_id") or ""),
+                    "invocation_id": request.run_context.get("invocation_id"),
+                    "main_thread_id": conversation_id if not request.run_context.get("invocation_id") else None,
                     "attempt_id": str(request.event_attempt_id or ""),
                     "conversation_id": str(request.run_context.get("conversation_id") or ""),
                     "workspace_id": request.workspace_id,
@@ -86,7 +97,29 @@ class StreamProjector:
                 run_context=request.run_context,
                 runtime_request=request,
             )
-            chunks = manager.stream(entry.agent_id, chat_request)
+            if position is None:
+                chunks = manager.stream(entry.agent_id, chat_request)
+            else:
+                agent = manager.get_agent(entry.agent_id).agent
+                if (
+                    await CheckpointStore.paused(
+                        agent,
+                        conversation_id,
+                        run_id=run_id,
+                        attempt_id=request.event_attempt_id,
+                    )
+                    != position
+                ):
+                    raise ConflictError("resume_checkpoint_changed", "审批后断点已变化")
+                # 进程内旧配置不能跨 Attempt 使用；以新身份构造配置并固定确切位置。
+                config = chat_request.to_runnable_config()
+                config["configurable"].update(
+                    checkpoint_id=position.checkpoint_id, checkpoint_ns=position.checkpoint_ns
+                )
+                # 同一份配置既是本轮恢复依据，也是再次暂停后普通 HITL 恢复的依据：
+                # 不回写缓存会让下一轮读到上一 Attempt 的 host_shell 身份。
+                pin_resume_config(agent, conversation_id, config)
+                chunks = manager.resume_hitl(entry.agent_id, conversation_id, build_resume_decisions(resume_decision))
         a2ui_stream = None
         if request.a2ui_enabled:
             processor = self.projector.generator.create_processor(
@@ -165,7 +198,12 @@ class StreamProjector:
                                 messages = [messages]
                             for event in tool_events.finish_result(list(messages or [])):
                                 yield event
+                    actions = normalized["internal"]["request"].get("action_requests") or []
                     hitl_event = {
+                        "tool_call_ids": [
+                            tool_events.approval_call_id(action) if isinstance(action, dict) else None
+                            for action in actions
+                        ],
                         "type": "hitl_required",
                         **normalized["public"],
                         "risk": normalized["risk"],
@@ -174,6 +212,10 @@ class StreamProjector:
                     }
                     break
             if hitl_event is not None:
+                if request.event_attempt_id and hasattr(manager, "get_agent"):
+                    hitl_event["checkpoint"] = await CheckpointStore.paused(
+                        manager.get_agent(entry.agent_id).agent, conversation_id, hitl_event
+                    )
                 yield hitl_event
                 return
             for event in tool_events.close():
@@ -197,4 +239,8 @@ class StreamProjector:
                     discard_changes(conversation_id)
             # 成功、异常、取消与 HITL 暂停都在生成器关闭时结算本轮观测数据；
             # flush 失败由 observability 自行降级，不能改变 Run 终态。
-            await self.observability.flush(run_id)
+            try:
+                if close := getattr(chunks, "aclose", None):
+                    await close()
+            finally:
+                await self.observability.flush(run_id)

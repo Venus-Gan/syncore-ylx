@@ -5,11 +5,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import re
 import stat
 from pathlib import Path
 
-_ID = re.compile(r"[0-9a-f]{32}\Z")
+from artifacts import change_set_patch_filename
+
 _O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
@@ -25,11 +25,6 @@ class ChangeSetPatchStore:
         if not root.is_absolute():
             raise ValueError("change_set_patch 根必须是绝对路径")
         self.root = root
-
-    def _name(self, artifact_id: str) -> str:
-        if not _ID.fullmatch(artifact_id):
-            raise ValueError("无效的 change_set_patch ID")
-        return f"{artifact_id}.patch"
 
     def _validate_ancestors(self) -> None:
         anchor = Path(self.root.anchor)
@@ -92,7 +87,7 @@ class ChangeSetPatchStore:
             raise PermissionError("change_set_patch 文件身份不符")
 
     def write(self, artifact_id: str, content: bytes) -> tuple[int, str]:
-        name = self._name(artifact_id)
+        name = change_set_patch_filename(artifact_id)
         temporary = f".{artifact_id}.tmp"
         root_fd = self._open_root(create=True)
         try:
@@ -140,7 +135,7 @@ class ChangeSetPatchStore:
             raise ChangeSetPatchRangeError("change_set_patch offset 越界")
         if limit is not None and (limit < 1 or limit > 65536):
             raise ChangeSetPatchRangeError("change_set_patch limit 越界")
-        name = self._name(artifact_id)
+        name = change_set_patch_filename(artifact_id)
         root_fd = self._open_root(create=False)
         try:
             content = self._read_verified_fd(root_fd, name, size=size, sha256=sha256)
@@ -183,7 +178,7 @@ class ChangeSetPatchStore:
         return content
 
     def delete(self, artifact_id: str, *, size: int | None = None, sha256: str | None = None) -> None:
-        name = self._name(artifact_id)
+        name = change_set_patch_filename(artifact_id)
         try:
             root_fd = self._open_root(create=False)
         except FileNotFoundError:

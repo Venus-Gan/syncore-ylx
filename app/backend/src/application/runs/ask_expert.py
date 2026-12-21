@@ -5,15 +5,24 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections import defaultdict
+from collections.abc import Awaitable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from application.ports import RuntimeLocks
+from application.runs.call_scope import check_call_allowed
 from application.runs.ports import AskExpertContext, RuntimeAdapter
-from domain.execution import ACTIVE_STATUSES
+from application.sqlite_write_worker import (
+    SQLiteWriteSettledCancelled,
+    SQLiteWriteWorker,
+    await_settled_task,
+    run_sqlite_write,
+)
 from domain.ownership import WorkspaceExpertExecution
+from domain.side_effect import tool_result_unknown
 from errors import ConflictError, NotFoundError, ValidationError, WorkbenchError
 from logging_setup import log_context
 from runtime_request import RuntimeRequest
@@ -41,6 +50,8 @@ class AskExpertStore(Protocol):
 
     def workspace_expert_execution(self, workspace_expert_id: str) -> WorkspaceExpertExecution | None: ...
 
+    def has_active_execution_for_workspace_expert(self, workspace_expert_id: str) -> bool: ...
+
     def create_invocation(self, **kwargs: Any) -> Any: ...
 
     def update_invocation(self, invocation_id: str, **kwargs: Any) -> Any: ...
@@ -48,7 +59,32 @@ class AskExpertStore(Protocol):
     def invocations_for_run(self, run_id: str) -> list[Any]: ...
 
 
-EventEmitter = Callable[[Any, str, dict], Awaitable[dict]]
+class EventEmitter(Protocol):
+    def __call__(
+        self, run: Any, event_type: str, payload: dict, *, attempt_id: str | None = None
+    ) -> Awaitable[dict]: ...
+
+
+@dataclass(frozen=True)
+class _InvocationStart:
+    run: Any
+    invocation: Any
+    payload: dict
+    thread_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RunSnapshot:
+    id: str
+    conversation_id: str
+    operation_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _InvocationSnapshot:
+    id: str
+    parent_invocation_id: str | None
+    workspace_expert_id: str | None
 
 
 @dataclass
@@ -57,6 +93,11 @@ class _ChildState:
     usage: dict[str, int] = field(default_factory=dict)
     pending_tools: set[str] = field(default_factory=set)
     hitl_required: bool = False
+    unknown_result: bool = False
+
+    @property
+    def unsettled(self) -> bool:
+        return self.unknown_result or bool(self.pending_tools)
 
 
 def _safe_error(exc: Exception) -> str:
@@ -92,7 +133,9 @@ class AskExpertService:
         runtime: RuntimeAdapter,
         emit: EventEmitter,
         *,
+        locks: RuntimeLocks,
         timeout_seconds: float = 300.0,
+        write_worker: SQLiteWriteWorker | None = None,
     ):
         if timeout_seconds <= 0:
             raise ValueError("ask_expert timeout_seconds 必须大于 0")
@@ -100,10 +143,9 @@ class AskExpertService:
         self.runtime = runtime
         self.emit = emit
         self.timeout_seconds = timeout_seconds
-        self._locks: dict[str, asyncio.Lock] = {}
-
-    def _lock(self, workspace_expert_id: str) -> asyncio.Lock:
-        return self._locks.setdefault(workspace_expert_id, asyncio.Lock())
+        self.locks = locks
+        self.write_worker = write_worker
+        self._call_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def invoke(
         self,
@@ -126,10 +168,74 @@ class AskExpertService:
                 f"ask_expert.task 不能超过 {MAX_TASK_CHARS} 字符",
             )
 
-        async with self._lock(workspace_expert_id.strip()):
-            execution = self.store.workspace_expert_execution(workspace_expert_id.strip())
+        target = workspace_expert_id.strip()
+        preview = self.store.workspace_expert_execution(target)
+        lock_ids = {target}
+        if preview is not None:
+            lock_ids.add(preview.expert_id)
+        # 同实例子调用沿用原有串行等待语义；该调用锁只隔离子调用，不替代共享实例准入锁。
+        async with self._call_lock(target):
+            try:
+                execution, start = await self._admit_invocation(context, target, lock_ids)
+            except SQLiteWriteSettledCancelled as exc:
+                # 准入写事务已经提交；取消必须结算已占用的 Invocation，不能开始子模型。
+                execution, start = exc.result
+                await self._cancel_invocation(context, execution, start)
+                raise
+            return await self._invoke_locked(context, execution, clean_task, start)
+
+    def _call_lock(self, workspace_expert_id: str) -> asyncio.Lock:
+        return self._call_locks[workspace_expert_id]
+
+    async def _admit_invocation(self, context: AskExpertContext, target: str, lock_ids: set[str]):
+        # 共享实例锁只覆盖短准入：核对配置并持久化活动 Invocation 后即释放，不覆盖子模型调用。
+        async with self.locks.locked_runtimes(lock_ids):
+            execution = self.store.workspace_expert_execution(target)
             self._validate_execution(context, execution)
-            return await self._invoke_locked(context, execution, clean_task)
+            try:
+                start = await run_sqlite_write(self.write_worker, lambda: self._begin_invocation(context, execution))
+            except SQLiteWriteSettledCancelled as exc:
+                exc.result = (execution, exc.result)
+                raise
+        return execution, start
+
+    def _begin_invocation(self, context: AskExpertContext, execution: WorkspaceExpertExecution) -> _InvocationStart:
+        run = self.store.get_run(context.run_id)
+        if run.status not in ("pending", "running"):
+            raise ConflictError("ask_expert_run_inactive", "父 Run 已结算，不能发起 ask_expert")
+        if run.conversation_id != context.conversation_id:
+            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与父 Run 不一致")
+        if self.store.current_attempt_id(context.run_id) != context.attempt_id:
+            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与当前 Attempt 不一致")
+        if self.store.has_active_execution_for_workspace_expert(execution.workspace_expert_id):
+            raise ConflictError("workspace_expert_busy", "该 WorkspaceExpert 仍有活动执行")
+
+        thread_id = f"inv-{context.run_id}-{context.attempt_id}-{uuid.uuid4().hex}"
+        invocation = self.store.create_invocation(
+            run_id=context.run_id,
+            attempt_id=context.attempt_id,
+            invocation_thread_id=thread_id,
+            # 在子调用创建事务中按主线程与当前 Attempt 解析父身份。
+            main_thread_id=context.conversation_id,
+            workspace_expert_id=execution.workspace_expert_id,
+            status="pending",
+        )
+        self.store.update_invocation(
+            invocation.id,
+            status="running",
+            started=True,
+            expected_attempt_id=context.attempt_id,
+        )
+        return _InvocationStart(
+            run=_RunSnapshot(run.id, run.conversation_id, run.operation_id),
+            invocation=_InvocationSnapshot(
+                invocation.id,
+                invocation.parent_invocation_id,
+                invocation.workspace_expert_id,
+            ),
+            payload=self._payload(context, invocation),
+            thread_id=thread_id,
+        )
 
     @staticmethod
     def _validate_context(context: AskExpertContext) -> None:
@@ -170,55 +276,92 @@ class AskExpertService:
         if not home.is_absolute() or home.is_symlink() or not home.is_dir():
             raise ConflictError("workspace_expert_runtime_missing", "WorkspaceExpert 执行目录不可用")
 
+    async def _cancel_invocation(
+        self,
+        context: AskExpertContext,
+        execution: WorkspaceExpertExecution,
+        start: _InvocationStart,
+        state: _ChildState | None = None,
+    ) -> None:
+        """Invocation 已准入，重复取消也必须等终态写入和事件发布一起完成。"""
+
+        async def settle() -> None:
+            unknown = state is not None and state.unsettled
+            error = "ask_expert_unknown_side_effects" if unknown else "ask_expert_cancelled"
+            payload = {**start.payload, "error_code": error}
+            if state is not None:
+                payload["unknown_side_effects"] = unknown
+            await self._finish(
+                start.invocation.id,
+                "interrupted" if unknown else "cancelled",
+                usage=state.usage if state is not None else None,
+                error=error,
+                attempt_id=context.attempt_id,
+            )
+            await self.emit(
+                start.run,
+                "invocation.cancelled",
+                payload,
+                attempt_id=context.attempt_id,
+            )
+            logger.info(
+                "ask_expert invocation cancelled",
+                extra={
+                    "event": "ask_expert.cancelled",
+                    "run_id": context.run_id,
+                    "attempt_id": context.attempt_id,
+                    "invocation_id": start.invocation.id,
+                    "conversation_id": context.conversation_id,
+                    "workspace_expert_id": execution.workspace_expert_id,
+                    "context": payload,
+                },
+            )
+
+        await await_settled_task(asyncio.create_task(settle()))
+
     async def _invoke_locked(
         self,
         context: AskExpertContext,
         execution: WorkspaceExpertExecution,
         task: str,
+        start: _InvocationStart,
     ) -> str:
-        run = self.store.get_run(context.run_id)
-        if run.status not in ACTIVE_STATUSES:
-            raise ConflictError("ask_expert_run_inactive", "父 Run 已结算，不能发起 ask_expert")
-        if run.conversation_id != context.conversation_id:
-            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与父 Run 不一致")
-        if self.store.current_attempt_id(context.run_id) != context.attempt_id:
-            raise ConflictError("ask_expert_not_allowed", "ask_expert 上下文与当前 Attempt 不一致")
-
-        thread_id = f"inv-{context.run_id}-{context.attempt_id}-{uuid.uuid4().hex}"
-        invocation = self.store.create_invocation(
-            run_id=context.run_id,
-            attempt_id=context.attempt_id,
-            invocation_thread_id=thread_id,
-            parent_invocation_id=None,
-            workspace_expert_id=execution.workspace_expert_id,
-            status="pending",
-        )
-        self.store.update_invocation(invocation.id, status="running", started=True)
-        payload = self._payload(context, invocation)
-        await self.emit(run, "invocation.started", {**payload, "task_chars": len(task)})
-        logger.info(
-            "ask_expert invocation started",
-            extra={
-                "event": "ask_expert.started",
-                "run_id": context.run_id,
-                "attempt_id": context.attempt_id,
-                "invocation_id": invocation.id,
-                "conversation_id": context.conversation_id,
-                "workspace_expert_id": execution.workspace_expert_id,
-                "context": {**payload, "task_chars": len(task)},
-            },
-        )
-
+        run = start.run
+        invocation = start.invocation
+        payload = start.payload
+        thread_id = start.thread_id
         try:
+            await self.emit(
+                run, "invocation.started", {**payload, "task_chars": len(task)}, attempt_id=context.attempt_id
+            )
+            logger.info(
+                "ask_expert invocation started",
+                extra={
+                    "event": "ask_expert.started",
+                    "run_id": context.run_id,
+                    "attempt_id": context.attempt_id,
+                    "invocation_id": invocation.id,
+                    "conversation_id": context.conversation_id,
+                    "workspace_expert_id": execution.workspace_expert_id,
+                    "context": {**payload, "task_chars": len(task)},
+                },
+            )
+
+            check_call_allowed()
             child_request = await self._child_request(context, execution, invocation.id)
+            check_call_allowed()
         except asyncio.CancelledError:
-            self._finish(invocation.id, "cancelled", error="ask_expert_cancelled")
-            await self.emit(run, "invocation.cancelled", {**payload, "error_code": "ask_expert_cancelled"})
+            await self._cancel_invocation(context, execution, start)
             raise
         except Exception as exc:
             error = _safe_error(exc)
-            self._finish(invocation.id, "failed", error=error)
-            await self.emit(run, "invocation.failed", {**payload, "error_code": "ask_expert_runtime_unavailable"})
+            await self._finish(invocation.id, "failed", error=error, attempt_id=context.attempt_id)
+            await self.emit(
+                run,
+                "invocation.failed",
+                {**payload, "error_code": "ask_expert_runtime_unavailable"},
+                attempt_id=context.attempt_id,
+            )
             logger.error(
                 "ask_expert runtime unavailable",
                 extra={
@@ -256,10 +399,11 @@ class AskExpertService:
                         task=task,
                         state=state,
                         payload=payload,
+                        attempt_id=context.attempt_id,
                     ),
                     timeout=self.timeout_seconds,
                 )
-            if state.pending_tools:
+            if state.unsettled:
                 # 子流正常结束但仍有已接受工具没有结果：不能把缺失结果当成成功，
                 # 先停止子 runtime，再走现有未知副作用异常路径结算 Invocation 与父 Run。
                 self.runtime.cancel(child_request, thread_id)
@@ -275,9 +419,11 @@ class AskExpertService:
                 )
         except TimeoutError:
             self.runtime.cancel(child_request, thread_id)
-            error_code = "ask_expert_unknown_side_effects" if state.pending_tools else "ask_expert_timeout"
-            status = "interrupted" if state.pending_tools else "timed_out"
-            self._finish(invocation.id, status, usage=state.usage, error=error_code)
+            error_code = "ask_expert_unknown_side_effects" if state.unsettled else "ask_expert_timeout"
+            status = "interrupted" if state.unsettled else "timed_out"
+            await self._finish(
+                invocation.id, status, usage=state.usage, error=error_code, attempt_id=context.attempt_id
+            )
             event_type = "invocation.failed" if status == "interrupted" else "invocation.timed_out"
             await self.emit(
                 run,
@@ -285,9 +431,10 @@ class AskExpertService:
                 {
                     **payload,
                     "error_code": error_code,
-                    "unknown_side_effects": bool(state.pending_tools),
+                    "unknown_side_effects": state.unsettled,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
                 },
+                attempt_id=context.attempt_id,
             )
             logger.error(
                 "ask_expert timed out",
@@ -299,39 +446,16 @@ class AskExpertService:
                     "invocation_id": invocation.id,
                     "conversation_id": context.conversation_id,
                     "workspace_expert_id": execution.workspace_expert_id,
-                    "context": {**payload, "unknown_side_effects": bool(state.pending_tools)},
+                    "context": {**payload, "unknown_side_effects": state.unsettled},
                 },
             )
             raise WorkbenchError(error_code, "WorkspaceExpert 调用超时，结果不完整", 504) from None
         except asyncio.CancelledError:
             self.runtime.cancel(child_request, thread_id)
-            status = "interrupted" if state.pending_tools else "cancelled"
-            error = "ask_expert_unknown_side_effects" if state.pending_tools else "ask_expert_cancelled"
-            self._finish(invocation.id, status, usage=state.usage, error=error)
-            await self.emit(
-                run,
-                "invocation.cancelled",
-                {
-                    **payload,
-                    "error_code": error,
-                    "unknown_side_effects": bool(state.pending_tools),
-                },
-            )
-            logger.info(
-                "ask_expert invocation cancelled",
-                extra={
-                    "event": "ask_expert.cancelled",
-                    "run_id": context.run_id,
-                    "attempt_id": context.attempt_id,
-                    "invocation_id": invocation.id,
-                    "conversation_id": context.conversation_id,
-                    "workspace_expert_id": execution.workspace_expert_id,
-                    "context": {**payload, "error_code": error},
-                },
-            )
+            await self._cancel_invocation(context, execution, start, state)
             raise
         except Exception as exc:
-            unknown = bool(state.pending_tools)
+            unknown = state.unsettled
             status = "interrupted" if unknown else "failed"
             if unknown:
                 error_code = "ask_expert_unknown_side_effects"
@@ -340,7 +464,7 @@ class AskExpertService:
             else:
                 error_code = "ask_expert_failed"
             error = error_code if unknown or isinstance(exc, WorkbenchError) else _safe_error(exc)
-            self._finish(invocation.id, status, usage=state.usage, error=error)
+            await self._finish(invocation.id, status, usage=state.usage, error=error, attempt_id=context.attempt_id)
             await self.emit(
                 run,
                 "invocation.failed",
@@ -350,6 +474,7 @@ class AskExpertService:
                     "unknown_side_effects": unknown,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
                 },
+                attempt_id=context.attempt_id,
             )
             logger.error(
                 "ask_expert invocation failed",
@@ -373,7 +498,7 @@ class AskExpertService:
             raise WorkbenchError("ask_expert_failed", "WorkspaceExpert 调用失败", 502) from exc
 
         result = "".join(state.text).strip() or "专家已完成调用，但没有返回文本。"
-        self._finish(invocation.id, "succeeded", usage=state.usage)
+        await self._finish(invocation.id, "succeeded", usage=state.usage, attempt_id=context.attempt_id)
         await self.emit(
             run,
             "invocation.completed",
@@ -382,6 +507,7 @@ class AskExpertService:
                 "result_chars": len(result),
                 "duration_ms": int((time.perf_counter() - started) * 1000),
             },
+            attempt_id=context.attempt_id,
         )
         logger.info(
             "ask_expert invocation completed",
@@ -447,7 +573,9 @@ class AskExpertService:
         task: str,
         state: _ChildState,
         payload: dict,
+        attempt_id: str,
     ) -> None:
+        check_call_allowed()
         async for event in self.runtime.stream(request, thread_id, run.id, task, None):
             event_type = str(event.get("type") or "")
             if event_type == "text":
@@ -459,6 +587,7 @@ class AskExpertService:
             elif event_type in {"tool.started", "tool.completed", "tool.failed"}:
                 child_payload = event.get("payload") or {}
                 call_id = str(child_payload.get("tool_call_id") or "")
+                state.unknown_result |= tool_result_unknown(child_payload)
                 if event_type == "tool.started" and call_id:
                     state.pending_tools.add(call_id)
                 elif event_type in {"tool.completed", "tool.failed"} and call_id:
@@ -467,16 +596,18 @@ class AskExpertService:
                     run,
                     "invocation." + event_type,
                     {**payload, **child_payload, "invocation_id": payload["invocation_id"]},
+                    attempt_id=attempt_id,
                 )
             elif event_type == "hitl_required":
                 state.hitl_required = True
                 return
 
-    def _finish(
+    def _finish_sync(
         self,
         invocation_id: str,
         status: str,
         *,
+        attempt_id: str,
         usage: dict | None = None,
         error: str | None = None,
     ) -> None:
@@ -486,6 +617,21 @@ class AskExpertService:
             usage=usage or {},
             error=error,
             ended=True,
+            expected_attempt_id=attempt_id,
+        )
+
+    async def _finish(
+        self,
+        invocation_id: str,
+        status: str,
+        *,
+        attempt_id: str,
+        usage: dict | None = None,
+        error: str | None = None,
+    ) -> None:
+        await run_sqlite_write(
+            self.write_worker,
+            lambda: self._finish_sync(invocation_id, status, attempt_id=attempt_id, usage=usage, error=error),
         )
 
     @staticmethod

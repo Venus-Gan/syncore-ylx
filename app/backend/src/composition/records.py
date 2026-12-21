@@ -262,7 +262,7 @@ def run_attempt_view(record: Any) -> RunAttemptView:
     )
 
 
-def run_view(record: Any) -> RunView:
+def run_view(record: Any, budget: dict | None = None) -> RunView:
     return RunView(
         id=record.id,
         conversation_id=record.conversation_id,
@@ -277,6 +277,7 @@ def run_view(record: Any) -> RunView:
         updated_at=record.updated_at,
         composition=composition_view(record),
         active_attempt_id=getattr(record, "_active_attempt_id", None),
+        budget=budget,
         attempts=[run_attempt_view(item) for item in getattr(record, "_attempts", [])],
     )
 
@@ -408,7 +409,7 @@ def provider_preset_view(payload: dict[str, Any]) -> ProviderPresetView:
     )
 
 
-def run_trace_view(payload: dict[str, Any]) -> RunTraceView:
+def run_trace_view(payload: dict[str, Any], budget: dict | None = None) -> RunTraceView:
     return RunTraceView(
         run_id=str(payload["run_id"]),
         status=str(payload["status"]),
@@ -448,4 +449,5 @@ def run_trace_view(payload: dict[str, Any]) -> RunTraceView:
         commands=payload.get("commands") or [],
         change_sets=payload.get("change_sets") or [],
         report=payload.get("report"),
+        budget=budget,
     )

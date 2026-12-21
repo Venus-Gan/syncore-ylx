@@ -1,12 +1,31 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from application.runs.call_scope import stop_requested as stop_requested
+from application.runs.call_scope import track_call as track_call
+from domain.run_attempts import Checkpoint, ResumeDecision
 from domain.toolchain import ToolchainGrant
 from runtime_request import RuntimeRequest
+
+
+# 每次恢复单独绑定，缓存的 Agent 不能持有上一次执行的授权。
+class FileReleasePort(Protocol):
+    async def __call__(self, thread_id: str, payload: dict, arguments_hash: str) -> None: ...
+
+
+file_release: ContextVar[FileReleasePort | None] = ContextVar("file_release", default=None)
+
+
+class BudgetGatePort(Protocol):
+    def __call__(self, action: str, kind: str, call_id: str, usage: dict | None = None) -> None: ...
+
+
+budget_gate: ContextVar[BudgetGatePort | None] = ContextVar("budget_gate", default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +106,8 @@ class ToolchainGrantResolver(Protocol):
 class RuntimeAdapter(Protocol):
     """由 application/runs 拥有的 runtime port，adapter 只实现该接口。"""
 
+    async def checkpoint(self, runtime_id: str, thread_id: str) -> Checkpoint | None: ...
+
     async def prepare_request(
         self,
         expert: RuntimeExpertView,
@@ -101,14 +122,14 @@ class RuntimeAdapter(Protocol):
         system_prompt: str | None = None,
     ) -> RuntimeRequest: ...
 
-    async def stream(
+    def stream(
         self,
         request: RuntimeRequest,
         conversation_id: str,
         run_id: str,
         message: str | None,
-        resume_decision: str | None,
-    ) -> AsyncIterator[dict[str, Any]]: ...
+        resume_decision: ResumeDecision | None,
+    ) -> AsyncGenerator[dict[str, Any]]: ...
 
     def cancel(self, expert: RuntimeExpertView | RuntimeRequest, conversation_id: str) -> None: ...
 

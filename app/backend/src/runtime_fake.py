@@ -6,12 +6,16 @@ import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from a2ui_projector import table_message
-from application.runs.ports import AskExpertContext
+from application.runs.ports import AskExpertContext, file_release, stop_requested
 from approval_actions import resume_decision_value
 from config import Settings
+from domain.run_attempts import Checkpoint
+from domain.side_effect import file_arguments_hash
 from errors import WorkbenchError
+from runtime_events import tool_started_payload
 from runtime_request import RuntimeRequest, config_hash, runtime_memory_namespace
 
 
@@ -62,6 +66,7 @@ class FakeRuntime:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.pending: dict[str, str] = {}
+        self.checkpoints: dict[tuple[str, str], Checkpoint] = {}
         self.ask_expert_backend = None
 
     def bind_ask_expert_backend(self, backend) -> None:
@@ -88,7 +93,16 @@ class FakeRuntime:
             )
         return RuntimeRequest.from_run(run, expert, system_prompt)
 
+    async def checkpoint(self, runtime_id: str, thread_id: str) -> Checkpoint | None:
+        return self.checkpoints.get((runtime_id, thread_id))
+
     async def stream(self, expert, conversation_id, run_id, message, resume_decision):
+        runtime_id = getattr(expert, "runtime_id", None)
+        key = (runtime_id, conversation_id)
+        previous = self.checkpoints.pop(key, None)
+        expected = getattr(resume_decision, "checkpoint", None)
+        if expected is not None and expected != previous:
+            raise WorkbenchError("resume_checkpoint_changed", "断点已变化")
         self._write_fake_checkpoint(expert, conversation_id, run_id)
         a2ui_enabled = (
             expert.a2ui_enabled if isinstance(expert, RuntimeRequest) else bool(getattr(expert, "a2ui_enabled", True))
@@ -98,9 +112,21 @@ class FakeRuntime:
             if resume_decision_value(resume_decision)["decision"] == "approve":
                 workspace = Path(expert.workspace_dir if isinstance(expert, RuntimeRequest) else expert.workspace)
                 artifact = workspace / "artifacts" / f"run-{run_id[:8]}.md"
+                release = file_release.get()
+                if release is None:
+                    raise WorkbenchError("approval_target_mismatch", "缺少文件工具放行上下文")
+                await release(
+                    conversation_id,
+                    tool_started_payload("write_file", f"approval-{run_id}", {}),
+                    file_arguments_hash({}),
+                )
                 artifact.parent.mkdir(parents=True, exist_ok=True)
                 body = "# Run 审批产物\n\n本次文件写入已在隔离 workspace 中获批。\n"
                 artifact.write_text(body, encoding="utf-8")
+                yield {
+                    "type": "tool.completed",
+                    "payload": {"name": "write_file", "tool_call_id": f"approval-{run_id}"},
+                }
                 yield {"type": "text", "content": "审批已通过，文件已写入隔离工作区。"}
                 yield {
                     "type": "artifact",
@@ -125,10 +151,20 @@ class FakeRuntime:
             return
         if "审批" in prompt or "写入" in prompt:
             self.pending[conversation_id] = prompt
+            if runtime_id:
+                self.checkpoints[key] = Checkpoint(
+                    conversation_id,
+                    "",
+                    uuid4().hex,
+                    "fake-graph-1",
+                    "fake-1",
+                    config_hash({"run": run_id, "prompt": prompt}),
+                )
             yield {"type": "text", "content": "我准备在隔离工作区写入一份运行报告。"}
             yield {
                 "type": "hitl_required",
                 "approval_id": f"approval-{run_id}",
+                "checkpoint": self.checkpoints.get(key),
                 "title": "允许写入运行报告？",
                 "description": "Agent 请求在 artifacts 目录创建一个 Markdown 文件。",
                 "action": "write_file",
@@ -151,6 +187,8 @@ class FakeRuntime:
         )
         for token in response:
             await asyncio.sleep(self.settings.stream_delay)
+            if stop_requested():
+                return
             yield {"type": "text", "content": token}
 
     def _write_fake_checkpoint(self, expert, conversation_id: str, run_id: str) -> None:
@@ -264,16 +302,18 @@ class FakeRuntime:
 
     async def delete_conversation(self, expert, conversation_id: str) -> None:
         del expert
+        self.checkpoints = {key: item for key, item in self.checkpoints.items() if key[1] != conversation_id}
         self.pending.pop(conversation_id, None)
 
     async def reconfigure(self, expert) -> None:
         del expert
 
     async def invalidate_runtimes(self, runtime_ids: set[str]) -> None:
-        del runtime_ids
+        for runtime_id in runtime_ids:
+            await self.close_runtime(runtime_id)
 
     async def close_runtime(self, runtime_id: str) -> None:
-        del runtime_id
+        self.checkpoints = {key: item for key, item in self.checkpoints.items() if key[0] != runtime_id}
 
     async def context_usage(self, expert, conversation_id: str) -> dict | None:
         del expert, conversation_id
@@ -281,3 +321,4 @@ class FakeRuntime:
 
     async def close(self) -> None:
         self.pending.clear()
+        self.checkpoints.clear()

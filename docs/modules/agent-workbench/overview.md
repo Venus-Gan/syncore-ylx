@@ -4,8 +4,8 @@
 > 代码路径：`app/frontend`（前端 `src/`）、`app/backend`（后端 `src/`）、`app/scripts`
 > 状态：可用；M1 本地工作台已通过 Linux/Windows 核心与浏览器验收，真实外部行为和平台能力仍按路线图验收
 > 维护责任：暂未指定
-> 最后核对：2026-12-15
-> 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
+> 最后核对：2026-12-16
+ > 目标决策：产品根 `app/`；执行组合与记忆边界见 ADR-0028，H2 Expert 命名与身份迁移见 ADR-0030，能力依赖见 ADR-0029，H3 执行与编码证据见[ADR-0032](../../adr/0032-h3-sandboxed-coding-evidence.md)，H4 恢复与控制事实见[ADR-0033](../../adr/0033-h4-recovery-control-evidence.md)；模块与阶段 spec 见[本地 Harness 正式 spec](../../specs/local-harness/README.md)；前端设置与供应商稳定设计见[功能 spec](../../specs/agent-workbench/frontend-settings.md)
 > 当前实施状态：[项目当前状态](../../status.md)；H2 过程材料与证据：[H2 工作区](../../work/h2/index.md)。本总览只维护稳定设计与模块边界，不重复当前 head、生产 revision 或验证清单。
 
 ## 1. 功能与目标
@@ -41,7 +41,7 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | 本地运行信息 | 已实现 | 左栏只展示 Workspace 路径与当前模型，不暴露 Agent Home、默认专家或运行目录 |
 | 普通 Workspace 运行配置 | 已实现 | 设置页通过 `GET/PATCH /workspaces/{id}/runtime-config` 编辑提示词、Provider/模型、thinking、reasoning 与 `runtime_revision`；default 配置不进入专家列表，旧 `/profiles` 不能修改；活动 Run 阻止 material change，归档 Workspace 拒绝读写 |
 | 专家配置 | 可用（最小范围） | `GET/POST /api/workbench/experts`、`GET/PATCH/DELETE /api/workbench/experts/{id}`、archive/unarchive 与 `POST /experts/{id}/conversations`；default WRC 不进入列表；创建落 `source_workspace_id/working_root` 与 `experts/<id>` Home；活动 Run 同时阻止执行配置 material change 与归档，删除要求已归档、confirm、无活动 Run 且无 WorkspaceExpert 引用；名称不唯一，以 ID 标识；next_composition 与参与者关系已由 0022 开放，F06 已把 WorkspaceExpert 接入下一 Attempt 主执行者，F09/0027 冻结请求级组合，F10/0028 冻结完整 prompt 并清理 Expert 直属状态 |
-| WorkspaceExpert 生命周期 | 可用（最小范围） | `GET/POST /api/workbench/workspace-experts`、`GET/PATCH /workspace-experts/{id}`、sync/archive/delete；创建与显式同步时一起固定 `expert_revision` 和执行配置，实例覆盖 `config_overrides` 独立保存，应用层将 `null` 视为取消覆盖，保留显式 `false`。覆盖、固定基线或归档状态改变后，在实例锁内等待提交成功再关闭旧 runtime。并发演进见 [H4 §2.1](../../specs/local-harness/h4-run-reliability.md#21-事件循环与实例互斥规划)。runtime 为 `workspaces/<id>/runtime/participants/<instance-id>`（0700），不建私有长期 memory；Workspace 活动 Run 阻止变更；归档后退出活跃列表但历史可读，删除需确认且先关闭对应 runtime、隔离 runtime Home、提交后清理；未清理的受控 quarantine 在应用启动时重试；归档实例不能加入新 Conversation；参与者与 next_composition 由 0022 管理，F06 允许活跃实例担任下一 Attempt 主执行者并使用自身 runtime_home 与 Workspace 共享 memory |
+| WorkspaceExpert 生命周期 | 可用（最小范围） | `GET/POST /api/workbench/workspace-experts`、`GET/PATCH /workspace-experts/{id}`、sync/archive/delete；创建与显式同步时一起固定 `expert_revision` 和执行配置，实例覆盖 `config_overrides` 独立保存，应用层将 `null` 视为取消覆盖，保留显式 `false`。覆盖、固定基线或归档状态改变后，在实例锁内等待提交成功再关闭旧 runtime。并发演进见 [H4 §2.1](../../specs/local-harness/h4-run-reliability.md#21-事件循环与实例互斥规划)。runtime 为 `workspaces/<id>/runtime/participants/<instance-id>`（0700），不建私有长期 memory；Workspace 活动 Run 或持久活动 Attempt/Invocation 阻止变更；归档后退出活跃列表但历史可读，删除需确认且先关闭对应 runtime、隔离 runtime Home、提交后清理；未清理的受控 quarantine 在应用启动时重试；归档实例不能加入新 Conversation；参与者与 next_composition 由 0022 管理，F06 允许活跃实例担任下一 Attempt 主执行者并使用自身 runtime_home 与 Workspace 共享 memory |
 | Provider 与模型配置 | 已实现 | 全局 Provider/模型表、凭据只写、模型发现和模型目录已落地；预设与自定义在同一创建视图选择模板；本地图标、Reasoning 档位、逐字段来源、发现默认值、保存反馈和会话级选档已接入；off/low/high 已通过真实矩阵，其他档位由模型声明与协议映射支持 |
 | 工作区与左栏 | 已实现 | Workspace 创建/切换/重命名/归档/恢复、真实搜索、空态、长标题和折叠持久化已接入；新建工作区通过宿主系统目录选择器选定目录后立即创建并按目录名命名，取消不产生记录；工作区范围下拉（当前/全部）、7 个状态 chips（全部/进行中/待确认/待回答/已完成/失败/已取消）、时间/工作区/状态/不分组与最近更新/标题排序；左栏独立“已归档”入口提供恢复与永久删除；最后一个活跃工作区和活动 Run 由后端与界面共同保护 |
 | 会话级模型/思考 | 已实现 | 输入区选择器通过 `PATCH /conversations/{id}/model` 保存到当前会话；切换会话不串模型，活动 Run 返回 409；空值回退当前 Workspace 的 runtime config；8 档 Reasoning 选择待运行时 gate |
@@ -56,12 +56,12 @@ Agent 工作台面向单个本地用户，围绕 Workspace、Conversation 和 Ru
 | 对话阅读 | 已实现 | 未选择专家时按普通 Harness 对话呈现：用户轻量短气泡、助手无卡片正文；同角色消息分组；时间、复制、Markdown/代码块、默认折叠 reasoning 面板和未知/错误态 |
 | 专家管理 | 已实现 | Expert CRUD/归档、直属多会话、WorkspaceExpert、参与者、请求级 RunComposition、主执行者切换与受控 ask_expert 子调用已落地；团队编排未实现。命名、所有权与迁移边界见 ADR-0028/0030 |
 | Conversation 与历史 | 已实现 | 创建、列表、快照、行内重命名、归档/恢复、归档后永久删除与空工作区播种已接通；归档会话隐藏且禁止创建新 Run，恢复后才能继续；手动标题不被首次 Run 覆盖 |
-| Run 执行与流式消息 | 已实现 | 支持有序事件、取消和失败状态；RunCoordinator 保留兼容 facade，准入、执行循环与事件日志/SSE 订阅已分属独立组件；Run/Attempt 两层与 attempt_id 关联已接通；下一 Run 可消费 next_composition 的 WorkspaceExpert 主执行者，切换不改变历史 Snapshot |
-| Execution port 与 adapter | 骨架 | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；未接入生产 Shell |
+| Run 执行与流式消息 | 已实现 | 支持有序事件、按 Attempt 中断、取消和失败状态；RunCoordinator 保留兼容 facade，准入、执行循环与事件日志/SSE 订阅已分属独立组件；Run/Attempt 两层与 attempt_id 关联已接通；下一 Run 可消费 next_composition 的 WorkspaceExpert 主执行者，切换不改变历史 Snapshot |
+| Execution port 与 adapter | 可用（Linux 首发） | `application/runs` 拥有 `ExecutionBackend/ExecutionHandle`；Fake 和 Linux bwrap 共享启动、输出、退出、取消、超时、未知副作用及资源结算契约；生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，bash/execute 保持禁用 |
 | HITL | 已实现 | 真实文件工具审批与 ask-user respond 已验证；`kind=approval`（待确认）与 `kind=question`（待回答）在会话列表与铃铛中分开统计；外部网络/浏览器工具仍按安全策略禁用 |
 | A2UI 富内容 | 已实现 | 首个切片验证文本、基础容器和表格 |
 | Artifact | 已实现 | 普通文件支持 Workspace 投影、授权下载与路径逃逸防护。受管 Artifact 分两类：execution_spool 按流继承 Conversation owner，关联 Run、Attempt、Execution 与工具调用，并核对已发布流摘要；change_set_patch 关联 Run/Attempt/历史 Snapshot/Execution/tool_call，核对 change_set_metadata、runtime_home 精确映射、patch hash/size。两类均要求 conversation_id，支持完整或 1–65536 字节 offset/limit 分页；change_set_patch 返回 text/x-diff，文件读取/删除使用 dirfd + O_NOFOLLOW、0700/0600 与单链接校验。Conversation/Workspace 永久删除在 DB/Home 清理前按 owner 清理受管文件，失败可重试且无全局 GC。见 [H3-S5](../../work/h3/s5-spool-artifact.md) 与 [H3-S7](../../work/h3/s7-changeset.md) |
-| 本地恢复 | 已实现 | 刷新恢复读模型；后端重启后标记未完成 Run |
+| 本地恢复 | 有条件支持 | 刷新恢复读模型，重启仅结算。最新根图审批断点通过[显式恢复](../../contracts/README.md#工作台显式恢复)核验后创建新 Attempt，Shell 和文件写逐项对账 |
 | 用户体系与云端同步 | 不在当前范围 | 后续独立设计 |
 | ACP、AG-UI、A2A | 不在当前范围 | 当前使用自定义 HTTP + SSE |
 | Desktop Shell 与发布 | D0 Linux 开发态已验证 | 复用工作台前端与 Host；打包、Windows/macOS 和生产发布见 `desktop-local`，不在本模块验收范围 |
@@ -134,9 +134,11 @@ stateDiagram-v2
     pending --> running: 接受执行
     pending --> failed: 启动执行失败
     running --> waiting_for_approval: 收到 HITL 请求
-    waiting_for_approval --> running: 审批后 resume
-    running --> cancelling: 用户取消
-    waiting_for_approval --> cancelling: 用户取消
+    waiting_for_approval --> running: 本次 Attempt 审批通过或已答复
+    interrupted --> waiting_for_approval: 显式 Resume 核验通过并签发新 Attempt 审批
+    pending --> cancelling: 中断或取消
+    running --> cancelling: 中断或取消
+    waiting_for_approval --> cancelling: 中断或取消并注销审批
     cancelling --> cancelled: 上游停止且资源清理完成
     running --> succeeded: 执行正常完成
     running --> failed: 执行失败
@@ -144,10 +146,10 @@ stateDiagram-v2
     pending --> interrupted: 后端重启时发现未完成
     running --> interrupted: 后端重启时发现未完成
     waiting_for_approval --> interrupted: 后端重启时发现未完成
-    cancelling --> interrupted: 后端重启时发现未完成
+    cancelling --> interrupted: 用户中断、结果未知或后端重启
 ```
 
-`succeeded`、`failed`、`cancelled` 和 `interrupted` 是当前终态。重试通过新的 Run 或明确的后续恢复操作表达，不把终态直接改回 `running`。状态集合、默认状态与合法迁移的唯一事实源是 `domain/execution.py`；`WorkbenchStore` 只执行条件迁移，`store` 的常量导出仅作迁移兼容。
+`succeeded`、`failed`、`cancelled` 和 `interrupted` 是当前终态。图中展示 Run 汇总状态。Retry 用原输入创建新 Attempt，显式 Resume 指向最新已中断的父 Attempt，两者都保留旧终态与原快照。状态集合、默认状态与合法迁移的唯一事实源是 `domain/execution.py`；`WorkbenchStore` 只执行条件迁移，`store` 的常量导出仅作迁移兼容。
 
 ### 3.4 执行与 HITL 时序
 
@@ -166,16 +168,58 @@ sequenceDiagram
     A2UI-->>Run: 文本或已校验 A2UI 消息
     Run-->>Web: SSE（run_id + seq）
     Octop-->>Run: hitl_required
+    Note over Run: 文件受理与审批同事务写入 accepted
     Run-->>Web: approval.required，Run 等待
     Web->>API: POST /runs/{run_id}/approval
     API->>Run: 提交 decision
+    Note over Run: 领取审批，文件动作仍为 accepted
     Run->>Octop: manager.resume_hitl(...)
+    Octop->>Run: 每个文件 handler 调用前复核身份和参数摘要
+    Note over Run: 同事务提交 started 和 tool.started
+    Run-->>Octop: 提交成功才允许执行该项
     Octop-->>Run: 后续事件
+    Note over Run: 工具结果和文件账本同事务提交
     Run-->>Web: 同一 Run 的后续 SSE
     Run-->>Web: run.completed / run.failed / run.cancelled
 ```
 
 SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整状态恢复和失败分支以第 7 节的不变量为准。
+
+### 3.5 Shell 和文件写放行与结果证据
+
+```mermaid
+stateDiagram-v2
+    [*] --> accepted: 受理意图
+    accepted --> started: 提交放行
+    started --> completed: 零退出码或文件工具成功
+    started --> failed: 非零退出码或文件工具失败
+    started --> unknown: 证据缺失或不可信
+    note right of unknown
+        人工对账只追加 settlement
+        保留原状态与未知原因
+    end note
+```
+
+Shell 和文件工具复用同一账本。`write_file`、`edit_file`、`delete` 在创建待审批记录时逐项受理。审批领取只恢复本次中断。Octop [文件中间件](../../../app/backend/src/runtime/octop/file_release.py)在每个 handler 前经 Journal 复核主线程、Attempt、审批和参数摘要，放行记录与 `tool.started` 一起提交，失败则整笔回滚并阻止执行。参数投影和结果投影都不补发文件启动事件。拒绝、过期或中断时，未放行的意图保留 `accepted`。只有 `unknown` 可按[逐项对账契约](../../contracts/README.md#shell-逐项对账)追加人工结论。
+
+```mermaid
+sequenceDiagram
+    participant Host as HostShellExecutor
+    participant Journal as EventJournal
+    participant DB as Host SQLite
+    participant Backend as ExecutionBackend
+    Host->>Journal: 请求放行
+    Journal->>DB: 复核身份和授权，按需消费，登记 started 和 tool.started
+    DB-->>Journal: 同一短事务提交
+    Journal-->>Host: 发布启动事件后返回
+    Host->>Backend: start
+    Backend-->>Host: 进程事件与结果
+    Host->>Journal: 提交核验后的退出证据
+    Journal->>DB: 同一事务写入 execution.exited 和账本结果
+    Host->>Journal: 发布工具终态与脱敏摘录
+```
+
+从 Host 请求放行开始读，当前 Shell 在放行事务提交后调用后端，已保存的退出结果不依赖后续工具事件。未取得进程启动证据时，失败事件与账本结果共同提交，字段见[工作台执行事件](../../contracts/README.md#工作台执行事件)。
 
 ## 4. 上下文与依赖
 
@@ -204,6 +248,23 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | `ylx CLI` | 后续开发启动、检查和测试编排 | CLI 调用真实工程命令 | 只编排，不复制工作台业务逻辑 |
 | `desktop-local` | 复用本地后端和 Web 产物 | [ADR-0021](../../adr/0021-desktop-shell-python-sidecar.md)、[desktop-local 总览](../desktop-local/overview.md) | D0 复用 HTTP/SSE，不预设 Tauri IPC |
 
+### 会话控制输入状态
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: 显式 Queue
+    [*] --> unavailable: Steer 无安全点
+    queued --> queued: 取消、中断、失败、unknown 或写入回滚
+    queued --> consumed: 指定 Attempt 成功且队首事务提交
+    queued --> consumed: 用户确认空闲会话中已对账的队首
+    consumed --> [*]
+    unavailable --> [*]
+```
+
+成功终态写入和自动领取共用 RunAdmission 的会话锁，领取时按会话、执行身份的顺序加锁。Host 在同一领取事务内复核队首、创建 Run 和首个 Attempt、写入消息和初始事件、绑定回执，并将下一条的领取条件转给新 Attempt。写 worker 返回不可变快照。ExecutionLoop 释放会话锁后发布 `run.completed`，随后启动已绑定的 Run。领取失败保留父 Run 的成功终态。
+
+重启、Retry 和无关 Run 的成功均不触发保留输入。用户可显式确认指定队首，事务复核空闲会话、队首身份和前置 Attempt 的副作用对账状态。人工确认只授权该条，原始目标与消费结果用于幂等重放。Run、Queue、Steer、Interrupt、Cancel 和 Retry 在同一会话内校验操作 ID 冲突。控制回执按会话顺序持久化，停止回执随终态提交，重试回执与新 Attempt 同事务提交。
+
 ## 5. 对外接口
 
 以下是已落地入口；精确字段以生成的 OpenAPI/SSE Schema 为准，本表不代替 Schema。
@@ -220,12 +281,16 @@ SSE 断开不等于 Run 停止；审批与后续事件沿用同一 Run。完整�
 | Expert 管理与直属会话 | `GET/POST /api/workbench/experts`、`GET/PATCH /api/workbench/experts/{expert_id}`、`POST /{id}/archive`、`POST /{id}/unarchive`、`POST /{id}/conversations` | v1 | backend / Web | 只返回用户 Expert，不含 default WRC；创建从来源 Workspace 派生 working root 并建立私有 Home；名称/描述不改变 revision，执行配置变化递增；活动 Run 只阻止 material change；归档阻止新直属会话与新 Run，历史会话与快照只读保留；名称不唯一，以 ID 标识 |
 | 旧 Profile API | ~~`/api/workbench/profiles`~~ | 已删除 | — | 07 起所有方法返回 404，不保留兼容别名；OpenAPI 与生成 TypeScript 不含该路径 |
 | Conversation 管理与快照 | HTTP | v1 | backend / Web | DTO 用 `workspace_id` 与 `expert_owner_id` 恰好一个非空表达所有权，不再返回 `profile_id`；创建时可选 `workspace_id`；重命名会把 `title_source` 置为 manual；`POST /{id}/archive\|unarchive` 管理归档；DELETE 仅允许已归档会话并级联应用读模型；归档会话禁止创建 Run；会话可覆盖 provider/model/thinking；`pending_approval_kind` 用于区分待确认/待回答 |
+| 持久 Queue 与 Steer 回执 | `GET/POST /api/workbench/conversations/{conversation_id}/inputs` | v1 | Host / 工作台 HTTP 客户端 | [会话控制输入](../../contracts/README.md#会话控制输入)，按会话顺序读取或幂等提交，`GET inputs/capabilities` 预读投递能力，`POST inputs/{input_id}/confirm` 确认保留队首 |
 | 会话模型选择 | `PATCH /api/workbench/conversations/{id}/model` | v1 | backend / Web | 会话级覆盖当前 Workspace runtime config，活动 Run 禁止切换 |
 | 上下文用量 | `GET /api/workbench/conversations/{id}/context-usage` | v1 | backend / Web | 来自 octop context usage；不可用时返回 available=false |
 | 打开工作区目录 | `POST /api/workbench/workspaces/{id}/reveal` | v1 | backend / Web | 仅本机、仅 Workspace 记录路径，使用系统 opener，不执行 shell |
 | 创建 Run | `POST /api/workbench/conversations/{conversation_id}/runs` | v1 | Web / backend | 以 `operation_id` 幂等 |
+| Run 与预算读取 | `GET /api/workbench/runs/{run_id}`、`GET /api/workbench/runs/{run_id}/trace` | v1 | backend / Web | 返回 Run/Trace 及可选 `budget`；预算跨 Attempt 汇总 limits、settled、reserved 与覆盖缺口，详见[Run 预算读模型](../../contracts/README.md#run-预算读模型) |
 | Run 事件 | `GET /api/workbench/runs/{run_id}/events?after=<seq>` | envelope v1 | backend / Web | SSE；[RunEvent Schema](../../../packages/contracts/workbench/run-event.schema.json) |
-| 取消 Run | `POST /api/workbench/runs/{run_id}/cancel` | v1 | Web / backend | OpenAPI 快照 |
+| Shell 和文件写副作用 | `GET /api/workbench/runs/{run_id}/side-effects`、`POST /api/workbench/runs/{run_id}/side-effects/{effect_id}/settle` | v1 | Host / 本地 HTTP 客户端 | [逐项对账契约](../../contracts/README.md#shell-逐项对账)，人工结论只作用于指定记录 |
+| 显式恢复 | `POST /api/workbench/runs/{run_id}/resume` | v1 | Host / 本地 HTTP 客户端 | [恢复条件及冲突码](../../contracts/README.md#工作台显式恢复) |
+| 中断、取消或重试 Run | `POST /api/workbench/runs/{run_id}/interrupt`、`/cancel`、`/retry` | v1 | Host / 工作台 HTTP 客户端 | [控制目标与结算](../../contracts/README.md#工作台中断与取消) |
 | HITL decision | `POST /api/workbench/runs/{run_id}/approval` | v1 | Web / backend | OpenAPI 快照 |
 | A2UI action | `POST /api/workbench/conversations/{conversation_id}/actions` | A2UI v1.0 | Web / backend | A2UI 消息 + 工作台信封 |
 | Artifact 读取 | `GET /api/workbench/artifacts/{artifact_id}` | v1 | backend / Web | DTO 以 `workspace_id|expert_owner_id` 表达归属，不返回 `profile_id`；普通下载按 Run 持久身份解析；受管输出须传所属会话，见[下载契约](../../contracts/README.md#受管输出下载) |
@@ -257,11 +322,14 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 | Expert | 工作台 | 应用 SQLite `experts` | 0016 新增；只保存用户 Expert，使用新不透明 ID，`agent_home` 指向 `experts/<expert-id>`；0017 把用户 Expert 历史 Run 的 `runtime_id` 改为本表 ID；0018 增加稳定的 `source_workspace_id`、`working_root` 并删除旧映射；0019 增加 kind/source-root 检查、名称索引与归档索引 | 本地专家定义；名称不唯一，以 ID 标识；RuntimeIdentity/Snapshot 只读取本表来源字段，不再依赖迁移映射 |
 | WorkspaceExpert | 工作台 | 应用 SQLite `workspace_experts` | 0029 增加 `pinned_config`，保存创建或最近一次显式同步时的 `prompt`、`model`、`provider_id`、`thinking`、`reasoning_level` | 主执行者和 `ask_expert` 共用这份配置，再应用实例覆盖。更新 Expert 不改变已固定的配置；同步只影响目标实例的后续执行，不改写历史 ExecutionSnapshot；缺少基线时拒绝新执行，不回读最新定义。存量处理见[迁移手册 §21](../../runbooks/h2-expert-migration.md#21-0029-固定-workspaceexpert-执行配置) |
 | Conversation | 工作台 | 应用 SQLite | 初始迁移；0003 增加 `title_source`，0005 增加 `provider_id/model/thinking` 覆盖，0014 增加 `archived_at`，0015 增加 `reasoning_level`；0016 增加 `workspace_id`、`expert_owner_id`，0017 起两列是所有权事实源；0018 删除 `profile_id` 并增加“恰好一个所有者”检查约束；0019 增加 Expert 直属会话的部分复合索引 | 必须恰好归属一个 Workspace 或一个 Expert；可能包含用户内容；归档不等于删除，永久删除清除消息、Run 与应用读模型 |
-| Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；0021 增加 Attempt 汇总（cancelling 为资源结算宽限期）与两层读取，旧模型/scope 列仍保留为兼容投影 | 用户意图、operation_id 幂等、整体状态与兼容字段；新执行事实以 Attempt/Snapshot 为准 |
-| RunAttempt | 工作台 | 应用 SQLite `run_attempts` | 0021 新增；`(run_id, attempt_no)` 唯一、`execution_snapshot_id` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt；历史 Run 回填第 1 个 Attempt | 一次实际执行的状态、错误、usage、unknown_side_effects 与时间；取消/恢复/重试创建新 Attempt |
-| ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；历史 Snapshot 不就地修改 |
-| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；按 run_id/tool_call_id 唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；不存在命令前缀或 session 授权 |
-| AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；F05 起由 ask_expert 实际写入并随父 Run 结算 | 父 Run 内受控专家子调用事实；不生成侧栏 Conversation，不冒充 Conversation 主键；首版 parent_invocation_id 为 null，保留未来树形扩展 |
+| Run | 工作台 | 应用 SQLite | 初始迁移已落地；0015 增加不可变 `reasoning_level` 快照；0021 增加 Attempt 汇总（cancelling 为资源结算宽限期）与两层读取；预算私有账本复用 usage JSON，无新增迁移 | 用户意图、operation_id 幂等、整体状态与兼容字段；新执行事实以 Attempt/Snapshot 为准，公开 usage 不暴露预算调用身份账本 |
+| RunAttempt | 工作台 | 应用 SQLite `run_attempts` | 0021 新增；`(run_id, attempt_no)` 唯一、`execution_snapshot_id` 唯一，部分唯一索引保证每个 Run 只有一个活动 Attempt；历史 Run 回填第 1 个 Attempt | 一次实际执行的状态、错误、usage、unknown_side_effects 与时间；中断和取消结算当前 Attempt，显式恢复或重试创建新 Attempt |
+| ExecutionSnapshot | 工作台 | 应用 SQLite `execution_snapshots` | 0021 新增；不可变，保存 scope、模型、policy/policy_hash、capabilities、runtime_revision、config_hash、working_root/runtime_home 与 memory namespace；[0031](../../runbooks/0031-toolchain-snapshot.md) 新增 ToolchainGrant JSON 与 manifest hash，旧行为 NULL/空串 | 模型、scope、policy、runtime_revision、config_hash、ToolchainGrant 的唯一执行事实源；`capabilities.run_budget` 固化单次 Attempt 限额与版本，历史 Snapshot 不就地修改 |
+| Approval | 工作台 | 应用 SQLite `approvals` | [0035](../../runbooks/0035-resume-checkpoint.md) 增加可空 `checkpoint`，记录位置、版本、中断摘要、事件水位与重签来源 | 不对客户端输出图状态或断点位置 |
+| SideEffectRecord | 工作台 | 应用 SQLite `side_effects` | 0034 新增，Run、Attempt 和 tool call 联合唯一，保存动作摘要、冻结配置、scope、Invocation、执行证据引用与对账结论 | [迁移与回退](../../runbooks/0034-shell-side-effects.md)，不回填旧记录，不复制输出正文 |
+| QueuedInput | 工作台 | 应用 SQLite `queued_inputs` | [0037](../../runbooks/0037-persistent-queue.md) 保存独立操作、原始目标、顺序、来源及消费绑定。指定 Attempt 正常完成可自动领取，保留项支持对账后显式确认 |
+| ShellApproval | 工作台 | 应用 SQLite `shell_approvals` | 0032 新增；[0036](../../runbooks/0036-shell-approval-attempt.md) 改为 run_id/attempt_id/tool_call_id 联合唯一，保存 pending/claimed/consumed 状态、action_hash、脱敏 payload、有效期与领取/消费时间 | 保存精确升级审批的哈希事实和按已定义模式脱敏的 command_display；敏感调用整段 [redacted]，覆盖已定义敏感模式但不声称识别所有格式；模型不得传入秘密；claim 与 spawn 前复核活动 Attempt、冻结 Snapshot、policy 与 ToolchainGrant；Retry 后同调用重新申请，旧 Attempt 授权不可领取 |
+| AgentInvocation | 工作台 | 应用 SQLite `agent_invocations` | 0021 新增；关联 run_id/attempt_id/parent_invocation_id/workspace_expert_id/invocation_thread_id，带状态、usage、error 与时间；主调用使用会话线程，`ask_expert` 按原 Attempt 关联父调用 | 主调用的父 ID 为空，子调用有独立线程，不生成侧栏 Conversation。历史缺失关系不回填 |
 | MemoryCommit | 工作台 | 应用 SQLite `memory_commits` | 0024 新增；owner 仅 Expert/Workspace；来源 Conversation/Run/Attempt、actor、SHA-256、owner 内 revision、review_status、supersedes/copied_from、撤销/软删除与幂等键 | 显式长期记忆审计；WorkspaceExpert 与 checkpoint 不能成为 owner，也不自动入库 |
 | Web 消息读模型 | 工作台 | 应用 SQLite | 最终文本；token delta 不入库 | 可能包含敏感对话内容 |
 | A2UI 消息 | 工作台 | 应用 SQLite | 仅保存已校验消息 | 用于刷新后重建 Surface |
@@ -278,7 +346,9 @@ Host Shell 调用的 stdout 与 stderr 共享模型预览总预算，两流先�
 - Artifact 继承 Conversation 所有权；Workspace 通过 WorkspaceExpert 关联 Expert，ConversationParticipant 表达参与者，next_composition 选择下一次执行者。
 - 专家直属记忆归 Expert，Workspace 内只有共享长期记忆，Host SQLite 不按专家拆库。旧 Profile、`profile_id` 与迁移映射已删除，完整约束见 ADR-0028。
 
-备份只创建和校验 manifest v3，旧 v2 以 `legacy_backup_incompatible` 拒绝。必需表按 revision 包含 Attempt/Snapshot/Invocation、参与者和 MemoryCommit；所有权摘要记录运行身份与记忆来源链，检查孤儿关系。备份不包含 octop memory、Artifact 文件或 Agent Home 文件本体，完整表清单、校验与恢复步骤见[H2 迁移手册](../../runbooks/h2-expert-migration.md)。
+[在线备份](../../../app/backend/src/backup.py)按库使用 SQLite Online Backup，保留 manifest v3 和显式 checkpoint，拒绝 v2。基线核对各 revision 必需表、运行身份和记忆来源链，只统计运行目录。各库有独立快照点。
+
+[离线所有者备份](../../../app/backend/src/owner_backup.py)在调用方停写后按 `(owner_kind, owner_id)` 区分 Workspace、Expert 和 WorkspaceExpert，单独登记 runtime 映射、受管相对位置与文件摘要。备份和执行层共用 [Artifact 路径规则](../../../app/backend/src/artifacts.py)。直属 Expert 的相对产物由所属 Attempt 的快照定位工作根，归档到 Expert 组件。已删除参与实例只据历史快照查找登记文件，缺失文件记录排除原因。恢复只写入全新隔离根，按清单映射取受管文件，保留历史 Snapshot 路径。副本经 Store 统一结算和终态核验后，用 SQLite `application_id` 标记只读。只读连接可查询历史，Store 和迁移连接拒绝打开，执行前须重新绑定 Workspace、策略和 ToolchainGrant。覆盖范围和 DB-only 降级见[备份手册](../../runbooks/database-migrations.md#81-离线所有者备份与隔离恢复)。
 
 迁移链与功能 head 以 `app/backend/src/migration_revisions.py` 为准。0017 及更早的普通启动停在 contract 闸门，空库走显式初始化命令；已处于 0018 的库由普通启动继续升级。0018 不可逆，恢复只能使用迁移前备份；逐 revision 背景与验证见[工作台历史](../../history/agent-workbench/README.md)，操作步骤见[H2 迁移手册](../../runbooks/h2-expert-migration.md)。
 
@@ -308,9 +378,11 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 | WorkbenchStore | 迁移兼容 facade：公开方法签名、事务边界和返回语义保持稳定，内部委托聚合 repository |
 | persistence/repositories | Workspace、Conversation、Run+Event、Attempt+Snapshot+Invocation、Approval、Artifact 的内部持久化、Run 状态投影与快照组成输入；只接收调用方 Session，不自行提交；迁移由既有入口管理 |
 | RunCoordinator | 迁移兼容 facade：保留准入、执行、取消、审批和事件接口；只依赖 application/runs 的 RuntimeAdapter port |
-| RunAdmission | 运行身份临界区、归档/幂等校验、RuntimeRequest 装配与 Run 持久化；只依赖 AdmissionStore Protocol |
-| ExecutionLoop | 后台任务、runtime 流消费、draft、pending tool、取消/HITL 恢复、终态结算与 Host 关闭；只依赖 ExecutionLoopStore Protocol，重放规范化由 coordinator 注入 Callable |
-| EventJournal | durable event 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 与终态 replay；只依赖 JournalStore Protocol |
+| RunAdmission | 按实例身份与所属 Expert 组成的一致锁表获取运行身份临界区（取消安全）、归档/幂等校验、RuntimeRequest 装配与 Run 持久化；只依赖 AdmissionStore Protocol |
+| application/runs/ask_expert.py | 受控 WorkspaceExpert 子调用；与 RunAdmission 共用实例锁表做短准入，持久 Invocation 是活动占用事实 |
+| WorkspaceExpertCommands | WorkspaceExpert 配置、同步、归档与删除；与主执行和子调用共用实例身份锁，数据库复核活动 Attempt/Invocation |
+| ExecutionLoop | 后台任务、runtime 流消费、draft、pending tool、取消/HITL 恢复、终态结算与 Host 关闭；SQLite 写经有界 worker；只依赖 ExecutionLoopStore Protocol，重放规范化由 coordinator 注入 Callable |
+| EventJournal | durable event 写入边界、有界 live buffer、SSE 订阅者、QueueFull 断开、heartbeat、run.reset 与终态 replay；按 Run 串行提交后发布；只依赖 JournalStore Protocol |
 | execute_tool | 已准入 Host 经 ExecutionBackend 和 EventJournal 记录工具与执行生命周期；输出块只在 live buffer，完整原始字节与流摘要由受管 Artifact 关联 |
 | domain/execution.py | RunStatus、ACTIVE/TERMINAL、默认状态与合法迁移；ExecutionSnapshot/ExecutionRequest/ProcessIdentity/ProcessEvent/ProcessResult 执行值对象 |
 | domain/run_attempts.py | AttemptStatus、ACTIVE/TERMINAL、合法迁移、Run 重开来源与按 Attempt 汇总 Run 状态；不依赖持久化或 runtime |
@@ -337,12 +409,28 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 一个 Conversation 同时最多一个活动 Run；不同 Conversation 可以并行。
 - 创建 Run 使用 `operation_id` 幂等，网络重试不得重复执行同一用户操作。
 - 浏览器断开不自动取消 Run；SSE 是订阅通道，不是执行本体。
-- `cancel` 先进入 `cancelling`，等待上游停止后进入 `cancelled`。
+- Interrupt 与 Cancel 以 Run 和 Attempt 为条件进入 `cancelling`，同时撤销待决与已领取审批。重复停止等待同一结算。执行循环固定调度时的 Attempt，[调用上下文](../../../app/backend/src/application/runs/call_scope.py)由主子任务共享。HITL 退出后保留在途登记，继续时旧上下文仍禁止新增调用。自然耗尽时生成器的 `finally` 可能在最后一次 `anext` 内执行。拉取与显式 `aclose` 共用在途登记。停止时等待流退出，宽限期到期后仍等待显式关流。强制中断未完成的拉取时保留未知结果。Octop 在模型和工具入口校验停止信号，Shell 在进程启动前复核。
+- 关流、在途调用与进程清理完成后，终态事务复核调用树、持久工具事件和副作用账本。Cancel 结果已知时进入 `cancelled`，Interrupt 进入带原因的 `interrupted`。缺少结果时两者均为 `interrupted` 并标记未知，禁止直接 Resume、Retry 或自动提升队列。
+- 停止任务退出时，如果 SQLite 写 worker 满载导致终态未提交，执行循环按 Attempt 保留首次停止意图、调用上下文和清理失败记录。重放只接续结算，不重复取消运行时。终态提交后，同键重放读取持久回执。
+- 已知中断仅允许审批水位后紧接当前 Attempt 的一条用户中断回执。符合显式恢复门禁时仍须重新申请审批。
 - HITL resume 延续原 Run、原 Attempt、原 ExecutionSnapshot 和事件序号；从终态重试、恢复或替换执行配置必须创建新 Attempt 与新 Snapshot。重启恢复读取持久 tool 事件，未结算调用先置 unknown_side_effects，人工结算后才允许 retry。
 - 一个 Run 同时最多一个活动 Attempt；Attempt 终态由自身 Run 状态同步结算，未知副作用显式记录并阻止自动重放。
+- H4-P1 起，RunAdmission、AskExpertService、Retry 与 WorkspaceExpert 配置/同步/归档/删除共用实例身份（含所属 Expert）与按 ID 排序的一致锁表；多锁获取中途取消会释放已取得锁，锁集合变化会全放后重取。共享实例身份锁只覆盖短准入与配置临界区，不覆盖模型调用；同实例子调用按原有语义串行等待。持久活动 Attempt/Invocation 是对配置变更和主执行准入可见的占用事实。
+- H4-P2 起，异步用例的 SQLite 写事务统一经每应用共享的有界 `SQLiteWriteWorker` 在专用线程内完成 Session 创建、检查、写入、commit/rollback 与关闭（含 Workspace 永久删除的删除/留存记录与 Shell 审批决策）；调用方取消等待已启动事务落定后才释放准入。Expert 更新按名称、提示词和执行配置代次决定是否重配，WorkspaceExpert 更新、同步和归档按事务返回的变更标志决定是否关闭旧 runtime。即使调用方已取消，这些提交后动作也在锁内完成。
+- Run 进入 `running` 时按 Run、Attempt 和会话线程建立主 Invocation。Host 直调可在首次受理时建立同一身份。普通 HITL 复用主调用，Retry 创建独立身份。`ask_expert` 在创建子调用的写事务内复核活动 Attempt 和主线程。
+- [审批目标](../../contracts/README.md#工作台审批目标)绑定当前中断。恢复载荷 `ClaimedResume` 固定原 Attempt 和中断 ID。旧字符串仅兼容首个 Attempt 等待中的决策转换，不能授权文件写。
+- 普通工具异常退出时，终态事务按 Attempt 检查未闭合调用和 `tool_incomplete`。子工具按 Invocation 分开核对。重启时即使父工具已闭合，已中断的子调用或缺结果事件仍阻止 Retry。启动时同时清除终态 Run 残留的待决和已领取 Shell 审批。
+- 文件动作优先使用原工具调用 ID。Octop 中断省略 ID 时按工具名和完整参数匹配唯一待执行调用。单项审批可沿用稳定中断 ID，批量审批缺少唯一身份时拒绝。账本只保存工具名、动作哈希和结果摘要。
+- 升级审批与 `accepted` 同事务。过期时仅提交 `expired`，不发布启动事件。standing 命令在放行事务内受理。启动恢复将已放行但无可靠结果的调用逐项标为 `unknown`，保留未放行意图和已提交结果。取消时仍有未决调用则中断 Run。对账保留原结果，所有明细和其他未知事实结清前禁止 Retry。
+- 首次 Shell 升级审批在共享 worker 内查询既有审批，复核 `action_hash` 或校验冻结上下文并创建审批。写单元成功返回审批 ID 后，Agent 才在事件循环触发中断。等待期间取消会等到事务落定再传播，取消或写入失败均不触发中断。
+- Retry 和显式 Resume 在准入前等待独立停止任务、终态对账与事件发布。旧回调复核 Attempt 后才能清理草稿与工具状态。Retry 在准入前等待旧任务退出时，调用方取消会阻止新 Attempt 启动，单独取消旧任务仍允许重试。`ask_expert` 在准入提交、准备请求或消费子流时收到取消，先结算 Invocation 并发布一次 `invocation.cancelled`，再传播取消。重复取消不会打断结算，有未完成工具时保留 `interrupted` 和未知副作用标志。
+- EventJournal 按 Run 串行提交与广播，durable 事件只在提交后按 Run.seq 发布，提交到发布的 inflight 过渡不计为 delta_gap；写锁等待期间其他 Run 的心跳与已提交 backlog 仍可读取。
+- 执行循环的终态、用量、消息、A2UI、Artifact、Approval 与事件写入携带固定 Attempt 身份；迟到结果须匹配原调用身份，只能为 `unknown` 原行补充结果摘要与证据引用。重复证据不分配序号，冲突结果被拒绝，终态与人工结论不变。重启时开放主子调用进入 `interrupted`，未结束子调用的未知影响归原 Attempt。普通工具缺结果时沿用 Attempt 汇总对账。
 - Agent 配置变更只在相关 Agent 空闲时重建。
 - 0021 起持久 Attempt 是执行关联事实源；SSE、Approval、Artifact 与 Invocation 必须带真实 `attempt_id`，不能用 `run_id` 冒充。
 - 后端启动时将历史非终态 Run 与当前 Attempt 标记为 `interrupted`（`backend_restart`），不自动续跑；恢复必须显式创建新 Attempt。
+- `RunAdmission` 持有会话与运行身份锁，复核当前组合、配置与工具链。`WorkbenchStore` 在写事务内复查最新中断、主子调用、事件水位及逐项副作用。只有尚未放行的当前审批或未回答的问题可重新签发。`CheckpointStore` 只读取最新根图的单一 HITL 暂停，绑定实际 thread、namespace、checkpoint ID、图和运行时版本及中断摘要。新批准到达后再次读取，并用新 Attempt 配置和指定断点续图。
+- 保持 `exit` durability。缺失或不一致的断点、并行任务、已领取响应、无法安全还原的结果都停止续图。Retry 和 Resume 均不传 Replay 确认。文件与 Shell 放行事务比较跨 Attempt 动作摘要，原调用缺少可比证据时拒绝。恢复分级见[执行模型](../../specs/local-harness/execution-model.md#33-恢复能力等级)。
 
 ## 8. 失败与安全边界
 
@@ -352,11 +440,11 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 内置文件工具默认拒绝 `/.octop/**` 与敏感环境文件；runtime 自身的私有读写不经过该工具通道。
 - `SandboxPolicy` 值对象只允许从上层权限收窄；相对/父级跳转/越界 root 与 mode、network、env、limits 扩权在领域层拒绝。`policy_hash` 进入 RuntimeRequest.config_hash 与审批 action_hash，只覆盖结构字段与 env allowlist 名称，不包含环境变量值；`ExecutionRequest.env` 必须是 scope.policy.env_allowlist 子集，越界键明确失败；H1 未把 Shell 加入工具白名单。
 - H1 只定义执行值对象、application port 与 Fake，不新增 Host ExecutionBackend；Fake 不调用宿主进程 API，输出受 policy `output_bytes` 与内部硬上限约束，取消宽限期后仍未退出才强制回收并显式标记未知副作用。
-- H3 目标采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。ToolchainGrant 已接入 composition/admission/Snapshot/config_hash，生产 Shell 仍未开放。
+- H3 已采用宿主路径镜像、standing sandbox 内自主 Shell、精确升级审批、显式 ToolchainGrant、8/16 MiB spool 和分级 ChangeSet；非 Git 执行必须 complete=false。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放，网络与 danger_full_access 未开放。
 - H3-S1 已在 Fake/port 契约中分离 preview 与 spool 预算，提供 head/tail、omitted、spool 统计、终止原因、事件关联 ID 和幂等 close；这只是后续真实 adapter 的契约基线，不代表 bwrap、Artifact 持久化或生产 Shell 已开放。
-- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；生产 Shell 白名单仍关闭，#14 未验收。
+- H3-S2 已提供 Linux `BwrapExecutionBackend`，复用 S1 port，验证宿主路径镜像、网络/环境/敏感文件隔离、只读 `.git` 和无 Host fallback；gitfile/嵌套 Git 工作树 fail closed。H3-S3 已把显式 ToolchainGrant 接入 bwrap 与 Snapshot；这些切片结论已纳入 H3 最终集成验收。
 - H3-S6 阶段 A 只开放模型输入与审批 seam：模型只能提供 command、description、相对 workdir、timeout_ms、sandbox_permissions 与 justification；`shell_approvals` 以一次性状态绑定 command/cwd/scope/snapshot/policy/toolchain/run/attempt/tool_call/TTL，claim 与 spawn 前复核。network/danger 不可升级，`git_write` 需显式策略和逐次审批。
-- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed。B2 新增默认关闭的 Agent shell 工具：模型参数经 ShellToolRequest 校验，standing 连续执行，升级通过 interrupt 暂停并由携带 expected_action_hash 的人类 HTTP 决策 claim/cancel 后恢复；shell_approvals 复用 ApprovalDTO/SSE/UI，工具结果只含脱敏 preview、Artifact ID/摘要与稳定错误码。生产 bash/execute 与 shell allowlist 仍关闭。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)、[B2](../../work/h3/s6-b2-agent-tool.md)。
+- H3-S6 B1 新增 HostShellExecutor：standing 命令从冻结 Context 构造 ExecutionRequest 并走 execute_tool + BwrapExecutionBackend(require_toolchain=True)；backend 工厂必须匹配冻结 grant hash。approve/reject 仅来自真实人类 UI/HTTP 决策且绑定同一 request/context/action_hash；execute 只消费 claimed 审批。git_write 只把 working_root/.git 纳入单次有效策略，普通 .git 只读，gitfile fail closed。B2 的 Agent shell 工具已经真实编码与生产装配复验；生产 Shell 仅按有效冻结 ToolchainGrant 开放，bash/execute 仍禁用。见 [H3-S6 B1](../../work/h3/s6-b1-host-shell.md)、[B2](../../work/h3/s6-b2-agent-tool.md)。
 - [H3-S4](../../work/h3/s4-process-lifecycle.md) 的 `started.identity` 记录启动器的 PID/PGID、启动时钟和 boot ID，不暴露 pidfd。Host 关闭、删除和配置变更共用 backend `close(*, grace_seconds=0.1)`，取消、超时和输出终止共用同一回收路径。缺少 pidfd/procfs 直接拒绝启动；身份失配不使用裸 PID，强杀或未确认回收标记未知副作用，不自动重放。
 - `danger_full_access` 只是显式无隔离风险模式，不是更高级沙箱；模型与执行 adapter 都不能从更窄策略自行提升，H1/H3 默认不开放。
 - 默认专家的文件工具根是用户 Workspace；受管专家默认只能访问自己的 Agent Home/受管 Workspace。
@@ -366,11 +454,19 @@ WorkspaceRuntimeConfig 的模型是普通 Workspace 的默认值，由环境变�
 - 新建工作区的目录选择器只允许回环请求触发，等待用户交互的请求不套用普通 API 的 60 秒超时；取消选择不创建任何 Workspace 或目录。
 - OpenAI 兼容协议在 Base URL 路径为空时自动补 `/v1`；已有路径、Anthropic 协议和自定义网关路径不猜测；模型列表返回 HTML 时提示检查 API 根路径。上游不返回 token 元数据时默认上下文 512K、最大输出 128K，并允许手工修正。
 - A2UI renderer 只接受受信 Catalog，非法消息返回可见错误并降级为文本，不执行任意 HTML/JavaScript。
+- SQLite 写 worker 准入已满时提交返回 HTTP 503 `sqlite_write_worker_busy`，worker 关闭后提交返回 HTTP 503 `sqlite_write_worker_closed`；这是提交被拒绝的明确业务错误语义，不进入无界队列。
 - 工具错误和模型错误进入 Run 失败语义；不向浏览器泄露 provider secret、内部堆栈或完整 graph state。
 - 当前无多用户授权模型，不能将本地 HTTP 接口暴露给不受信网络或其他用户。
 
 ## 9. 可观测性与配置
 
+- 中断与取消复用 Host JSONL。`run.interrupt_requested` 和 `run.cancel_requested` 使用独立操作 ID 并关联原 Run 与 Attempt，终态日志沿用执行请求上下文。审批回答与工具参数不进入停止日志。
+- [会话控制输入](../../contracts/README.md#会话控制输入)复用 Host JSONL。POST 关联操作、请求、调用链、会话及目标 Run/Attempt。自动投递的 `queue.consumed` 在父执行上下文中记录新 Run ID，`queue.promotion_failed` 只附异常类型，省略输入正文和 SQL 参数。
+- 所有者备份和恢复复用 Host 日志，`owner_backup` 和 `owner_restore` 记录完成或失败，沿用调用方关联标识。失败只记录错误码或异常类型，不输出源路径、清单、凭据或正文。
+
+- 显式 Resume 复用 Host 请求日志关联 Run 与会话，成功后关联新 Attempt。`runtime.checkpoint_unavailable` 只记录 Conversation、Run、Attempt 和异常类型，不记录图内容、断点位置、命令、审批正文或异常原文；普通 HITL 清除上一次命名 checkpoint，不重复执行旧文件动作。
+- Host 的 `run.approval_decided` 取已领取审批的 `attempt_id`，沿用审批请求的 `request_id` 和 `trace_id`，不记录回答或文件正文。
+- 对账接口复用 Host 请求日志。列表关联 Run 和会话，单项对账按归属补充该行的 Attempt 和 Invocation。优先保留有效请求操作 ID，缺省时沿用 Run 的操作 ID。对账人、备注与正文不进入日志。进程输出仍由受管 Artifact 和既有事件持有。
 - Linux bwrap 通过 `syncore.workbench.execution` 写入 Host JSONL：终态关联 operation/run/attempt，`context` 白名单保留 execution/tool call、策略摘要、退出码与未知副作用标志，不记录命令、环境值或输出。
 - 创建 Run 时接受并验证 `operation_id`，同一用户操作的重试保持不变；HTTP 请求使用独立 `request_id`。
 - backend 将 `operation_id`、`request_id`、`trace_id` 与 `run_id`、`conversation_id` 关联，日志不记录 secret 或完整敏感 payload。

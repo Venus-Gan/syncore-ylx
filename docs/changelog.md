@@ -2,6 +2,10 @@
 
 本文件只记录跨模块变更、版本发布、重大架构调整和全局兼容性变化。单模块详情保存在对应 `docs/history/<module-id>/`，此处提供摘要与链接，避免重复维护。
 
+## 2026-12-21 — H4 首批可靠性基线合并
+
+- PR #31 已合并到 main，包含统一执行身份、有界写入、副作用对账、显式恢复、持久 Queue、停止控制、RunBudget 和离线所有者备份。合并前第三轮 CI 7/7 通过，详见[当前状态与验证边界](status.md)。生产迁移与部署未执行，H4 阶段仍开放。
+
 ## 2026-12-21 — H4 RunBudget 读模型
 
 - [工作台](history/agent-workbench/2026-12.md)新增跨 Attempt 的调用/token 预算预占、去重结算与[只读预算投影](contracts/README.md#run-预算读模型)。RunDTO/RunTraceDTO 增加可选 `budget`，OpenAPI 与 TypeScript 同步生成；旧客户端可忽略，SSE 和数据库表结构不变。

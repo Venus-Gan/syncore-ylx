@@ -688,10 +688,18 @@ test('ask_expert 在主 Run 内展示调用树且不创建侧栏 Conversation', 
 
   const traceResponse = await request.get('/api/workbench/runs/' + settled.runs[0].id + '/trace');
   expect(traceResponse.ok()).toBeTruthy();
-  const trace = await traceResponse.json() as {invocations: Array<{workspace_expert_id: string; status: string}>};
-  expect(trace.invocations).toHaveLength(1);
-  expect(trace.invocations[0].workspace_expert_id).toBe(instance.id);
-  expect(trace.invocations[0].status).toBe('succeeded');
+  const trace = await traceResponse.json() as {invocations: Array<{
+    id: string;
+    parent_invocation_id: string | null;
+    workspace_expert_id: string | null;
+    status: string;
+  }>};
+  expect(trace.invocations).toHaveLength(2);
+  const main = trace.invocations.find(item => item.parent_invocation_id === null);
+  const child = trace.invocations.find(item => item.workspace_expert_id === instance.id);
+  expect(main?.status).toBe('succeeded');
+  expect(child?.parent_invocation_id).toBe(main?.id);
+  expect(child?.status).toBe('succeeded');
   const after = await request
     .get('/api/workbench/conversations?workspace_id=' + workspaceId)
     .then(response => response.json()) as unknown[];

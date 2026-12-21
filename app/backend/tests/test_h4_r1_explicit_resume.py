@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from test_g2a_security_hitl import MockOpenAI, _run_to_approval, approval_event
 from test_h2_f04_run_api import _events
 from test_h3_host_shell import _grant
 from test_h3_shell_approval_persistence import _context, _request, _store_run
+from test_h3_shell_approval_persistence import _grant as _portable_grant
 from test_h3_toolchain_snapshot import _Resolver, _store
 from test_h4_r1_s2_file_and_invocation_side_effects import _release
 from test_h4_r1_shell_side_effect_windows import _host
@@ -51,6 +53,13 @@ from runtime.octop.checkpoints import CheckpointStore
 from runtime_adapter import OctopRuntime
 from runtime_fake import FakeRuntime
 from store import WorkbenchStore as _RealStore
+
+
+def _grant_for_resume(tmp_path, *, marker="a"):
+    """POSIX 保留真实 Doctor；其他平台只测试冻结/复核语义，不探测本机工具链。"""
+    if os.name != "posix":
+        return _portable_grant(tmp_path, marker=marker)
+    return _grant(tmp_path, marker=marker)
 
 
 def test_resume_requires_a_host_bound_checkpoint(client):
@@ -336,7 +345,7 @@ def test_checkpoint_upgrade_is_repeatable_and_downgrade_protects_evidence(client
 
 async def test_resume_rechecks_grant_manifest_and_freezes_fresh_issuance(tmp_path, settings):
     store = _store(tmp_path)
-    grant = _grant(tmp_path)
+    grant = _grant_for_resume(tmp_path)
     resolver = _Resolver(grant)
     coordinator = RunCoordinator(store, FakeRuntime(settings), toolchain_resolver=resolver)
     try:
@@ -345,7 +354,7 @@ async def test_resume_rechecks_grant_manifest_and_freezes_fresh_issuance(tmp_pat
         coordinator.start_run(run.id, "写入")
         await asyncio.gather(*coordinator.tasks.values())
         assert store.interrupt_active_runs() == 1
-        resolver.grant = _grant(tmp_path, marker="b")
+        resolver.grant = _grant_for_resume(tmp_path, marker="b")
         with pytest.raises(WorkbenchError) as exc:
             await coordinator.resume(run.id)
         assert exc.value.code == "resume_config_changed"
@@ -597,7 +606,7 @@ def test_shell_approval_attempt_migration_backfills_and_guards_cross_attempt_his
     store = _RealStore(url, tmp_path)
     try:
         _, conversation = store.ensure_default("deepseek-chat", tmp_path / "workspace")
-        grant = _grant(tmp_path)
+        grant = _grant_for_resume(tmp_path)
         run, _ = store.create_run(conversation.id, "approval-attempt-0036", "hello", toolchain=grant)
         old = _context(store, run, tool_call_id="shared-call")
         store.create_shell_approval(_request(old), old)

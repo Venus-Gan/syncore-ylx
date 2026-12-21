@@ -42,6 +42,8 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 PR #31 首次 CI 的 Ubuntu 格式门禁和 Windows Shell cwd 规范化差异已修复；相关回归 105 passed，全库 Ruff check/format 通过。平台完整复验以合并前 CI 为准。
 
+第二轮 CI 的旧调用树 E2E 断言和非 POSIX ToolchainDoctor 夹具已修正：Trace 按既有契约核对主/子两条 Invocation，非 POSIX 使用冻结 Grant 测恢复/迁移语义。对应后端 2 项、E2E 1 项通过，平台完整复验仍以合并前 CI 为准。
+
 ### 2026-12-16 H4-R2-C2 中断与取消
 
 写 worker 满载重放补修后，#24 定向组合 207 项和直接调用方 28 项通过，8 条 Octop 模型路由弃用警告。新增 4 项单槽回归，验证清理失败后同键重放仍标记未知、正常清理后相反命令保留首次意图、终态提交后重放返回原回执。本次未重跑全量。

@@ -120,8 +120,7 @@ def downgrade() -> None:
     ).first()
     if repeated:
         raise RuntimeError(
-            "0036_downgrade_requires_history_review: 同一 tool_call 已跨 Attempt 存在多条审批，"
-            "旧唯一键无法保留这些证据"
+            "0036_downgrade_requires_history_review: 同一 tool_call 已跨 Attempt 存在多条审批，旧唯一键无法保留这些证据"
         )
     bind.exec_driver_sql("DROP TABLE IF EXISTS shell_approvals_old")
     bind.exec_driver_sql(

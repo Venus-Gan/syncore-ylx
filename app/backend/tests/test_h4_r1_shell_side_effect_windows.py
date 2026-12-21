@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -53,6 +54,28 @@ def _host(tmp_path: Path, scenario: FakeExecutionScenario | None = None):
         journal,
     )
     return store, run, journal, host, scenario
+
+
+@pytest.mark.asyncio
+async def test_shell_release_accepts_same_canonical_workdir_after_request_resolution(tmp_path):
+    store, run, _journal, host, _backend = _host(tmp_path, FakeExecutionScenario(stdout="ok"))
+    context = _context(store, run, tool_call_id="tool-canonical-cwd")
+    request = _request(context, command="printf ok")
+    if sys.platform == "win32":
+        # Windows resolve() 会把请求中的正斜杠规范化为反斜杠。
+        workdir = context.scope.working_root.as_posix()
+    else:
+        alias = tmp_path / "workspace-alias"
+        alias.symlink_to(context.scope.working_root, target_is_directory=True)
+        workdir = str(alias)
+    request = replace(request, workdir=workdir)
+
+    approval = host.request_approval(request, context)
+    host.approve(request, context)
+    summary = await host.execute(request, context, expected_action_hash=approval["action_hash"])
+
+    assert summary["exit_code"] == 0
+    assert store.side_effects_for_run(run.id)[0]["status"] == "completed"
 
 
 @pytest.mark.asyncio

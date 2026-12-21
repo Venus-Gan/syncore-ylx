@@ -2122,7 +2122,7 @@ class WorkbenchStore:
             (request.run_id, request.attempt_id, request.tool_call_id)
             != (context.run_id, context.attempt_id, context.tool_call_id)
             or request.command != shell_request.command
-            or request.cwd != shell_request.workdir
+            or Path(request.cwd) != Path(shell_request.workdir).resolve(strict=False)
             or request.timeout_seconds != shell_request.timeout_ms / 1000
             or request.policy != shell_request.effective_policy(context)
         ):

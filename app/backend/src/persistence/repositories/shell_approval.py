@@ -325,7 +325,7 @@ class ShellApprovalRepository:
         return (
             payload.get("command_sha256") == shell_command_sha256(request.command)
             and isinstance(payload.get("cwd"), str)
-            and Path(payload["cwd"]) == Path(request.cwd)
+            and Path(payload["cwd"]).resolve(strict=False) == Path(request.cwd)
             and payload.get("scope_kind") == request.scope.kind
             and payload.get("scope_id") == request.scope.id
             and payload.get("execution_snapshot_id") == request.execution_snapshot_id

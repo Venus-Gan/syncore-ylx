@@ -1228,26 +1228,8 @@ export type components = {
             /** Model */
             readonly model: string;
         };
-        /** BudgetLimitsDTO */
         readonly BudgetLimitsDTO: {
-            /** Max Model Calls */
-            readonly max_model_calls?: number | null;
-            /** Max Tool Calls */
-            readonly max_tool_calls?: number | null;
-            /** Max Invocations */
-            readonly max_invocations?: number | null;
-            /** Max Input Tokens */
-            readonly max_input_tokens?: number | null;
-            /** Max Output Tokens */
-            readonly max_output_tokens?: number | null;
-            /** Max Total Tokens */
-            readonly max_total_tokens?: number | null;
-            /** Max Cost Usd */
-            readonly max_cost_usd?: number | null;
-            /** Pricing Version */
-            readonly pricing_version?: string | null;
-            /** Repetition Version */
-            readonly repetition_version?: string | null;
+            readonly [key: string]: unknown;
         };
         /** ContextUsageDTO */
         readonly ContextUsageDTO: {

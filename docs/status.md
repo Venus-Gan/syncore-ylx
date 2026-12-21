@@ -1,10 +1,10 @@
 # 项目当前状态
 
-> 更新日期：2026-12-17
+> 更新日期：2026-12-21
 > 当前阶段：H3 已完成并集成验收（PR #16 已合并）；H4 已进入实施，H4-R2-C2（#24）与 H4-R2-B1（#25）已集成
 > FUNCTIONAL_HEAD：`0037_h4_persistent_queue`
 > 生产数据根 revision：`0028_h2_snapshot_prompt`
-> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1（#18–#23）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C2（#24）与 H4-R2-B1（#25）覆盖按 Attempt 中断、取消、资源结算和迟到控制，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
+> 活动业务工作：H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1（#18–#23）、H4-R2-C2（#24）、H4-R2-B1（#25）和 H4-R3-B1（#28）已集成到 H4 分支，其余票据按依赖等待。生产 Shell 仅对持有有效冻结 ToolchainGrant 的 Run 开放；尚未部署，生产授权条件未放宽。
 
  本文件是项目当前阶段、功能迁移 head、生产 revision、已验证/未验证边界和活动工作的唯一事实源。其他文档只链接本文件，不重复维护这些值；按时间记录的历史见[项目变更记录](changelog.md)与[模块历史](history/README.md)，H2 的执行材料见[H2 工作区](work/h2/index.md)，H3 的设计与票据入口见[H3 工作区](work/h3/index.md)，H4 的对应入口见[H4 工作区](work/h4/index.md)。
 
@@ -16,7 +16,7 @@
 | H2 专家双作用域 | 已完成（已合并） | F01–F10 已实现；PR #6 已合并，合并后 Windows E2E 竞态由 PR #7 修复 |
 | 云灵汐 UI/UX redesign | 已完成（已合并） | 随 PR #6 合并；Web 与浏览器流程已复验，视觉基线用例按条件跳过 |
 | H3 安全 Shell 与编码验证闭环 | 已完成（PR #16 已合并） | S1–S8 已集成验收，frontier 已清空；目标见[H3 工作区](work/h3/index.md)、[H3 Spec](specs/local-harness/h3-execution-sandbox.md)与[ADR-0032](adr/0032-h3-sandboxed-coding-evidence.md)。[S8 B3 验收](work/h3/s8-b3-acceptance.md) 两任务各 3/3 通过，[生产装配复验](work/h3/s8-production-smoke.md) 完成真实自修；生产 Shell 仅按冻结 ToolchainGrant 开放 |
- | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1（#18–#23）和 H4-R3-B1（#28）已集成到 H4 分支，H4-R2-C2（#24）待集成，其余票据按依赖等待 |
+ | H4 长任务可靠性与可控性 | 开发中 | [H4 工作区](work/h4/index.md)已登记 #18–#30；H4-P1、H4-P2、H4-R1-S1/S2/S3、H4-R2-C1/C2、H4-R2-B1（#18–#25）和 H4-R3-B1（#28）已集成到 H4 分支，其余票据按依赖等待 |
  | H5–H8 与平台阶段 | 未开始 | Linux staging spike 不构成 H8 启动或完成声明 |
 
 Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均未覆盖 Windows/macOS 桌面端、Tauri 安装包或生产 sidecar。
@@ -34,11 +34,11 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ## 3. 验证结果与适用范围
 
-### 2026-12-17 H4-R2-B1 RunBudget 基础、可信计量与调用次数硬限
+### 2026-12-21 H4-R2-B1 RunBudget 基础、可信计量与调用次数硬限
 
-[预算账本](../app/backend/tests/test_h4_r2_run_budget.py) 与 [Middleware 行为](../app/backend/tests/test_h4_r2_budget_middleware.py) 覆盖预占/结算、call_id 去重、并行争用、缺失 usage 与覆盖缺口。Store 层 11 项 + Middleware 3 项 + 回归 34 项共 48 passed。新增 `RunBudgetDTO` 与 `BudgetLimitsDTO`，RunDTO/RunTraceDTO 注入 `budget` 字段，用户可通过 `/runs/{id}` 与 `/runs/{id}/trace` 查看 limits/settled/reserved/coverage_gaps。Ruff、OpenAPI/TS 再生成、TypeScript typecheck 与文档检查通过。后端全量 1246 passed、3 skipped，8 条 Octop 弃用警告。
+[预算账本](../app/backend/tests/test_h4_r2_run_budget.py) 与 [Middleware 行为](../app/backend/tests/test_h4_r2_budget_middleware.py) 覆盖预占/结算、call_id 去重、并行争用、缺失 usage、Invocation 生命周期、真实 Middleware 顺序与 HTTP 可见性。新增 `RunBudgetDTO` 与 `BudgetLimitsDTO`，RunDTO/RunTraceDTO 注入 `budget` 字段，用户可通过 `/runs/{id}` 与 `/runs/{id}/trace` 查看 limits/settled/reserved/coverage_gaps。token 预估缺失时保守预占剩余额度；终态释放未报结果的预占并声明覆盖缺口。预算与 Shell/文件/Invocation/中断/重试直接回归 149 passed，OpenAPI 应用检查 9 passed，TypeScript typecheck 通过。
 
-未验证边界：真实模型 Eval（属 #29）、SSE 实时预算投影、跨 Attempt 预算聚合 UI。
+未验证边界：真实模型 Eval（属 #29）、SSE 实时预算投影、预算配置与聚合 UI。内部 SDK 重试和摘要调用标记覆盖未知，不宣称完整内部调用硬限。
 
 ### 2026-12-16 H4-R2-C2 中断与取消
 

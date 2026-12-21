@@ -18,6 +18,15 @@
 
 技术草案不包含通用领域模型、领域事件或业务错误码。工作台 P0 契约只服务当前本地切片：HTTP 以 FastAPI 为事实源，SSE 与受信 A2UI Catalog 以 `packages/contracts` 的独立 Schema 为事实源，TypeScript 产物由生成命令统一产出。H1-G6a 的路由拆分与 `application/views.py` 是进程内用例边界，不构成公共 Schema；OpenAPI 仍由 FastAPI 生成，重跑生成无字段或顺序差异。application view 不能替代 `packages/contracts` 的跨端契约。`run.reset` 是有界 delta 缺口后的原子快照帧，消费者不得把它当普通增量或继续拼接旧 draft。
 
+### Run 预算读模型
+
+`GET /api/workbench/runs/{run_id}` 与 `GET /api/workbench/runs/{run_id}/trace` 的可选 `budget` 字段返回同一 Run 跨 Attempt 的 `limits`、`settled`、`reserved` 和 `coverage_gaps`。未设置的限额不返回；`settled` 是已结清用量，`reserved` 是已获准但仍未结清的调用占用。Attempt 的 ExecutionSnapshot 另在 `resolved_capabilities.run_budget` 固化该次限额、定价版本和重复判据版本。
+
+- 模型、普通工具、Shell/文件真实放行和 Invocation 创建先预占，结果或 Attempt 终态释放预占。模型缺少可信 token 预估时保守预占对应维度的全部剩余额度，结算实际 usage 后释放差额；这不承诺单个在途请求绝不超限。
+- `missing_usage` 表示模型已结清但没有可信 token 用量；`unreserved_usage` 表示收到无法匹配预占的用量；`missing_call_id` 表示缺少去重身份。
+- `sdk_internal_retry_coverage_unknown` 与 `summary_call_coverage_unknown` 声明 Host 尚不能保证观测 SDK 内部重试或摘要调用，不得把当前计数解释为这些内部调用的完整硬限。
+- `budget` 是可忽略的向后兼容新增字段，不改变 RunEvent/SSE Schema，旧客户端可继续只读 `usage`。内部账本保存在既有 Run usage JSON 中，无新增数据库迁移。
+
 ### 会话控制输入
 
 本地授权后使用 `POST /api/workbench/conversations/{conversation_id}/inputs`。Host 以 [FastAPI](../../app/backend/src/api/routes/conversations.py) 为事实源，导出 [OpenAPI](../../packages/contracts/openapi/workbench-openapi.json) 与 [TypeScript](../../packages/typescript/types/workbench-api.ts)。客户端从 Run 读取 `id`、`active_attempt_id` 和 `seq`，分别提交为 `target_run_id`、`target_attempt_id` 和 `expected_run_seq`，另传独立 `operation_id`、`kind`、`message` 和 `source`。

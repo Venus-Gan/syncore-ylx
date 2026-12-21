@@ -109,3 +109,91 @@ def test_retry_replayed_usage_and_explicit_settlement_share_one_budget(tmp_path)
     assert refused.value.code == "budget_exceeded"
     store.reserve_budget(run.id, retry, call_id="two", kind="model", total_tokens=1)
     assert store.get_run_budget(run.id)["reserved"]["total_tokens"] == 1
+
+
+def test_unknown_model_usage_conservatively_reserves_remaining_token_capacity(tmp_path):
+    store = make_store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "token-race", "继续", budget={"max_total_tokens": 5})
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+
+    store.reserve_budget(run.id, attempt, call_id="first", kind="model")
+    store.reserve_budget(run.id, attempt, call_id="first", kind="model")
+    assert store.get_run_budget(run.id)["reserved"]["total_tokens"] == 5
+    with pytest.raises(WorkbenchError) as refused:
+        store.reserve_budget(run.id, attempt, call_id="parallel", kind="model")
+    assert refused.value.code == "budget_exceeded"
+
+    store.settle_budget(run.id, attempt, call_id="first", usage={"total_tokens": 2})
+    store.reserve_budget(run.id, attempt, call_id="parallel", kind="model")
+    budget = store.get_run_budget(run.id)
+    assert budget["settled"]["total_tokens"] == 2
+    assert budget["reserved"]["total_tokens"] == 3
+    assert "sdk_internal_retry_coverage_unknown" in budget["coverage_gaps"]
+    assert "summary_call_coverage_unknown" in budget["coverage_gaps"]
+
+
+def test_terminal_attempt_settles_unreported_model_usage(tmp_path):
+    store = make_store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "missing-usage", "继续", budget={"max_model_calls": 1})
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+    store.reserve_budget(run.id, attempt, call_id="silent-model", kind="model")
+    store.transition(run.id, "running", "succeeded", expected_attempt_id=attempt)
+
+    budget = store.get_run_budget(run.id)
+    assert budget["settled"]["model_calls"] == 1
+    assert budget["reserved"]["model_calls"] == 0
+    assert "missing_usage" in budget["coverage_gaps"]
+
+
+def test_invocation_results_release_reservations_and_terminal_releases_main(tmp_path):
+    store = make_store(tmp_path)
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(conversation.id, "invocations", "继续", budget={"max_invocations": 2})
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+    child = store.create_invocation(
+        run_id=run.id,
+        attempt_id=attempt,
+        invocation_thread_id="child",
+        main_thread_id=conversation.id,
+        status="running",
+    )
+    assert store.get_run_budget(run.id)["reserved"]["invocations"] == 2
+
+    store.update_invocation(child.id, expected_attempt_id=attempt, status="succeeded", ended=True)
+    budget = store.get_run_budget(run.id)
+    assert budget["settled"]["invocations"] == 1
+    assert budget["reserved"]["invocations"] == 1
+
+    store.transition(run.id, "running", "succeeded", expected_attempt_id=attempt)
+    final = store.get_run_budget(run.id)
+    assert final["settled"]["invocations"] == 2
+    assert final["reserved"]["invocations"] == 0
+
+
+def test_run_and_trace_read_models_expose_budget(client):
+    store = client.app.state.store
+    conversation = store.list_conversations()[0]
+    run, _ = store.create_run(
+        conversation.id,
+        "budget-read-models",
+        "继续",
+        budget={"max_total_tokens": 5, "pricing_version": "price-1"},
+    )
+    store.transition(run.id, "pending", "running")
+    attempt = store.current_attempt_id(run.id)
+    store.reserve_budget(run.id, attempt, call_id="known", kind="model", total_tokens=2)
+    store.settle_budget(run.id, attempt, call_id="known", usage=None)
+
+    for path in (f"/api/workbench/runs/{run.id}", f"/api/workbench/runs/{run.id}/trace"):
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        budget = response.json()["budget"]
+        assert budget["limits"] == {"max_total_tokens": 5}
+        assert budget["settled"]["model_calls"] == 1
+        assert budget["reserved"]["total_tokens"] == 0
+        assert "missing_usage" in budget["coverage_gaps"]

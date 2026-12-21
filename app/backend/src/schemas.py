@@ -430,6 +430,10 @@ class BudgetLimitsDTO(BaseModel):
     pricing_version: str | None = None
     repetition_version: str | None = None
 
+    @model_serializer
+    def omit_unset_limits(self) -> dict[str, Any]:
+        return {key: value for key, value in self.__dict__.items() if value is not None}
+
 
 class RunBudgetDTO(BaseModel):
     limits: BudgetLimitsDTO

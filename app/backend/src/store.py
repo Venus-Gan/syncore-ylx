@@ -55,6 +55,7 @@ from domain.policy import HITL_TOOL_NAMES, ExecutionLimits, SandboxPolicy, polic
 from domain.run_attempts import (
     ACTIVE_INVOCATION_STATUSES,
     RUN_REOPEN_SOURCES,
+    TERMINAL_INVOCATION_STATUSES,
     AdmittedRun,
     Checkpoint,
     ClaimedResume,
@@ -624,7 +625,9 @@ class WorkbenchStore:
                 error=error,
             )
             RunBudget(run).reserve(
-                attempt_id, f"invocation:{invocation.id}", "invocation",
+                attempt_id,
+                f"invocation:{invocation.id}",
+                "invocation",
                 {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
             )
             return invocation
@@ -641,7 +644,7 @@ class WorkbenchStore:
         ended: bool = False,
     ):
         with self.sessions.begin() as session:
-            return self._attempts.update_invocation(
+            invocation = self._attempts.update_invocation(
                 session,
                 invocation_id,
                 expected_attempt_id=expected_attempt_id,
@@ -651,6 +654,11 @@ class WorkbenchStore:
                 started=started,
                 ended=ended,
             )
+            if ended or invocation.status in TERMINAL_INVOCATION_STATUSES:
+                run = self._runs.get(session, invocation.run_id)
+                attempt = session.get(RunAttemptRecord, invocation.attempt_id)
+                RunBudget(run).settle_if_reserved(attempt, f"invocation:{invocation.id}", usage)
+            return invocation
 
     def invocations_for_run(self, run_id: str) -> list[AgentInvocationRecord]:
         with self.sessions() as session:
@@ -1588,6 +1596,8 @@ class WorkbenchStore:
                 if aggregated != run.status:
                     run.status = aggregated
                     run.updated_at = iso_now()
+            if target in TERMINAL_STATUSES and attempt is not None:
+                RunBudget(run).finish_attempt(attempt)
             if terminal_payload is not None:
                 return self._append_terminal(session, run, attempt, terminal_payload)
             return run
@@ -2137,7 +2147,9 @@ class WorkbenchStore:
         else:
             effect_id = self._accept_shell_side_effect(session, shell_request, context, run)["id"]
         RunBudget(run).reserve(
-            context.attempt_id, f"tool:{context.attempt_id}:{context.tool_call_id}", "tool",
+            context.attempt_id,
+            f"tool:{context.attempt_id}:{context.tool_call_id}",
+            "tool",
             {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
         )
         self._execution_run(session, request, starting=True)
@@ -2183,7 +2195,9 @@ class WorkbenchStore:
         ):
             raise ConflictError("approval_target_mismatch", "审批与文件调用不一致")
         RunBudget(run).reserve(
-            attempt_id, f"tool:{attempt_id}:{call_id}", "tool",
+            attempt_id,
+            f"tool:{attempt_id}:{call_id}",
+            "tool",
             {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
         )
         self._side_effects.start(
@@ -2295,6 +2309,9 @@ class WorkbenchStore:
             unknown_reason=result.unknown_reason,
             evidence_ref=result.evidence_ref,
         )
+        run = self._runs.get(session, run_id)
+        attempt = session.get(RunAttemptRecord, attempt_id)
+        RunBudget(run).settle_if_reserved(attempt, f"tool:{attempt_id}:{result.tool_call_id}", None)
         self._recompute_attempt_unknown(session, run_id, attempt_id)
         return True
 
@@ -2316,7 +2333,9 @@ class WorkbenchStore:
             )
             main.started_at = main.created_at
             RunBudget(run).reserve(
-                attempt_id, f"invocation:{main.id}", "invocation",
+                attempt_id,
+                f"invocation:{main.id}",
+                "invocation",
                 {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
             )
         if main.status != "running":
@@ -2330,6 +2349,7 @@ class WorkbenchStore:
             main.error = error
             main.updated_at = main.ended_at = iso_now()
             session.flush()
+            RunBudget(run).settle_if_reserved(attempt, f"invocation:{main.id}", None)
 
     def _accept_shell_side_effect(
         self,

@@ -416,6 +416,7 @@ class ExecutionLoop:
         scope = self._scopes[key] = CallScope(self._scopes.get(key))
         binding = call_scope.set(scope)
         token = file_release.set(release)
+
         def gate(action: str, kind: str, call_id: str, usage: dict | None = None) -> None:
             budget_call_id = f"{kind}:{attempt.id}:{call_id}"
             if action == "reserve":

@@ -1228,6 +1228,9 @@ export type components = {
             /** Model */
             readonly model: string;
         };
+        readonly BudgetLimitsDTO: {
+            readonly [key: string]: unknown;
+        };
         /** ContextUsageDTO */
         readonly ContextUsageDTO: {
             /**
@@ -2094,6 +2097,20 @@ export type components = {
             readonly updated_at: string;
             readonly snapshot?: components["schemas"]["ExecutionSnapshotDTO"] | null;
         };
+        /** RunBudgetDTO */
+        readonly RunBudgetDTO: {
+            readonly limits: components["schemas"]["BudgetLimitsDTO"];
+            /** Settled */
+            readonly settled?: {
+                readonly [key: string]: number;
+            };
+            /** Reserved */
+            readonly reserved?: {
+                readonly [key: string]: number;
+            };
+            /** Coverage Gaps */
+            readonly coverage_gaps?: readonly string[];
+        };
         /** RunCompositionDTO */
         readonly RunCompositionDTO: {
             /**
@@ -2156,6 +2173,7 @@ export type components = {
             readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
             readonly control_receipt: components["schemas"]["ConversationInputReceipt"];
@@ -2205,6 +2223,7 @@ export type components = {
             readonly composition?: components["schemas"]["RunCompositionDTO"] | null;
             /** Active Attempt Id */
             readonly active_attempt_id?: string | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
             /** Attempts */
             readonly attempts?: readonly components["schemas"]["RunAttemptDTO"][];
         };
@@ -2398,6 +2417,7 @@ export type components = {
             /** Change Sets */
             readonly change_sets?: readonly components["schemas"]["RunTraceChangeSetDTO"][];
             readonly report?: components["schemas"]["RunTraceReportDTO"] | null;
+            readonly budget?: components["schemas"]["RunBudgetDTO"] | null;
         };
         /** RunTraceFileDTO */
         readonly RunTraceFileDTO: {

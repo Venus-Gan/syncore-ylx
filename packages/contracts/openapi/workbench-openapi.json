@@ -4231,6 +4231,10 @@
         ],
         "title": "BootstrapResponse"
       },
+      "BudgetLimitsDTO": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "ContextUsageDTO": {
         "properties": {
           "available": {
@@ -6936,6 +6940,39 @@
         ],
         "title": "RunAttemptDTO"
       },
+      "RunBudgetDTO": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/BudgetLimitsDTO"
+          },
+          "settled": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Settled"
+          },
+          "reserved": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Reserved"
+          },
+          "coverage_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coverage Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limits"
+        ],
+        "title": "RunBudgetDTO"
+      },
       "RunCompositionDTO": {
         "properties": {
           "primary_kind": {
@@ -7139,6 +7176,16 @@
             ],
             "title": "Active Attempt Id"
           },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attempts": {
             "items": {
               "$ref": "#/components/schemas/RunAttemptDTO"
@@ -7306,6 +7353,16 @@
               }
             ],
             "title": "Active Attempt Id"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "attempts": {
             "items": {
@@ -7792,6 +7849,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RunTraceReportDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunBudgetDTO"
               },
               {
                 "type": "null"

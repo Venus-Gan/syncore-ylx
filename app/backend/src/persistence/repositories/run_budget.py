@@ -70,20 +70,53 @@ class RunBudget:
     def reserve(self, attempt_id: str, call_id: str, kind: str, tokens: dict) -> None:
         if not call_id or kind not in CALLS or any(type(v) is not int or v < 0 for v in tokens.values()):
             raise ValidationError("invalid_budget", "预占必须提供调用标识、有效类型和非负整数用量")
-        tokens["total_tokens"] = max(tokens["total_tokens"], tokens["input_tokens"] + tokens["output_tokens"])
+        tokens = {key: tokens.get(key, 0) for key in TOKENS}
         amounts = {CALLS[kind]: 1, **tokens}
-        claim = {"attempt_id": attempt_id, "kind": kind, "reserved": amounts}
+        claim = {"attempt_id": attempt_id, "kind": kind, "requested": dict(tokens), "reserved": amounts}
         if call_id in self.calls or call_id in (self.run.usage or {}).get("call_ids", []):
-            if self.calls.get(call_id) == claim:
+            existing = self.calls.get(call_id)
+            if (
+                existing is not None
+                and existing.get("attempt_id") == attempt_id
+                and existing.get("kind") == kind
+                and existing.get("requested", existing.get("reserved")) == tokens
+            ):
                 return
             raise ConflictError("budget_call_conflict", "调用已结算或预占参数不一致")
         reserved = self.summary()["reserved"]
+        if kind == "model":
+            # 没有可信预估时保守预占该维度的全部剩余额度；实际 usage 到达后
+            # 立即释放未使用部分，避免并发请求都以 0 预占穿过 token 硬限。
+            for key in TOKENS:
+                limit = self.limits.get(f"max_{key}")
+                if limit is not None and amounts[key] == 0:
+                    available = limit - self.settled[key] - reserved[key]
+                    if available <= 0:
+                        raise ConflictError("budget_exceeded", "Run 预算不足")
+                    amounts[key] = available
+            self.gaps.update(("sdk_internal_retry_coverage_unknown", "summary_call_coverage_unknown"))
+        amounts["total_tokens"] = max(amounts["total_tokens"], amounts["input_tokens"] + amounts["output_tokens"])
         for key, value in amounts.items():
             limit = self.limits.get(f"max_{key}")
             if limit is not None and self.settled[key] + reserved[key] + value > limit:
                 raise ConflictError("budget_exceeded", "Run 预算不足")
         self.calls[call_id] = claim
         self._save()
+
+    def finish_attempt(self, attempt: RunAttemptRecord) -> None:
+        """执行已退出但仍缺结果的调用按未知用量结清，不永久占用预算。"""
+        pending = [
+            call_id
+            for call_id, claim in self.calls.items()
+            if claim.get("attempt_id") == attempt.id and "reserved" in claim
+        ]
+        for call_id in pending:
+            self.settle(attempt, call_id, None)
+
+    def settle_if_reserved(self, attempt: RunAttemptRecord, call_id: str, usage: dict | None = None) -> None:
+        """兼容预算功能接入前已经存在的 Invocation 或副作用记录。"""
+        if call_id in self.calls:
+            self.settle(attempt, call_id, usage)
 
     def settle(self, attempt: RunAttemptRecord, call_id: str | None, usage: dict | None, *, observed=False) -> None:
         claim = self.calls.get(call_id)
@@ -95,9 +128,9 @@ class RunBudget:
             # Octop usage call_id 与模型 handler 调用 ID 不保证相同；把本 Attempt
             # 唯一未结算的模型预占归并到 usage ID，避免把一次模型调用计数两次。
             pending = [
-                (key, value) for key, value in self.calls.items()
-                if value.get("attempt_id") == attempt.id and value.get("kind") == "model"
-                and "reserved" in value
+                (key, value)
+                for key, value in self.calls.items()
+                if value.get("attempt_id") == attempt.id and value.get("kind") == "model" and "reserved" in value
             ]
             if len(pending) == 1:
                 reserved_id, claim = pending[0]

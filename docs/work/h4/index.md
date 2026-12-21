@@ -22,7 +22,7 @@
 | H4-R1-S3 | [#22 显式 Resume、兼容 Retry 与受控 Replay](https://github.com/Venus-Gan/syncore-ylx/issues/22) | #21 | [恢复故障矩阵](../../../app/backend/tests/test_h4_r1_explicit_resume.py)、[接口与冲突](../../contracts/README.md#工作台显式恢复) |
 | H4-R2-C1 | [#23 持久 Queue 与 Steer 不可用回执](https://github.com/Venus-Gan/syncore-ylx/issues/23) | #22 | 持久排队、FIFO 提升、异常保留与显式降级选择 |
 | H4-R2-C2 | [#24 Interrupt、Cancel 与迟到控制统一结算](https://github.com/Venus-Gan/syncore-ylx/issues/24) | #23 | [停止、结算、HITL 与迟到事件回归](../../../app/backend/tests/test_h4_r2_interrupt_cancel.py)、[接口兼容](../../contracts/README.md#工作台中断与取消) |
-| H4-R2-B1 | [#25 RunBudget 基础、可信计量与调用次数硬限](https://github.com/Venus-Gan/syncore-ylx/issues/25) | #24 | 跨 Attempt 预算、去重计量、预占与调用/token 硬限 |
+| H4-R2-B1 | [#25 RunBudget 基础、可信计量与调用次数硬限](https://github.com/Venus-Gan/syncore-ylx/issues/25) | #24 | [预算与争用回归](../../../app/backend/tests/test_h4_r2_run_budget.py)、[Middleware 行为](../../../app/backend/tests/test_h4_r2_budget_middleware.py)、[只读投影](../../contracts/README.md#run-预算读模型) |
 | H4-R2-B2 | [#26 时间、成本、输出与循环治理](https://github.com/Venus-Gan/syncore-ylx/issues/26) | #25 | 时间/成本/进程/输出预算与重复、无进展治理 |
 | H4-R3-T1 | [#27 RunTrace 权威事实投影与覆盖声明](https://github.com/Venus-Gan/syncore-ylx/issues/27) | #26 | 统一观测投影、关联 ID、真实 hook 与 unavailable 边界 |
 | H4-R3-B1 | [#28 离线完整所有者备份与隔离恢复](https://github.com/Venus-Gan/syncore-ylx/issues/28) | #22 | 停写一致性、所有权 manifest、Secret 排除与隔离只读恢复 |

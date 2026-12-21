@@ -36,7 +36,7 @@ Linux X11 D0 开发态与 Linux x86_64 便携 staging 分别验收。两者均�
 
 ### 2026-12-21 H4-R2-B1 RunBudget 基础、可信计量与调用次数硬限
 
-[预算账本](../app/backend/tests/test_h4_r2_run_budget.py) 与 [Middleware 行为](../app/backend/tests/test_h4_r2_budget_middleware.py) 覆盖预占/结算、call_id 去重、并行争用、缺失 usage、Invocation 生命周期、真实 Middleware 顺序与 HTTP 可见性。新增 `RunBudgetDTO` 与 `BudgetLimitsDTO`，RunDTO/RunTraceDTO 注入 `budget` 字段，用户可通过 `/runs/{id}` 与 `/runs/{id}/trace` 查看 limits/settled/reserved/coverage_gaps。token 预估缺失时保守预占剩余额度；终态释放未报结果的预占并声明覆盖缺口。预算与 Shell/文件/Invocation/中断/重试直接回归 149 passed，OpenAPI 应用检查 9 passed，TypeScript typecheck 通过。
+[预算账本](../app/backend/tests/test_h4_r2_run_budget.py) 与 [Middleware 行为](../app/backend/tests/test_h4_r2_budget_middleware.py) 覆盖预占/结算、call_id 去重、并行争用、缺失 usage、Invocation 生命周期、真实 Middleware 顺序与 HTTP 可见性。新增 `RunBudgetDTO` 与 `BudgetLimitsDTO`，RunDTO/RunTraceDTO 注入 `budget` 字段，用户可通过 `/runs/{id}` 与 `/runs/{id}/trace` 查看 limits/settled/reserved/coverage_gaps。token 预估缺失时保守预占剩余额度；终态释放未报结果的预占并声明覆盖缺口。预算与 Shell/文件/Invocation/中断/重试直接回归 149 passed，OpenAPI 应用检查 9 passed，公共契约 32 passed，TypeScript typecheck 通过。最终集成分支后端全量 `PYTEST_EXIT=0`，1253 passed、3 skipped、23 warnings（Octop 模型路由弃用提示）。
 
 未验证边界：真实模型 Eval（属 #29）、SSE 实时预算投影、预算配置与聚合 UI。内部 SDK 重试和摘要调用标记覆盖未知，不宣称完整内部调用硬限。
 
